@@ -1,0 +1,30 @@
+[package]
+name = "bs-cli"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+description = "Unified CLI binary (`bs`) for Beast Search."
+
+[[bin]]
+name = "bs"
+path = "src/main.rs"
+
+[lints]
+workspace = true
+
+[dependencies]
+bs-challenge = { path = "../bs-challenge" }
+bs-core = { path = "../bs-core" }
+bs-crawl = { path = "../bs-crawl" }
+bs-extract = { path = "../bs-extract" }
+bs-mcp = { path = "../bs-mcp" }
+bs-search = { path = "../bs-search" }
+clap = { version = "4.5", features = ["derive", "env"] }
+serde.workspace = true
+serde_json = "1"
+tokio = { workspace = true, features = ["rt-multi-thread", "net", "time", "sync", "io-std", "signal", "fs"] }
+
+[dev-dependencies]
+tempfile = "3"

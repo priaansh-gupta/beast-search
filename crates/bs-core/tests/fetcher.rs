@@ -1,0 +1,238 @@
+#![forbid(unsafe_code)]
+//! Offline integration tests for `BeastFetcher`: pinned DNS, charset, redirects,
+//! streaming byte cutoff, and media-type validation.
+
+use std::{
+    net::{IpAddr, Ipv4Addr, SocketAddr},
+    sync::Arc,
+};
+
+use async_trait::async_trait;
+use bs_core::{
+    BeastError, BeastFetcher, DnsLookup, ExtractOptions, ExtractedPage, Extractor, FetchRequest,
+    Fetcher, HttpMethod, PinnedResolver,
+};
+use tokio::{
+    io::{AsyncReadExt, AsyncWriteExt},
+    net::TcpListener,
+};
+
+struct TestDns {
+    port: u16,
+}
+
+#[async_trait]
+impl DnsLookup for TestDns {
+    async fn lookup(&self, host: &str, port: u16) -> bs_core::Result<Vec<SocketAddr>> {
+        if host == "site.test" {
+            Ok(vec![SocketAddr::new(
+                IpAddr::V4(Ipv4Addr::LOCALHOST),
+                if port == 0 { self.port } else { port },
+            )])
+        } else {
+            Err(BeastError::DnsResolutionFailed {
+                host: host.to_string(),
+                reason: "unknown test host".to_string(),
+            })
+        }
+    }
+}
+
+struct StubExtractor;
+
+impl Extractor for StubExtractor {
+    fn extract_into(
+        &self,
+        body: &[u8],
+        options: &ExtractOptions,
+        scratch: &mut String,
+    ) -> bs_core::Result<ExtractedPage> {
+        let html = bs_core::http_util::decode_text(body, options.charset.as_deref());
+        let title = extract_between(&html, "<title>", "</title>").unwrap_or_default();
+        let text = extract_between(&html, "<p>", "</p>").unwrap_or_default();
+        scratch.clear();
+        scratch.push_str(&text);
+        Ok(ExtractedPage {
+            url: options.base_url.clone(),
+            title,
+            text,
+            link_count: bs_core::fallback::count_valid_links(body),
+        })
+    }
+}
+
+fn extract_between(haystack: &str, start: &str, end: &str) -> Option<String> {
+    let s = haystack.find(start)? + start.len();
+    let e = haystack[s..].find(end)? + s;
+    Some(haystack[s..e].to_string())
+}
+
+async fn spawn_http_server() -> u16 {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+
+    tokio::spawn(async move {
+        loop {
+            let Ok((mut stream, _)) = listener.accept().await else {
+                break;
+            };
+            tokio::spawn(async move {
+                let mut buf = vec![0u8; 8192];
+                let Ok(n) = stream.read(&mut buf).await else {
+                    return;
+                };
+                let req = String::from_utf8_lossy(&buf[..n]);
+                let first = req.lines().next().unwrap_or("");
+                let mut parts = first.split_whitespace();
+                let method = parts.next().unwrap_or("GET");
+                let path = parts.next().unwrap_or("/");
+
+                match path {
+                    "/page" => {
+                        write_resp(
+                            &mut stream,
+                            200,
+                            "text/html",
+                            &[],
+                            b"<title>Arrived</title><p>Arrived</p>",
+                        )
+                        .await;
+                    }
+                    "/latin1" => {
+                        write_resp(
+                            &mut stream,
+                            200,
+                            "text/html; charset=iso-8859-1",
+                            &[],
+                            b"<title>Caf\xe9</title><p>Caf\xe9</p>",
+                        )
+                        .await;
+                    }
+                    "/hop" => {
+                        write_resp(&mut stream, 302, "text/html", &[("Location", "/page")], b"")
+                            .await;
+                    }
+                    "/post-hop" if method == "POST" => {
+                        write_resp(
+                            &mut stream,
+                            302,
+                            "text/html",
+                            &[("Location", "/expect-get")],
+                            b"",
+                        )
+                        .await;
+                    }
+                    "/expect-get" => {
+                        let body = if method == "GET" {
+                            b"<p>Converted</p>".as_slice()
+                        } else {
+                            b"<p>StillPost</p>".as_slice()
+                        };
+                        write_resp(&mut stream, 200, "text/html", &[], body).await;
+                    }
+                    "/loop" => {
+                        write_resp(&mut stream, 302, "text/html", &[("Location", "/loop")], b"")
+                            .await;
+                    }
+                    "/away" => {
+                        let loc = format!("http://127.0.0.2:{port}/page");
+                        write_resp(&mut stream, 302, "text/html", &[("Location", &loc)], b"").await;
+                    }
+                    "/big" => {
+                        let payload = vec![b'a'; 64 * 1024];
+                        write_resp(&mut stream, 200, "text/plain", &[], &payload).await;
+                    }
+                    "/png" => {
+                        write_resp(&mut stream, 200, "image/png", &[], b"\x89PNG").await;
+                    }
+                    _ => {
+                        write_resp(&mut stream, 404, "text/html", &[], b"<p>Not Found</p>").await;
+                    }
+                }
+            });
+        }
+    });
+
+    port
+}
+
+async fn write_resp(
+    stream: &mut tokio::net::TcpStream,
+    status: u16,
+    content_type: &str,
+    extra: &[(&str, &str)],
+    body: &[u8],
+) {
+    let mut head = format!(
+        "HTTP/1.1 {status} OK\r\nContent-Type: {content_type}\r\nContent-Length: {}\r\nConnection: close\r\n",
+        body.len()
+    );
+    for (k, v) in extra {
+        head.push_str(&format!("{k}: {v}\r\n"));
+    }
+    head.push_str("\r\n");
+    let _ = stream.write_all(head.as_bytes()).await;
+    let _ = stream.write_all(body).await;
+}
+
+#[tokio::test]
+async fn pinned_domain_charset_redirects_and_cutoff() {
+    let port = spawn_http_server().await;
+    let resolver = Arc::new(PinnedResolver::with_policy(
+        Arc::new(TestDns { port }),
+        Arc::new(|ip| ip == IpAddr::V4(Ipv4Addr::LOCALHOST)),
+    ));
+    let fetcher = BeastFetcher::builder()
+        .resolver(resolver)
+        .extractor(Arc::new(StubExtractor))
+        .build()
+        .expect("fetcher builds");
+    let base = format!("http://site.test:{port}");
+
+    let resp = fetcher
+        .fetch(FetchRequest::get(format!("{base}/latin1")))
+        .await
+        .unwrap();
+    assert_eq!(resp.charset.as_deref(), Some("windows-1252"));
+    assert_eq!(resp.title.as_deref(), Some("Café"));
+    assert_eq!(resp.text.as_deref(), Some("Café"));
+
+    let hop = fetcher
+        .fetch(FetchRequest::get(format!("{base}/hop")))
+        .await
+        .unwrap();
+    assert_eq!(hop.url, format!("{base}/page"));
+    assert_eq!(hop.text.as_deref(), Some("Arrived"));
+
+    let mut post = FetchRequest::get(format!("{base}/post-hop"));
+    post.method = HttpMethod::Post;
+    post.body = Some(b"a=1".to_vec());
+    assert_eq!(
+        fetcher.fetch(post).await.unwrap().text.as_deref(),
+        Some("Converted")
+    );
+
+    assert!(matches!(
+        fetcher
+            .fetch(FetchRequest::get(format!("{base}/loop")))
+            .await
+            .unwrap_err(),
+        BeastError::TooManyRedirects
+    ));
+
+    let away_err = fetcher
+        .fetch(FetchRequest::get(format!("{base}/away")))
+        .await
+        .unwrap_err();
+    assert!(matches!(away_err, BeastError::NonPublicAddress(ref s) if s == "127.0.0.2"));
+
+    let mut big = FetchRequest::get(format!("{base}/big"));
+    big.max_bytes = 1024;
+    assert_eq!(fetcher.fetch(big).await.unwrap().body.len(), 1024);
+
+    let png_err = fetcher
+        .fetch(FetchRequest::get(format!("{base}/png")))
+        .await
+        .unwrap_err();
+    assert!(matches!(png_err, BeastError::UnsupportedMediaType(ref m) if m == "image/png"));
+}

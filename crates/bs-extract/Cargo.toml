@@ -1,0 +1,39 @@
+[package]
+name = "bs-extract"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+description = "HTML parsing, React SSR hydration, Markdown extraction, and adaptive selectors for Beast Search."
+
+[lints]
+workspace = true
+
+[features]
+default = []
+adaptive = ["dep:redb"]
+
+[dependencies]
+bs-core = { path = "../bs-core" }
+cssparser = "0.38"
+ego-tree = "0.11"
+encoding_rs = "0.8"
+html5ever = "0.40"
+memchr = "2"
+precomputed-hash = "0.1"
+redb = { version = "2.6", optional = true }
+regex = "1"
+selectors = "0.41"
+serde = { workspace = true }
+serde_json = "1"
+url = "2"
+
+[dev-dependencies]
+proptest = "1"
+serde_json = "1"
+tempfile = "3"
+
+[[bench]]
+name = "bs_5000"
+harness = false

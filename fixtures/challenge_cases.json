@@ -1,0 +1,21 @@
+{
+  "bot_check": {
+    "url": "https://site.test/checked",
+    "html": "<form method=\"GET\" action=\"/checked\"><input type=\"hidden\" name=\"solution\"></form><script>document.cookie = \"passed=1\";document.addEventListener(\"DOMContentLoaded\", async () => { const form = document.forms[0];form.elements.namedItem(\"solution\").value = await (async (e) => e + e)(\"ab\"); form.requestSubmit() })</script>",
+    "expected": {
+      "method": "GET",
+      "url": "https://site.test/checked?solution=abab",
+      "cookie": "passed=1"
+    }
+  },
+  "oom_scripts": [
+    "<script>const kept = []; for (;;) kept.push(new Array(1e6).fill(Math.random()))</script>",
+    "<script>const kept = []; for (;;) kept.push(new Uint8Array(5e7).fill(1))</script>"
+  ],
+  "infinite_loop_script": "<script>for (;;);</script>",
+  "vm_escape_probe": {
+    "url": "https://site.test/checked",
+    "html": "<script>const host = document.constructor.constructor(\"return globalThis\")(); const tried = [];try { host.Deno.readTextFileSync(\"/etc/hostname\"); tried.push(\"read\") } catch (e) { tried.push(e.name) }host.fetch(\"https://example.com/\").then(() => tried.push(\"fetched\"), (e) => tried.push(e.name)).then(() => location.href = \"/?\" + tried.join(\",\"))</script>",
+    "expected_url_prefix": "https://site.test/?"
+  }
+}

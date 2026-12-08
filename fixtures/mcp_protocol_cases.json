@@ -1,0 +1,82 @@
+{
+  "protocol": [
+    {
+      "name": "initialize",
+      "request": {
+        "jsonrpc": "2.0",
+        "id": 1,
+        "method": "initialize",
+        "params": {
+          "protocolVersion": "2025-11-25"
+        }
+      },
+      "expected_protocol_version": "2025-11-25"
+    },
+    {
+      "name": "notifications_initialized",
+      "request": {
+        "jsonrpc": "2.0",
+        "method": "notifications/initialized"
+      },
+      "expected_response": null
+    },
+    {
+      "name": "unknown_method",
+      "request": {
+        "jsonrpc": "2.0",
+        "id": "a",
+        "method": "server/discover"
+      },
+      "expected_error_code": -32601
+    },
+    {
+      "name": "ping",
+      "request": {
+        "jsonrpc": "2.0",
+        "id": 0,
+        "method": "ping"
+      },
+      "expected_response": {
+        "jsonrpc": "2.0",
+        "id": 0,
+        "result": {}
+      }
+    },
+    {
+      "name": "parse_error",
+      "raw_line": "{",
+      "expected_error_code": -32700
+    },
+    {
+      "name": "invalid_request",
+      "raw_line": "[]",
+      "expected_error_code": -32600
+    }
+  ],
+  "tools_list": {
+    "expected_names": [
+      "search",
+      "fetch"
+    ],
+    "search_required": [
+      "query"
+    ],
+    "fetch_offset_type": "number",
+    "unknown_tool_name": "delete",
+    "unknown_tool_error": "Unknown tool: delete"
+  },
+  "chunks": {
+    "page": {
+      "url": "https://one.example/",
+      "title": "One",
+      "text_len": 40010,
+      "char": "a"
+    },
+    "page_characters": 40000,
+    "kept_pages": 16,
+    "offset_0_prefix": "# One\nhttps://one.example/\n\naaa",
+    "offset_0_suffix": "[Characters 0-40000 of 40010. Use offset=40000 to continue]",
+    "offset_40000_expected": "aaaaaaaaaa",
+    "offset_50000_expected": "(offset is past the end of the page)"
+  }
+}

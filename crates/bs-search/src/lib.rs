@@ -1,0 +1,125 @@
+#![forbid(unsafe_code)]
+//! Native async meta-search adapters and Reciprocal Rank Fusion (RRF) for Beast Search.
+//!
+//! Pure-Rust concurrent meta-searcher over [`bs_core::Fetcher`],
+//! providing query validation, RRF fusion, and plain-text formatting.
+
+pub mod engines;
+pub mod format;
+pub mod health;
+pub mod rrf;
+pub mod url_norm;
+
+use std::{sync::Arc, time::Duration};
+
+use async_trait::async_trait;
+use bs_core::{
+    Result,
+    traits::{Fetcher, SearchProvider, SearchResult},
+};
+
+pub use format::{
+    DEFAULT_LIMIT, MAX_LIMIT, MAX_SNIPPET, clean_snippet, format_search_result, validate_query,
+};
+use health::{EngineHealth, SearchCoalescer};
+
+/// Configuration for [`MetaSearchEngine`].
+#[derive(Debug, Clone)]
+pub struct MetaSearchConfig {
+    /// Soft cutoff waiting for slower engines once initial results arrive.
+    pub soft_timeout: Duration,
+    /// Hard upper deadline for the entire fan-out search.
+    pub hard_timeout: Duration,
+    /// Short grace window after at least two web engines return hits (`None` waits full soft timeout).
+    pub quorum_grace: Option<Duration>,
+    /// Cooldown applied to an engine after a CAPTCHA or HTTP 429 block.
+    pub circuit_breaker_cooldown: Duration,
+    /// Reciprocal Rank Fusion smoothing constant (`k = 60.0` by default).
+    pub rrf_k: f64,
+}
+
+impl Default for MetaSearchConfig {
+    fn default() -> Self {
+        Self {
+            soft_timeout: Duration::from_millis(3_500),
+            hard_timeout: Duration::from_millis(8_000),
+            quorum_grace: Some(Duration::from_millis(15)),
+            circuit_breaker_cooldown: Duration::from_secs(60),
+            rrf_k: 60.0,
+        }
+    }
+}
+
+/// Concurrent pure-Rust meta-search engine implementing [`SearchProvider`].
+///
+/// Fans out across general web search adapters and knowledge APIs over a shared
+/// [`Fetcher`], deduplicates canonical URLs, fuses rankings via Reciprocal Rank
+/// Fusion (`k = 60`), and guards against rate limits with per-engine token
+/// buckets and 60-second CAPTCHA/429 circuit breakers.
+///
+/// # Examples
+///
+/// ```
+/// use std::sync::Arc;
+/// use bs_core::{BeastFetcher, SearchProvider};
+/// use bs_search::MetaSearchEngine;
+///
+/// let fetcher = Arc::new(BeastFetcher::new().expect("fetcher builds"));
+/// let engine = MetaSearchEngine::new(fetcher);
+/// assert_eq!(engine.name(), "meta");
+/// ```
+pub struct MetaSearchEngine {
+    fetcher: Arc<dyn Fetcher>,
+    config: MetaSearchConfig,
+    health: Arc<EngineHealth>,
+    coalescer: SearchCoalescer,
+}
+
+impl MetaSearchEngine {
+    /// Creates a [`MetaSearchEngine`] with default timeouts and RRF parameters.
+    #[must_use]
+    pub fn new(fetcher: Arc<dyn Fetcher>) -> Self {
+        Self::with_config(fetcher, MetaSearchConfig::default())
+    }
+
+    /// Creates a [`MetaSearchEngine`] with explicit [`MetaSearchConfig`].
+    #[must_use]
+    pub fn with_config(fetcher: Arc<dyn Fetcher>, config: MetaSearchConfig) -> Self {
+        let health = Arc::new(EngineHealth::new(config.circuit_breaker_cooldown));
+        Self {
+            fetcher,
+            config,
+            health,
+            coalescer: SearchCoalescer::new(),
+        }
+    }
+
+    /// Returns the active [`MetaSearchConfig`].
+    #[must_use]
+    pub const fn config(&self) -> &MetaSearchConfig {
+        &self.config
+    }
+}
+
+#[async_trait]
+impl SearchProvider for MetaSearchEngine {
+    fn name(&self) -> &'static str {
+        "meta"
+    }
+
+    async fn search(&self, query: &str, limit: usize) -> Result<SearchResult> {
+        let normalized = validate_query(query)?;
+        let clamped_limit = limit.clamp(1, MAX_LIMIT);
+        self.coalescer
+            .run(&normalized, clamped_limit, || {
+                engines::run_meta_search(
+                    normalized.clone(),
+                    clamped_limit,
+                    Arc::clone(&self.fetcher),
+                    Arc::clone(&self.health),
+                    &self.config,
+                )
+            })
+            .await
+    }
+}

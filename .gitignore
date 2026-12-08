@@ -1,0 +1,23 @@
+# Build & toolchain artifacts
+/target/
+**/*.rs.bk
+*.profdata
+*.profraw
+*.pdb
+*.log
+
+# Scratch & virtualenvs
+.tmp/
+.venv/
+__pycache__/
+*.pyc
+migration_telemetry.json
+migration_infographic.html
+
+# OS / Editor files
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+*.swp
+*.swo

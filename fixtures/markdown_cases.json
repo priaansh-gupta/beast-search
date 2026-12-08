@@ -1,0 +1,83 @@
+[
+  {
+    "name": "content_after_html_and_in_templates_with_undeclared_utf8",
+    "html": "<html><body><main><p>Post</p></main></body></html><template><p>A reply, sent after the page ✓</p></template>",
+    "base_url": "https://site.test/",
+    "charset_encoding": null,
+    "assert_mode": "contains",
+    "expected_contains": "A reply, sent after the page ✓",
+    "measured_title": "",
+    "measured_text": "Post\n\nA reply, sent after the page ✓"
+  },
+  {
+    "name": "templates_with_only_text_are_dropped",
+    "html": "<html><body><p>Docs</p><template id=\"config\">{\"theme\": \"dark\", \"name\": \"Docs\"}</template></body></html>",
+    "base_url": "https://site.test/",
+    "charset_encoding": "utf-8",
+    "assert_mode": "exact_text",
+    "expected_text": "Docs",
+    "measured_title": "",
+    "measured_text": "Docs"
+  },
+  {
+    "name": "react_streamed_content",
+    "html": "<html><body><main><h1>Post</h1><!--$?--><template id=\"B:0\"></template><p>Loading</p><!--/$--></main><div hidden id=\"S:0\"><p>A reply</p></div><script>$RC(\"B:0\",\"S:0\")</script></body></html>",
+    "base_url": "https://site.test/",
+    "charset_encoding": "utf-8",
+    "assert_mode": "exact_text",
+    "expected_text": "# Post\n\nA reply",
+    "measured_title": "",
+    "measured_text": "# Post\n\nA reply"
+  },
+  {
+    "name": "links",
+    "html": "<html><body><p><a href=\"#details\">Details</a> of this page, <a href=\"/other#top\">another page</a> and <a href=\"/ad?t=xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\">an ad</a></p></body></html>",
+    "base_url": "https://site.test/page",
+    "charset_encoding": "utf-8",
+    "assert_mode": "exact_text",
+    "expected_text": "Details of this page, [another page](https://site.test/other#top) and an ad",
+    "measured_title": "",
+    "measured_text": "Details of this page, [another page](https://site.test/other#top) and an ad"
+  },
+  {
+    "name": "elements",
+    "html": "<html><title>T</title><nav>Menu</nav><h2>Steps</h2><ul><li>One</li><li>Two</li></ul><table><tr><td>a</td><td>b</td></tr></table><pre>x  = 1\n  y</pre><footer>Legal</footer></html>",
+    "base_url": "https://site.test/",
+    "charset_encoding": "utf-8",
+    "assert_mode": "exact_tuple",
+    "expected_title": "T",
+    "expected_text": "## Steps\n\n- One\n- Two\n\n| a | b\n\n```\nx  = 1\n  y\n```",
+    "measured_title": "T",
+    "measured_text": "## Steps\n\n- One\n- Two\n\n| a | b\n\n```\nx  = 1\n  y\n```"
+  },
+  {
+    "name": "table_row_is_one_line",
+    "html": "<html><body><table><tr><th><p>Name</p></th><th>Size<br>(MB)</th></tr><tr><td></td><td> </td></tr><tr><td><ul><li>a</li><li>b</li></ul></td><td><a href=\"/x\">1</a></td></tr></table></body></html>",
+    "base_url": "https://site.test/",
+    "charset_encoding": "utf-8",
+    "assert_mode": "exact_text",
+    "expected_text": "| Name | Size (MB)\n| - a - b | [1](https://site.test/x)",
+    "measured_title": "",
+    "measured_text": "| Name | Size (MB)\n| - a - b | [1](https://site.test/x)"
+  },
+  {
+    "name": "table_that_lays_out_a_page_is_blocks",
+    "html": "<html><body><table><tr><td>Menu</td><td><table><tr><td>a</td><td>b</td></tr></table></td></tr><tr><td>1<br>2</td><td><pre>x  = 1\n  y</pre></td></tr><tr><td><p>word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word </p><p>End</p></td></tr></table></body></html>",
+    "base_url": "https://site.test/",
+    "charset_encoding": "utf-8",
+    "assert_mode": "exact_text",
+    "expected_text": "Menu\n\n| a | b\n\n1\n2\n\n```\nx  = 1\n  y\n```\n\nword word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word\n\nEnd",
+    "measured_title": "",
+    "measured_text": "Menu\n\n| a | b\n\n1\n2\n\n```\nx  = 1\n  y\n```\n\nword word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word\n\nEnd"
+  },
+  {
+    "name": "form_content_is_kept",
+    "html": "<html><body>Shop<form><h1>Board</h1><label>Price <b>10</b></label><input value=\"1\"><select><option>IT</option></select><textarea>Note</textarea><button>Buy</button></form></body></html>",
+    "base_url": "https://site.test/",
+    "charset_encoding": "utf-8",
+    "assert_mode": "exact_text",
+    "expected_text": "Shop\n\n# Board\n\nPrice 10",
+    "measured_title": "",
+    "measured_text": "Shop\n\n# Board\n\nPrice 10"
+  }
+]

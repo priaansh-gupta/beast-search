@@ -1,0 +1,33 @@
+{
+  "name": "@priaansh-gupta/beast-search",
+  "version": "0.1.0",
+  "description": "Standalone zero-dependency Rust stealth web search, fetch, extract, crawl, and MCP server (`bs`).",
+  "license": "MIT OR Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/priaansh-gupta/beast-search.git"
+  },
+  "homepage": "https://github.com/priaansh-gupta/beast-search#readme",
+  "bugs": {
+    "url": "https://github.com/priaansh-gupta/beast-search/issues"
+  },
+  "bin": {
+    "bs": "./bin/bs.js"
+  },
+  "files": [
+    "bin/bs.js",
+    "README.md"
+  ],
+  "engines": {
+    "node": ">=18.0.0"
+  },
+  "keywords": [
+    "web-search",
+    "mcp",
+    "scraping",
+    "crawler",
+    "markdown",
+    "rust",
+    "cli"
+  ]
+}

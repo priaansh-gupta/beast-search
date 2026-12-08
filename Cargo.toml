@@ -1,0 +1,37 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/bs-core",
+    "crates/bs-extract",
+    "crates/bs-challenge",
+    "crates/bs-search",
+    "crates/bs-crawl",
+    "crates/bs-mcp",
+    "crates/bs-cli",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+license = "MIT OR Apache-2.0"
+rust-version = "1.85"
+repository = "https://github.com/priaansh-gupta/beast-search"
+
+[workspace.dependencies]
+async-trait = "0.1"
+bytes = "1"
+serde = { version = "1", features = ["derive"] }
+thiserror = "2"
+tokio = { version = "1", features = ["rt-multi-thread", "net", "time", "sync", "io-std", "signal"] }
+wreq = "0.16"
+wreq-util = "0.2"
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+
+[profile.release]
+opt-level = 3
+lto = "fat"
+codegen-units = 1
+panic = "abort"
+strip = "symbols"

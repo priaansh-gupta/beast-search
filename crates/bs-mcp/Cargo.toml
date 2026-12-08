@@ -1,0 +1,27 @@
+[package]
+name = "bs-mcp"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+description = "MCP stdio and Streamable HTTP server for Beast Search."
+
+[lints]
+workspace = true
+
+[dependencies]
+async-trait.workspace = true
+axum = "0.8"
+bs-core = { path = "../bs-core" }
+bs-extract = { path = "../bs-extract" }
+bytes.workspace = true
+serde.workspace = true
+serde_json = "1"
+tokio = { workspace = true, features = ["rt-multi-thread", "net", "time", "sync", "io-std", "io-util", "macros"] }
+url = "2.5"
+
+[dev-dependencies]
+async-trait.workspace = true
+http-body-util = "0.1"
+tower = { version = "0.5", features = ["util"] }

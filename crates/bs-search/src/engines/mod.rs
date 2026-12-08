@@ -1,0 +1,225 @@
+#![forbid(unsafe_code)]
+//! Search engine adapter registry, CAPTCHA/429 detection, and SERP fetching.
+
+pub mod bing;
+pub mod ddg;
+pub mod meta;
+pub mod mojeek_startpage;
+pub mod wikipedia;
+pub mod yahoo;
+
+pub use meta::run_meta_search;
+
+use bs_core::{
+    BeastError, FetchRequest, FetchResponse, Fetcher, ImpersonateProfile,
+    fallback::detect_bot_check,
+    traits::{SearchHit, SearchInfobox},
+};
+use tokio::time::Instant;
+
+use crate::health::EngineHealth;
+
+/// Output produced by a single search engine adapter invocation.
+#[derive(Debug, Clone, Default)]
+pub struct EngineOutput {
+    /// Ranked hits returned by the engine (index 0 = rank 1).
+    pub hits: Vec<SearchHit>,
+    /// Direct instant answers returned by the engine.
+    pub answers: Vec<String>,
+    /// Knowledge panel / infobox entries returned by the engine.
+    pub infoboxes: Vec<SearchInfobox>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum EngineKind {
+    Web,
+    Knowledge,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub(super) enum EngineMode {
+    Ddg,
+    Html {
+        url_fn: fn(&str) -> String,
+        parse_fn: fn(&str, &str) -> Vec<SearchHit>,
+        profile: ImpersonateProfile,
+    },
+    Json {
+        url_fn: fn(&str) -> String,
+        parse_fn: fn(&[u8]) -> EngineOutput,
+    },
+}
+
+#[derive(Debug, Clone, Copy)]
+pub(super) struct EngineSpec {
+    pub(super) name: &'static str,
+    pub(super) kind: EngineKind,
+    pub(super) weight: f64,
+    pub(super) mode: EngineMode,
+}
+
+pub(super) const ENGINE_SPECS: &[EngineSpec] = &[
+    EngineSpec {
+        name: "duckduckgo",
+        kind: EngineKind::Web,
+        weight: 1.2,
+        mode: EngineMode::Ddg,
+    },
+    EngineSpec {
+        name: "bing",
+        kind: EngineKind::Web,
+        weight: 1.1,
+        mode: EngineMode::Html {
+            url_fn: bing::bing_search_url,
+            parse_fn: bing::parse_bing_html,
+            profile: ImpersonateProfile::Firefox,
+        },
+    },
+    EngineSpec {
+        name: "yahoo",
+        kind: EngineKind::Web,
+        weight: 0.95,
+        mode: EngineMode::Html {
+            url_fn: yahoo::yahoo_search_url,
+            parse_fn: yahoo::parse_yahoo_html,
+            profile: ImpersonateProfile::Firefox,
+        },
+    },
+    EngineSpec {
+        name: "startpage",
+        kind: EngineKind::Web,
+        weight: 1.0,
+        mode: EngineMode::Html {
+            url_fn: mojeek_startpage::startpage_search_url,
+            parse_fn: mojeek_startpage::parse_startpage_html,
+            profile: ImpersonateProfile::Chrome,
+        },
+    },
+    EngineSpec {
+        name: "mojeek",
+        kind: EngineKind::Web,
+        weight: 0.9,
+        mode: EngineMode::Html {
+            url_fn: mojeek_startpage::mojeek_search_url,
+            parse_fn: mojeek_startpage::parse_mojeek_html,
+            profile: ImpersonateProfile::Firefox,
+        },
+    },
+    EngineSpec {
+        name: "ddg_instant",
+        kind: EngineKind::Knowledge,
+        weight: 0.8,
+        mode: EngineMode::Json {
+            url_fn: ddg::ddg_instant_url,
+            parse_fn: ddg::parse_ddg_instant,
+        },
+    },
+    EngineSpec {
+        name: "wikipedia",
+        kind: EngineKind::Knowledge,
+        weight: 0.85,
+        mode: EngineMode::Json {
+            url_fn: wikipedia::wikipedia_search_url,
+            parse_fn: wikipedia::parse_wikipedia_json,
+        },
+    },
+];
+
+/// Detects CAPTCHA, HTTP 429/403/202, or bot-interstitial markers in a SERP response.
+#[must_use]
+pub fn detect_engine_block(resp: &FetchResponse) -> Option<&'static str> {
+    if resp.status == 429 {
+        return Some("HTTP 429");
+    }
+    if matches!(resp.status, 202 | 401 | 403 | 503) {
+        return Some("blocked");
+    }
+    if let Some(marker) = detect_bot_check(&resp.body) {
+        return Some(marker);
+    }
+    let text = String::from_utf8_lossy(&resp.body);
+    let lower = text.to_ascii_lowercase();
+    if lower.contains("<title>captcha</title>")
+        || lower.contains("captcha-wrap")
+        || lower.contains("startpage blocked")
+        || lower.contains("anomaly.js")
+        || lower.contains("unfortunately, bots use duckduckgo")
+        || lower.contains("g-recaptcha")
+        || lower.contains("hcaptcha")
+    {
+        return Some("CAPTCHA");
+    }
+    None
+}
+
+pub(super) async fn fetch_serp(
+    fetcher: &dyn Fetcher,
+    health: &EngineHealth,
+    engine: &'static str,
+    url: String,
+    impersonate: ImpersonateProfile,
+    deadline: Instant,
+) -> std::result::Result<FetchResponse, String> {
+    if let Some(reason) = health.check_breaker(engine).await {
+        return Err(format!("cooldown ({reason})"));
+    }
+    if health.acquire_token(engine, deadline).await.is_err() {
+        return Err("rate limited".to_string());
+    }
+
+    let remaining_ms = deadline
+        .saturating_duration_since(Instant::now())
+        .as_millis()
+        .max(1) as u64;
+
+    let mut req = FetchRequest::get(url);
+    req.impersonate = impersonate;
+    req.stealthy_headers = false;
+    req.allow_fallbacks = false;
+    req.solve_challenges = false;
+    req.max_bytes = 512 * 1024;
+    req.timeout_ms = remaining_ms;
+    req.headers
+        .push(("Accept-Language".to_string(), "en-US,en;q=0.9".to_string()));
+
+    match fetcher.fetch(req).await {
+        Ok(resp) => {
+            if let Some(reason) = detect_engine_block(&resp) {
+                health.trip_breaker(engine, reason).await;
+                return Err(reason.to_string());
+            }
+            if resp.status >= 400 {
+                return Err(format!("HTTP {}", resp.status));
+            }
+            Ok(resp)
+        }
+        Err(BeastError::Blocked { reason, .. }) => {
+            health.trip_breaker(engine, &reason).await;
+            Err(reason)
+        }
+        Err(BeastError::Timeout) => Err("timeout".to_string()),
+        Err(err) => Err(err.to_string()),
+    }
+}
+
+pub(super) async fn run_html_engine(
+    fetcher: &dyn Fetcher,
+    health: &EngineHealth,
+    engine: &'static str,
+    url: String,
+    impersonate: ImpersonateProfile,
+    deadline: Instant,
+    parser: fn(&str, &str) -> Vec<SearchHit>,
+) -> std::result::Result<EngineOutput, String> {
+    let resp = fetch_serp(fetcher, health, engine, url, impersonate, deadline).await?;
+    let html = String::from_utf8_lossy(&resp.body);
+    let hits = parser(&html, &resp.url);
+    if hits.is_empty() {
+        Err("no results".to_string())
+    } else {
+        Ok(EngineOutput {
+            hits,
+            ..EngineOutput::default()
+        })
+    }
+}

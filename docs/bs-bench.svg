@@ -1,0 +1,157 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1100 636" width="100%" role="img" aria-label="Beast Search Benchmark Comparison: Bot-Protected Pages, Peak Memory RSS, and MCP Tool Schema Size">
+  <rect width="1100" height="636" rx="14" fill="#090d16"/>
+  <rect x="1" y="1" width="1098" height="634" rx="13" fill="none" stroke="#1e293b" stroke-width="1.5"/>
+
+  <!-- Header -->
+  <text x="32" y="42" fill="#f8fafc" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif" font-size="22" font-weight="700">Measured Benchmarks — Beast Search (bs) vs. Web Access Approaches</text>
+  <text x="32" y="66" fill="#94a3b8" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="12.5">LLVM PGO + Fat LTO (Windows x86_64) · Same-host unmocked network &amp; OS PeakWorkingSet64 measurements</text>
+
+  <!-- Panel 1: Bot-Protected Pages (%) -->
+  <g transform="translate(28, 90)">
+    <rect width="512" height="296" rx="10" fill="#0f172a" stroke="#1e293b" stroke-width="1.2"/>
+    <text x="20" y="30" fill="#f8fafc" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif" font-size="15" font-weight="700">Bot-Protected Pages Pass Rate (%)</text>
+    <text x="492" y="30" text-anchor="end" fill="#10b981" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="11.5" font-weight="600">HIGHER IS BETTER</text>
+    <line x1="20" y1="42" x2="492" y2="42" stroke="#1e293b"/>
+
+    <!-- Grid lines (x=185 to x=425 => 240px = 100%) -->
+    <g stroke="#1e293b" stroke-dasharray="3,3">
+      <line x1="245" y1="54" x2="245" y2="262"/>
+      <line x1="305" y1="54" x2="305" y2="262"/>
+      <line x1="365" y1="54" x2="365" y2="262"/>
+      <line x1="425" y1="54" x2="425" y2="262"/>
+    </g>
+    <g fill="#64748b" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="10.5" text-anchor="middle">
+      <text x="185" y="278">0%</text>
+      <text x="245" y="278">25%</text>
+      <text x="305" y="278">50%</text>
+      <text x="365" y="278">75%</text>
+      <text x="425" y="278">100%</text>
+    </g>
+
+    <!-- Bars -->
+    <g font-family="system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif" font-size="12.5">
+      <text x="175" y="75" text-anchor="end" fill="#f8fafc" font-weight="700">Beast Search (bs)</text>
+      <rect x="185" y="61" width="173.1" height="20" rx="4" fill="#f97316"/>
+      <text x="366" y="75" fill="#fb923c" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="12" font-weight="700">72.1% (44/61)</text>
+
+      <text x="175" y="106" text-anchor="end" fill="#cbd5e1">Exa (hosted)</text>
+      <rect x="185" y="92" width="165.6" height="20" rx="4" fill="#475569"/>
+      <text x="358" y="106" fill="#cbd5e1" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="12">69.0%</text>
+
+      <text x="175" y="137" text-anchor="end" fill="#cbd5e1">Container Python + JS</text>
+      <rect x="185" y="123" width="161.3" height="20" rx="4" fill="#475569"/>
+      <text x="354" y="137" fill="#cbd5e1" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="12">67.2% (41/61)</text>
+
+      <text x="175" y="168" text-anchor="end" fill="#cbd5e1">Headless Stealth Browser</text>
+      <rect x="185" y="154" width="115.2" height="20" rx="4" fill="#334155"/>
+      <text x="308" y="168" fill="#94a3b8" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="12">48.0%</text>
+
+      <text x="175" y="199" text-anchor="end" fill="#cbd5e1">Python TLS HTTP</text>
+      <rect x="185" y="185" width="78.7" height="20" rx="4" fill="#334155"/>
+      <text x="272" y="199" fill="#94a3b8" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="12">32.8% (20/61)</text>
+
+      <text x="175" y="230" text-anchor="end" fill="#cbd5e1">DuckDuckGo MCP</text>
+      <rect x="185" y="216" width="55.2" height="20" rx="4" fill="#334155"/>
+      <text x="248" y="230" fill="#94a3b8" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="12">23.0%</text>
+
+      <text x="175" y="261" text-anchor="end" fill="#cbd5e1">Fetch MCP</text>
+      <rect x="185" y="247" width="38.4" height="20" rx="4" fill="#334155"/>
+      <text x="231" y="261" fill="#94a3b8" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="12">16.0%</text>
+    </g>
+  </g>
+
+  <!-- Panel 2: Peak Memory RSS (MiB) -->
+  <g transform="translate(560, 90)">
+    <rect width="512" height="296" rx="10" fill="#0f172a" stroke="#1e293b" stroke-width="1.2"/>
+    <text x="20" y="30" fill="#f8fafc" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif" font-size="15" font-weight="700">Peak Memory RSS (MiB)</text>
+    <text x="492" y="30" text-anchor="end" fill="#22d3ee" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="11.5" font-weight="600">LOWER IS BETTER</text>
+    <line x1="20" y1="42" x2="492" y2="42" stroke="#1e293b"/>
+
+    <!-- Scale: x=190 to x=415 (225px). 0..300 MiB = 180px, broken bar for 1,226 MiB -->
+    <g stroke="#1e293b" stroke-dasharray="3,3">
+      <line x1="245" y1="54" x2="245" y2="262"/>
+      <line x1="300" y1="54" x2="300" y2="262"/>
+      <line x1="355" y1="54" x2="355" y2="262"/>
+    </g>
+    <g fill="#64748b" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="10.5" text-anchor="middle">
+      <text x="190" y="278">0</text>
+      <text x="245" y="278">100</text>
+      <text x="300" y="278">200</text>
+      <text x="355" y="278">300</text>
+      <text x="415" y="278">1,226+</text>
+    </g>
+
+    <g font-family="system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif" font-size="12.5">
+      <text x="180" y="79" text-anchor="end" fill="#f8fafc" font-weight="700">bs (4-way MCP + PoW)</text>
+      <rect x="190" y="65" width="12" height="20" rx="4" fill="#22d3ee"/>
+      <text x="210" y="79" fill="#22d3ee" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="12" font-weight="700">18.5 MiB</text>
+
+      <text x="180" y="114" text-anchor="end" fill="#f8fafc" font-weight="700">bs (61-site Bots)</text>
+      <rect x="190" y="100" width="19" height="20" rx="4" fill="#f97316"/>
+      <text x="217" y="114" fill="#fb923c" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="12" font-weight="700">32.5 MiB</text>
+
+      <text x="180" y="149" text-anchor="end" fill="#cbd5e1">Fetch / DDG MCP</text>
+      <rect x="190" y="135" width="51.7" height="20" rx="4" fill="#475569"/>
+      <text x="250" y="149" fill="#cbd5e1" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="12">94 MiB</text>
+
+      <text x="180" y="184" text-anchor="end" fill="#cbd5e1">Container Python + JS</text>
+      <rect x="190" y="170" width="129.3" height="20" rx="4" fill="#475569"/>
+      <text x="327" y="184" fill="#cbd5e1" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="12">235 MiB</text>
+
+      <text x="180" y="219" text-anchor="end" fill="#cbd5e1">Python TLS HTTP</text>
+      <rect x="190" y="205" width="132" height="20" rx="4" fill="#475569"/>
+      <text x="330" y="219" fill="#cbd5e1" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="12">240 MiB</text>
+
+      <text x="180" y="254" text-anchor="end" fill="#cbd5e1">Headless Browser</text>
+      <rect x="190" y="240" width="225" height="20" rx="4" fill="#ef4444" fill-opacity="0.72"/>
+      <!-- Break slash -->
+      <path d="M382 238 L388 262 M388 238 L394 262" stroke="#0f172a" stroke-width="2.5"/>
+      <text x="423" y="254" fill="#fca5a5" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="12" font-weight="600">1,226 MiB</text>
+    </g>
+  </g>
+
+  <!-- Panel 3: MCP Tool Schema Size (Chars) -->
+  <g transform="translate(28, 404)">
+    <rect width="1044" height="208" rx="10" fill="#0f172a" stroke="#1e293b" stroke-width="1.2"/>
+    <text x="20" y="30" fill="#f8fafc" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif" font-size="15" font-weight="700">MCP Tool Schema Footprint (`tools/list` characters)</text>
+    <text x="1024" y="30" text-anchor="end" fill="#22d3ee" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="11.5" font-weight="600">LOWER = LESS LLM CONTEXT BLOAT</text>
+    <line x1="20" y1="42" x2="1024" y2="42" stroke="#1e293b"/>
+
+    <!-- Scale: x=260 to x=760 covers 0..3,000 chars (500px => 1 char = 0.1667px); 49,861 uses broken bar to x=910 -->
+    <g stroke="#1e293b" stroke-dasharray="3,3">
+      <line x1="426" y1="52" x2="426" y2="180"/>
+      <line x1="593" y1="52" x2="593" y2="180"/>
+      <line x1="760" y1="52" x2="760" y2="180"/>
+    </g>
+    <g fill="#64748b" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="10.5" text-anchor="middle">
+      <text x="260" y="195">0</text>
+      <text x="426" y="195">1,000</text>
+      <text x="593" y="195">2,000</text>
+      <text x="760" y="195">3,000</text>
+      <text x="910" y="195">49,861+</text>
+    </g>
+
+    <g font-family="system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif" font-size="12.5">
+      <text x="248" y="72" text-anchor="end" fill="#f8fafc" font-weight="700">Beast Search (bs) · 2 tools</text>
+      <rect x="260" y="58" width="155" height="19" rx="4" fill="#10b981"/>
+      <text x="424" y="72" fill="#34d399" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="12" font-weight="700">930 chars</text>
+
+      <text x="248" y="99" text-anchor="end" fill="#cbd5e1">Container Python + JS · 2 tools</text>
+      <rect x="260" y="85" width="162.3" height="19" rx="4" fill="#475569"/>
+      <text x="431" y="99" fill="#cbd5e1" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="12">974 chars</text>
+
+      <text x="248" y="126" text-anchor="end" fill="#cbd5e1">Fetch MCP</text>
+      <rect x="260" y="112" width="193.5" height="19" rx="4" fill="#475569"/>
+      <text x="462" y="126" fill="#cbd5e1" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="12">1,161 chars</text>
+
+      <text x="248" y="153" text-anchor="end" fill="#cbd5e1">Exa (hosted)</text>
+      <rect x="260" y="139" width="405" height="19" rx="4" fill="#475569"/>
+      <text x="674" y="153" fill="#cbd5e1" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="12">2,430 chars</text>
+
+      <text x="248" y="180" text-anchor="end" fill="#cbd5e1">Python / Browser MCP · 17 tools</text>
+      <rect x="260" y="166" width="650" height="19" rx="4" fill="#ef4444" fill-opacity="0.72"/>
+      <path d="M845 164 L851 187 M852 164 L858 187" stroke="#0f172a" stroke-width="2.5"/>
+      <text x="919" y="180" fill="#fca5a5" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="12" font-weight="600">49,861 chars (53.6x)</text>
+    </g>
+  </g>
+</svg>

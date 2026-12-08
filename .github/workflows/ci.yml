@@ -1,0 +1,66 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+env:
+  CARGO_TERM_COLOR: always
+  RUSTFLAGS: "-D warnings"
+
+jobs:
+  check-and-test:
+    name: ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+
+      - name: Cache Cargo registry & target
+        uses: Swatinem/rust-cache@v2
+
+      - name: Install Linux BoringSSL build dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends build-essential cmake clang libclang-dev nasm perl pkg-config
+
+      - name: Install macOS BoringSSL build dependencies
+        if: runner.os == 'macOS'
+        run: brew install cmake nasm
+
+      - name: Install Windows BoringSSL build dependencies
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          choco install -y nasm strawberryperl llvm
+          $llvmBin = "C:\Program Files\LLVM\bin"
+          Add-Content -Path $env:GITHUB_ENV -Value "LIBCLANG_PATH=$llvmBin"
+          Add-Content -Path $env:GITHUB_PATH -Value "C:\Strawberry\perl\bin"
+          Add-Content -Path $env:GITHUB_PATH -Value "C:\Program Files\NASM"
+          Add-Content -Path $env:GITHUB_PATH -Value $llvmBin
+
+      - name: Format check
+        run: cargo fmt --all -- --check
+
+      - name: Clippy
+        run: cargo clippy --workspace --all-targets --all-features -- -D warnings
+
+      - name: Unit and integration tests
+        run: cargo test --workspace --all-targets --all-features
+
+      - name: Doctests
+        run: cargo test --workspace --doc --all-features
+
+      - name: Release build (bs-cli)
+        run: cargo build --release --locked -p bs-cli

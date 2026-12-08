@@ -1,0 +1,137 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  build:
+    name: Build ${{ matrix.target }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: x86_64-unknown-linux-musl
+            os: ubuntu-latest
+            ext: ""
+            archive: tar.gz
+          - target: aarch64-unknown-linux-musl
+            os: ubuntu-latest
+            ext: ""
+            archive: tar.gz
+          - target: x86_64-pc-windows-msvc
+            os: windows-latest
+            ext: ".exe"
+            archive: zip
+          - target: aarch64-apple-darwin
+            os: macos-latest
+            ext: ""
+            archive: tar.gz
+          - target: x86_64-apple-darwin
+            os: macos-latest
+            ext: ""
+            archive: tar.gz
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust target
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+
+      - name: Cache Cargo registry & target
+        uses: Swatinem/rust-cache@v2
+        with:
+          key: ${{ matrix.target }}
+
+      - name: Install Linux musl & BoringSSL dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends build-essential cmake ninja-build clang libclang-dev nasm perl pkg-config
+
+      - name: Setup Zig (Linux musl)
+        if: runner.os == 'Linux'
+        uses: mlugg/setup-zig@v2
+
+      - name: Install cargo-zigbuild (Linux musl)
+        if: runner.os == 'Linux'
+        uses: taiki-e/install-action@cargo-zigbuild
+
+      - name: Install macOS dependencies
+        if: runner.os == 'macOS'
+        run: brew install cmake nasm
+
+      - name: Install Windows dependencies
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          choco install -y nasm strawberryperl llvm
+          Add-Content -Path $env:GITHUB_ENV -Value "LIBCLANG_PATH=C:\Program Files\LLVM\bin"
+          Add-Content -Path $env:GITHUB_PATH -Value "C:\Strawberry\perl\bin"
+          Add-Content -Path $env:GITHUB_PATH -Value "C:\Program Files\NASM"
+          Add-Content -Path $env:GITHUB_PATH -Value "C:\Program Files\LLVM\bin"
+
+      - name: Build static release binary (Linux musl)
+        if: runner.os == 'Linux'
+        env:
+          BINDGEN_EXTRA_CLANG_ARGS_x86_64_unknown_linux_musl: "--target=x86_64-linux-musl"
+          BINDGEN_EXTRA_CLANG_ARGS_aarch64_unknown_linux_musl: "--target=aarch64-linux-musl"
+        run: cargo zigbuild --release --locked --target ${{ matrix.target }} -p bs-cli
+
+      - name: Build static release binary (macOS / Windows)
+        if: runner.os != 'Linux'
+        run: cargo build --release --locked --target ${{ matrix.target }} -p bs-cli
+
+      - name: Package Unix archive
+        if: matrix.archive == 'tar.gz'
+        run: |
+          mkdir -p dist
+          cp target/${{ matrix.target }}/release/bs dist/bs
+          chmod +x dist/bs
+          tar -C dist -czf "bs-${{ matrix.target }}.tar.gz" bs
+          sha256sum "bs-${{ matrix.target }}.tar.gz" > "bs-${{ matrix.target }}.tar.gz.sha256"
+
+      - name: Package Windows archive
+        if: matrix.archive == 'zip'
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path dist | Out-Null
+          Copy-Item "target/${{ matrix.target }}/release/bs.exe" "dist/bs.exe"
+          Compress-Archive -Path "dist/bs.exe" -DestinationPath "bs-${{ matrix.target }}.zip" -Force
+          $hash = (Get-FileHash "bs-${{ matrix.target }}.zip" -Algorithm SHA256).Hash.ToLowerInvariant()
+          Set-Content -Encoding utf8 -NoNewline -Path "bs-${{ matrix.target }}.zip.sha256" -Value "$hash  bs-${{ matrix.target }}.zip`n"
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: bs-${{ matrix.target }}
+          path: |
+            bs-${{ matrix.target }}.tar.gz*
+            bs-${{ matrix.target }}.zip*
+
+  publish:
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+          merge-multiple: true
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: artifacts/*
+          generate_release_notes: true

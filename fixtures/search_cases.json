@@ -1,0 +1,95 @@
+{
+  "results": {
+    "input": {
+      "answers": [
+        "42",
+        {
+          "answer": "forty-two",
+          "url": "https://a.example"
+        }
+      ],
+      "infoboxes": [
+        {
+          "infobox": "Rust",
+          "content": "A  language\nfor systems."
+        }
+      ],
+      "results": [
+        {
+          "title": " First ",
+          "url": "https://one.example",
+          "content": "One\n  two"
+        },
+        {
+          "title": "No address"
+        },
+        {
+          "url": "https://three.example"
+        },
+        {
+          "title": "Fourth",
+          "url": "https://four.example"
+        }
+      ],
+      "unresponsive_engines": [
+        [
+          "duckduckgo",
+          "CAPTCHA"
+        ]
+      ]
+    },
+    "query": " rust ",
+    "expected_asked_query": "rust",
+    "limit_2_expected": "42\n\nforty-two\n\nRust: A language for systems.\n\n1. First\n   https://one.example\n   One two\n\n2. https://three.example\n   https://three.example",
+    "limit_0_contains": "1. First",
+    "limit_0_not_contains": "2. "
+  },
+  "snippets_truncated": {
+    "input": {
+      "results": [
+        {
+          "url": "https://x.example",
+          "content": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        }
+      ]
+    },
+    "query": "x",
+    "expected": "1. https://x.example\n   https://x.example\n   aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa…"
+  },
+  "nothing_found_with_failures": {
+    "input": {
+      "results": [],
+      "unresponsive_engines": [
+        [
+          "duckduckgo",
+          "CAPTCHA"
+        ],
+        [
+          "google",
+          "timeout"
+        ]
+      ]
+    },
+    "query": "x",
+    "expected": "No results found. Engines that failed: duckduckgo: CAPTCHA; google: timeout"
+  },
+  "nothing_found_empty": {
+    "input": {
+      "results": []
+    },
+    "query": "x",
+    "expected": "No results found"
+  },
+  "errors": [
+    {
+      "query": "  ",
+      "expected_text": "The query is empty",
+      "is_error": true
+    },
+    {
+      "query": "!! rust",
+      "expected_text": "\"!!\" shortcuts are not supported. Remove \"!!\" from the query",
+      "is_error": true
+    }
+  ]
+}
