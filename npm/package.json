@@ -12,7 +12,7 @@
     "url": "https://github.com/priaansh-gupta/beast-search/issues"
   },
   "bin": {
-    "bs": "./bin/bs.js"
+    "bs": "bin/bs.js"
   },
   "files": [
     "bin/bs.js",
