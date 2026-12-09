@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "beast-search": {
+      "command": "npx",
+      "args": ["-y", "@priaansh-gupta/beast-search", "mcp"]
+    }
+  }
+}

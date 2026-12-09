@@ -128,16 +128,18 @@ docker run --rm -i --read-only --cap-drop ALL --memory 64m ghcr.io/priaansh-gupt
 
 ### 2. AI Coding IDEs: Full Plugin, Cross-IDE Skill & 1-Click MCP
 
-Use **Beast Search** as a **full plugin** (MCP server + `SKILL.md` bundled together) or register the **MCP server** and **Skill** individually across Claude Code, Antigravity, Cursor, VS Code Copilot, OpenAI Codex CLI, Kiro, and OpenCode:
+**Beast Search** ships native plugin/extension manifests alongside [`skills/beast-search/SKILL.md`](skills/beast-search/SKILL.md) and [`.mcp.json`](.mcp.json) so one repository works across major coding agents:
+
+| IDE / Agent | Manifest / Format | 1-Step Install / Registration |
+| :--- | :--- | :--- |
+| **Claude Code** | [`.claude-plugin/`](.claude-plugin/plugin.json) + [`.mcp.json`](.mcp.json) | `/plugin marketplace add priaansh-gupta/beast-search` then `/plugin install beast-search@beast-search` |
+| **Google Antigravity** | [`plugin.json`](plugin.json) + [`mcp_config.json`](mcp_config.json) | `bs install-mcp` or `npx skills add priaansh-gupta/beast-search` |
+| **OpenAI Codex CLI** | [`.codex-plugin/plugin.json`](.codex-plugin/plugin.json) | `bs install-mcp --client codex` + `npx skills add priaansh-gupta/beast-search` |
+| **Cursor** | [`.cursor-plugin/plugin.json`](.cursor-plugin/plugin.json) | `bs install-mcp --client cursor` + `npx skills add priaansh-gupta/beast-search` |
+| **Gemini CLI** | [`gemini-extension.json`](gemini-extension.json) | `gemini extensions install https://github.com/priaansh-gupta/beast-search` |
+| **VS Code Copilot / OpenCode / Kiro / Windsurf / Cline / Goose / Zed** | `SKILL.md` + standard MCP | `npx skills add priaansh-gupta/beast-search` + MCP config below |
 
 ```bash
-# Claude Code full plugin (installs .mcp.json + skills/beast-search/SKILL.md)
-/plugin marketplace add priaansh-gupta/beast-search
-/plugin install beast-search@beast-search
-
-# Cross-IDE SKILL.md (Claude Code, Antigravity, Cursor, Copilot, Codex, Kiro, OpenCode)
-npx skills add priaansh-gupta/beast-search
-
 # Auto-register the local MCP server (Claude, Cursor, Codex, Antigravity, VS Code)
 bs install-mcp
 

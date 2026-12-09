@@ -1,0 +1,7 @@
+{
+  "name": "beast-search",
+  "version": "0.1.0",
+  "description": "Zero-dependency Rust stealth web search, fetch, HTML-to-Markdown extraction, crawler, and ultra-lean MCP plugin.",
+  "skills": "./skills/",
+  "mcpServers": "./.mcp.json"
+}

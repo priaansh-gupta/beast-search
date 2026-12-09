@@ -1,0 +1,12 @@
+{
+  "name": "beast-search",
+  "version": "0.1.0",
+  "description": "Zero-dependency Rust stealth web search, fetch, HTML-to-Markdown extraction, crawler, and ultra-lean MCP extension.",
+  "contextFileName": "skills/beast-search/SKILL.md",
+  "mcpServers": {
+    "beast-search": {
+      "command": "npx",
+      "args": ["-y", "@priaansh-gupta/beast-search", "mcp"]
+    }
+  }
+}

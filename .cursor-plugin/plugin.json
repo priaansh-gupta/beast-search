@@ -1,0 +1,13 @@
+{
+  "name": "beast-search",
+  "version": "0.1.0",
+  "description": "Zero-dependency Rust stealth web search, fetch, HTML-to-Markdown extraction, crawler, and ultra-lean MCP plugin.",
+  "author": {
+    "name": "Priaansh Gupta",
+    "url": "https://github.com/priaansh-gupta"
+  },
+  "repository": "https://github.com/priaansh-gupta/beast-search",
+  "license": "MIT OR Apache-2.0",
+  "skills": "./skills/",
+  "mcpServers": "./.mcp.json"
+}
