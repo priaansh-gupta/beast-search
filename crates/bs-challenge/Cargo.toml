@@ -16,7 +16,7 @@ workspace = true
 [dependencies]
 async-trait.workspace = true
 base64 = "0.22"
-bs-core = { version = "0.1.2", path = "../bs-core" }
+bs-core = { version = "0.1.3", path = "../bs-core" }
 rand = "0.8"
 # Keep `rust-alloc` disabled so QuickJS `JS_SetMemoryLimit` enforces the heap cap.
 rquickjs = { version = "0.15", default-features = false, features = ["std", "array-buffer"] }

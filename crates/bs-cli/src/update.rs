@@ -208,8 +208,13 @@ fn extract_from_zip(archive: &[u8], bin_name: &str) -> Result<Vec<u8>> {
         let mut file = zip
             .by_index(idx)
             .map_err(|e| BeastError::Config(format!("zip entry error: {e}")))?;
-        let name_match =
-            Path::new(file.name()).file_name().and_then(|n| n.to_str()) == Some(bin_name);
+        let name = file
+            .name()
+            .map_err(|e| BeastError::Config(format!("zip entry name error: {e}")))?;
+        let name_match = Path::new(name.as_ref())
+            .file_name()
+            .and_then(|n| n.to_str())
+            == Some(bin_name);
         if name_match {
             let mut buf = Vec::new();
             file.read_to_end(&mut buf)?;

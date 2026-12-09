@@ -6,8 +6,14 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [0.1.3] - 2026-12-10
+
 ### Added
 - Interactive TTY mode (`bs` / `bs shell`) with Beast Search ASCII art banner, interactive `bs install-mcp` client/mode wizard (`-y/--yes` to skip), and TTY-only `stderr` progress lines.
+
+### Fixed
+- Upgraded `zip` dependency from `2.6` to `9.x` in `bs-cli`, resolving all 6 Dependabot security advisories.
+- Scoped `PathBuf` import in `bs-cli` `update.rs` to Windows builds so Unix Clippy (`-D warnings`) passes cleanly.
 
 ## [0.1.2] - 2026-12-10
 

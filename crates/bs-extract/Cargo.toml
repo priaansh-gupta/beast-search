@@ -18,7 +18,7 @@ default = []
 adaptive = ["dep:redb"]
 
 [dependencies]
-bs-core = { version = "0.1.2", path = "../bs-core" }
+bs-core = { version = "0.1.3", path = "../bs-core" }
 cssparser = "0.38"
 ego-tree = "0.11"
 encoding_rs = "0.8"
