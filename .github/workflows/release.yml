@@ -113,7 +113,7 @@ jobs:
           Set-Content -Encoding utf8 -NoNewline -Path "bs-${{ matrix.target }}.zip.sha256" -Value "$hash  bs-${{ matrix.target }}.zip`n"
 
       - name: Upload artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: bs-${{ matrix.target }}
           path: |
