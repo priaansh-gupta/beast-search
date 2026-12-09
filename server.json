@@ -1,0 +1,21 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.priaansh-gupta/beast-search",
+  "title": "Beast Search (bs)",
+  "description": "Zero-dependency Rust stealth web search, BoringSSL fetch, HTML-to-Markdown extraction, and ultra-lean 930-char MCP server.",
+  "version": "0.1.0",
+  "repository": {
+    "url": "https://github.com/priaansh-gupta/beast-search",
+    "source": "github"
+  },
+  "packages": [
+    {
+      "registryType": "npm",
+      "identifier": "@priaansh-gupta/beast-search",
+      "version": "0.1.0",
+      "transport": {
+        "type": "stdio"
+      }
+    }
+  ]
+}
