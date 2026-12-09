@@ -5,14 +5,18 @@ edition.workspace = true
 license.workspace = true
 rust-version.workspace = true
 repository.workspace = true
+homepage.workspace = true
+keywords.workspace = true
+categories.workspace = true
+readme = "../../README.md"
 description = "Bounded-memory async web crawler and spider for Beast Search."
 
 [lints]
 workspace = true
 
 [dependencies]
-bs-core = { path = "../bs-core" }
-bs-extract = { path = "../bs-extract" }
+bs-core = { version = "0.1.0", path = "../bs-core" }
+bs-extract = { version = "0.1.0", path = "../bs-extract" }
 redb = "2.6"
 serde.workspace = true
 serde_json = "1"

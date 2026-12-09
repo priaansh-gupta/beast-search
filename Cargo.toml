@@ -16,6 +16,9 @@ edition = "2024"
 license = "MIT OR Apache-2.0"
 rust-version = "1.85"
 repository = "https://github.com/priaansh-gupta/beast-search"
+homepage = "https://github.com/priaansh-gupta/beast-search"
+keywords = ["web-search", "scraper", "crawler", "mcp", "markdown"]
+categories = ["web-programming::http-client", "command-line-utilities"]
 
 [workspace.dependencies]
 async-trait = "0.1"

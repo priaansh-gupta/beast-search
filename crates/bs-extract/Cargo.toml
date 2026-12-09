@@ -5,6 +5,10 @@ edition.workspace = true
 license.workspace = true
 rust-version.workspace = true
 repository.workspace = true
+homepage.workspace = true
+keywords.workspace = true
+categories.workspace = true
+readme = "../../README.md"
 description = "HTML parsing, React SSR hydration, Markdown extraction, and adaptive selectors for Beast Search."
 
 [lints]
@@ -15,7 +19,7 @@ default = []
 adaptive = ["dep:redb"]
 
 [dependencies]
-bs-core = { path = "../bs-core" }
+bs-core = { version = "0.1.0", path = "../bs-core" }
 cssparser = "0.38"
 ego-tree = "0.11"
 encoding_rs = "0.8"

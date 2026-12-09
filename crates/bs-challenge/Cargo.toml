@@ -5,6 +5,10 @@ edition.workspace = true
 license.workspace = true
 rust-version.workspace = true
 repository.workspace = true
+homepage.workspace = true
+keywords.workspace = true
+categories.workspace = true
+readme = "../../README.md"
 description = "Sandboxed QuickJS-NG bot-challenge solver for Beast Search."
 
 [lints]
@@ -13,7 +17,7 @@ workspace = true
 [dependencies]
 async-trait.workspace = true
 base64 = "0.22"
-bs-core = { path = "../bs-core" }
+bs-core = { version = "0.1.0", path = "../bs-core" }
 rand = "0.8"
 # Keep `rust-alloc` disabled so QuickJS `JS_SetMemoryLimit` enforces the heap cap.
 rquickjs = { version = "0.15", default-features = false, features = ["std", "array-buffer"] }
