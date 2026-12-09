@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1
 
-FROM rust:1.88-alpine AS builder
+FROM rust:alpine AS builder
 
 RUN apk add --no-cache \
     build-base \
