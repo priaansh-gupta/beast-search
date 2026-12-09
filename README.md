@@ -235,6 +235,9 @@ bs crawl https://example.com/ --crawldir .crawl-state --format md --out docs.md
 # Run live search and bot-detection benchmarks
 bs bench --search --json
 bs bench --bots --json
+
+# Self-update bs to the latest verified GitHub Release (alias: bs upgrade)
+bs update
 ```
 
 See [`skills/beast-search/SKILL.md`](skills/beast-search/SKILL.md) for the cross-IDE agent skill reference.

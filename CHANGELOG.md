@@ -6,6 +6,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [0.1.2] - 2026-12-10
+
+### Added
+- `bs update` (alias `bs upgrade`) self-update command with SHA-256 verification and atomic binary swap (`--check`, `--version`).
+- Claude Desktop `.mcpb` Desktop Extension manifest (`mcpb/manifest.json`) packaged into `beast-search.mcpb` on GitHub Releases.
+
 ## [0.1.1] - 2026-12-10
 
 ### Added

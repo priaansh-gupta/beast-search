@@ -8,6 +8,7 @@ use clap::{Parser, Subcommand, ValueEnum};
 
 use crate::bench::{BenchOptions, run_bench};
 use crate::install_mcp::{McpClient, install_mcp_configs};
+use crate::update::run_update;
 use crate::wire::{run_crawl, run_extract, run_fetch, run_mcp, run_search};
 
 /// Standalone zero-dependency Rust stealth web search, fetch, extract, crawl, and MCP server.
@@ -193,6 +194,16 @@ pub enum Commands {
         /// Emit benchmark results as JSON.
         #[arg(long)]
         json: bool,
+    },
+    /// Self-update `bs` from the latest verified GitHub Release.
+    #[command(alias = "upgrade")]
+    Update {
+        /// Check whether a newer version is available without installing it.
+        #[arg(long)]
+        check: bool,
+        /// Install a specific release tag (e.g. `v0.1.2`).
+        #[arg(long)]
+        version: Option<String>,
     },
 }
 
@@ -398,5 +409,6 @@ pub async fn dispatch(cli: Cli) -> Result<()> {
             })
             .await
         }
+        Commands::Update { check, version } => run_update(check, version).await,
     }
 }

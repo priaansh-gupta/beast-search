@@ -4,7 +4,7 @@
 
 ---
 
-## 1. Install via `npx`, `cargo install`, or Prebuilt `v0.1.1` Binaries
+## 1. Install via `npx`, `cargo install`, or Prebuilt `v0.1.2` Binaries
 
 ```bash
 # Run immediately via npm (zero Rust toolchain required)
@@ -14,22 +14,22 @@ npx -y @priaansh-gupta/beast-search --help
 cargo install bs-cli
 ```
 
-Static archives and SHA-256 checksum files are also published on the [GitHub Releases page](https://github.com/priaansh-gupta/beast-search/releases/tag/v0.1.1).
+Static archives and SHA-256 checksum files are also published on the [GitHub Releases page](https://github.com/priaansh-gupta/beast-search/releases/tag/v0.1.2).
 
 | Platform | Architecture | Target Triple | Archive |
 | :--- | :--- | :--- | :--- |
-| **Linux** | `x86_64` (static `musl`) | `x86_64-unknown-linux-musl` | [`bs-x86_64-unknown-linux-musl.tar.gz`](https://github.com/priaansh-gupta/beast-search/releases/download/v0.1.1/bs-x86_64-unknown-linux-musl.tar.gz) |
-| **Linux** | `arm64` (static `musl`) | `aarch64-unknown-linux-musl` | [`bs-aarch64-unknown-linux-musl.tar.gz`](https://github.com/priaansh-gupta/beast-search/releases/download/v0.1.1/bs-aarch64-unknown-linux-musl.tar.gz) |
-| **macOS** | Apple Silicon (`arm64`) | `aarch64-apple-darwin` | [`bs-aarch64-apple-darwin.tar.gz`](https://github.com/priaansh-gupta/beast-search/releases/download/v0.1.1/bs-aarch64-apple-darwin.tar.gz) |
-| **macOS** | Intel (`x86_64`) | `x86_64-apple-darwin` | [`bs-x86_64-apple-darwin.tar.gz`](https://github.com/priaansh-gupta/beast-search/releases/download/v0.1.1/bs-x86_64-apple-darwin.tar.gz) |
-| **Windows** | `x86_64` | `x86_64-pc-windows-msvc` | [`bs-x86_64-pc-windows-msvc.zip`](https://github.com/priaansh-gupta/beast-search/releases/download/v0.1.1/bs-x86_64-pc-windows-msvc.zip) |
+| **Linux** | `x86_64` (static `musl`) | `x86_64-unknown-linux-musl` | [`bs-x86_64-unknown-linux-musl.tar.gz`](https://github.com/priaansh-gupta/beast-search/releases/download/v0.1.2/bs-x86_64-unknown-linux-musl.tar.gz) |
+| **Linux** | `arm64` (static `musl`) | `aarch64-unknown-linux-musl` | [`bs-aarch64-unknown-linux-musl.tar.gz`](https://github.com/priaansh-gupta/beast-search/releases/download/v0.1.2/bs-aarch64-unknown-linux-musl.tar.gz) |
+| **macOS** | Apple Silicon (`arm64`) | `aarch64-apple-darwin` | [`bs-aarch64-apple-darwin.tar.gz`](https://github.com/priaansh-gupta/beast-search/releases/download/v0.1.2/bs-aarch64-apple-darwin.tar.gz) |
+| **macOS** | Intel (`x86_64`) | `x86_64-apple-darwin` | [`bs-x86_64-apple-darwin.tar.gz`](https://github.com/priaansh-gupta/beast-search/releases/download/v0.1.2/bs-x86_64-apple-darwin.tar.gz) |
+| **Windows** | `x86_64` | `x86_64-pc-windows-msvc` | [`bs-x86_64-pc-windows-msvc.zip`](https://github.com/priaansh-gupta/beast-search/releases/download/v0.1.2/bs-x86_64-pc-windows-msvc.zip) |
 
 ### Linux / macOS Download & SHA-256 Verification
 
 ```bash
 # Example: Linux x86_64 (swap target triple for arm64 / darwin)
 TARGET="x86_64-unknown-linux-musl"
-BASE_URL="https://github.com/priaansh-gupta/beast-search/releases/download/v0.1.1"
+BASE_URL="https://github.com/priaansh-gupta/beast-search/releases/download/v0.1.2"
 
 curl -fsSLO "${BASE_URL}/bs-${TARGET}.tar.gz"
 curl -fsSLO "${BASE_URL}/bs-${TARGET}.tar.gz.sha256"
@@ -46,7 +46,7 @@ bs --version
 ### Windows (PowerShell) Download & SHA-256 Verification
 
 ```powershell
-$BaseUrl = "https://github.com/priaansh-gupta/beast-search/releases/download/v0.1.1"
+$BaseUrl = "https://github.com/priaansh-gupta/beast-search/releases/download/v0.1.2"
 Invoke-WebRequest -Uri "$BaseUrl/bs-x86_64-pc-windows-msvc.zip" -OutFile "bs-x86_64-pc-windows-msvc.zip"
 Invoke-WebRequest -Uri "$BaseUrl/bs-x86_64-pc-windows-msvc.zip.sha256" -OutFile "bs-x86_64-pc-windows-msvc.zip.sha256"
 
@@ -101,7 +101,7 @@ cargo build --release -p bs-cli
 
 ## 3. `npx` Wrapper (Zero Rust Toolchain)
 
-The [`@priaansh-gupta/beast-search`](npm/package.json) wrapper requires **Node.js >= 18.0.0**. On first run, it downloads and caches the matching `v0.1.1` release binary under `~/.cache/beast-search/v0.1.1/`.
+The [`@priaansh-gupta/beast-search`](npm/package.json) wrapper requires **Node.js >= 18.0.0**. On first run, it downloads and caches the matching `v0.1.2` release binary under `~/.cache/beast-search/v0.1.2/`.
 
 ```bash
 # Run CLI directly

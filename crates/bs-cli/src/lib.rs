@@ -8,6 +8,7 @@
 pub mod bench;
 pub mod cli;
 pub mod install_mcp;
+pub mod update;
 pub mod wire;
 
 pub use cli::{Cli, Commands, ExtractMethod, McpClientArg, McpModeArg, dispatch};
