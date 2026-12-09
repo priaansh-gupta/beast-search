@@ -6,6 +6,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [0.1.1] - 2026-12-10
+
 ### Added
 - Open-source community health files (`CONTRIBUTING.md`, `CODE_OF_CONDUCT.md`, `SECURITY.md`, `CHANGELOG.md`, issue forms, PR template, Dependabot config, and `CODEOWNERS`).
 - Cross-IDE `SKILL.md` package (`skills/beast-search/SKILL.md`) and native plugin manifests (`.claude-plugin/`, `.codex-plugin/`, `.cursor-plugin/`, `plugin.json`, `mcp_config.json`, `gemini-extension.json`, `.mcp.json`).

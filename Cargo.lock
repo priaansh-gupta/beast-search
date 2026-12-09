@@ -330,7 +330,7 @@ dependencies = [
 
 [[package]]
 name = "bs-challenge"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "async-trait",
  "base64",
@@ -347,7 +347,7 @@ dependencies = [
 
 [[package]]
 name = "bs-cli"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "bs-challenge",
  "bs-core",
@@ -364,7 +364,7 @@ dependencies = [
 
 [[package]]
 name = "bs-core"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "async-trait",
  "bytes",
@@ -382,7 +382,7 @@ dependencies = [
 
 [[package]]
 name = "bs-crawl"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "async-trait",
  "bs-core",
@@ -399,7 +399,7 @@ dependencies = [
 
 [[package]]
 name = "bs-extract"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "bs-core",
  "cssparser 0.38.0",
@@ -420,7 +420,7 @@ dependencies = [
 
 [[package]]
 name = "bs-mcp"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "async-trait",
  "axum",
@@ -437,7 +437,7 @@ dependencies = [
 
 [[package]]
 name = "bs-search"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "async-trait",
  "base64",

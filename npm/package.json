@@ -1,6 +1,6 @@
 {
   "name": "@priaansh-gupta/beast-search",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "mcpName": "io.github.priaansh-gupta/beast-search",
   "description": "Standalone zero-dependency Rust stealth web search, fetch, extract, crawl, and MCP server (`bs`).",
   "license": "MIT OR Apache-2.0",

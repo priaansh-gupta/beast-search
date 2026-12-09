@@ -18,12 +18,12 @@ path = "src/main.rs"
 workspace = true
 
 [dependencies]
-bs-challenge = { version = "0.1.0", path = "../bs-challenge" }
-bs-core = { version = "0.1.0", path = "../bs-core" }
-bs-crawl = { version = "0.1.0", path = "../bs-crawl" }
-bs-extract = { version = "0.1.0", path = "../bs-extract" }
-bs-mcp = { version = "0.1.0", path = "../bs-mcp" }
-bs-search = { version = "0.1.0", path = "../bs-search" }
+bs-challenge = { version = "0.1.1", path = "../bs-challenge" }
+bs-core = { version = "0.1.1", path = "../bs-core" }
+bs-crawl = { version = "0.1.1", path = "../bs-crawl" }
+bs-extract = { version = "0.1.1", path = "../bs-extract" }
+bs-mcp = { version = "0.1.1", path = "../bs-mcp" }
+bs-search = { version = "0.1.1", path = "../bs-search" }
 clap = { version = "4.5", features = ["derive", "env"] }
 serde.workspace = true
 serde_json = "1"
