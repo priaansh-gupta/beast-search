@@ -1,0 +1,307 @@
+[
+  {
+    "system": "Cloudflare",
+    "url": "https://stackoverflow.com/questions/11227809/why-is-processing-a-sorted-array-faster-than-processing-an-unsorted-array",
+    "expected_phrase": "branch prediction"
+  },
+  {
+    "system": "Cloudflare",
+    "url": "https://www.npmjs.com/package/react",
+    "expected_phrase": "JavaScript library"
+  },
+  {
+    "system": "Cloudflare",
+    "url": "https://www.glassdoor.com/Overview/Working-at-Google-EI_IE9079.11,17.htm",
+    "expected_phrase": "Google"
+  },
+  {
+    "system": "Cloudflare",
+    "url": "https://www.crunchbase.com/organization/anthropic",
+    "expected_phrase": "Anthropic"
+  },
+  {
+    "system": "Cloudflare",
+    "url": "https://www.economist.com/the-world-in-brief",
+    "expected_phrase": "world in brief"
+  },
+  {
+    "system": "Cloudflare",
+    "url": "https://www.scrapingcourse.com/cloudflare-challenge",
+    "expected_phrase": "You bypassed the Cloudflare challenge"
+  },
+  {
+    "system": "Cloudflare",
+    "url": "https://www.indeed.com/jobs?q=python+developer",
+    "expected_phrase": "Python Developer"
+  },
+  {
+    "system": "Cloudflare",
+    "url": "https://medium.com/tag/programming",
+    "expected_phrase": "Programming"
+  },
+  {
+    "system": "Cloudflare",
+    "url": "https://genius.com/Queen-bohemian-rhapsody-lyrics",
+    "expected_phrase": "Galileo"
+  },
+  {
+    "system": "Cloudflare",
+    "url": "https://www.coinbase.com/price/bitcoin",
+    "expected_phrase": "About Bitcoin"
+  },
+  {
+    "system": "Cloudflare",
+    "url": "https://www.trovaprezzi.it/prezzo_ferramenta_scheda_caldaia_baxi.aspx",
+    "expected_phrase": "Baxi"
+  },
+  {
+    "system": "Cloudflare",
+    "url": "https://www.idealista.it/",
+    "expected_phrase": "appartamenti"
+  },
+  {
+    "system": "Cloudflare",
+    "url": "https://www.researchgate.net/topic/Machine-Learning",
+    "expected_phrase": "Machine Learning"
+  },
+  {
+    "system": "Cloudflare",
+    "url": "https://www.quora.com/What-is-Python",
+    "expected_phrase": "programming language"
+  },
+  {
+    "system": "Cloudflare",
+    "url": "https://www.mediaworld.it/",
+    "expected_phrase": "Elettrodomestici"
+  },
+  {
+    "system": "Cloudflare",
+    "url": "https://www.manomano.it/",
+    "expected_phrase": "fai da te"
+  },
+  {
+    "system": "Akamai",
+    "url": "https://www.nike.com/w/mens-shoes-nik1zy7ok",
+    "expected_phrase": "Sneakers"
+  },
+  {
+    "system": "Akamai",
+    "url": "https://www.adidas.com/us/men-shoes",
+    "expected_phrase": "Shoes"
+  },
+  {
+    "system": "Akamai",
+    "url": "https://www.homedepot.com/b/Tools-Power-Tools/N-5yc1vZc298",
+    "expected_phrase": "Power Tools"
+  },
+  {
+    "system": "Akamai",
+    "url": "https://www.ebay.com/sch/i.html?_nkw=lego",
+    "expected_phrase": "LEGO"
+  },
+  {
+    "system": "Akamai",
+    "url": "https://www.delta.com/us/en/flight-deals/overview",
+    "expected_phrase": "Flight Deals"
+  },
+  {
+    "system": "Akamai",
+    "url": "https://www.washingtonpost.com/technology/",
+    "expected_phrase": "Technology"
+  },
+  {
+    "system": "Akamai",
+    "url": "https://www.sec.gov/cgi-bin/browse-edgar?action=getcompany&CIK=0000320193&type=10-K",
+    "expected_phrase": "Apple Inc"
+  },
+  {
+    "system": "Akamai",
+    "url": "https://www.idealo.it/",
+    "expected_phrase": "Confronta"
+  },
+  {
+    "system": "DataDome",
+    "url": "https://www.leboncoin.fr/recherche?text=velo",
+    "expected_phrase": "Annonces"
+  },
+  {
+    "system": "DataDome",
+    "url": "https://www.nytimes.com/section/technology",
+    "expected_phrase": "Technology"
+  },
+  {
+    "system": "DataDome",
+    "url": "https://www.thefork.com/restaurants/paris-c415144",
+    "expected_phrase": "restaurant"
+  },
+  {
+    "system": "DataDome",
+    "url": "https://www.etsy.com/search?q=ceramic+mug",
+    "expected_phrase": "mug"
+  },
+  {
+    "system": "DataDome",
+    "url": "https://www.tripadvisor.com/Tourism-g187791-Rome_Lazio-Vacations.html",
+    "expected_phrase": "Rome"
+  },
+  {
+    "system": "DataDome",
+    "url": "https://www.yelp.com/search?find_desc=pizza&find_loc=New+York%2C+NY",
+    "expected_phrase": "Pizza"
+  },
+  {
+    "system": "DataDome",
+    "url": "https://www.reuters.com/technology/",
+    "expected_phrase": "Technology"
+  },
+  {
+    "system": "DataDome",
+    "url": "https://www.g2.com/products/slack/reviews",
+    "expected_phrase": "Slack"
+  },
+  {
+    "system": "DataDome",
+    "url": "https://www.subito.it/annunci-italia/vendita/usato/?q=caldaia",
+    "expected_phrase": "annunci"
+  },
+  {
+    "system": "DataDome",
+    "url": "https://www.leroymerlin.it/",
+    "expected_phrase": "Giardino"
+  },
+  {
+    "system": "DataDome",
+    "url": "https://www.immobiliare.it/vendita-case/roma/",
+    "expected_phrase": "Roma"
+  },
+  {
+    "system": "PerimeterX",
+    "url": "https://www.zillow.com/seattle-wa/",
+    "expected_phrase": "Homes For Sale"
+  },
+  {
+    "system": "PerimeterX",
+    "url": "https://www.walmart.com/search?q=lego",
+    "expected_phrase": "LEGO"
+  },
+  {
+    "system": "PerimeterX",
+    "url": "https://www.fiverr.com/search/gigs?query=logo+design",
+    "expected_phrase": "logo design"
+  },
+  {
+    "system": "PerimeterX",
+    "url": "https://www.bloomberg.com/quote/AAPL:US",
+    "expected_phrase": "Apple"
+  },
+  {
+    "system": "PerimeterX",
+    "url": "https://seekingalpha.com/symbol/AAPL",
+    "expected_phrase": "Apple"
+  },
+  {
+    "system": "PerimeterX",
+    "url": "https://www.skyscanner.net/flights-to/rome/cheap-flights-to-rome.html",
+    "expected_phrase": "Flights to Rome"
+  },
+  {
+    "system": "Kasada",
+    "url": "https://arcteryx.com/us/en/c/mens/shell-jackets",
+    "expected_phrase": "Jacket"
+  },
+  {
+    "system": "Kasada",
+    "url": "https://www.realestate.com.au/buy/in-sydney,+nsw+2000/list-1",
+    "expected_phrase": "Sydney"
+  },
+  {
+    "system": "Kasada",
+    "url": "https://www.chewy.com/b/dog-food-332",
+    "expected_phrase": "Dog Food"
+  },
+  {
+    "system": "AWS WAF",
+    "url": "https://www.imdb.com/title/tt0111161/",
+    "expected_phrase": "Shawshank"
+  },
+  {
+    "system": "AWS WAF",
+    "url": "https://www.trustpilot.com/review/www.amazon.com",
+    "expected_phrase": "TrustScore"
+  },
+  {
+    "system": "AWS WAF",
+    "url": "https://www.redfin.com/city/16163/WA/Seattle",
+    "expected_phrase": "Seattle"
+  },
+  {
+    "system": "Imperva",
+    "url": "https://www.pokemoncenter.com/category/plush",
+    "expected_phrase": "Plush"
+  },
+  {
+    "system": "Imperva",
+    "url": "https://www.coles.com.au/browse/fruit-vegetables",
+    "expected_phrase": "Fruit"
+  },
+  {
+    "system": "Anubis",
+    "url": "https://lore.kernel.org/lkml/",
+    "expected_phrase": "PATCH"
+  },
+  {
+    "system": "Anubis",
+    "url": "https://sourceware.org/bugzilla/describecomponents.cgi?product=glibc",
+    "expected_phrase": "libc"
+  },
+  {
+    "system": "Anubis",
+    "url": "https://trac.ffmpeg.org/wiki/Encode/H.264",
+    "expected_phrase": "libx264"
+  },
+  {
+    "system": "Fastly",
+    "url": "https://www.jstor.org/subject/computerscience",
+    "expected_phrase": "Computer Science"
+  },
+  {
+    "system": "In-house",
+    "url": "https://www.reddit.com/r/programming/",
+    "expected_phrase": "/r/programming/comments/"
+  },
+  {
+    "system": "In-house",
+    "url": "https://www.linkedin.com/company/microsoft",
+    "expected_phrase": "followers"
+  },
+  {
+    "system": "In-house",
+    "url": "https://www.amazon.com/s?k=mechanical+keyboard",
+    "expected_phrase": "results for"
+  },
+  {
+    "system": "In-house",
+    "url": "https://www.amazon.it/s?k=scheda+caldaia+baxi",
+    "expected_phrase": "Baxi"
+  },
+  {
+    "system": "In-house",
+    "url": "https://www.google.com/search?q=wikipedia",
+    "expected_phrase": "wikipedia.org"
+  },
+  {
+    "system": "In-house",
+    "url": "https://www.bing.com/search?q=wikipedia",
+    "expected_phrase": "wikipedia.org"
+  },
+  {
+    "system": "In-house",
+    "url": "https://duckduckgo.com/html/?q=wikipedia",
+    "expected_phrase": "wikipedia.org"
+  },
+  {
+    "system": "In-house",
+    "url": "https://www.expedia.com/Rome-Hotels.d179899.Travel-Guide-Hotels",
+    "expected_phrase": "Rome"
+  }
+]

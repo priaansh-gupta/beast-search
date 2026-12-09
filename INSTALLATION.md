@@ -4,9 +4,17 @@
 
 ---
 
-## 1. Prebuilt `v0.1.0` Release Binaries (Recommended)
+## 1. Install via `npx`, `cargo install`, or Prebuilt `v0.1.0` Binaries
 
-Static archives and SHA-256 checksum files are published on the [GitHub Releases page](https://github.com/priaansh-gupta/beast-search/releases/tag/v0.1.0).
+```bash
+# Run immediately via npm (zero Rust toolchain required)
+npx -y @priaansh-gupta/beast-search --help
+
+# Install from crates.io (Rust 1.98+)
+cargo install bs-cli
+```
+
+Static archives and SHA-256 checksum files are also published on the [GitHub Releases page](https://github.com/priaansh-gupta/beast-search/releases/tag/v0.1.0).
 
 | Platform | Architecture | Target Triple | Archive |
 | :--- | :--- | :--- | :--- |
@@ -56,7 +64,7 @@ Add `$env:LOCALAPPDATA\beast-search` to your user `PATH` so `bs` is available gl
 
 ## 2. Building from Source (`cargo build --release -p bs-cli`)
 
-Requires **Rust 1.85+** (Edition `2024`) and native build tools for BoringSSL (`wreq`) and QuickJS-NG (`rquickjs`).
+Requires **Rust 1.98+** (Edition `2024`) and native build tools for BoringSSL (`wreq`) and QuickJS-NG (`rquickjs`).
 
 ### OS Build Dependencies
 
@@ -109,7 +117,7 @@ Set `BS_BINARY_PATH=/path/to/bs` to point the wrapper at a locally compiled bina
 
 ## 4. Docker (`FROM scratch` Minimal Container)
 
-The repository [`Dockerfile`](Dockerfile) compiles a static `musl` binary on `rust:1.88-alpine` (`amd64` or `arm64`) and packages only `/bs` and system CA certificates into a `FROM scratch` image.
+The repository [`Dockerfile`](Dockerfile) builds a `FROM scratch` image with `/bs` and system CA certificates (`ghcr.io/priaansh-gupta/beast-search:latest`).
 
 ```bash
 docker build -t beast-search .

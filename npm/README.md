@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="docs/bs-banner.svg" alt="Beast Search (bs) — Zero-dependency Rust stealth search, fetch, extraction, crawl & MCP" width="100%" />
+  <img src="assets/bs-banner.svg" alt="Beast Search (bs) - Zero-dependency Rust stealth search, fetch, extraction, crawl & MCP" width="100%" />
 </p>
 
 <p align="center">
@@ -24,8 +24,8 @@
 
 <p align="center">
   <picture>
-    <source media="(max-width: 720px)" srcset="docs/bs-bench-stacked.svg" />
-    <img src="docs/bs-bench.svg" alt="Beast Search Benchmark Comparison" width="100%" />
+    <source media="(max-width: 720px)" srcset="assets/bs-bench-stacked.svg" />
+    <img src="assets/bs-bench.svg" alt="Beast Search Benchmark Comparison" width="100%" />
   </picture>
 </p>
 
@@ -100,10 +100,10 @@
 | **Kasada** | 2 / 3 | 66.67% | Arc'teryx, Realestate.com.au |
 | **Cloudflare** | 9 / 16 | 56.25% | npm, Glassdoor, Indeed, Medium, Genius, Coinbase, Idealista, Quora, ManoMano |
 | **DataDome** | 6 / 11 | 54.55% | Leboncoin, NYTimes, TheFork, Yelp, Reuters, Subito |
-| **Imperva** | 0 / 2 | 0.00% | — |
-| **Fastly** | 0 / 1 | 0.00% | — |
+| **Imperva** | 0 / 2 | 0.00% | - |
+| **Fastly** | 0 / 1 | 0.00% | - |
 
-See the complete URL-by-URL measured matrix in [`docs/bs-test-suite.md`](docs/bs-test-suite.md).
+See the complete URL-by-URL measured matrix in [`BENCHMARKS.md`](BENCHMARKS.md).
 
 </details>
 
@@ -113,31 +113,28 @@ See the complete URL-by-URL measured matrix in [`docs/bs-test-suite.md`](docs/bs
 
 See **[`INSTALLATION.md`](INSTALLATION.md)** for prebuilt `v0.1.0` binaries (Linux `musl`, macOS, Windows), SHA-256 checksum verification, OS build dependencies, `npx`, `Dockerfile`, and full MCP transport flags.
 
-### 1. Build from Source or Download Static Binary
+### 1. Quick Install (`npx`, `cargo install`, Prebuilt Binary, or Docker)
 
 ```bash
-# Build static release binary
-git clone https://github.com/priaansh-gupta/beast-search.git
-cd beast-search
-cargo build --release -p bs-cli
-# Binary: target/release/bs (target\release\bs.exe on Windows)
+# Run immediately via npm (zero Rust toolchain required)
+npx -y @priaansh-gupta/beast-search --help
+
+# Install from crates.io (Rust 1.98+)
+cargo install bs-cli
+
+# Or pull the minimal container from GHCR
+docker run --rm -i --read-only --cap-drop ALL --memory 64m ghcr.io/priaansh-gupta/beast-search:latest mcp
 ```
 
-Or run via the thin npm launcher or `FROM scratch` container:
+### 2. AI Coding IDEs: Skill, Plugin & 1-Click MCP Setup
+
+Install the cross-IDE **Beast Search** agent skill (`skills/beast-search/SKILL.md`) across Claude Code, Antigravity, Cursor, VS Code Copilot, OpenAI Codex CLI, Kiro, and OpenCode:
 
 ```bash
-# npm wrapper (zero Rust toolchain required)
-npx --package @priaansh-gupta/beast-search bs --help
+# Install the cross-IDE SKILL.md package
+npx skills add priaansh-gupta/beast-search
 
-# Minimal read-only container
-docker build -t beast-search .
-docker run --rm -i --read-only --cap-drop ALL --memory 64m beast-search mcp
-```
-
-### 2. Automatic MCP Client Registration
-
-```bash
-# Auto-detect Claude, Cursor, Codex, Gemini/Antigravity, and VS Code
+# Auto-register the MCP server locally (Claude, Cursor, Codex, Antigravity, VS Code)
 bs install-mcp
 
 # Preview exact config changes without writing
@@ -148,29 +145,31 @@ bs install-mcp --client claude --mode full
 ```
 
 <details>
-<summary><strong>Manual MCP Config Snippets (Claude, Codex, Cursor, VS Code, Gemini)</strong></summary>
+<summary><strong>Manual MCP Config Snippets (Claude Code, Antigravity, Cursor, VS Code Copilot, Codex, Kiro, OpenCode)</strong></summary>
 
-**Claude Desktop / Claude Code (`~/.claude.json`), Cursor (`~/.cursor/mcp.json`), Gemini CLI / Antigravity (`~/.gemini/antigravity/mcp_config.json`):**
+**Claude Code / Claude Desktop (`~/.claude.json`), Antigravity (`~/.gemini/antigravity/mcp_config.json`), Cursor (`~/.cursor/mcp.json`), Kiro (`.kiro/settings/mcp.json`):**
 
 ```json
 {
   "mcpServers": {
     "beast-search": {
-      "command": "bs",
-      "args": ["mcp"]
+      "command": "npx",
+      "args": ["-y", "@priaansh-gupta/beast-search", "mcp"]
     }
   }
 }
 ```
 
-**VS Code (`mcp.json`):**
+*(If `bs` is installed locally via `cargo install bs-cli` or a release binary, you can replace `"command": "npx"` and `"args"` with `"command": "bs"`, `"args": ["mcp"]`.)*
+
+**VS Code Copilot (`.vscode/mcp.json` or user `mcp.json`):**
 
 ```json
 {
   "servers": {
     "beast-search": {
-      "command": "bs",
-      "args": ["mcp"]
+      "command": "npx",
+      "args": ["-y", "@priaansh-gupta/beast-search", "mcp"]
     }
   }
 }
@@ -180,8 +179,21 @@ bs install-mcp --client claude --mode full
 
 ```toml
 [mcp_servers.beast-search]
-command = "bs"
-args = ["mcp"]
+command = "npx"
+args = ["-y", "@priaansh-gupta/beast-search", "mcp"]
+```
+
+**OpenCode (`opencode.json`):**
+
+```json
+{
+  "mcp": {
+    "beast-search": {
+      "type": "local",
+      "command": ["npx", "-y", "@priaansh-gupta/beast-search", "mcp"]
+    }
+  }
+}
 ```
 
 Pass `"--mode", "full"` to expose `extract` and `fetch_batch` alongside `search` and `fetch`. For Streamable HTTP transport:
@@ -263,7 +275,7 @@ async fn example() -> bs_core::Result<()> {
 ## Architecture
 
 <p align="center">
-  <img src="docs/bs-architecture.svg" alt="Beast Search Workspace Architecture" width="100%" />
+  <img src="assets/bs-architecture.svg" alt="Beast Search Workspace Architecture" width="100%" />
 </p>
 
 | Crate | Responsibility |
@@ -304,6 +316,20 @@ Many MCP servers expose 15+ tools and consume 40,000+ characters of system promp
 </details>
 
 <details>
+<summary><strong>How do I install Beast Search in Claude Code, Antigravity, Cursor, Codex, Kiro, or OpenCode?</strong></summary>
+
+Run `npx skills add priaansh-gupta/beast-search` for the cross-IDE `SKILL.md` workflow guide, and use `bs install-mcp` (or add `npx -y @priaansh-gupta/beast-search mcp` to your IDE's MCP config) to enable live `search` and `fetch` tools.
+
+</details>
+
+<details>
+<summary><strong>How does Beast Search prevent SSRF and DNS rebinding?</strong></summary>
+
+Before connecting, Beast Search rejects non-HTTP(S) schemes, embedded credentials, `localhost`, private/loopback/link-local/CGNAT/ULA IPv4 and IPv6 ranges, IPv4-mapped IPv6, and NAT64 (`64:ff9b::/96`), pins the validated IP into `wreq`'s resolver, and re-validates every redirect hop (`MAX_REDIRECTS = 5`).
+
+</details>
+
+<details>
 <summary><strong>What is the difference between Beast Search and the `bs` command?</strong></summary>
 
 **Beast Search** is the project, Rust workspace, and MCP server; `bs` (`bs.exe` on Windows) is the compiled CLI binary name used for commands such as `bs search`, `bs fetch`, `bs crawl`, and `bs mcp`.
@@ -321,7 +347,7 @@ cargo test --workspace --all-targets --all-features
 cargo test --workspace --doc --all-features
 ```
 
-For full per-suite details, the 61-site bot matrix, 30-query search suite, SSRF matrix, QuickJS sandbox checks, and 18-check E2E MCP verification, see [`docs/bs-test-suite.md`](docs/bs-test-suite.md).
+For full per-suite details, the 61-site bot matrix, 30-query search suite, SSRF matrix, QuickJS sandbox checks, and 18-check E2E MCP verification, see [`BENCHMARKS.md`](BENCHMARKS.md).
 
 ## Contributing & Community
 

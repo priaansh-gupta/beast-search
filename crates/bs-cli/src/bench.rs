@@ -65,7 +65,7 @@ pub struct SuiteSummary {
     pub failures: Vec<String>,
 }
 
-const DEFAULT_BOTS_JSON: &str = include_str!("../../../fixtures/bots_sites.json");
+const DEFAULT_BOTS_JSON: &str = include_str!("../fixtures/bots_sites.json");
 
 const SEARCH_QUERIES: [(&str, &str); 30] = [
     ("rust programming language", "rust-lang.org"),

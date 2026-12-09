@@ -6,8 +6,8 @@
 
 - [README](README.md): Overview, measured benchmarks, competitive comparison, CLI quickstart, MCP setup, Rust SDK examples, architecture, and security model.
 - [Installation Guide](INSTALLATION.md): Prebuilt `v0.1.0` static binary downloads, SHA-256 verification, source builds, `npx` wrapper, Docker, and MCP client configuration.
-- [Agent Skill Reference](docs/bs-skill.md): Quick reference for integrating Beast Search (`bs`) in AI agent workflows and MCP hosts.
-- [Verification & Benchmark Suite](docs/bs-test-suite.md): Full test breakdown (70 unit/integration tests + 38 doctests), 61-site bot-detection matrix, 30-query search suite, and SSRF checks.
+- [Agent Skill Reference](skills/beast-search/SKILL.md): Cross-IDE `SKILL.md` workflow guide for Beast Search (`bs`) in AI coding agents and MCP hosts.
+- [Verification & Benchmark Suite](BENCHMARKS.md): Full test breakdown (70 unit/integration tests + 38 doctests), 61-site bot-detection matrix, 30-query search suite, and SSRF checks.
 
 ## Project Governance & Security
 

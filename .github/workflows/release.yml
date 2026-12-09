@@ -139,10 +139,32 @@ jobs:
 
   docker:
     name: Publish Docker image (GHCR)
+    needs: build
     if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: bs-x86_64-unknown-linux-musl
+          path: docker-ctx
+
+      - name: Prepare FROM scratch Docker context
+        run: |
+          cd docker-ctx
+          tar -xzf bs-x86_64-unknown-linux-musl.tar.gz
+          chmod +x bs
+          cat <<'EOF' > Dockerfile
+          FROM alpine:3.21 AS certs
+          RUN apk add --no-cache ca-certificates
+
+          FROM scratch
+          COPY --from=certs /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-certificates.crt
+          COPY bs /bs
+          ENV SSL_CERT_FILE=/etc/ssl/certs/ca-certificates.crt
+          EXPOSE 8080
+          ENTRYPOINT ["/bs"]
+          CMD ["mcp"]
+          EOF
 
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3
@@ -167,10 +189,8 @@ jobs:
       - name: Build and push image
         uses: docker/build-push-action@v6
         with:
-          context: .
+          context: docker-ctx
           platforms: linux/amd64
           push: true
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
-          cache-from: type=gha
-          cache-to: type=gha,mode=max

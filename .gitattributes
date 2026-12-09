@@ -1,3 +1,6 @@
 * text=auto eol=lf
 *.ps1 text eol=crlf
+fixtures/* linguist-vendored
 fixtures/** linguist-vendored
+crates/bs-cli/fixtures/* linguist-vendored
+crates/bs-challenge/src/dom_shim.js linguist-vendored

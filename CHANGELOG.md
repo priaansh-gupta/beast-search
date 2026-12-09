@@ -8,6 +8,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Added
 - Open-source community health files (`CONTRIBUTING.md`, `CODE_OF_CONDUCT.md`, `SECURITY.md`, `CHANGELOG.md`, issue forms, PR template, Dependabot config, and `CODEOWNERS`).
+- Cross-IDE `SKILL.md` package (`skills/beast-search/SKILL.md`) and plugin manifests (`.claude-plugin/plugin.json`, `.mcp.json`).
+- Automated GHCR container publishing job in `.github/workflows/release.yml`.
 
 ## [0.1.0] - 2026-12-08
 
