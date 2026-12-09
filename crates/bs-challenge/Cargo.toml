@@ -12,7 +12,7 @@ workspace = true
 
 [dependencies]
 async-trait.workspace = true
-base64 = "0.22"
+base64 = "0.23"
 bs-core = { path = "../bs-core" }
 rand = "0.8"
 # Keep `rust-alloc` disabled so QuickJS `JS_SetMemoryLimit` enforces the heap cap.
