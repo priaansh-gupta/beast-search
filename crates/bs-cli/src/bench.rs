@@ -279,7 +279,7 @@ pub fn percentile_stats(samples: &mut [f64]) -> (f64, f64) {
     }
     samples.sort_by(f64::total_cmp);
     let mid = samples.len() / 2;
-    let median = if samples.len() % 2 == 0 {
+    let median = if samples.len().is_multiple_of(2) {
         (samples[mid - 1] + samples[mid]) * 0.5
     } else {
         samples[mid]

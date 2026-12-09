@@ -52,12 +52,12 @@ impl CookieJar {
             }
             let mut domain = default_host.to_ascii_lowercase();
             for attr in parts {
-                if let Some((k, v)) = attr.split_once('=') {
-                    if k.trim().eq_ignore_ascii_case("domain") {
-                        let d = v.trim().trim_start_matches('.').to_ascii_lowercase();
-                        if !d.is_empty() {
-                            domain = d;
-                        }
+                if let Some((k, v)) = attr.split_once('=')
+                    && k.trim().eq_ignore_ascii_case("domain")
+                {
+                    let d = v.trim().trim_start_matches('.').to_ascii_lowercase();
+                    if !d.is_empty() {
+                        domain = d;
                     }
                 }
             }
@@ -116,12 +116,12 @@ pub fn parse_content_type(header_val: Option<&str>) -> (String, Option<String>) 
 
     let mut charset = None;
     for param in parts {
-        if let Some((k, v)) = param.split_once('=') {
-            if k.trim().eq_ignore_ascii_case("charset") {
-                let cleaned = v.trim().trim_matches('"').trim_matches('\'').trim();
-                if !cleaned.is_empty() {
-                    charset = Some(cleaned.to_string());
-                }
+        if let Some((k, v)) = param.split_once('=')
+            && k.trim().eq_ignore_ascii_case("charset")
+        {
+            let cleaned = v.trim().trim_matches('"').trim_matches('\'').trim();
+            if !cleaned.is_empty() {
+                charset = Some(cleaned.to_string());
             }
         }
     }
@@ -142,10 +142,10 @@ pub fn is_readable_media_type(media_type: &str) -> bool {
 /// Tolerates an incomplete trailing UTF-8 sequence when streaming truncated at `max_bytes`.
 #[must_use]
 pub fn detect_charset(declared: Option<&str>, body: &[u8]) -> Option<String> {
-    if let Some(label) = declared {
-        if let Some(enc) = Encoding::for_label(label.trim().as_bytes()) {
-            return Some(enc.name().to_ascii_lowercase());
-        }
+    if let Some(label) = declared
+        && let Some(enc) = Encoding::for_label(label.trim().as_bytes())
+    {
+        return Some(enc.name().to_ascii_lowercase());
     }
     if is_utf8_prefix(body) {
         Some("utf-8".to_string())

@@ -42,7 +42,7 @@ impl ExportHandle {
                 if let Some(w) = writer.as_mut() {
                     w.write_item(&item)?;
                     written += 1;
-                    if written % 8 == 0 || rx.is_empty() {
+                    if written.is_multiple_of(8) || rx.is_empty() {
                         w.flush()?;
                     }
                 } else {

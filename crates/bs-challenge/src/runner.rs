@@ -233,12 +233,12 @@ fn parse_http_method(raw: &str) -> HttpMethod {
 fn extract_multipart_boundary(content_type: &str) -> Option<String> {
     for param in content_type.split(';').skip(1) {
         let trimmed = param.trim();
-        if let Some((k, v)) = trimmed.split_once('=') {
-            if k.trim().eq_ignore_ascii_case("boundary") {
-                let b = v.trim().trim_matches('"');
-                if !b.is_empty() {
-                    return Some(b.to_string());
-                }
+        if let Some((k, v)) = trimmed.split_once('=')
+            && k.trim().eq_ignore_ascii_case("boundary")
+        {
+            let b = v.trim().trim_matches('"');
+            if !b.is_empty() {
+                return Some(b.to_string());
             }
         }
     }
@@ -280,10 +280,10 @@ fn parse_multipart_text_fields(body: &str, boundary: &str) -> Option<Vec<(String
 fn extract_disposition_name(disposition: &str) -> Option<String> {
     for part in disposition.split(';').skip(1) {
         let trimmed = part.trim();
-        if let Some((k, v)) = trimmed.split_once('=') {
-            if k.trim().eq_ignore_ascii_case("name") {
-                return Some(v.trim().trim_matches('"').to_string());
-            }
+        if let Some((k, v)) = trimmed.split_once('=')
+            && k.trim().eq_ignore_ascii_case("name")
+        {
+            return Some(v.trim().trim_matches('"').to_string());
         }
     }
     None
@@ -292,14 +292,13 @@ fn extract_disposition_name(disposition: &str) -> Option<String> {
 fn merge_set_cookie_headers(headers: &[(String, String)], jar: &mut Vec<(String, String)>) {
     let mut pairs = Vec::new();
     for (name, val) in headers {
-        if name.eq_ignore_ascii_case("set-cookie") {
-            if let Some(first) = val.split(';').next() {
-                if let Some((k, v)) = first.split_once('=') {
-                    let key = k.trim();
-                    if !key.is_empty() {
-                        pairs.push((key.to_string(), v.trim().to_string()));
-                    }
-                }
+        if name.eq_ignore_ascii_case("set-cookie")
+            && let Some(first) = val.split(';').next()
+            && let Some((k, v)) = first.split_once('=')
+        {
+            let key = k.trim();
+            if !key.is_empty() {
+                pairs.push((key.to_string(), v.trim().to_string()));
             }
         }
     }

@@ -107,12 +107,12 @@ impl PageCache {
         let now = Instant::now();
         evict_expired(&mut guard, now, self.ttl);
 
-        if let Some(pos) = guard.entries.iter().position(|e| e.url == url) {
-            if let Some(old) = guard.entries.remove(pos) {
-                guard.total_bytes = guard
-                    .total_bytes
-                    .saturating_sub(entry_size(&old.url, &old.title, &old.text));
-            }
+        if let Some(pos) = guard.entries.iter().position(|e| e.url == url)
+            && let Some(old) = guard.entries.remove(pos)
+        {
+            guard.total_bytes = guard
+                .total_bytes
+                .saturating_sub(entry_size(&old.url, &old.title, &old.text));
         }
 
         if self.max_pages == 0 || entry_bytes > self.max_bytes {

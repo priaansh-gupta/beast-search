@@ -183,18 +183,16 @@ impl BeastFetcher {
                 && round < CHALLENGE_ROUNDS
                 && scripted
                 && request.solve_challenges
+                && let Some(solver) = &self.challenge_solver
             {
-                if let Some(solver) = &self.challenge_solver {
-                    let creq = make_challenge_request(&hop, &cur_req.headers);
-                    if let Ok(Some(outcome)) = solver.solve(creq).await {
-                        if let Some(next) =
-                            apply_challenge_outcome(&hop.url, &outcome, request, &mut jar)
-                        {
-                            shown_url.get_or_insert_with(|| hop.url.clone());
-                            cur_req = next;
-                            continue;
-                        }
-                    }
+                let creq = make_challenge_request(&hop, &cur_req.headers);
+                if let Ok(Some(outcome)) = solver.solve(creq).await
+                    && let Some(next) =
+                        apply_challenge_outcome(&hop.url, &outcome, request, &mut jar)
+                {
+                    shown_url.get_or_insert_with(|| hop.url.clone());
+                    cur_req = next;
+                    continue;
                 }
             }
             if bot_interstitial && request.allow_fallbacks {
@@ -265,25 +263,25 @@ impl BeastFetcher {
                 .and_then(|v| v.to_str().ok())
                 .map(str::to_string);
 
-            if matches!(status, 301 | 302 | 303 | 307 | 308) {
-                if let Some(loc) = location {
-                    if hop == req.max_redirects {
-                        return Err(BeastError::TooManyRedirects);
-                    }
-                    hop_req.url = ssrf::resolve_redirect_url(validated.as_str(), &loc)?;
-                    if status == 303
-                        || (hop_req.method == HttpMethod::Post && matches!(status, 301 | 302))
-                    {
-                        hop_req.method = HttpMethod::Get;
-                        hop_req.body = None;
-                        hop_req.content_type = None;
-                        hop_req.headers.retain(|(k, _)| {
-                            !k.eq_ignore_ascii_case("content-type")
-                                && !k.eq_ignore_ascii_case("content-length")
-                        });
-                    }
-                    continue;
+            if matches!(status, 301 | 302 | 303 | 307 | 308)
+                && let Some(loc) = location
+            {
+                if hop == req.max_redirects {
+                    return Err(BeastError::TooManyRedirects);
                 }
+                hop_req.url = ssrf::resolve_redirect_url(validated.as_str(), &loc)?;
+                if status == 303
+                    || (hop_req.method == HttpMethod::Post && matches!(status, 301 | 302))
+                {
+                    hop_req.method = HttpMethod::Get;
+                    hop_req.body = None;
+                    hop_req.content_type = None;
+                    hop_req.headers.retain(|(k, _)| {
+                        !k.eq_ignore_ascii_case("content-type")
+                            && !k.eq_ignore_ascii_case("content-length")
+                    });
+                }
+                continue;
             }
 
             return read_hop_payload(validated.url.into(), resp, req).await;
@@ -367,13 +365,13 @@ impl Fetcher for BeastFetcher {
         let deadline = started + Duration::from_millis(request.timeout_ms.max(1));
 
         let fut = async {
-            if self.coalescing {
-                if let Some(key) = CoalesceKey::from_request(&request) {
-                    return self
-                        .coalescer
-                        .run(key, || self.fetch_orchestrated(&request, started, deadline))
-                        .await;
-                }
+            if self.coalescing
+                && let Some(key) = CoalesceKey::from_request(&request)
+            {
+                return self
+                    .coalescer
+                    .run(key, || self.fetch_orchestrated(&request, started, deadline))
+                    .await;
             }
             self.fetch_orchestrated(&request, started, deadline).await
         };

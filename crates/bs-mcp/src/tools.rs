@@ -94,17 +94,15 @@ pub fn tool_definitions(mode: McpMode, extended_params: bool) -> Vec<Value> {
         "url": {"type": "string", "description": "http or https URL"},
         "offset": {"type": "number", "description": "Character offset to start from (default 0)"}
     });
-    if extended_params {
-        if let Some(obj) = fetch_props.as_object_mut() {
-            obj.insert(
-                "format".to_string(),
-                json!({"type": "string", "description": "Output format: markdown, text, or html"}),
-            );
-            obj.insert(
-                "css_selector".to_string(),
-                json!({"type": "string", "description": "Optional CSS selector filter"}),
-            );
-        }
+    if extended_params && let Some(obj) = fetch_props.as_object_mut() {
+        obj.insert(
+            "format".to_string(),
+            json!({"type": "string", "description": "Output format: markdown, text, or html"}),
+        );
+        obj.insert(
+            "css_selector".to_string(),
+            json!({"type": "string", "description": "Optional CSS selector filter"}),
+        );
     }
 
     let mut tools = vec![
@@ -285,10 +283,10 @@ pub(crate) fn parse_number(value: Option<&Value>, default: usize) -> usize {
     if let Some(i) = v.as_i64() {
         return if i < 0 { 0 } else { i as usize };
     }
-    if let Some(f) = v.as_f64() {
-        if f.is_finite() {
-            return if f < 0.0 { 0 } else { f as usize };
-        }
+    if let Some(f) = v.as_f64()
+        && f.is_finite()
+    {
+        return if f < 0.0 { 0 } else { f as usize };
     }
     default
 }

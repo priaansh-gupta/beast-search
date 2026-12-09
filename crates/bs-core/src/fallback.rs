@@ -152,11 +152,11 @@ pub fn stripped_text_len(html: &[u8]) -> usize {
                     i += end + "</script>".len();
                     continue;
                 }
-            } else if lower_bytes[i..].starts_with(b"<style") {
-                if let Some(end) = lower[i..].find("</style>") {
-                    i += end + "</style>".len();
-                    continue;
-                }
+            } else if lower_bytes[i..].starts_with(b"<style")
+                && let Some(end) = lower[i..].find("</style>")
+            {
+                i += end + "</style>".len();
+                continue;
             }
             if let Some(close) = text[i..].find('>') {
                 i += close + 1;
@@ -198,10 +198,10 @@ pub fn build_request_headers(req: &FetchRequest, has_emulation: bool) -> Vec<(St
         }
     }
 
-    if let Some(ct) = &req.content_type {
-        if seen.insert("content-type".to_string()) {
-            out.push(("content-type".to_string(), ct.clone()));
-        }
+    if let Some(ct) = &req.content_type
+        && seen.insert("content-type".to_string())
+    {
+        out.push(("content-type".to_string(), ct.clone()));
     }
 
     if req.stealthy_headers {

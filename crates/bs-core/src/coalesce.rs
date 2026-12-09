@@ -210,10 +210,10 @@ impl InFlightGuard<'_> {
 
 impl Drop for InFlightGuard<'_> {
     fn drop(&mut self) {
-        if let Some(key) = self.key.take() {
-            if let Ok(mut guard) = self.in_flight.try_lock() {
-                guard.remove(&key);
-            }
+        if let Some(key) = self.key.take()
+            && let Ok(mut guard) = self.in_flight.try_lock()
+        {
+            guard.remove(&key);
         }
         if let Some(tx) = self.tx.take() {
             let cancelled = Arc::new(Err(BeastError::Transport(

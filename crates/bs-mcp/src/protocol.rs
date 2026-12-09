@@ -213,13 +213,13 @@ impl McpServer {
             }
         });
 
-        if let Some(cdp_url) = &self.inner.config.cdp_url {
-            if let Some(obj) = res.as_object_mut() {
-                obj.insert(
-                    "instructions".to_string(),
-                    Value::String(format!("External CDP fallback configured at {cdp_url}")),
-                );
-            }
+        if let Some(cdp_url) = &self.inner.config.cdp_url
+            && let Some(obj) = res.as_object_mut()
+        {
+            obj.insert(
+                "instructions".to_string(),
+                Value::String(format!("External CDP fallback configured at {cdp_url}")),
+            );
         }
         res
     }

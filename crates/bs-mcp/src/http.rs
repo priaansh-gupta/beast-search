@@ -362,10 +362,10 @@ fn has_port(host_or_authority: &str) -> bool {
 }
 
 fn strip_port(host_or_authority: &str) -> &str {
-    if let Some(rest) = host_or_authority.strip_prefix('[') {
-        if let Some(end) = rest.find(']') {
-            return &rest[..end];
-        }
+    if let Some(rest) = host_or_authority.strip_prefix('[')
+        && let Some(end) = rest.find(']')
+    {
+        return &rest[..end];
     }
     host_or_authority
         .split_once(':')

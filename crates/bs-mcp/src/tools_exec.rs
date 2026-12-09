@@ -59,10 +59,10 @@ pub(crate) async fn run_fetch(
         .flatten();
 
     if custom_format.is_none() && custom_css.is_none() {
-        if offset > 0 {
-            if let Some(hit) = cache.get(address) {
-                return Ok(format_page_chunk(&hit.url, &hit.title, &hit.text, offset));
-            }
+        if offset > 0
+            && let Some(hit) = cache.get(address)
+        {
+            return Ok(format_page_chunk(&hit.url, &hit.title, &hit.text, offset));
         }
         let (url, title, text) = fetch_and_extract(
             address,
@@ -229,20 +229,20 @@ async fn fetch_raw(
     match services.fetcher.fetch(req).await {
         Ok(resp) => Ok(resp),
         Err(err) => {
-            if let Some(cdp) = &services.cdp_bridge {
-                if let Ok(html) = cdp.fetch_html(url).await {
-                    return Ok(FetchResponse {
-                        url: url.to_string(),
-                        status: 200,
-                        content_type: "text/html".to_string(),
-                        charset: Some("utf-8".to_string()),
-                        headers: Vec::new(),
-                        body: html.into_bytes().into(),
-                        title: None,
-                        text: None,
-                        elapsed_ms: 0,
-                    });
-                }
+            if let Some(cdp) = &services.cdp_bridge
+                && let Ok(html) = cdp.fetch_html(url).await
+            {
+                return Ok(FetchResponse {
+                    url: url.to_string(),
+                    status: 200,
+                    content_type: "text/html".to_string(),
+                    charset: Some("utf-8".to_string()),
+                    headers: Vec::new(),
+                    body: html.into_bytes().into(),
+                    title: None,
+                    text: None,
+                    elapsed_ms: 0,
+                });
             }
             Err(err.to_string())
         }
@@ -258,10 +258,12 @@ async fn fetch_and_extract(
     no_fallbacks: bool,
 ) -> Result<(String, String, String), String> {
     let resp = fetch_raw(url, services, no_fallbacks).await?;
-    if format == ExtractFormat::Markdown && css_selector.is_none() && main_content_only {
-        if let Some(text) = resp.text {
-            return Ok((resp.url, resp.title.unwrap_or_default(), text));
-        }
+    if format == ExtractFormat::Markdown
+        && css_selector.is_none()
+        && main_content_only
+        && let Some(text) = resp.text
+    {
+        return Ok((resp.url, resp.title.unwrap_or_default(), text));
     }
 
     let is_html = matches!(

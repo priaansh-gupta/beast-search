@@ -88,13 +88,13 @@ where
         let srv = server.clone();
         let out = Arc::clone(&writer);
         tasks.spawn(async move {
-            if let Some(outcome) = srv.handle_line(&line).await {
-                if let Ok(mut encoded) = serde_json::to_string(&outcome.payload) {
-                    encoded.push('\n');
-                    let mut guard = out.lock().await;
-                    let _ = guard.write_all(encoded.as_bytes()).await;
-                    let _ = guard.flush().await;
-                }
+            if let Some(outcome) = srv.handle_line(&line).await
+                && let Ok(mut encoded) = serde_json::to_string(&outcome.payload)
+            {
+                encoded.push('\n');
+                let mut guard = out.lock().await;
+                let _ = guard.write_all(encoded.as_bytes()).await;
+                let _ = guard.flush().await;
             }
         });
     }

@@ -138,10 +138,10 @@ fn execute_sandbox_sync(req: &ChallengeRequest) -> Result<Option<RawNavigationOu
 
         for (idx, script) in parsed.scripts.iter().enumerate() {
             let label = format!("inline_{idx}.js");
-            if let Err(err) = eval_sloppy_script(&ctx, script, &label) {
-                if is_fatal_sandbox_error(&err) {
-                    return Err(err);
-                }
+            if let Err(err) = eval_sloppy_script(&ctx, script, &label)
+                && is_fatal_sandbox_error(&err)
+            {
+                return Err(err);
             }
             drain_jobs(&ctx)?;
             if has_navigated(&ctx)? {

@@ -67,10 +67,10 @@ pub fn unwrap_tracking_url(raw: &str, base_url: &str) -> Option<String> {
     // Bing `/ck/a?...&u=a1<base64url>`
     if host.contains("bing.com") && path.starts_with("/ck/") {
         for (k, v) in resolved.query_pairs() {
-            if k == "u" {
-                if let Some(decoded) = decode_bing_u(&v) {
-                    return Some(decoded);
-                }
+            if k == "u"
+                && let Some(decoded) = decode_bing_u(&v)
+            {
+                return Some(decoded);
             }
         }
         return None;

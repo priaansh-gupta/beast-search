@@ -306,10 +306,10 @@ pub async fn run_crawl(
 
     if let Some(fmt_str) = format {
         cfg.format = fmt_str.parse()?;
-    } else if let Some(path) = &out {
-        if let Some(inferred) = CrawlFormat::from_path(path) {
-            cfg.format = inferred;
-        }
+    } else if let Some(path) = &out
+        && let Some(inferred) = CrawlFormat::from_path(path)
+    {
+        cfg.format = inferred;
     }
     cfg.output_path = out;
 

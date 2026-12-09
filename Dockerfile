@@ -7,6 +7,7 @@ RUN apk add --no-cache \
     ca-certificates \
     clang-dev \
     cmake \
+    git \
     llvm-dev \
     musl-dev \
     nasm \
