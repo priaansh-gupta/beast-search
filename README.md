@@ -13,7 +13,7 @@
 
 **Beast Search (`bs`)** is a standalone, zero-dependency Rust stealth web search, fetch, HTML extraction, bounded-memory crawler, and ultra-lean MCP server compiled into a single **12.00 MiB** native binary.
 
-- **Minimal LLM Footprint:** Lean 2-tool MCP (`search`, `fetch`) fits in **930 characters** of schema—avoiding 50K-char context bloat—with optional `--mode full` (`extract`, `fetch_batch`).
+- **Minimal LLM Footprint:** Lean 2-tool MCP (`search`, `fetch`) fits in **930 characters** of schema to avoid 50K-char context bloat, with optional `--mode full` (`extract`, `fetch_batch`).
 - **Browserless Stealth:** Native BoringSSL TLS impersonation (`safari`, `chrome`, `firefox`, `edge`, `random`) paired with an isolated **QuickJS-NG** challenge sandbox (`16 MiB` heap / `5s` timeout, native `sha2` WebCrypto) and link-preview fallbacks.
 - **Sub-Millisecond Extraction:** `html5ever` DOM + React `$RC`/`$RS` hydration + scratch-buffer Markdown + CSS/text/regex/`redb` adaptive selectors (**0.6316 ms** for 5,000 nodes).
 - **Predictable Memory Ceiling:** **18.54 MiB** Peak RSS under 4-way concurrent MCP + Anubis PoW stress, **32.52 MiB** Peak RSS across 61 live bot-protected sites, and **33.41 MiB** on a 600-page crawl.
@@ -48,10 +48,10 @@
 | **Beast Search (`bs`)** | **12.00 MiB static binary** | **18.5 MiB** (MCP) / **32.5 MiB** (Bots) | **72.1% (44/61)** | **30/30 (100%)** | **0.68s** | **930 chars** (2 tools) |
 | **Exa (hosted)** | Cloud API key | Cloud (N/A local) | 69.0% | 29/30 | 0.70s | 2,430 chars |
 | **Container Python + JS** | Docker (376 MB) | 235 MiB | 67.2% (41/61) | 30/30 | 0.92s | 974 chars (2 tools) |
-| **Headless Stealth Browser** | Chromium (1.58 GB) | 1,226 MiB | 48.0% | — | — | 49,861 chars (17 tools) |
-| **Python TLS HTTP** | Python runtime | 240 MiB | 32.8% (20/61) | — | — | 49,861 chars (17 tools) |
-| **DuckDuckGo MCP** | Python / uvx | 94 MiB | 23.0% | 0/30 | — | — |
-| **Fetch MCP** | Python / uvx | 94 MiB | 16.0% | — | — | 1,161 chars |
+| **Headless Stealth Browser** | Chromium (1.58 GB) | 1,226 MiB | 48.0% | - | - | 49,861 chars (17 tools) |
+| **Python TLS HTTP** | Python runtime | 240 MiB | 32.8% (20/61) | - | - | 49,861 chars (17 tools) |
+| **DuckDuckGo MCP** | Python / uvx | 94 MiB | 23.0% | 0/30 | - | - |
+| **Fetch MCP** | Python / uvx | 94 MiB | 16.0% | - | - | 1,161 chars |
 
 </details>
 
@@ -276,6 +276,13 @@ cargo test --workspace --doc --all-features
 ```
 
 For full per-suite details, the 61-site bot matrix, 30-query search suite, SSRF matrix, QuickJS sandbox checks, and 18-check E2E MCP verification, see [`docs/bs-test-suite.md`](docs/bs-test-suite.md).
+
+## Contributing & Community
+
+- [Contributing Guide](CONTRIBUTING.md)
+- [Code of Conduct](CODE_OF_CONDUCT.md)
+- [Security Policy](SECURITY.md)
+- [Changelog](CHANGELOG.md)
 
 ## License
 

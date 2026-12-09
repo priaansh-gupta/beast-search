@@ -1,0 +1,21 @@
+# Changelog
+
+All notable changes to Beast Search (`bs`) are documented in this file.
+
+The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [Unreleased]
+
+### Added
+- Open-source community health files (`CONTRIBUTING.md`, `CODE_OF_CONDUCT.md`, `SECURITY.md`, `CHANGELOG.md`, issue forms, PR template, Dependabot config, and `CODEOWNERS`).
+
+## [0.1.0] - 2026-12-08
+
+### Added
+- Initial public release of Beast Search (`bs`), a 7-crate Rust workspace (`bs-core`, `bs-extract`, `bs-challenge`, `bs-search`, `bs-crawl`, `bs-mcp`, `bs-cli`) with `#![forbid(unsafe_code)]`.
+- Concurrent multi-engine web search (`bs search`) with Reciprocal Rank Fusion (RRF), URL normalization, and engine health tracking.
+- Stealth HTTP/TLS impersonation fetcher (`bs fetch`) with SSRF protection, DNS pinning, rate limiting, and offline QuickJS-NG challenge solving (`bs-challenge`).
+- HTML parser, CSS selector filtering, adaptive extraction, and clean Markdown output (`bs extract`).
+- Bounded-memory web crawler (`bs crawl`) with `robots.txt` support and JSONL/CSV/Markdown export.
+- Lean (`930`-character schema: `search`, `fetch`) and full (`search`, `fetch`, `extract`, `fetch_batch`) MCP server (`bs mcp`) over `stdio` and authenticated Streamable HTTP, plus `bs install-mcp`.
+- Cross-platform static release archives and SHA-256 checksums for Linux (`x86_64`, `aarch64` `musl`), macOS (`x86_64`, `aarch64`), and Windows (`x86_64`), plus `npx` wrapper and `FROM scratch` Dockerfile.
