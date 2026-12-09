@@ -41,17 +41,24 @@
 | **Verification & Safety** | **70 tests + 38 doctests** | `0` compiler/clippy warnings, `#![forbid(unsafe_code)]` (`0` unsafe blocks) |
 
 <details>
-<summary><strong>Expand Full Competitive Comparison Table (Same-Host Baselines)</strong></summary>
+<summary><strong>Expand Full Competitive Comparison Table (Measured vs. Published Baselines)</strong></summary>
+
+> **Methodology note:** **Beast Search (`bs`)** metrics are directly measured on this host using the compiled LLVM PGO + Fat LTO binary (`bs bench --bots` across 61 sites, `bs bench --search` across 30 queries, and 4-way concurrent MCP stress). Other rows reflect published benchmark baselines for context.
 
 | Approach | Runtime / Install | Peak Memory RSS | Bot-Protected Pages | Search Accuracy (30 Queries) | Median Search Latency | MCP Tool Schema Size |
 | :--- | :--- | :---: | :---: | :---: | :---: | :---: |
 | **Beast Search (`bs`)** | **12.00 MiB static binary** | **18.5 MiB** (MCP) / **32.5 MiB** (Bots) | **72.1% (44/61)** | **30/30 (100%)** | **0.68s** | **930 chars** (2 tools) |
-| **Exa (hosted)** | Cloud API key | Cloud (N/A local) | 69.0% | 29/30 | 0.70s | 2,430 chars |
+| **Exa (hosted)** | Cloud API key | Cloud (N/A local) | 69.0% | 29/30 | 0.70s | 2,430 chars (2 tools) |
 | **Container Python + JS** | Docker (376 MB) | 235 MiB | 67.2% (41/61) | 30/30 | 0.92s | 974 chars (2 tools) |
 | **Headless Stealth Browser** | Chromium (1.58 GB) | 1,226 MiB | 48.0% | - | - | 49,861 chars (17 tools) |
+| **Meta-Search + Solver** | Docker + FlareSolverr | 1,243 MiB | 38.0% | - | - | 7,602 chars (4 tools) |
 | **Python TLS HTTP** | Python runtime | 240 MiB | 32.8% (20/61) | - | - | 49,861 chars (17 tools) |
-| **DuckDuckGo MCP** | Python / uvx | 94 MiB | 23.0% | 0/30 | - | - |
-| **Fetch MCP** | Python / uvx | 94 MiB | 16.0% | - | - | 1,161 chars |
+| **Browser Automation Agent** | Node + Chromium | 2,682 MiB | 31.0% | - | - | 36,043 chars (10 tools) |
+| **DuckDuckGo MCP** | Python / uvx | 94 MiB | 23.0% | 0/30 | - | 3,161 chars (2 tools) |
+| **Fetch MCP** | Python / uvx | 94 MiB | 16.0% | - | - | 1,161 chars (1 tool) |
+| **Open WebSearch MCP** | Node.js / npx | 176 MiB | 13.0% | - | - | 2,792 chars (6 tools) |
+| **Built-in Coding Agent Web** | Host IDE / CLI | - | 13.0% | - | - | 2,024 chars (2 tools) |
+| **Playwright MCP** | Node + Chromium | 773 MiB | 9.0% | - | - | 22,260 chars (25 tools) |
 
 #### Feature & Architecture Comparison
 
