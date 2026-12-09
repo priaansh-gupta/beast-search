@@ -126,21 +126,23 @@ cargo install bs-cli
 docker run --rm -i --read-only --cap-drop ALL --memory 64m ghcr.io/priaansh-gupta/beast-search:latest mcp
 ```
 
-### 2. AI Coding IDEs: Skill, Plugin & 1-Click MCP Setup
+### 2. AI Coding IDEs: Full Plugin, Cross-IDE Skill & 1-Click MCP
 
-Install the cross-IDE **Beast Search** agent skill (`skills/beast-search/SKILL.md`) across Claude Code, Antigravity, Cursor, VS Code Copilot, OpenAI Codex CLI, Kiro, and OpenCode:
+Use **Beast Search** as a **full plugin** (MCP server + `SKILL.md` bundled together) or register the **MCP server** and **Skill** individually across Claude Code, Antigravity, Cursor, VS Code Copilot, OpenAI Codex CLI, Kiro, and OpenCode:
 
 ```bash
-# Install the cross-IDE SKILL.md package
+# Claude Code full plugin (installs .mcp.json + skills/beast-search/SKILL.md)
+/plugin marketplace add priaansh-gupta/beast-search
+/plugin install beast-search@beast-search
+
+# Cross-IDE SKILL.md (Claude Code, Antigravity, Cursor, Copilot, Codex, Kiro, OpenCode)
 npx skills add priaansh-gupta/beast-search
 
-# Auto-register the MCP server locally (Claude, Cursor, Codex, Antigravity, VS Code)
+# Auto-register the local MCP server (Claude, Cursor, Codex, Antigravity, VS Code)
 bs install-mcp
 
-# Preview exact config changes without writing
+# Preview exact config changes without writing, or register full 4-tool mode
 bs install-mcp --dry-run
-
-# Register full 4-tool mode for a specific client
 bs install-mcp --client claude --mode full
 ```
 
