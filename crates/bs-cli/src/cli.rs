@@ -1,6 +1,7 @@
 #![forbid(unsafe_code)]
 //! `clap` derive CLI definitions and command dispatch for `bs`.
 
+use std::io::IsTerminal;
 use std::path::PathBuf;
 
 use bs_core::error::Result;
@@ -8,6 +9,7 @@ use clap::{Parser, Subcommand, ValueEnum};
 
 use crate::bench::{BenchOptions, run_bench};
 use crate::install_mcp::{McpClient, install_mcp_configs};
+use crate::interactive::{run_install_mcp_interactive, run_repl, status_line};
 use crate::update::run_update;
 use crate::wire::{run_crawl, run_extract, run_fetch, run_mcp, run_search};
 
@@ -170,6 +172,9 @@ pub enum Commands {
         /// Print intended config changes without writing files.
         #[arg(long)]
         dry_run: bool,
+        /// Skip interactive prompts and configure all detected clients.
+        #[arg(short = 'y', long)]
+        yes: bool,
         /// MCP tool mode to register (`lean` or `full`).
         #[arg(long, value_enum, default_value_t = McpModeArg::Lean)]
         mode: McpModeArg,
@@ -205,6 +210,8 @@ pub enum Commands {
         #[arg(long)]
         version: Option<String>,
     },
+    /// Start interactive Beast Search shell (`bs>`).
+    Shell,
 }
 
 /// HTTP methods supported by `bs extract`.
@@ -326,6 +333,11 @@ pub async fn dispatch(cli: Cli) -> Result<()> {
             css_selector,
             json,
         } => {
+            status_line(
+                json,
+                "crawl",
+                &format!("crawling {url} (depth={depth}, max_pages={max_pages})..."),
+            );
             run_crawl(
                 &url,
                 depth,
@@ -370,11 +382,20 @@ pub async fn dispatch(cli: Cli) -> Result<()> {
         Commands::InstallMcp {
             client,
             dry_run,
+            yes,
             mode,
         } => {
             let exe = std::env::current_exe()?;
-            let reports =
-                install_mcp_configs(client.map(Into::into), &exe, mode, dry_run, None, None)?;
+            let use_wizard = client.is_none()
+                && !yes
+                && !dry_run
+                && std::io::stdin().is_terminal()
+                && std::io::stdout().is_terminal();
+            let reports = if use_wizard {
+                run_install_mcp_interactive(&exe, mode)?
+            } else {
+                install_mcp_configs(client.map(Into::into), &exe, mode, dry_run, None, None)?
+            };
             for report in reports {
                 println!(
                     "[{}] {} -> {}",
@@ -399,6 +420,15 @@ pub async fn dispatch(cli: Cli) -> Result<()> {
             concurrency,
             json,
         } => {
+            status_line(
+                json,
+                "bench",
+                &format!(
+                    "running live benchmarks (bots={}, search={})...",
+                    bots || !search,
+                    search || !bots
+                ),
+            );
             run_bench(BenchOptions {
                 bots: bots || !search,
                 search: search || !bots,
@@ -410,5 +440,6 @@ pub async fn dispatch(cli: Cli) -> Result<()> {
             .await
         }
         Commands::Update { check, version } => run_update(check, version).await,
+        Commands::Shell => run_repl().await,
     }
 }

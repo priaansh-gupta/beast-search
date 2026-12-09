@@ -8,6 +8,7 @@
 pub mod bench;
 pub mod cli;
 pub mod install_mcp;
+pub mod interactive;
 pub mod update;
 pub mod wire;
 

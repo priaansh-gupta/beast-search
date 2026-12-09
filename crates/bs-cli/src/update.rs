@@ -2,7 +2,7 @@
 //! Self-update command (`bs update` / `bs upgrade`) fetching verified GitHub Releases.
 
 use std::io::{Cursor, Read};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use bs_core::BeastFetcher;
 use bs_core::error::{BeastError, Result};
@@ -10,6 +10,8 @@ use bs_core::traits::{FetchRequest, Fetcher, ImpersonateProfile};
 use flate2::read::GzDecoder;
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
+
+use crate::interactive::status_line;
 
 const LATEST_RELEASE_API: &str =
     "https://api.github.com/repos/priaansh-gupta/beast-search/releases/latest";
@@ -28,7 +30,10 @@ pub async fn run_update(check_only: bool, target_tag: Option<String>) -> Result<
 
     let latest_tag = match target_tag {
         Some(tag) => normalize_tag(&tag),
-        None => fetch_latest_tag(&fetcher).await?,
+        None => {
+            status_line(false, "update", "checking GitHub Releases...");
+            fetch_latest_tag(&fetcher).await?
+        }
     };
     let latest_ver = latest_tag.strip_prefix('v').unwrap_or(&latest_tag);
 
@@ -46,10 +51,16 @@ pub async fn run_update(check_only: bool, target_tag: Option<String>) -> Result<
     let archive_url = format!("{RELEASE_DOWNLOAD_BASE}/{latest_tag}/{asset_name}");
     let sha_url = format!("{archive_url}.sha256");
 
-    println!("Downloading {latest_tag} ({asset_name})...");
+    status_line(
+        false,
+        "update",
+        &format!("downloading {latest_tag} ({asset_name})..."),
+    );
     let sha_bytes = download_bytes(&fetcher, &sha_url).await?;
     let expected_sha = parse_sha256_file(&String::from_utf8_lossy(&sha_bytes))?;
     let archive_bytes = download_bytes(&fetcher, &archive_url).await?;
+
+    status_line(false, "update", "verifying SHA-256 checksum...");
 
     let actual_sha = sha256_hex(&archive_bytes);
     if actual_sha != expected_sha {
@@ -226,7 +237,7 @@ fn replace_executable(exe_path: &Path, new_bytes: &[u8]) -> Result<()> {
 
     #[cfg(windows)]
     {
-        let backup: PathBuf = exe_path.with_extension("exe.old");
+        let backup: std::path::PathBuf = exe_path.with_extension("exe.old");
         let _ = std::fs::remove_file(&backup);
         std::fs::rename(exe_path, &backup)?;
         if let Err(err) = std::fs::rename(&staging, exe_path) {

@@ -238,6 +238,9 @@ bs bench --bots --json
 
 # Self-update bs to the latest verified GitHub Release (alias: bs upgrade)
 bs update
+
+# Launch interactive Beast Search shell (`bs>`)
+bs shell
 ```
 
 See [`skills/beast-search/SKILL.md`](skills/beast-search/SKILL.md) for the cross-IDE agent skill reference.
