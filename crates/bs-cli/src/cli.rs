@@ -221,8 +221,10 @@ pub enum McpModeArg {
 /// Supported MCP host clients for `bs install-mcp`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
 pub enum McpClientArg {
-    /// Claude Desktop / Claude Code.
+    /// Claude Code (`~/.claude.json`).
     Claude,
+    /// Claude Desktop (`claude_desktop_config.json`).
+    ClaudeDesktop,
     /// Cursor IDE.
     Cursor,
     /// OpenAI Codex CLI.
@@ -237,6 +239,7 @@ impl From<McpClientArg> for McpClient {
     fn from(value: McpClientArg) -> Self {
         match value {
             McpClientArg::Claude => Self::Claude,
+            McpClientArg::ClaudeDesktop => Self::ClaudeDesktop,
             McpClientArg::Cursor => Self::Cursor,
             McpClientArg::Codex => Self::Codex,
             McpClientArg::Gemini => Self::Gemini,

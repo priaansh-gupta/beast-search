@@ -12,8 +12,10 @@ use crate::cli::McpModeArg;
 /// Supported MCP host applications.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum McpClient {
-    /// Claude Desktop / Claude Code (`mcpServers`).
+    /// Claude Code (`~/.claude.json`, `mcpServers`).
     Claude,
+    /// Claude Desktop (`claude_desktop_config.json`, `mcpServers`).
+    ClaudeDesktop,
     /// Cursor IDE (`mcpServers`).
     Cursor,
     /// OpenAI Codex CLI (`config.toml`).
@@ -25,8 +27,9 @@ pub enum McpClient {
 }
 
 impl McpClient {
-    const ALL: [Self; 5] = [
+    const ALL: [Self; 6] = [
         Self::Claude,
+        Self::ClaudeDesktop,
         Self::Cursor,
         Self::Codex,
         Self::Gemini,
@@ -38,6 +41,7 @@ impl fmt::Display for McpClient {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Claude => f.write_str("claude"),
+            Self::ClaudeDesktop => f.write_str("claude-desktop"),
             Self::Cursor => f.write_str("cursor"),
             Self::Codex => f.write_str("codex"),
             Self::Gemini => f.write_str("gemini"),
@@ -145,6 +149,20 @@ fn detect_clients(home: &Path, appdata: &Path) -> Vec<McpClient> {
 fn client_config_path(client: McpClient, home: &Path, appdata: &Path) -> PathBuf {
     match client {
         McpClient::Claude => home.join(".claude.json"),
+        McpClient::ClaudeDesktop => {
+            if cfg!(windows) {
+                appdata.join("Claude").join("claude_desktop_config.json")
+            } else if cfg!(target_os = "macos") {
+                home.join("Library")
+                    .join("Application Support")
+                    .join("Claude")
+                    .join("claude_desktop_config.json")
+            } else {
+                home.join(".config")
+                    .join("Claude")
+                    .join("claude_desktop_config.json")
+            }
+        }
         McpClient::Cursor => home.join(".cursor").join("mcp.json"),
         McpClient::Codex => home.join(".codex").join("config.toml"),
         McpClient::Gemini => {

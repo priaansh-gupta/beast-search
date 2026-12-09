@@ -140,18 +140,18 @@ docker run --rm -i --read-only --cap-drop ALL --memory 64m ghcr.io/priaansh-gupt
 | **VS Code Copilot / OpenCode / Kiro / Windsurf / Cline / Goose / Zed** | `SKILL.md` + standard MCP | `npx skills add priaansh-gupta/beast-search` + MCP config below |
 
 ```bash
-# Auto-register the local MCP server (Claude, Cursor, Codex, Antigravity, VS Code)
+# Auto-register the local MCP server (Claude Code, Claude Desktop, Cursor, Codex, Antigravity, VS Code)
 bs install-mcp
 
 # Preview exact config changes without writing, or register full 4-tool mode
 bs install-mcp --dry-run
-bs install-mcp --client claude --mode full
+bs install-mcp --client claude-desktop --mode full
 ```
 
 <details>
-<summary><strong>Manual MCP Config Snippets (Claude Code, Antigravity, Cursor, VS Code Copilot, Codex, Kiro, OpenCode)</strong></summary>
+<summary><strong>Manual MCP Config Snippets (Claude Desktop, Claude Code, Antigravity, Cursor, VS Code Copilot, Codex, Kiro, OpenCode)</strong></summary>
 
-**Claude Code / Claude Desktop (`~/.claude.json`), Antigravity (`~/.gemini/antigravity/mcp_config.json`), Cursor (`~/.cursor/mcp.json`), Kiro (`.kiro/settings/mcp.json`):**
+**Claude Desktop (`%APPDATA%\Claude\claude_desktop_config.json` on Windows, `~/Library/Application Support/Claude/claude_desktop_config.json` on macOS, `~/.config/Claude/claude_desktop_config.json` on Linux), Claude Code (`~/.claude.json`), Antigravity (`~/.gemini/antigravity/mcp_config.json`), Cursor (`~/.cursor/mcp.json`), Kiro (`.kiro/settings/mcp.json`):**
 
 ```json
 {
@@ -237,7 +237,7 @@ bs bench --search --json
 bs bench --bots --json
 ```
 
-See [`docs/bs-skill.md`](docs/bs-skill.md) for a concise agent skill reference.
+See [`skills/beast-search/SKILL.md`](skills/beast-search/SKILL.md) for the cross-IDE agent skill reference.
 
 ### Rust SDK (`bs-core`, `bs-extract`, `bs-search`, `bs-crawl`)
 

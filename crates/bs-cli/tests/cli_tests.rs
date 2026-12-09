@@ -156,6 +156,16 @@ fn install_mcp_preserves_existing_entries_across_clients() {
         home.join(".config").join("Code").join("User")
     };
     std::fs::create_dir_all(&vscode_dir).unwrap();
+    let claude_desktop_dir = if cfg!(windows) {
+        appdata.join("Claude")
+    } else if cfg!(target_os = "macos") {
+        home.join("Library")
+            .join("Application Support")
+            .join("Claude")
+    } else {
+        home.join(".config").join("Claude")
+    };
+    std::fs::create_dir_all(&claude_desktop_dir).unwrap();
 
     // Dry run writes nothing to disk for cursor
     let dry = install_mcp_configs(
@@ -170,7 +180,7 @@ fn install_mcp_preserves_existing_entries_across_clients() {
     assert!(!dry[0].written);
     assert!(!home.join(".cursor").join("mcp.json").exists());
 
-    // Auto-detect updates all 5 detected clients
+    // Auto-detect updates all 6 detected clients
     let reports = install_mcp_configs(
         None,
         bin,
@@ -180,13 +190,22 @@ fn install_mcp_preserves_existing_entries_across_clients() {
         Some(&appdata),
     )
     .unwrap();
-    assert_eq!(reports.len(), 5);
+    assert_eq!(reports.len(), 6);
 
     let claude: Value =
         serde_json::from_str(&std::fs::read_to_string(home.join(".claude.json")).unwrap()).unwrap();
     assert!(claude["mcpServers"]["existing"].is_object());
     assert_eq!(
         claude["mcpServers"]["beast-search"]["args"],
+        serde_json::json!(["mcp", "--mode", "full"])
+    );
+
+    let claude_desktop: Value = serde_json::from_str(
+        &std::fs::read_to_string(claude_desktop_dir.join("claude_desktop_config.json")).unwrap(),
+    )
+    .unwrap();
+    assert_eq!(
+        claude_desktop["mcpServers"]["beast-search"]["args"],
         serde_json::json!(["mcp", "--mode", "full"])
     );
 

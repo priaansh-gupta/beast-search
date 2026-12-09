@@ -138,24 +138,24 @@ docker run --rm -p 127.0.0.1:8080:8080 --read-only --cap-drop ALL --memory 64m \
 ### One-Command Automatic Registration
 
 ```bash
-# Auto-detect Claude, Cursor, Codex, Gemini/Antigravity, and VS Code
+# Auto-detect Claude Code, Claude Desktop, Cursor, Codex, Gemini/Antigravity, and VS Code
 bs install-mcp
 
 # Preview exact file edits without modifying configs
 bs install-mcp --dry-run
 
 # Target a specific client or expose all 4 tools (--mode full)
-bs install-mcp --client claude --mode full
+bs install-mcp --client claude-desktop --mode full
 ```
 
-Supported `--client` values: `claude`, `cursor`, `codex`, `gemini`, `vscode`.  
+Supported `--client` values: `claude`, `claude-desktop`, `cursor`, `codex`, `gemini`, `vscode`.  
 Supported `--mode` values:
 - `lean` (default): `search` and `fetch` (`930`-character schema).
 - `full`: `search`, `fetch`, `extract`, and `fetch_batch`.
 
 ### Manual Client Configurations
 
-**Claude Desktop / Claude Code (`~/.claude.json`), Cursor (`~/.cursor/mcp.json`), Gemini CLI / Antigravity (`~/.gemini/antigravity/mcp_config.json` or `~/.gemini/settings.json`):**
+**Claude Desktop (`%APPDATA%\Claude\claude_desktop_config.json` on Windows, `~/Library/Application Support/Claude/claude_desktop_config.json` on macOS, `~/.config/Claude/claude_desktop_config.json` on Linux), Claude Code (`~/.claude.json`), Cursor (`~/.cursor/mcp.json`), Gemini CLI / Antigravity (`~/.gemini/antigravity/mcp_config.json` or `~/.gemini/settings.json`):**
 
 ```json
 {
