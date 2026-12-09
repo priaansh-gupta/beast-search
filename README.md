@@ -53,6 +53,20 @@
 | **DuckDuckGo MCP** | Python / uvx | 94 MiB | 23.0% | 0/30 | - | - |
 | **Fetch MCP** | Python / uvx | 94 MiB | 16.0% | - | - | 1,161 chars |
 
+#### Feature & Architecture Comparison
+
+| Capability | Beast Search (`bs`) | Hosted Search API | Container Python + JS | Headless Stealth Browser | Python TLS HTTP | DuckDuckGo / Fetch MCP |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: |
+| **Zero Runtime Dependencies** | Yes (12 MiB static) | Cloud API | Docker (376 MB) | Chromium (1.58 GB) | Python runtime | Python / `uvx` |
+| **No API Key Required** | Yes | No | Yes | Yes | Yes | Yes |
+| **Browserless TLS Impersonation** | Yes (BoringSSL) | Cloud-side | Partial | Full browser | Yes | No |
+| **Offline JS Challenge Solving** | Yes (QuickJS-NG) | Cloud-side | Yes (in container) | Full browser | No | No |
+| **SSRF Guard + DNS Pinning** | Yes (IPv4/IPv6/NAT64) | Cloud-side | Varies | No | Manual | Basic |
+| **Bounded-Memory Crawler** | Yes (33.4 MiB / 600p) | Paid tier | Custom | High RAM | Custom | No |
+| **HTML-to-Markdown + CSS/Regex** | Yes (0.63 ms / 5k) | Yes | Yes | Manual | Yes | Basic MD |
+| **Lean MCP Server (`stdio` + HTTP)** | Yes (930 chars) | 2,430 chars | 974 chars | 49,861 chars | 49,861 chars | 1,161 chars |
+| **License** | MIT / Apache-2.0 | Proprietary | Open source | Open source | Open source | Open source |
+
 </details>
 
 <details>
@@ -263,6 +277,31 @@ async fn example() -> bs_core::Result<()> {
 - **Offline QuickJS-NG Sandbox:** Untrusted challenge scripts execute inside an isolated `rquickjs` runtime (`16 MiB` heap cap, `256 KiB` stack cap, `5s` interrupt handler) with zero filesystem, network, process, or environment globals, strict same-origin navigation enforcement, and raw-JS-only evaluation.
 - **HTTP MCP Hardening:** Enforces `Origin` rejection (`403`), `Host` allowlists, mandatory Bearer auth on non-loopback binds (`401`), `1 MiB` request body limits, `SlidingWindowCounter` rate limiting, and `2 MiB` streaming body cutoffs.
 - **Compile-Time Memory Safety:** `#![forbid(unsafe_code)]` is enforced across every workspace crate (`0` unsafe blocks).
+
+---
+
+## Frequently Asked Questions (FAQ)
+
+<details>
+<summary><strong>How does Beast Search fetch protected pages without Chromium or API keys?</strong></summary>
+
+Beast Search impersonates real browser TLS/HTTP2 fingerprints (`safari`, `chrome`, `firefox`, `edge`) at the socket layer via BoringSSL (`wreq`), solves Proof-of-Work and JS interstitials offline in an isolated QuickJS-NG sandbox (`16 MiB` heap / `5s` timeout), and falls back to link-preview headers when needed.
+
+</details>
+
+<details>
+<summary><strong>Why does the MCP server use a 930-character schema by default?</strong></summary>
+
+Many MCP servers expose 15+ tools and consume 40,000+ characters of system prompt budget before the conversation even begins. Beast Search defaults to `--mode lean` (`search` and `fetch` in `930` characters) and lets you opt into `--mode full` (`extract` and `fetch_batch`) only when needed.
+
+</details>
+
+<details>
+<summary><strong>What is the difference between Beast Search and the `bs` command?</strong></summary>
+
+**Beast Search** is the project, Rust workspace, and MCP server; `bs` (`bs.exe` on Windows) is the compiled CLI binary name used for commands such as `bs search`, `bs fetch`, `bs crawl`, and `bs mcp`.
+
+</details>
 
 ---
 

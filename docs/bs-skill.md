@@ -1,6 +1,6 @@
-# `bs` — Beast Search Agent Skill
+# Beast Search (`bs`) Agent Skill
 
-Use `bs` for fast web search, stealth page fetching, HTML-to-Markdown extraction, and site crawling with minimal memory footprint.
+Use **Beast Search** (`bs`) for fast web search, stealth page fetching, HTML-to-Markdown extraction, and site crawling with minimal memory footprint.
 
 ## MCP Integration
 

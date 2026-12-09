@@ -1,0 +1,16 @@
+# Beast Search
+
+> Zero-dependency Rust stealth web search, HTTP/TLS impersonation fetcher, HTML-to-Markdown extractor, bounded-memory web crawler, and ultra-lean MCP server (`bs` CLI). Compiles to a single 12.00 MiB static binary with zero Python, Node.js, Deno, or Docker runtime requirements.
+
+## Core Documentation
+
+- [README](README.md): Overview, measured benchmarks, competitive comparison, CLI quickstart, MCP setup, Rust SDK examples, architecture, and security model.
+- [Installation Guide](INSTALLATION.md): Prebuilt `v0.1.0` static binary downloads, SHA-256 verification, source builds, `npx` wrapper, Docker, and MCP client configuration.
+- [Agent Skill Reference](docs/bs-skill.md): Quick reference for integrating Beast Search (`bs`) in AI agent workflows and MCP hosts.
+- [Verification & Benchmark Suite](docs/bs-test-suite.md): Full test breakdown (70 unit/integration tests + 38 doctests), 61-site bot-detection matrix, 30-query search suite, and SSRF checks.
+
+## Project Governance & Security
+
+- [Security Policy](SECURITY.md): Vulnerability reporting via GitHub Security Advisories and SSRF/sandbox design boundaries.
+- [Contributing Guide](CONTRIBUTING.md): 7-crate workspace layout, coding standards (`#![forbid(unsafe_code)]`), and required CI checks.
+- [Changelog](CHANGELOG.md): Release notes and version history.
