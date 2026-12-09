@@ -8,8 +8,14 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Added
 - Open-source community health files (`CONTRIBUTING.md`, `CODE_OF_CONDUCT.md`, `SECURITY.md`, `CHANGELOG.md`, issue forms, PR template, Dependabot config, and `CODEOWNERS`).
-- Cross-IDE `SKILL.md` package (`skills/beast-search/SKILL.md`) and plugin manifests (`.claude-plugin/plugin.json`, `.mcp.json`).
-- Automated GHCR container publishing job in `.github/workflows/release.yml`.
+- Cross-IDE `SKILL.md` package (`skills/beast-search/SKILL.md`) and native plugin manifests (`.claude-plugin/`, `.codex-plugin/`, `.cursor-plugin/`, `plugin.json`, `mcp_config.json`, `gemini-extension.json`, `.mcp.json`).
+- `server.json` and `mcpName` in `npm/package.json` for Official MCP Registry publishing.
+- Automated GHCR and Docker Hub container publishing in `.github/workflows/release.yml`.
+- `--client claude-desktop` and cross-platform Claude Desktop (`claude_desktop_config.json`) auto-detection in `bs install-mcp`.
+
+### Changed
+- Reorganized SVG assets into `assets/` and benchmark documentation into `BENCHMARKS.md`.
+- Updated `bs-core` MSRV to `1.98` and collapsed nested `if let` chains across crates for Rust 1.98+ Clippy compatibility.
 
 ## [0.1.0] - 2026-12-08
 
