@@ -11,6 +11,8 @@
   <a href="#license"><img src="https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-blue.svg" alt="License: MIT OR Apache-2.0" /></a>
 </p>
 
+[![Indexed on TensorBlock MCP Index](https://mcp-index.tensorblock.co/v1/servers/github-priaansh-gupta-beast-search-30d05639/badge.svg)](https://www.tensorblock.co/mcp/servers/github-priaansh-gupta-beast-search-30d05639)
+
 **Beast Search (`bs`)** is a standalone, zero-dependency Rust stealth web search, fetch, HTML extraction, bounded-memory crawler, and ultra-lean MCP server compiled into a single **12.00 MiB** native binary.
 
 - **Minimal LLM Footprint:** Lean 2-tool MCP (`search`, `fetch`) fits in **930 characters** of schema to avoid 50K-char context bloat, with optional `--mode full` (`extract`, `fetch_batch`).
