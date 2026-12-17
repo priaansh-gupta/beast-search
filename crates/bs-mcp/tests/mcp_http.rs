@@ -239,7 +239,17 @@ async fn full_mode_extract_fetch_batch_and_cdp_validation() {
         .iter()
         .map(|t| t["name"].as_str().unwrap())
         .collect();
-    assert_eq!(names, vec!["search", "fetch", "extract", "fetch_batch"]);
+    assert_eq!(
+        names,
+        vec![
+            "search",
+            "fetch",
+            "extract",
+            "fetch_batch",
+            "map",
+            "search_batch"
+        ]
+    );
 
     let ext = server
         .handle_line(

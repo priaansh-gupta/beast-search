@@ -302,3 +302,72 @@ fn compiled_bs_binary_serves_mcp_stdio_and_early_eof() {
                 .contains("is not a public address")
     }));
 }
+
+#[test]
+fn cli_parses_fetch_flags_map_and_search_batch() {
+    let f = Cli::try_parse_from([
+        "bs",
+        "fetch",
+        "https://example.com/",
+        "--raw",
+        "--outline",
+        "--no-links",
+        "--max-chars",
+        "500",
+    ])
+    .unwrap();
+    assert!(matches!(
+        f.command,
+        Commands::Fetch {
+            raw: true,
+            outline: true,
+            no_links: true,
+            max_chars: Some(500),
+            ..
+        }
+    ));
+
+    let m = Cli::try_parse_from([
+        "bs",
+        "map",
+        "https://example.com/",
+        "--max-urls",
+        "50",
+        "--no-links",
+        "--json",
+    ])
+    .unwrap();
+    assert!(matches!(
+        m.command,
+        Commands::Map {
+            max_urls: 50,
+            no_links: true,
+            json: true,
+            ..
+        }
+    ));
+
+    let sb = Cli::try_parse_from([
+        "bs",
+        "search-batch",
+        "rust",
+        "tokio",
+        "--limit",
+        "5",
+        "--json",
+    ])
+    .unwrap();
+    assert!(matches!(
+        sb.command,
+        Commands::SearchBatch {
+            limit: 5,
+            json: true,
+            ..
+        }
+    ));
+
+    assert!(
+        Cli::try_parse_from(["bs", "search-batch", "q1", "q2", "q3", "q4", "q5", "q6"]).is_err(),
+        "search-batch must reject more than 5 queries"
+    );
+}

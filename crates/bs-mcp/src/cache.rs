@@ -5,6 +5,7 @@ use std::collections::VecDeque;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use bs_core::traits::{ExtractFormat, PruneMode};
 use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 
 /// Maximum characters returned per `fetch` chunk (`40,000`).
@@ -22,10 +23,44 @@ pub const PAGE_TTL: Duration = Duration::from_secs(300);
 /// Maximum concurrent MCP tool invocations (`BoundedSemaphore(4)`).
 pub const WORK_CONCURRENCY: usize = 4;
 
+/// Composite cache key distinguishing extraction variants of the same URL.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct PageCacheKey {
+    /// Requested URL.
+    pub url: String,
+    /// Output format (`markdown`, `text`, `html`).
+    pub format: ExtractFormat,
+    /// Whether heading outline was prepended.
+    pub outline: bool,
+    /// Heuristic block pruning mode.
+    pub prune: PruneMode,
+    /// Whether hyperlink targets were stripped.
+    pub no_links: bool,
+    /// Optional character truncation budget.
+    pub max_chars: Option<usize>,
+}
+
+impl PageCacheKey {
+    /// Builds a default Markdown cache key for `url` (`PruneMode::None`, no outline/links/max_chars).
+    #[must_use]
+    pub fn for_url(url: impl Into<String>) -> Self {
+        Self {
+            url: url.into(),
+            format: ExtractFormat::Markdown,
+            outline: false,
+            prune: PruneMode::None,
+            no_links: false,
+            max_chars: None,
+        }
+    }
+}
+
 /// A cached extracted page entry.
 #[derive(Debug, Clone)]
 pub struct CachedPage {
-    /// Canonical or requested URL key.
+    /// Composite cache key (`url`, `format`, `outline`, `prune`, `no_links`, `max_chars`).
+    pub key: PageCacheKey,
+    /// Canonical or requested URL.
     pub url: String,
     /// Page title (empty if absent).
     pub title: String,
@@ -88,26 +123,38 @@ impl PageCache {
         }
     }
 
-    /// Looks up a cached page by `url`, returning `None` if missing or expired.
+    /// Looks up a cached page by bare `url` with default options, returning `None` if missing or expired.
     #[must_use]
     pub fn get(&self, url: &str) -> Option<CachedPage> {
+        self.get_entry(&PageCacheKey::for_url(url))
+    }
+
+    /// Looks up a cached page by composite [`PageCacheKey`], returning `None` if missing or expired.
+    #[must_use]
+    pub fn get_entry(&self, key: &PageCacheKey) -> Option<CachedPage> {
         let mut guard = self.inner.lock().expect("page cache mutex poisoned");
         let now = Instant::now();
         evict_expired(&mut guard, now, self.ttl);
-        let pos = guard.entries.iter().position(|e| e.url == url)?;
+        let pos = guard.entries.iter().position(|e| &e.key == key)?;
         let entry = guard.entries.remove(pos)?;
         guard.entries.push_back(entry.clone());
         Some(entry)
     }
 
-    /// Inserts or updates a cached page, evicting LRU entries to satisfy byte and count caps.
+    /// Inserts or updates a cached page under bare `url` with default options.
     pub fn insert(&self, url: String, title: String, text: String) {
+        let key = PageCacheKey::for_url(url.clone());
+        self.insert_entry(key, url, title, text);
+    }
+
+    /// Inserts or updates a cached page under composite [`PageCacheKey`], evicting LRU entries to satisfy byte and count caps.
+    pub fn insert_entry(&self, key: PageCacheKey, url: String, title: String, text: String) {
         let entry_bytes = entry_size(&url, &title, &text);
         let mut guard = self.inner.lock().expect("page cache mutex poisoned");
         let now = Instant::now();
         evict_expired(&mut guard, now, self.ttl);
 
-        if let Some(pos) = guard.entries.iter().position(|e| e.url == url)
+        if let Some(pos) = guard.entries.iter().position(|e| e.key == key)
             && let Some(old) = guard.entries.remove(pos)
         {
             guard.total_bytes = guard
@@ -134,6 +181,7 @@ impl PageCache {
 
         guard.total_bytes = guard.total_bytes.saturating_add(entry_bytes);
         guard.entries.push_back(CachedPage {
+            key,
             url,
             title,
             text,

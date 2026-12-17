@@ -21,13 +21,14 @@ use crate::{
         effective_text_len, make_challenge_request, map_wreq_error, read_hop_payload,
         to_wreq_method,
     },
+    md_sanitize::{looks_like_html_prefix, sanitize_markdown},
     profiles,
     ratelimit::HostRateLimiter,
     resolver::PinnedResolver,
     ssrf,
     traits::{
-        ChallengeSolver, ExtractFormat, ExtractOptions, Extractor, FetchRequest, FetchResponse,
-        Fetcher, HttpMethod, ImpersonateProfile,
+        ChallengeSolver, ExtractOptions, Extractor, FetchRequest, FetchResponse, Fetcher,
+        HttpMethod, ImpersonateProfile,
     },
 };
 
@@ -170,7 +171,16 @@ impl BeastFetcher {
                 hop.content_type.as_str(),
                 "text/html" | "application/xhtml+xml"
             );
-            if !is_html || hop.body.trim_ascii().is_empty() {
+            let is_markdown = hop.content_type == "text/markdown";
+            if is_markdown && !hop.body.trim_ascii().is_empty() {
+                let suspicious =
+                    looks_like_html_prefix(&hop.body) || detect_bot_check(&hop.body).is_some();
+                if !suspicious {
+                    let decoded = decode_text(&hop.body, hop.charset.as_deref());
+                    let sanitized = sanitize_markdown(&decoded);
+                    return Ok((build_response(shown_url, hop, None, Some(sanitized)), false));
+                }
+            } else if !is_html || hop.body.trim_ascii().is_empty() {
                 let text =
                     (!hop.body.is_empty()).then(|| decode_text(&hop.body, hop.charset.as_deref()));
                 return Ok((build_response(shown_url, hop, None, text), false));
@@ -214,13 +224,8 @@ impl BeastFetcher {
         hop: &HopPayload,
     ) -> Result<(Option<String>, Option<String>, usize, usize)> {
         if let Some(extractor) = &self.extractor {
-            let opts = ExtractOptions {
-                base_url: hop.url.clone(),
-                charset: hop.charset.clone(),
-                format: ExtractFormat::Markdown,
-                css_selector: None,
-                main_content_only: true,
-            };
+            let mut opts = ExtractOptions::markdown(&hop.url);
+            opts.charset = hop.charset.clone();
             let page = extractor.extract(&hop.body, &opts)?;
             let len = page.text.len();
             Ok((Some(page.title), Some(page.text), len, page.link_count))

@@ -227,6 +227,105 @@ fn adaptive_redb_save_and_relocate() {
     assert!(similarity_score(&sig, &sig) > 99.0);
 }
 
+#[test]
+fn prune_mode_balanced_differential_and_options() {
+    use bs_extract::PruneMode;
+
+    let html = concat!(
+        r#"<html><body>"#,
+        r#"<header><h1>Site Banner</h1><a href="/home">Home</a></header>"#,
+        r#"<div class="sidebar-links"><a href="/a">Link A</a> <a href="/b">Link B</a> <a href="/c">Link C</a> <a href="/d">Link D</a> <a href="/e">Link E</a></div>"#,
+        r#"<div class="content">"#,
+        r#"<h2>Main Story</h2>"#,
+        r#"<p>This is a substantial paragraph of real editorial content explaining the architecture and performance characteristics of the system in detail.</p>"#,
+        r#"<p>Read the <a href="/docs">documentation</a> for more details.</p>"#,
+        r#"<pre><code>let x = 1;\nlet y = 2;\nlet z = 3;</code></pre>"#,
+        r#"</div>"#,
+        r#"<div class="cookie-banner"><p>Accept cookies now</p></div>"#,
+        r#"</body></html>"#,
+    );
+
+    let extractor = BeastExtractor::new();
+    let none_page = extractor
+        .extract(
+            html.as_bytes(),
+            &ExtractOptions::markdown("https://site.test/"),
+        )
+        .unwrap();
+    assert!(none_page.text.contains("Site Banner"));
+    assert!(none_page.text.contains("Accept cookies now"));
+
+    let mut balanced_opts = ExtractOptions::markdown("https://site.test/");
+    balanced_opts.prune_mode = PruneMode::Balanced;
+    let balanced_page = extractor.extract(html.as_bytes(), &balanced_opts).unwrap();
+    assert!(!balanced_page.text.contains("Site Banner"));
+    assert!(!balanced_page.text.contains("Accept cookies now"));
+    assert!(!balanced_page.text.contains("Link A"));
+    assert!(balanced_page.text.contains("substantial paragraph"));
+    assert!(
+        balanced_page
+            .text
+            .contains("[documentation](https://site.test/docs)")
+    );
+
+    let mut no_links_opts = balanced_opts.clone();
+    no_links_opts.no_links = true;
+    let no_links_page = extractor.extract(html.as_bytes(), &no_links_opts).unwrap();
+    assert!(
+        no_links_page
+            .text
+            .contains("Read the documentation for more details.")
+    );
+    assert!(!no_links_page.text.contains("](https://site.test/docs)"));
+
+    let mut outline_opts = balanced_opts.clone();
+    outline_opts.outline = true;
+    let outlined = extractor.extract(html.as_bytes(), &outline_opts).unwrap();
+    assert!(
+        outlined
+            .text
+            .starts_with("## Outline\n  - Main Story (@0)\n\n")
+    );
+
+    let mut capped_opts = balanced_opts;
+    capped_opts.max_chars = Some(215);
+    let capped = extractor.extract(html.as_bytes(), &capped_opts).unwrap();
+    assert!(capped.text.chars().count() <= 215);
+    let fence_count = capped.text.lines().filter(|l| l.trim() == "```").count();
+    assert_eq!(fence_count % 2, 0);
+}
+
+#[test]
+fn single_pass_extract_markdown_and_links() {
+    let html = concat!(
+        r#"<html><body>"#,
+        r#"<nav><a href="/nav1">Nav</a></nav>"#,
+        r#"<main><p>See <a href="/docs">Docs</a> and <a href="https://ext.test/x">Ext</a> and <a href="/docs">Dup</a>.</p>"#,
+        r#"<map name="m"><area href="/map-target" alt="Map"></map>"#,
+        r##"<a href="mailto:hi@site.test">Mail</a><a href="#frag">Frag</a>"##,
+        r#"</main></body></html>"#,
+    );
+    let doc = Document::parse(html.as_bytes(), "https://site.test/base", Some("utf-8"));
+    let mut scratch = String::new();
+    let (page, links) = doc
+        .extract_markdown_and_links(
+            &ExtractOptions::markdown("https://site.test/base"),
+            &mut scratch,
+        )
+        .unwrap();
+
+    assert!(page.text.contains("[Docs](https://site.test/docs)"));
+    assert_eq!(
+        links,
+        vec![
+            "https://site.test/nav1".to_string(),
+            "https://site.test/docs".to_string(),
+            "https://ext.test/x".to_string(),
+            "https://site.test/map-target".to_string(),
+        ]
+    );
+}
+
 proptest! {
     #[test]
     fn fuzz_html_extraction_never_panics(

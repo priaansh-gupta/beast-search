@@ -31,6 +31,8 @@ pub struct CoalesceKey {
     pub max_bytes: usize,
     /// Explicit proxy URL, if any.
     pub proxy: Option<String>,
+    /// Markdown content-negotiation toggle.
+    pub negotiate_markdown: bool,
 }
 
 const fn profile_tag(profile: ImpersonateProfile) -> u8 {
@@ -67,6 +69,7 @@ impl CoalesceKey {
             max_redirects: req.max_redirects,
             max_bytes: req.max_bytes,
             proxy: req.proxy.clone(),
+            negotiate_markdown: req.negotiate_markdown,
         })
     }
 }
@@ -290,5 +293,16 @@ mod tests {
             .unwrap();
         assert_eq!(r3.status, 200);
         assert_eq!(calls.load(Ordering::SeqCst), 2);
+    }
+
+    #[test]
+    fn coalesce_key_distinguishes_negotiate_markdown() {
+        let req_plain = FetchRequest::get("https://example.com/");
+        let mut req_md = FetchRequest::get("https://example.com/");
+        req_md.negotiate_markdown = true;
+        assert_ne!(
+            CoalesceKey::from_request(&req_plain),
+            CoalesceKey::from_request(&req_md)
+        );
     }
 }

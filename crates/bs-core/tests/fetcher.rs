@@ -145,6 +145,37 @@ async fn spawn_http_server() -> u16 {
                     "/png" => {
                         write_resp(&mut stream, 200, "image/png", &[], b"\x89PNG").await;
                     }
+                    "/md-ok" => {
+                        let accept_ok = req
+                            .lines()
+                            .any(|l| l.to_ascii_lowercase().starts_with("accept: text/markdown"));
+                        let body = if accept_ok {
+                            b"# Hello\n<!-- secret -->\n<script>alert(1)</script>\n[x](javascript:evil())".as_slice()
+                        } else {
+                            b"missing accept".as_slice()
+                        };
+                        write_resp(&mut stream, 200, "text/markdown", &[], body).await;
+                    }
+                    "/md-spoof-html" => {
+                        write_resp(
+                            &mut stream,
+                            200,
+                            "text/markdown",
+                            &[],
+                            b"<!DOCTYPE html><html><title>Real</title><p>HTML</p></html>",
+                        )
+                        .await;
+                    }
+                    "/md-bot" => {
+                        write_resp(
+                            &mut stream,
+                            200,
+                            "text/markdown",
+                            &[],
+                            b"<title>Just a moment...</title>",
+                        )
+                        .await;
+                    }
                     _ => {
                         write_resp(&mut stream, 404, "text/html", &[], b"<p>Not Found</p>").await;
                     }
@@ -235,4 +266,26 @@ async fn pinned_domain_charset_redirects_and_cutoff() {
         .await
         .unwrap_err();
     assert!(matches!(png_err, BeastError::UnsupportedMediaType(ref m) if m == "image/png"));
+
+    let mut md_req = FetchRequest::get(format!("{base}/md-ok"));
+    md_req.negotiate_markdown = true;
+    let md_resp = fetcher.fetch(md_req).await.unwrap();
+    let md_text = md_resp.text.as_deref().unwrap();
+    assert!(md_text.contains("# Hello"));
+    assert!(md_text.contains("[x](#)"));
+    assert!(!md_text.contains("secret"));
+    assert!(!md_text.contains("alert"));
+    assert!(!md_text.contains("javascript:"));
+
+    let mut spoof_req = FetchRequest::get(format!("{base}/md-spoof-html"));
+    spoof_req.negotiate_markdown = true;
+    let spoof_resp = fetcher.fetch(spoof_req).await.unwrap();
+    assert_eq!(spoof_resp.title.as_deref(), Some("Real"));
+    assert_eq!(spoof_resp.text.as_deref(), Some("HTML"));
+
+    let mut bot_req = FetchRequest::get(format!("{base}/md-bot"));
+    bot_req.negotiate_markdown = true;
+    bot_req.solve_challenges = false;
+    let bot_err = fetcher.fetch(bot_req).await.unwrap_err();
+    assert!(matches!(bot_err, BeastError::Blocked { .. }));
 }

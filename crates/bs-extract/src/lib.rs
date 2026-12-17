@@ -27,12 +27,15 @@ pub mod markdown;
 mod markdown_fmt;
 mod meta_extract;
 pub mod parser;
+mod postprocess;
+pub mod prune;
 pub mod selector;
 pub mod streamed;
 
 use bs_core::error::Result;
 use bs_core::traits::{ExtractOptions, ExtractedPage, Extractor};
 
+pub use bs_core::traits::PruneMode;
 pub use parser::Document;
 pub use selector::{Element, RegexSearchOptions, Selector, TextSearchOptions};
 

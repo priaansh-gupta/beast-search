@@ -39,12 +39,14 @@ pub mod export;
 pub mod frontier;
 mod frontier_store;
 mod links;
+pub mod map;
 pub mod robots;
 pub mod spider;
 pub mod throttle;
 pub mod types;
 mod worker;
 
+pub use map::{MapConfig, MapResult, map_site};
 pub use spider::Spider;
 pub use types::{
     CrawlFormat, CrawlItem, CrawlStats, DEFAULT_EXPORT_CHANNEL_CAPACITY,

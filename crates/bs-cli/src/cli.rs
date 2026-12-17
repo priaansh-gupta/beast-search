@@ -11,7 +11,9 @@ use crate::bench::{BenchOptions, run_bench};
 use crate::install_mcp::{McpClient, install_mcp_configs};
 use crate::interactive::{run_install_mcp_interactive, run_repl, status_line};
 use crate::update::run_update;
-use crate::wire::{run_crawl, run_extract, run_fetch, run_mcp, run_search};
+use crate::wire::{
+    run_crawl, run_extract, run_fetch, run_map, run_mcp, run_search, run_search_batch,
+};
 
 /// Standalone zero-dependency Rust stealth web search, fetch, extract, crawl, and MCP server.
 #[derive(Debug, Parser)]
@@ -33,6 +35,18 @@ pub enum Commands {
         #[arg(long, default_value_t = 8)]
         limit: usize,
         /// Emit structured JSON instead of plain-text search output.
+        #[arg(long)]
+        json: bool,
+    },
+    /// Run up to 5 meta-search queries sequentially with per-query deduplicated results.
+    SearchBatch {
+        /// Search queries (1..=5).
+        #[arg(required = true, num_args = 1..=5)]
+        queries: Vec<String>,
+        /// Maximum number of results per query (1..=20).
+        #[arg(long, default_value_t = 8)]
+        limit: usize,
+        /// Emit structured JSON instead of plain-text output.
         #[arg(long)]
         json: bool,
     },
@@ -58,6 +72,18 @@ pub enum Commands {
         /// Total fetch timeout in milliseconds.
         #[arg(long, default_value_t = 30_000)]
         timeout: u64,
+        /// Disable Markdown negotiation and content pruning (raw extraction).
+        #[arg(long)]
+        raw: bool,
+        /// Prepend an H1-H3 heading outline with character offsets.
+        #[arg(long)]
+        outline: bool,
+        /// Strip hyperlink targets, keeping only anchor text.
+        #[arg(long)]
+        no_links: bool,
+        /// Maximum character budget for fence-safe Markdown truncation.
+        #[arg(long)]
+        max_chars: Option<usize>,
         /// Emit structured JSON instead of formatted text.
         #[arg(long)]
         json: bool,
@@ -128,6 +154,20 @@ pub enum Commands {
         #[arg(short = 's', long = "css-selector")]
         css_selector: Option<String>,
         /// Emit crawl stats as JSON.
+        #[arg(long)]
+        json: bool,
+    },
+    /// Discover site URLs from `/llms.txt`, `/robots.txt`, sitemaps, and 1-hop links.
+    Map {
+        /// Seed `http://` or `https://` URL.
+        url: String,
+        /// Maximum discovered URLs to return.
+        #[arg(long, default_value_t = 200)]
+        max_urls: usize,
+        /// Skip 1-hop HTML link extraction on the seed page.
+        #[arg(long)]
+        no_links: bool,
+        /// Emit structured JSON instead of plain-text output.
         #[arg(long)]
         json: bool,
     },
@@ -270,6 +310,11 @@ impl From<McpClientArg> for McpClient {
 pub async fn dispatch(cli: Cli) -> Result<()> {
     match cli.command {
         Commands::Search { query, limit, json } => run_search(&query, limit, json).await,
+        Commands::SearchBatch {
+            queries,
+            limit,
+            json,
+        } => run_search_batch(&queries, limit, json).await,
         Commands::Fetch {
             url,
             format,
@@ -278,6 +323,10 @@ pub async fn dispatch(cli: Cli) -> Result<()> {
             no_fallbacks,
             no_challenges,
             timeout,
+            raw,
+            outline,
+            no_links,
+            max_chars,
             json,
         } => {
             run_fetch(
@@ -288,6 +337,10 @@ pub async fn dispatch(cli: Cli) -> Result<()> {
                 no_fallbacks,
                 no_challenges,
                 timeout,
+                raw,
+                outline,
+                no_links,
+                max_chars,
                 json,
             )
             .await
@@ -353,6 +406,12 @@ pub async fn dispatch(cli: Cli) -> Result<()> {
             )
             .await
         }
+        Commands::Map {
+            url,
+            max_urls,
+            no_links,
+            json,
+        } => run_map(&url, max_urls, no_links, json).await,
         Commands::Mcp {
             http,
             host,

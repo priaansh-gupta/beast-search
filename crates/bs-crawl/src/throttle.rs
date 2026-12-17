@@ -1,7 +1,7 @@
 //! Per-domain AutoThrottle, `Retry-After` parser, and `TokenBucket` pacing.
 
 use std::{
-    collections::{BTreeMap, HashMap},
+    collections::{BTreeMap, HashMap, VecDeque},
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
@@ -133,6 +133,32 @@ struct DomainThrottle {
     bucket: TokenBucket,
 }
 
+#[derive(Debug, Default)]
+struct DomainRegistry {
+    map: HashMap<String, DomainThrottle>,
+    order: VecDeque<String>,
+}
+
+impl DomainRegistry {
+    fn get_or_insert_with<F>(&mut self, key: String, init: F) -> &mut DomainThrottle
+    where
+        F: FnOnce() -> DomainThrottle,
+    {
+        if !self.map.contains_key(&key) {
+            while self.map.len() >= MAX_TRACKED_DOMAINS {
+                if let Some(oldest) = self.order.pop_front() {
+                    self.map.remove(&oldest);
+                } else {
+                    break;
+                }
+            }
+            self.order.push_back(key.clone());
+            self.map.insert(key.clone(), init());
+        }
+        self.map.get_mut(&key).expect("domain key just inserted")
+    }
+}
+
 /// Adaptive per-domain request pacer combining [`TokenBucket`] burst smoothing with
 /// latency-driven delay adjustment and exponential backoff on `429`/`503`/bot blocks.
 #[derive(Debug)]
@@ -143,7 +169,7 @@ pub struct AutoThrottle {
     baseline_delay: Duration,
     target_concurrency: f64,
     block_backoff: bool,
-    domains: Mutex<HashMap<String, DomainThrottle>>,
+    domains: Mutex<DomainRegistry>,
 }
 
 impl AutoThrottle {
@@ -165,7 +191,7 @@ impl AutoThrottle {
             baseline_delay,
             target_concurrency: target_concurrency.max(0.01),
             block_backoff,
-            domains: Mutex::new(HashMap::new()),
+            domains: Mutex::new(DomainRegistry::default()),
         }
     }
 
@@ -187,11 +213,8 @@ impl AutoThrottle {
         loop {
             let sleep_for = {
                 let mut guard = self.domains.lock().await;
-                if guard.len() > MAX_TRACKED_DOMAINS {
-                    guard.clear();
-                }
                 let now = Instant::now();
-                let entry = guard.entry(key.clone()).or_insert_with(|| {
+                let entry = guard.get_or_insert_with(key.clone(), || {
                     let delay = self.initial_delay(robots_floor);
                     let refill = self.target_concurrency.max(4.0);
                     DomainThrottle {
@@ -235,11 +258,8 @@ impl AutoThrottle {
         let ok = (200..300).contains(&status) && !is_throttle;
 
         let mut guard = self.domains.lock().await;
-        if guard.len() > MAX_TRACKED_DOMAINS {
-            guard.clear();
-        }
         let now = Instant::now();
-        let entry = guard.entry(key).or_insert_with(|| {
+        let entry = guard.get_or_insert_with(key, || {
             let delay = self.initial_delay(robots_floor);
             let refill = self.target_concurrency.max(4.0);
             DomainThrottle {
@@ -288,6 +308,7 @@ impl AutoThrottle {
         self.domains
             .lock()
             .await
+            .map
             .get(&domain.to_ascii_lowercase())
             .map(|d| d.delay)
     }
@@ -297,8 +318,59 @@ impl AutoThrottle {
         self.domains
             .lock()
             .await
+            .map
             .iter()
             .map(|(k, v)| (k.clone(), v.delay.as_millis() as u64))
             .collect()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn evicts_oldest_domain_when_at_capacity() {
+        let throttle = AutoThrottle::new(
+            true,
+            Duration::from_millis(100),
+            Duration::from_secs(5),
+            Duration::ZERO,
+            2.0,
+            true,
+        );
+
+        for i in 0..MAX_TRACKED_DOMAINS {
+            let domain = format!("d{i}.example.com");
+            throttle
+                .record(
+                    &domain,
+                    Duration::from_millis(50),
+                    200,
+                    false,
+                    None,
+                    Duration::ZERO,
+                )
+                .await;
+        }
+        assert_eq!(throttle.domains.lock().await.map.len(), MAX_TRACKED_DOMAINS);
+        assert!(throttle.delay_for("d0.example.com").await.is_some());
+
+        // Inserting one more domain must evict only the oldest ("d0.example.com"), not clear all.
+        throttle
+            .record(
+                "overflow.example.com",
+                Duration::from_millis(50),
+                200,
+                false,
+                None,
+                Duration::ZERO,
+            )
+            .await;
+
+        assert_eq!(throttle.domains.lock().await.map.len(), MAX_TRACKED_DOMAINS);
+        assert!(throttle.delay_for("d0.example.com").await.is_none());
+        assert!(throttle.delay_for("d1.example.com").await.is_some());
+        assert!(throttle.delay_for("overflow.example.com").await.is_some());
     }
 }

@@ -204,6 +204,13 @@ pub fn build_request_headers(req: &FetchRequest, has_emulation: bool) -> Vec<(St
         out.push(("content-type".to_string(), ct.clone()));
     }
 
+    if req.negotiate_markdown && seen.insert("accept".to_string()) {
+        out.push((
+            "accept".to_string(),
+            "text/markdown, text/html;q=0.9, */*;q=0.8".to_string(),
+        ));
+    }
+
     if req.stealthy_headers {
         if seen.insert("referer".to_string()) {
             out.push(("referer".to_string(), "https://www.google.com/".to_string()));

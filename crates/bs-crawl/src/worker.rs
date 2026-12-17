@@ -22,7 +22,7 @@ use url::Url;
 
 use crate::{
     frontier::{Frontier, FrontierEntry, url_hash_hex},
-    links::{ScratchPool, extract_outbound_links},
+    links::{ScratchPool, filter_links},
     robots::RobotsCache,
     throttle::{AutoThrottle, parse_retry_after},
     types::{CrawlItem, CrawlStats, SpiderConfig},
@@ -174,7 +174,7 @@ async fn handle_response(
             "text/html" | "application/xhtml+xml"
         );
 
-    let (title, content, links_count) = if is_html {
+    let (title, content, links_count, raw_links) = if is_html {
         let mut scratch = ctx.scratch_pool.checkout().await;
         let opts = ExtractOptions {
             base_url: resp.url.clone(),
@@ -182,16 +182,30 @@ async fn handle_response(
             format: ctx.config.extract_format,
             css_selector: ctx.config.css_selector.clone(),
             main_content_only: ctx.config.main_content_only,
+            ..ExtractOptions::markdown(entry.url.clone())
         };
-        let extracted = ctx.extractor.extract_into(&resp.body, &opts, &mut scratch);
+        let (extracted, raw_links) = if entry.depth < ctx.config.max_depth {
+            let doc =
+                bs_extract::Document::parse(&resp.body, &opts.base_url, opts.charset.as_deref());
+            match doc.extract_markdown_and_links(&opts, &mut scratch) {
+                Ok((page, links)) => (Ok(page), links),
+                Err(err) => (Err(err), Vec::new()),
+            }
+        } else {
+            (
+                ctx.extractor.extract_into(&resp.body, &opts, &mut scratch),
+                Vec::new(),
+            )
+        };
         ctx.scratch_pool.checkin(scratch).await;
 
         match extracted {
-            Ok(page) => (page.title, page.text, page.link_count),
+            Ok(page) => (page.title, page.text, page.link_count, raw_links),
             Err(_) => (
                 resp.title.unwrap_or_default(),
                 resp.text.unwrap_or_default(),
                 0,
+                raw_links,
             ),
         }
     } else {
@@ -200,16 +214,12 @@ async fn handle_response(
             resp.text
                 .unwrap_or_else(|| String::from_utf8_lossy(&resp.body).into_owned()),
             0,
+            Vec::new(),
         )
     };
 
-    if is_html && entry.depth < ctx.config.max_depth {
-        let (links, offsite) = extract_outbound_links(
-            &resp.body,
-            &resp.url,
-            resp.charset.as_deref(),
-            &ctx.config.allowed_domains,
-        );
+    if is_html && entry.depth < ctx.config.max_depth && !raw_links.is_empty() {
+        let (links, offsite) = filter_links(raw_links, &ctx.config.allowed_domains);
         if offsite > 0 {
             ctx.metrics
                 .offsite_filtered

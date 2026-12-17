@@ -137,11 +137,30 @@ jobs:
         run: |
           (cd mcpb && zip -r ../artifacts/beast-search.mcpb manifest.json package.json server/bs.js)
 
+      - name: Extract release notes from CHANGELOG.md
+        id: changelog
+        run: |
+          VERSION="${GITHUB_REF_NAME#v}"
+          awk -v ver="$VERSION" '
+            BEGIN { in_sec = 0 }
+            index($0, "## [" ver "]") == 1 { in_sec = 1; next }
+            in_sec && (/^## \[/ || /^\[.*\]: /) { exit }
+            in_sec { print }
+          ' CHANGELOG.md > /tmp/release_notes.md
+          if grep -q '[^[:space:]]' /tmp/release_notes.md; then
+            echo "has_notes=true" >> "$GITHUB_OUTPUT"
+          else
+            : > /tmp/release_notes.md
+            echo "has_notes=false" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
         with:
           files: artifacts/*
-          generate_release_notes: true
+          body_path: /tmp/release_notes.md
+          generate_release_notes: ${{ steps.changelog.outputs.has_notes != 'true' }}
+          prerelease: ${{ contains(github.ref_name, '-') }}
 
   docker:
     name: Publish Docker image (GHCR & Docker Hub)
@@ -208,3 +227,23 @@ jobs:
           push: true
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
+
+  npm:
+    name: Publish to npm
+    needs: publish
+    if: startsWith(github.ref, 'refs/tags/v') && vars.NPM_AUTO_PUBLISH == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          registry-url: "https://registry.npmjs.org"
+      - name: Publish npm wrapper
+        working-directory: npm
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: npm publish --provenance --access public

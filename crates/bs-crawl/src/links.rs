@@ -2,7 +2,6 @@
 
 use std::collections::HashSet;
 
-use bs_extract::Selector;
 use tokio::sync::Mutex;
 use url::Url;
 
@@ -47,39 +46,16 @@ const IGNORED_EXTENSIONS: &[&str] = &[
     "woff2", "xls", "xlsx", "xz", "zip",
 ];
 
-pub(crate) fn extract_outbound_links(
-    body: &[u8],
-    base_url: &str,
-    charset: Option<&str>,
+pub(crate) fn filter_links(
+    raw_links: Vec<String>,
     allowed_domains: &[String],
 ) -> (Vec<String>, usize) {
-    let Ok(base) = Url::parse(base_url) else {
-        return (Vec::new(), 0);
-    };
-    let sel = Selector::parse_bytes(body, base_url, charset);
-    let Ok(elements) = sel.css("a[href], area[href]") else {
-        return (Vec::new(), 0);
-    };
-
     let mut out = Vec::new();
     let mut local_seen = HashSet::new();
     let mut offsite = 0_usize;
 
-    for el in elements {
-        let Some(raw_href) = el.attr("href") else {
-            continue;
-        };
-        let href = raw_href.trim();
-        if href.is_empty()
-            || href.starts_with('#')
-            || href.starts_with("javascript:")
-            || href.starts_with("mailto:")
-            || href.starts_with("tel:")
-            || href.starts_with("data:")
-        {
-            continue;
-        }
-        let Ok(resolved) = base.join(href) else {
+    for raw in raw_links {
+        let Ok(resolved) = Url::parse(&raw) else {
             continue;
         };
         if !matches!(resolved.scheme(), "http" | "https") {
@@ -100,7 +76,7 @@ pub(crate) fn extract_outbound_links(
     (out, offsite)
 }
 
-fn has_ignored_extension(path: &str) -> bool {
+pub(crate) fn has_ignored_extension(path: &str) -> bool {
     let last_seg = path.rsplit('/').next().unwrap_or("");
     let Some((_, ext)) = last_seg.rsplit_once('.') else {
         return false;

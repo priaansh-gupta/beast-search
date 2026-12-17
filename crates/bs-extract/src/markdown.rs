@@ -7,8 +7,10 @@
 //! resolves `[label](abs_url)` links (`MAX_ADDRESS = 500`), and applies the
 //! `<main>` / `<article>` dominant-content check (`len * 2 > total`).
 
+use std::collections::HashSet;
+
 use bs_core::error::Result;
-use bs_core::traits::{ExtractFormat, ExtractOptions, ExtractedPage};
+use bs_core::traits::{ExtractFormat, ExtractOptions, ExtractedPage, PruneMode};
 use ego_tree::{NodeId, NodeRef};
 use url::Url;
 
@@ -17,6 +19,10 @@ use crate::meta_extract::{SPARSE_BODY_THRESHOLD, append_sparse_metadata};
 use crate::parser::{
     Document, DomNode, ElementData, collect_descendant_text, push_collapsed_inline,
 };
+use crate::postprocess::{
+    LinkCollector, collect_links_subtree, prepend_outline, truncate_fence_safe,
+};
+use crate::prune::compute_pruned_nodes;
 use crate::selector;
 
 pub use crate::markdown_fmt::{normalize_markdown, resolve_url};
@@ -98,6 +104,26 @@ pub fn extract_document(
     options: &ExtractOptions,
     scratch: &mut String,
 ) -> Result<ExtractedPage> {
+    extract_document_inner(doc, options, scratch, None)
+}
+
+/// Extracts content and outbound `<a href>` / `<area href>` links in a single pass.
+pub fn extract_document_with_links(
+    doc: &Document,
+    options: &ExtractOptions,
+    scratch: &mut String,
+) -> Result<(ExtractedPage, Vec<String>)> {
+    let mut collector = LinkCollector::default();
+    let page = extract_document_inner(doc, options, scratch, Some(&mut collector))?;
+    Ok((page, collector.links))
+}
+
+fn extract_document_inner(
+    doc: &Document,
+    options: &ExtractOptions,
+    scratch: &mut String,
+    mut links_out: Option<&mut LinkCollector>,
+) -> Result<ExtractedPage> {
     let title = doc.title();
     let link_count = doc.link_count();
 
@@ -107,14 +133,39 @@ pub fn extract_document(
         doc.tree.root().children().map(|c| c.id()).collect()
     };
 
+    let dominant_container = if options.css_selector.is_none() {
+        find_single_dominant_container(doc)
+    } else {
+        None
+    };
+    let pruned = (options.prune_mode == PruneMode::Balanced
+        && options.css_selector.is_none()
+        && dominant_container.is_none())
+    .then(|| compute_pruned_nodes(doc));
+
     let text = match options.format {
         ExtractFormat::Markdown => {
-            let mut full = render_markdown_nodes(doc, &roots, &options.base_url, scratch);
-            if options.css_selector.is_none()
-                && options.main_content_only
-                && let Some(main_id) = find_single_dominant_container(doc)
+            let mut full = render_markdown_nodes(
+                doc,
+                &roots,
+                &options.base_url,
+                scratch,
+                options.no_links,
+                pruned.as_ref(),
+                links_out.as_deref_mut(),
+            );
+            if options.main_content_only
+                && let Some(main_id) = dominant_container
             {
-                let main_text = render_markdown_nodes(doc, &[main_id], &options.base_url, scratch);
+                let main_text = render_markdown_nodes(
+                    doc,
+                    &[main_id],
+                    &options.base_url,
+                    scratch,
+                    options.no_links,
+                    None,
+                    None,
+                );
                 if main_text.chars().count() * 2 > full.chars().count() {
                     full = main_text;
                 }
@@ -123,17 +174,54 @@ pub fn extract_document(
             {
                 append_sparse_metadata(doc, &mut full);
             }
+            if options.outline {
+                full = prepend_outline(&full);
+            }
+            if let Some(limit) = options.max_chars {
+                full = truncate_fence_safe(&full, limit);
+            }
             full
         }
         ExtractFormat::Text => {
-            let mut full = render_plain_text_nodes(doc, &roots, scratch);
+            if let Some(collector) = links_out {
+                let base_parsed = Url::parse(&options.base_url).ok();
+                for &root_id in &roots {
+                    if let Some(node) = doc.tree.get(root_id) {
+                        collect_links_subtree(
+                            node,
+                            &options.base_url,
+                            base_parsed.as_ref(),
+                            collector,
+                        );
+                    }
+                }
+            }
+            let mut full = render_plain_text_nodes(doc, &roots, pruned.as_ref(), scratch);
             if options.css_selector.is_none() && full.trim().chars().count() < SPARSE_BODY_THRESHOLD
             {
                 append_sparse_metadata(doc, &mut full);
             }
+            if let Some(limit) = options.max_chars {
+                full = truncate_fence_safe(&full, limit);
+            }
             full
         }
-        ExtractFormat::Html => render_clean_html_nodes(doc, &roots, scratch),
+        ExtractFormat::Html => {
+            if let Some(collector) = links_out {
+                let base_parsed = Url::parse(&options.base_url).ok();
+                for &root_id in &roots {
+                    if let Some(node) = doc.tree.get(root_id) {
+                        collect_links_subtree(
+                            node,
+                            &options.base_url,
+                            base_parsed.as_ref(),
+                            collector,
+                        );
+                    }
+                }
+            }
+            render_clean_html_nodes(doc, &roots, scratch)
+        }
     };
 
     Ok(ExtractedPage {
@@ -172,6 +260,9 @@ fn render_markdown_nodes(
     roots: &[NodeId],
     base_url: &str,
     scratch: &mut String,
+    no_links: bool,
+    pruned: Option<&HashSet<NodeId>>,
+    mut links_out: Option<&mut LinkCollector>,
 ) -> String {
     scratch.clear();
     let base_parsed = Url::parse(base_url).ok();
@@ -187,6 +278,9 @@ fn render_markdown_nodes(
                 scratch,
                 &mut cell_raw,
                 &mut cell_norm,
+                no_links,
+                pruned,
+                links_out.as_deref_mut(),
             );
         }
     }
@@ -205,6 +299,7 @@ enum Frame<'a> {
     },
 }
 
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn render_node_iterative<'a>(
     root: NodeRef<'a, DomNode>,
     base_url: &str,
@@ -212,6 +307,9 @@ pub(crate) fn render_node_iterative<'a>(
     scratch: &mut String,
     cell_raw: &mut String,
     cell_norm: &mut String,
+    no_links: bool,
+    pruned: Option<&HashSet<NodeId>>,
+    mut links_out: Option<&mut LinkCollector>,
 ) {
     let mut stack = vec![Frame::Enter(root)];
 
@@ -224,12 +322,22 @@ pub(crate) fn render_node_iterative<'a>(
                     push_inline_coalescing(text, scratch, &mut combined_space);
                 }
                 DomNode::Element(el) => {
-                    if !is_shown(el) {
+                    let tag = el.tag();
+                    let is_pruned = pruned.is_some_and(|set| set.contains(&node.id()));
+                    if !is_shown(el) || is_pruned {
+                        if let Some(collector) = links_out.as_deref_mut() {
+                            collect_links_subtree(node, base_url, base_parsed, collector);
+                        }
                         continue;
                     }
-                    let tag = el.tag();
                     if tag == "template" && !has_child_element(node) {
                         continue;
+                    }
+                    if let Some(collector) = links_out.as_deref_mut()
+                        && matches!(tag, "a" | "area")
+                        && let Some(href) = el.attr("href")
+                    {
+                        collector.push_raw(base_url, base_parsed, href);
                     }
                     if tag == "pre" {
                         scratch.push_str("\n\n```\n");
@@ -240,9 +348,18 @@ pub(crate) fn render_node_iterative<'a>(
                         continue;
                     }
                     if tag == "tr"
-                        && let Some(row) =
-                            render_table_row(node, base_url, base_parsed, cell_raw, cell_norm)
+                        && let Some(row) = render_table_row(
+                            node,
+                            base_url,
+                            base_parsed,
+                            cell_raw,
+                            cell_norm,
+                            no_links,
+                        )
                     {
+                        if let Some(collector) = links_out.as_deref_mut() {
+                            collect_links_subtree(node, base_url, base_parsed, collector);
+                        }
                         if row.iter().any(|c| !c.is_empty()) {
                             scratch.push_str("\n| ");
                             for (i, cell) in row.iter().enumerate() {
@@ -290,7 +407,9 @@ pub(crate) fn render_node_iterative<'a>(
                 href,
                 link_start,
             } => {
-                if let Some(start) = link_start {
+                if let Some(start) = link_start
+                    && !no_links
+                {
                     apply_markdown_link(scratch, start, base_url, base_parsed, href.unwrap_or(""));
                 }
                 if BLOCKS.contains(&tag) || HEADINGS.contains(&tag) {

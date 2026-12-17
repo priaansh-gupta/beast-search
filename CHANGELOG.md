@@ -6,6 +6,21 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [0.1.4] - 2026-12-17
+
+### Added
+- Smart `DefaultFetch` pruning (`PruneMode::Balanced`) enabled by default on `bs fetch` and MCP `fetch` (opt out with `--raw` or `--main-only false`), stripping link-dense clutter and boilerplate when `<main>` or `<article>` tags are missing.
+- `--outline` (H1–H3 heading tree with character offsets), `--no-links`, and fence-safe `--max-chars` controls on `bs fetch` and MCP `--mode full`.
+- `Accept: text/markdown` content negotiation on `bs fetch` and MCP `fetch` (`FetchRequest::negotiate_markdown`), with HTML/bot-check sniffing and script/URI sanitization.
+- `bs map <url>` CLI command and bounded MCP `--mode full` `map` tool probing `/llms.txt`, `/llms-full.txt`, `/robots.txt`, `/sitemap.xml` (capped `<sitemapindex>` depth, soft-404 rejection, SSRF filtering), and 1-hop links.
+- Sequential `search_batch` (`<= 5` queries) in `bs-cli` and MCP `--mode full` to run multi-query lookups without tripping engine rate-limit cooldowns.
+- Automated `CHANGELOG.md` release-notes extraction in `.github/workflows/release.yml` for tagged GitHub Releases.
+
+### Changed
+- Eliminated duplicate HTML parsing in `bs-crawl` (`Document::extract_markdown_and_links` single pass) so crawled pages are parsed once instead of twice.
+- Replaced abrupt `.clear()` eviction on `4,096`-entry maps in `PinnedResolver` and `AutoThrottle` with bounded oldest-entry eviction.
+- Keyed `bs-mcp` `PageCache` by extraction options (`format`, `outline`, `prune`, `no_links`, `max_chars`) while keeping `--mode lean` at `925` characters (`<= 1,100`).
+
 ## [0.1.3] - 2026-12-10
 
 ### Added

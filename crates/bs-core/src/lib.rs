@@ -7,6 +7,7 @@ pub mod error;
 pub mod fallback;
 pub mod fetcher;
 pub mod http_util;
+pub mod md_sanitize;
 pub mod profiles;
 pub mod ratelimit;
 pub mod resolver;
@@ -24,5 +25,5 @@ pub use ssrf::{ValidatedUrl, is_public_ip, parse_ip_str, validate_url};
 pub use traits::{
     ChallengeOutcome, ChallengeRequest, ChallengeSolver, ExtractFormat, ExtractOptions,
     ExtractedPage, Extractor, FetchRequest, FetchResponse, Fetcher, HttpMethod, ImpersonateProfile,
-    SearchHit, SearchInfobox, SearchProvider, SearchResult,
+    PruneMode, SearchHit, SearchInfobox, SearchProvider, SearchResult,
 };

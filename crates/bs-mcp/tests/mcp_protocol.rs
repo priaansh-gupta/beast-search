@@ -9,13 +9,13 @@ use std::time::Duration;
 use async_trait::async_trait;
 use bs_core::error::{BeastError, Result};
 use bs_core::traits::{
-    ExtractOptions, ExtractedPage, Extractor, FetchRequest, FetchResponse, Fetcher, SearchProvider,
-    SearchResult,
+    ExtractFormat, ExtractOptions, ExtractedPage, Extractor, FetchRequest, FetchResponse, Fetcher,
+    PruneMode, SearchHit, SearchProvider, SearchResult,
 };
 use bs_extract::BeastExtractor;
-use bs_mcp::cache::PageCache;
+use bs_mcp::cache::{PageCache, PageCacheKey};
 use bs_mcp::stdio::serve_stdio_rw;
-use bs_mcp::tools::{McpMode, McpServices, tool_definitions};
+use bs_mcp::tools::{McpMode, McpServices, execute_tool, tool_definitions};
 use bs_mcp::{McpConfig, McpServer};
 use bytes::Bytes;
 use serde_json::{Value, json};
@@ -299,4 +299,247 @@ fn page_cache_enforces_count_bytes_and_ttl() {
     let ex: Arc<dyn Extractor> = Arc::new(DummyEx(counter.clone()));
     let _ = ex.extract(b"", &ExtractOptions::markdown("https://a.test"));
     assert_eq!(counter.load(Ordering::Relaxed), 1);
+}
+
+#[test]
+fn page_cache_composite_key_prevents_collisions() {
+    let cache = PageCache::new();
+    let k_bal = PageCacheKey {
+        url: "https://example.com/".into(),
+        format: ExtractFormat::Markdown,
+        outline: false,
+        prune: PruneMode::Balanced,
+        no_links: false,
+        max_chars: None,
+    };
+    let k_raw = PageCacheKey {
+        prune: PruneMode::None,
+        ..k_bal.clone()
+    };
+    let k_outline = PageCacheKey {
+        outline: true,
+        ..k_bal.clone()
+    };
+    let k_nolinks = PageCacheKey {
+        no_links: true,
+        ..k_bal.clone()
+    };
+    let k_max = PageCacheKey {
+        max_chars: Some(120),
+        ..k_bal.clone()
+    };
+
+    cache.insert_entry(
+        k_bal.clone(),
+        "https://example.com/".into(),
+        "T".into(),
+        "balanced".into(),
+    );
+    cache.insert_entry(
+        k_raw.clone(),
+        "https://example.com/".into(),
+        "T".into(),
+        "raw".into(),
+    );
+    cache.insert_entry(
+        k_outline.clone(),
+        "https://example.com/".into(),
+        "T".into(),
+        "outline".into(),
+    );
+    cache.insert_entry(
+        k_nolinks.clone(),
+        "https://example.com/".into(),
+        "T".into(),
+        "nolinks".into(),
+    );
+    cache.insert_entry(
+        k_max.clone(),
+        "https://example.com/".into(),
+        "T".into(),
+        "max".into(),
+    );
+
+    assert_eq!(cache.get_entry(&k_bal).unwrap().text, "balanced");
+    assert_eq!(cache.get_entry(&k_raw).unwrap().text, "raw");
+    assert_eq!(cache.get_entry(&k_outline).unwrap().text, "outline");
+    assert_eq!(cache.get_entry(&k_nolinks).unwrap().text, "nolinks");
+    assert_eq!(cache.get_entry(&k_max).unwrap().text, "max");
+}
+
+#[test]
+fn tool_definitions_lean_unchanged_and_full_has_new_tools() {
+    let lean = tool_definitions(McpMode::Lean, false);
+    assert_eq!(lean.len(), 2);
+    let lean_json = serde_json::to_string(&lean).unwrap();
+    assert!(
+        lean_json.len() <= 930,
+        "lean schema exceeded 930 chars: {}",
+        lean_json.len()
+    );
+
+    let full = tool_definitions(McpMode::Full, false);
+    let names: Vec<&str> = full.iter().filter_map(|t| t["name"].as_str()).collect();
+    assert_eq!(
+        names,
+        vec![
+            "search",
+            "fetch",
+            "extract",
+            "fetch_batch",
+            "map",
+            "search_batch"
+        ]
+    );
+    let fetch_props = &full[1]["inputSchema"]["properties"];
+    for key in [
+        "raw",
+        "outline",
+        "no_links",
+        "max_chars",
+        "format",
+        "css_selector",
+    ] {
+        assert!(fetch_props.get(key).is_some(), "missing fetch prop {key}");
+    }
+    let extract_props = &full[2]["inputSchema"]["properties"];
+    for key in ["raw", "outline", "no_links", "max_chars"] {
+        assert!(
+            extract_props.get(key).is_some(),
+            "missing extract prop {key}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn mcp_fetch_negotiates_markdown_and_search_batch_runs_sequentially() {
+    struct InspectFetcher {
+        requests: Mutex<Vec<FetchRequest>>,
+    }
+    #[async_trait]
+    impl Fetcher for InspectFetcher {
+        async fn fetch(&self, req: FetchRequest) -> Result<FetchResponse> {
+            let url = req.url.clone();
+            self.requests.lock().await.push(req);
+            Ok(FetchResponse {
+                url,
+                status: 200,
+                content_type: "text/html".to_string(),
+                charset: Some("utf-8".to_string()),
+                headers: Vec::new(),
+                body: b"<html><body><p>Hello <a href=\"https://a.test\">link</a></p></body></html>"
+                    .to_vec()
+                    .into(),
+                title: Some("Test".to_string()),
+                text: None,
+                elapsed_ms: 1,
+            })
+        }
+    }
+
+    struct SeqSearch {
+        in_flight: AtomicUsize,
+        max_in_flight: AtomicUsize,
+    }
+    #[async_trait]
+    impl SearchProvider for SeqSearch {
+        fn name(&self) -> &'static str {
+            "seq"
+        }
+        async fn search(&self, query: &str, _limit: usize) -> Result<SearchResult> {
+            let cur = self.in_flight.fetch_add(1, Ordering::SeqCst) + 1;
+            self.max_in_flight.fetch_max(cur, Ordering::SeqCst);
+            tokio::time::sleep(Duration::from_millis(10)).await;
+            self.in_flight.fetch_sub(1, Ordering::SeqCst);
+            Ok(SearchResult {
+                query: query.to_string(),
+                hits: vec![
+                    SearchHit {
+                        title: "Dup".into(),
+                        url: "https://dup.example/".into(),
+                        snippet: "first".into(),
+                        engine: "seq".into(),
+                        score: 1.0,
+                    },
+                    SearchHit {
+                        title: "Dup2".into(),
+                        url: "https://dup.example/".into(),
+                        snippet: "second".into(),
+                        engine: "seq".into(),
+                        score: 0.9,
+                    },
+                ],
+                ..SearchResult::default()
+            })
+        }
+    }
+
+    let fetcher = Arc::new(InspectFetcher {
+        requests: Mutex::new(Vec::new()),
+    });
+    let search = Arc::new(SeqSearch {
+        in_flight: AtomicUsize::new(0),
+        max_in_flight: AtomicUsize::new(0),
+    });
+    let services = McpServices {
+        fetcher: fetcher.clone(),
+        search: search.clone(),
+        extractor: Arc::new(BeastExtractor::new()),
+        challenge_solver: None,
+        cdp_bridge: None,
+    };
+    let cache = PageCache::new();
+
+    // Default fetch negotiates markdown
+    let args: serde_json::Map<String, Value> =
+        serde_json::from_value(json!({"url": "https://ex.test/"})).unwrap();
+    let _ = execute_tool(
+        "fetch",
+        &args,
+        &services,
+        &cache,
+        McpMode::Full,
+        false,
+        false,
+    )
+    .await
+    .unwrap();
+
+    // Raw fetch disables markdown negotiation
+    let raw_args: serde_json::Map<String, Value> =
+        serde_json::from_value(json!({"url": "https://ex.test/", "raw": true})).unwrap();
+    let _ = execute_tool(
+        "fetch",
+        &raw_args,
+        &services,
+        &cache,
+        McpMode::Full,
+        false,
+        false,
+    )
+    .await
+    .unwrap();
+
+    let reqs = fetcher.requests.lock().await;
+    assert!(reqs[0].negotiate_markdown);
+    assert!(!reqs[1].negotiate_markdown);
+
+    // search_batch executes sequentially and deduplicates per query
+    let sb_args: serde_json::Map<String, Value> =
+        serde_json::from_value(json!({"queries": ["one", "two", "three"]})).unwrap();
+    let sb_out = execute_tool(
+        "search_batch",
+        &sb_args,
+        &services,
+        &cache,
+        McpMode::Full,
+        false,
+        false,
+    )
+    .await
+    .unwrap();
+    assert_eq!(search.max_in_flight.load(Ordering::SeqCst), 1);
+    assert!(sb_out.contains("## one"));
+    assert!(sb_out.contains("first"));
+    assert!(!sb_out.contains("second"));
 }

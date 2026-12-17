@@ -88,6 +88,9 @@ pub struct FetchRequest {
     pub timeout_ms: u64,
     /// Optional proxy URL (`http://...`, `socks5://...`).
     pub proxy: Option<String>,
+    /// Send `Accept: text/markdown, text/html;q=0.9, */*;q=0.8` to negotiate Markdown responses.
+    #[serde(default)]
+    pub negotiate_markdown: bool,
 }
 
 impl Default for FetchRequest {
@@ -107,6 +110,7 @@ impl Default for FetchRequest {
             max_bytes: 2 * 1024 * 1024,
             timeout_ms: 30_000,
             proxy: None,
+            negotiate_markdown: false,
         }
     }
 }
@@ -191,7 +195,7 @@ pub struct ChallengeOutcome {
 }
 
 /// Output format for HTML extraction.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum ExtractFormat {
     /// LLM-clean Markdown.
@@ -201,6 +205,17 @@ pub enum ExtractFormat {
     Text,
     /// Cleaned HTML fragment or document.
     Html,
+}
+
+/// Content pruning mode applied during Markdown extraction.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum PruneMode {
+    /// No heuristic block pruning (default; preserves exact parity).
+    #[default]
+    None,
+    /// Balanced text-to-link density pruning and boilerplate stripping when `<main>`/`<article>` is absent.
+    Balanced,
 }
 
 /// Options controlling HTML parsing, streaming hydration, and extraction.
@@ -216,6 +231,18 @@ pub struct ExtractOptions {
     pub css_selector: Option<String>,
     /// Whether to apply the `<main>` / `<article>` dominant-content heuristic.
     pub main_content_only: bool,
+    /// Heuristic block pruning mode (`none` by default).
+    #[serde(default)]
+    pub prune_mode: PruneMode,
+    /// Strip hyperlink targets, keeping only anchor text.
+    #[serde(default)]
+    pub no_links: bool,
+    /// Optional character budget for fence-safe Markdown truncation.
+    #[serde(default)]
+    pub max_chars: Option<usize>,
+    /// Prepend an H1–H3 heading outline with character offsets.
+    #[serde(default)]
+    pub outline: bool,
 }
 
 impl ExtractOptions {
@@ -228,6 +255,10 @@ impl ExtractOptions {
             format: ExtractFormat::Markdown,
             css_selector: None,
             main_content_only: true,
+            prune_mode: PruneMode::None,
+            no_links: false,
+            max_chars: None,
+            outline: false,
         }
     }
 }

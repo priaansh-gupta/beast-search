@@ -1,6 +1,7 @@
 #![forbid(unsafe_code)]
 //! Wiring between CLI commands and `bs-*` crate implementations.
 
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -9,9 +10,9 @@ use bs_core::BeastFetcher;
 use bs_core::error::{BeastError, Result};
 use bs_core::traits::{
     ChallengeSolver, ExtractFormat, ExtractOptions, Extractor, FetchRequest, Fetcher, HttpMethod,
-    ImpersonateProfile, SearchProvider,
+    ImpersonateProfile, PruneMode, SearchProvider,
 };
-use bs_crawl::{CrawlFormat, Spider, SpiderConfig};
+use bs_crawl::{CrawlFormat, MapConfig, Spider, SpiderConfig, map_site};
 use bs_extract::BeastExtractor;
 use bs_mcp::http::{HttpConfig, serve_http};
 use bs_mcp::stdio::serve_stdio;
@@ -112,6 +113,57 @@ pub async fn run_search(query: &str, limit: usize, as_json: bool) -> Result<()> 
     Ok(())
 }
 
+/// Executes `bs search-batch` sequentially (1-by-1) for up to 5 queries.
+pub async fn run_search_batch(queries: &[String], limit: usize, as_json: bool) -> Result<()> {
+    let cleaned: Vec<String> = queries
+        .iter()
+        .map(|q| q.trim().to_string())
+        .filter(|q| !q.is_empty())
+        .collect();
+    if cleaned.is_empty() {
+        return Err(BeastError::SearchEmptyQuery);
+    }
+    if cleaned.len() > 5 {
+        return Err(BeastError::Config(
+            "search-batch accepts at most 5 queries".to_string(),
+        ));
+    }
+    for q in &cleaned {
+        if q.contains("!!") {
+            return Err(BeastError::SearchBangUnsupported);
+        }
+    }
+
+    let svc = build_services(false)?;
+    let clamped = if limit == 0 {
+        DEFAULT_LIMIT
+    } else {
+        limit.min(MAX_LIMIT)
+    };
+
+    let mut results = Vec::with_capacity(cleaned.len());
+    for query in &cleaned {
+        let mut res = svc.search.search(query, clamped).await?;
+        let mut seen = HashSet::new();
+        res.hits.retain(|hit| seen.insert(hit.url.clone()));
+        results.push(res);
+    }
+
+    if as_json {
+        println!(
+            "{}",
+            serde_json::to_string_pretty(&results).unwrap_or_default()
+        );
+    } else {
+        let sections: Vec<String> = results
+            .iter()
+            .map(|res| format!("## {}\n\n{}", res.query, format_search_result(res, clamped)))
+            .collect();
+        println!("{}", sections.join("\n\n---\n\n"));
+    }
+    Ok(())
+}
+
 /// Executes `bs fetch`.
 #[allow(clippy::too_many_arguments)]
 pub async fn run_fetch(
@@ -122,22 +174,45 @@ pub async fn run_fetch(
     no_fallbacks: bool,
     no_challenges: bool,
     timeout_ms: u64,
+    raw: bool,
+    outline: bool,
+    no_links: bool,
+    max_chars: Option<usize>,
     as_json: bool,
 ) -> Result<()> {
     let svc = build_services(!no_challenges)?;
     let extract_fmt = parse_extract_format(format)?;
+    let prune_mode = if raw {
+        PruneMode::None
+    } else {
+        PruneMode::Balanced
+    };
+
     let mut req = FetchRequest::get(url);
     req.impersonate = parse_impersonate(impersonate)?;
     req.allow_fallbacks = !no_fallbacks;
     req.solve_challenges = !no_challenges;
     req.timeout_ms = timeout_ms.max(1);
+    req.negotiate_markdown = !raw && extract_fmt == ExtractFormat::Markdown;
 
     let resp = svc.fetcher.fetch(req).await?;
-    let (title, text) = match (extract_fmt, &css, &resp.text) {
-        (ExtractFormat::Markdown, None, Some(txt)) => {
-            (resp.title.clone().unwrap_or_default(), txt.clone())
-        }
-        _ => extract_body(
+    let is_default_md = extract_fmt == ExtractFormat::Markdown
+        && css.is_none()
+        && prune_mode == PruneMode::None
+        && !no_links
+        && max_chars.is_none()
+        && !outline;
+
+    let (title, text) = if resp.content_type == "text/markdown"
+        && let Some(txt) = &resp.text
+    {
+        (resp.title.clone().unwrap_or_default(), txt.clone())
+    } else if (is_default_md || resp.body.is_empty())
+        && let Some(txt) = &resp.text
+    {
+        (resp.title.clone().unwrap_or_default(), txt.clone())
+    } else {
+        extract_body(
             &*svc.extractor,
             &resp.body,
             &resp.url,
@@ -145,7 +220,11 @@ pub async fn run_fetch(
             extract_fmt,
             css,
             true,
-        )?,
+            prune_mode,
+            no_links,
+            max_chars,
+            outline,
+        )?
     };
 
     if as_json {
@@ -167,6 +246,7 @@ pub async fn run_fetch(
     Ok(())
 }
 
+#[allow(clippy::too_many_arguments)]
 fn extract_body(
     extractor: &dyn Extractor,
     body: &[u8],
@@ -175,14 +255,20 @@ fn extract_body(
     format: ExtractFormat,
     css_selector: Option<String>,
     main_content_only: bool,
+    prune_mode: PruneMode,
+    no_links: bool,
+    max_chars: Option<usize>,
+    outline: bool,
 ) -> Result<(String, String)> {
-    let opts = ExtractOptions {
-        base_url: url.to_string(),
-        charset: charset.map(str::to_string),
-        format,
-        css_selector,
-        main_content_only,
-    };
+    let mut opts = ExtractOptions::markdown(url);
+    opts.charset = charset.map(str::to_string);
+    opts.format = format;
+    opts.css_selector = css_selector;
+    opts.main_content_only = main_content_only;
+    opts.prune_mode = prune_mode;
+    opts.no_links = no_links;
+    opts.max_chars = max_chars;
+    opts.outline = outline;
     let page = extractor.extract(body, &opts)?;
     Ok((page.title, page.text))
 }
@@ -257,6 +343,10 @@ pub async fn run_extract(
         format,
         css_selector,
         main_only,
+        PruneMode::None,
+        false,
+        None,
+        false,
     )?;
 
     let serialized = if ext == "json" {
@@ -329,6 +419,41 @@ pub async fn run_crawl(
             stats.blocked_requests,
             stats.elapsed_ms
         );
+    }
+    Ok(())
+}
+
+/// Executes `bs map`.
+pub async fn run_map(url: &str, max_urls: usize, no_links: bool, as_json: bool) -> Result<()> {
+    let svc = build_services(false)?;
+    let mut cfg = MapConfig::for_url(url);
+    cfg.max_urls = max_urls.max(1);
+    cfg.include_links = !no_links;
+
+    let result = map_site(svc.fetcher.as_ref(), &cfg).await?;
+    if as_json {
+        println!(
+            "{}",
+            serde_json::to_string_pretty(&result).unwrap_or_default()
+        );
+    } else {
+        println!("Seed: {}", result.seed_url);
+        println!("URLs ({}):", result.urls.len());
+        for u in &result.urls {
+            println!("{u}");
+        }
+        if !result.sitemaps.is_empty() {
+            println!("\nSitemaps ({}):", result.sitemaps.len());
+            for s in &result.sitemaps {
+                println!("{s}");
+            }
+        }
+        if let Some(llms) = &result.llms_txt {
+            println!("\n[llms.txt]\n{llms}");
+        }
+        if let Some(llms_full) = &result.llms_full_txt {
+            println!("\n[llms-full.txt]\n{llms_full}");
+        }
     }
     Ok(())
 }

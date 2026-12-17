@@ -13,8 +13,8 @@ pub mod tools;
 mod tools_exec;
 
 pub use cache::{
-    KEPT_PAGES, MAX_CACHE_BYTES, PAGE_CHARACTERS, PAGE_TTL, PageCache, WORK_CONCURRENCY,
-    WorkLimiter, format_page_chunk,
+    KEPT_PAGES, MAX_CACHE_BYTES, PAGE_CHARACTERS, PAGE_TTL, PageCache, PageCacheKey,
+    WORK_CONCURRENCY, WorkLimiter, format_page_chunk,
 };
 pub use http::{
     HttpConfig, HttpState, MAX_BODY, SlidingWindowCounter, build_router, is_loopback_host,

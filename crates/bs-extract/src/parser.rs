@@ -269,6 +269,20 @@ impl Document {
             })
             .count()
     }
+
+    /// Extracts rendered content and deduplicated outbound `<a href>` / `<area href>` links
+    /// from this already-parsed [`Document`] in a single pass.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if `options.css_selector` is invalid.
+    pub fn extract_markdown_and_links(
+        &self,
+        options: &bs_core::traits::ExtractOptions,
+        scratch: &mut String,
+    ) -> bs_core::error::Result<(bs_core::traits::ExtractedPage, Vec<String>)> {
+        crate::markdown::extract_document_with_links(self, options, scratch)
+    }
 }
 
 fn has_ignored_scheme(href: &str) -> bool {

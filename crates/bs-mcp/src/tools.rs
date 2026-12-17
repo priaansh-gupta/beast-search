@@ -12,7 +12,9 @@ use serde_json::{Map, Value, json};
 use url::Url;
 
 use crate::cache::PageCache;
-use crate::tools_exec::{run_extract, run_fetch, run_fetch_batch, run_search};
+use crate::tools_exec::{
+    run_extract, run_fetch, run_fetch_batch, run_map, run_search, run_search_batch,
+};
 
 /// Default search result count (`8`).
 pub const DEFAULT_LIMIT: usize = 8;
@@ -26,13 +28,22 @@ pub const MAX_SNIPPET: usize = 500;
 /// Maximum URLs accepted by `fetch_batch` in `--mode full`.
 pub const MAX_BATCH_URLS: usize = 8;
 
+/// Maximum queries accepted by `search_batch` in `--mode full`.
+pub const MAX_BATCH_QUERIES: usize = 5;
+
+/// Maximum URLs returned by `map` in `--mode full`.
+pub const MAX_MAP_URLS: usize = 100;
+
+/// Maximum timeout in milliseconds for `map` in `--mode full`.
+pub const MAX_MAP_TIMEOUT_MS: usize = 30_000;
+
 /// MCP tool exposure profile.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum McpMode {
     /// Default ultra-minimal 2-tool mode (`search` and `fetch` only, `<= 1,100` chars).
     #[default]
     Lean,
-    /// Full scraper mode adding `extract` and `fetch_batch`.
+    /// Full scraper mode adding `extract`, `fetch_batch`, `map`, and `search_batch`.
     Full,
 }
 
@@ -94,7 +105,9 @@ pub fn tool_definitions(mode: McpMode, extended_params: bool) -> Vec<Value> {
         "url": {"type": "string", "description": "http or https URL"},
         "offset": {"type": "number", "description": "Character offset to start from (default 0)"}
     });
-    if extended_params && let Some(obj) = fetch_props.as_object_mut() {
+    if (extended_params || mode == McpMode::Full)
+        && let Some(obj) = fetch_props.as_object_mut()
+    {
         obj.insert(
             "format".to_string(),
             json!({"type": "string", "description": "Output format: markdown, text, or html"}),
@@ -102,6 +115,26 @@ pub fn tool_definitions(mode: McpMode, extended_params: bool) -> Vec<Value> {
         obj.insert(
             "css_selector".to_string(),
             json!({"type": "string", "description": "Optional CSS selector filter"}),
+        );
+    }
+    if mode == McpMode::Full
+        && let Some(obj) = fetch_props.as_object_mut()
+    {
+        obj.insert(
+            "raw".to_string(),
+            json!({"type": "boolean", "description": "Disable Markdown negotiation and content pruning (default false)"}),
+        );
+        obj.insert(
+            "outline".to_string(),
+            json!({"type": "boolean", "description": "Prepend H1-H3 heading outline with character offsets (default false)"}),
+        );
+        obj.insert(
+            "no_links".to_string(),
+            json!({"type": "boolean", "description": "Strip hyperlink targets, keeping anchor text (default false)"}),
+        );
+        obj.insert(
+            "max_chars".to_string(),
+            json!({"type": "number", "description": "Max characters for fence-safe Markdown truncation"}),
         );
     }
 
@@ -142,7 +175,11 @@ pub fn tool_definitions(mode: McpMode, extended_params: bool) -> Vec<Value> {
                     "format": {"type": "string", "description": "markdown, text, or html (default markdown)"},
                     "css_selector": {"type": "string", "description": "CSS selector to filter elements"},
                     "regex": {"type": "string", "description": "Regex to match element text"},
-                    "main_content_only": {"type": "boolean", "description": "Focus on main/article content (default true)"}
+                    "main_content_only": {"type": "boolean", "description": "Focus on main/article content (default true)"},
+                    "raw": {"type": "boolean", "description": "Disable Markdown negotiation and content pruning (default false)"},
+                    "outline": {"type": "boolean", "description": "Prepend H1-H3 heading outline with character offsets (default false)"},
+                    "no_links": {"type": "boolean", "description": "Strip hyperlink targets, keeping anchor text (default false)"},
+                    "max_chars": {"type": "number", "description": "Max characters for fence-safe Markdown truncation"}
                 },
                 "required": ["url"]
             },
@@ -158,6 +195,34 @@ pub fn tool_definitions(mode: McpMode, extended_params: bool) -> Vec<Value> {
                     "max_chars": {"type": "number", "description": "Max characters per page (default 8000)"}
                 },
                 "required": ["urls"]
+            },
+            "annotations": {"readOnlyHint": true, "openWorldHint": true}
+        }));
+        tools.push(json!({
+            "name": "map",
+            "description": "Discover site URLs from llms.txt, robots.txt, sitemaps, and 1-hop seed links.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "url": {"type": "string", "description": "Seed http or https URL"},
+                    "max_urls": {"type": "number", "description": "Maximum URLs to return (default 100, max 100)"},
+                    "include_links": {"type": "boolean", "description": "Include 1-hop links from seed page (default true)"},
+                    "timeout_ms": {"type": "number", "description": "Total timeout in ms (default 15000, max 30000)"}
+                },
+                "required": ["url"]
+            },
+            "annotations": {"readOnlyHint": true, "openWorldHint": true}
+        }));
+        tools.push(json!({
+            "name": "search_batch",
+            "description": "Run up to 5 web searches sequentially and return per-query deduplicated results.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "queries": {"type": "array", "items": {"type": "string"}, "description": "List of search queries (max 5)"},
+                    "limit": {"type": "number", "description": "Maximum results per query (default 8, at most 20)"}
+                },
+                "required": ["queries"]
             },
             "annotations": {"readOnlyHint": true, "openWorldHint": true}
         }));
@@ -250,11 +315,13 @@ pub async fn execute_tool(
 ) -> std::result::Result<String, String> {
     match name {
         "search" => run_search(args, services).await,
-        "fetch" => run_fetch(args, services, cache, extended_params, no_fallbacks).await,
+        "fetch" => run_fetch(args, services, cache, mode, extended_params, no_fallbacks).await,
         "extract" if mode == McpMode::Full => run_extract(args, services, no_fallbacks).await,
         "fetch_batch" if mode == McpMode::Full => {
             run_fetch_batch(args, services, no_fallbacks).await
         }
+        "map" if mode == McpMode::Full => run_map(args, services).await,
+        "search_batch" if mode == McpMode::Full => run_search_batch(args, services).await,
         other => Err(format!("Unknown tool: {other}")),
     }
 }

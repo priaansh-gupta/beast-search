@@ -1,16 +1,18 @@
 #![forbid(unsafe_code)]
 //! Execution handlers for `search`, `fetch`, `extract`, and `fetch_batch` MCP tools.
 
+use std::collections::HashSet;
+
 use bs_core::error::BeastError;
-use bs_core::traits::{ExtractFormat, ExtractOptions, FetchRequest, FetchResponse};
+use bs_core::traits::{ExtractFormat, ExtractOptions, FetchRequest, FetchResponse, PruneMode};
 use bs_extract::selector::{RegexSearchOptions, Selector};
 use serde_json::{Map, Value};
 use tokio::task::JoinSet;
 
-use crate::cache::{PageCache, format_page_chunk};
+use crate::cache::{PageCache, PageCacheKey, format_page_chunk};
 use crate::tools::{
-    DEFAULT_LIMIT, MAX_BATCH_URLS, MAX_LIMIT, McpServices, format_search_result, parse_format,
-    parse_number,
+    DEFAULT_LIMIT, MAX_BATCH_QUERIES, MAX_BATCH_URLS, MAX_LIMIT, MAX_MAP_TIMEOUT_MS, MAX_MAP_URLS,
+    McpMode, McpServices, format_search_result, parse_format, parse_number,
 };
 
 pub(crate) async fn run_search(
@@ -41,6 +43,7 @@ pub(crate) async fn run_fetch(
     args: &Map<String, Value>,
     services: &McpServices,
     cache: &PageCache,
+    mode: McpMode,
     extended_params: bool,
     no_fallbacks: bool,
 ) -> Result<String, String> {
@@ -51,42 +54,84 @@ pub(crate) async fn run_fetch(
         .unwrap_or("");
     let offset = parse_number(args.get("offset"), 0);
 
-    let custom_format = extended_params
+    let allow_ext = extended_params || mode == McpMode::Full;
+    let custom_format = allow_ext
         .then(|| args.get("format").and_then(Value::as_str))
         .flatten();
-    let custom_css = extended_params
-        .then(|| args.get("css_selector").and_then(Value::as_str))
+    let custom_css = allow_ext
+        .then(|| {
+            args.get("css_selector")
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+        })
         .flatten();
 
-    if custom_format.is_none() && custom_css.is_none() {
+    let is_full = mode == McpMode::Full;
+    let raw = is_full && args.get("raw").and_then(Value::as_bool).unwrap_or(false);
+    let outline = is_full
+        && args
+            .get("outline")
+            .and_then(Value::as_bool)
+            .unwrap_or(false);
+    let no_links = is_full
+        && args
+            .get("no_links")
+            .and_then(Value::as_bool)
+            .unwrap_or(false);
+    let max_chars = if is_full {
+        args.get("max_chars")
+            .map(|v| parse_number(Some(v), 0))
+            .filter(|&n| n > 0)
+    } else {
+        None
+    };
+
+    let format = parse_format(custom_format.unwrap_or("markdown"))?;
+    let prune_mode = if raw {
+        PruneMode::None
+    } else {
+        PruneMode::Balanced
+    };
+    let negotiate_markdown = !raw && format == ExtractFormat::Markdown;
+
+    if custom_css.is_none() {
+        let cache_key = PageCacheKey {
+            url: address.to_string(),
+            format,
+            outline,
+            prune: prune_mode,
+            no_links,
+            max_chars,
+        };
         if offset > 0
-            && let Some(hit) = cache.get(address)
+            && let Some(hit) = cache.get_entry(&cache_key)
         {
             return Ok(format_page_chunk(&hit.url, &hit.title, &hit.text, offset));
         }
-        let (url, title, text) = fetch_and_extract(
-            address,
-            services,
-            ExtractFormat::Markdown,
-            None,
-            true,
-            no_fallbacks,
-        )
-        .await?;
-        cache.insert(address.to_string(), title.clone(), text.clone());
+        let mut opts = ExtractOptions::markdown(address);
+        opts.format = format;
+        opts.prune_mode = prune_mode;
+        opts.no_links = no_links;
+        opts.max_chars = max_chars;
+        opts.outline = outline;
+
+        let (url, title, text) =
+            fetch_and_extract(address, services, opts, no_fallbacks, negotiate_markdown).await?;
+        cache.insert_entry(cache_key, url.clone(), title.clone(), text.clone());
         return Ok(format_page_chunk(&url, &title, &text, offset));
     }
 
-    let format = parse_format(custom_format.unwrap_or("markdown"))?;
-    let (url, title, text) = fetch_and_extract(
-        address,
-        services,
-        format,
-        custom_css.map(str::to_string),
-        true,
-        no_fallbacks,
-    )
-    .await?;
+    let mut opts = ExtractOptions::markdown(address);
+    opts.format = format;
+    opts.css_selector = custom_css.map(str::to_string);
+    opts.prune_mode = prune_mode;
+    opts.no_links = no_links;
+    opts.max_chars = max_chars;
+    opts.outline = outline;
+
+    let (url, title, text) =
+        fetch_and_extract(address, services, opts, no_fallbacks, negotiate_markdown).await?;
     Ok(format_page_chunk(&url, &title, &text, offset))
 }
 
@@ -119,9 +164,28 @@ pub(crate) async fn run_extract(
         .get("main_content_only")
         .and_then(Value::as_bool)
         .unwrap_or(true);
+    let raw = args.get("raw").and_then(Value::as_bool).unwrap_or(false);
+    let outline = args
+        .get("outline")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
+    let no_links = args
+        .get("no_links")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
+    let max_chars = args
+        .get("max_chars")
+        .map(|v| parse_number(Some(v), 0))
+        .filter(|&n| n > 0);
+    let prune_mode = if raw {
+        PruneMode::None
+    } else {
+        PruneMode::Balanced
+    };
+    let negotiate_markdown = !raw && format == ExtractFormat::Markdown;
 
     if let Some(pattern) = regex {
-        let resp = fetch_raw(address, services, no_fallbacks).await?;
+        let resp = fetch_raw(address, services, no_fallbacks, false).await?;
         let sel = Selector::parse_bytes(&resp.body, &resp.url, resp.charset.as_deref());
         let matches = sel
             .find_by_regex(pattern, RegexSearchOptions::default())
@@ -134,15 +198,17 @@ pub(crate) async fn run_extract(
         });
     }
 
-    let (url, title, text) = fetch_and_extract(
-        address,
-        services,
-        format,
-        css_selector,
-        main_content_only,
-        no_fallbacks,
-    )
-    .await?;
+    let mut opts = ExtractOptions::markdown(address);
+    opts.format = format;
+    opts.css_selector = css_selector;
+    opts.main_content_only = main_content_only;
+    opts.prune_mode = prune_mode;
+    opts.no_links = no_links;
+    opts.max_chars = max_chars;
+    opts.outline = outline;
+
+    let (url, title, text) =
+        fetch_and_extract(address, services, opts, no_fallbacks, negotiate_markdown).await?;
     Ok(format_page_chunk(&url, &title, &text, 0))
 }
 
@@ -177,15 +243,9 @@ pub(crate) async fn run_fetch_batch(
     for (idx, url) in urls.into_iter().enumerate() {
         let svc = services.clone();
         set.spawn(async move {
-            let res = fetch_and_extract(
-                &url,
-                &svc,
-                ExtractFormat::Markdown,
-                None,
-                true,
-                no_fallbacks,
-            )
-            .await;
+            let mut opts = ExtractOptions::markdown(&url);
+            opts.prune_mode = PruneMode::Balanced;
+            let res = fetch_and_extract(&url, &svc, opts, no_fallbacks, true).await;
             (idx, url, res)
         });
     }
@@ -217,14 +277,122 @@ pub(crate) async fn run_fetch_batch(
     Ok(sections.join("\n\n---\n\n"))
 }
 
+pub(crate) async fn run_map(
+    args: &Map<String, Value>,
+    services: &McpServices,
+) -> Result<String, String> {
+    let address = args
+        .get("url")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .unwrap_or("");
+    if address.is_empty() {
+        return Err("url must be a non-empty http or https URL".to_string());
+    }
+
+    let max_urls = parse_number(args.get("max_urls"), MAX_MAP_URLS).clamp(1, MAX_MAP_URLS);
+    let timeout_ms =
+        u64::try_from(parse_number(args.get("timeout_ms"), 15_000).clamp(500, MAX_MAP_TIMEOUT_MS))
+            .unwrap_or(30_000);
+    let include_links = args
+        .get("include_links")
+        .and_then(Value::as_bool)
+        .unwrap_or(true);
+
+    let mut cfg = bs_crawl::MapConfig::for_url(address);
+    cfg.max_urls = max_urls;
+    cfg.timeout_ms = timeout_ms;
+    cfg.include_links = include_links;
+
+    let res = bs_crawl::map_site(services.fetcher.as_ref(), &cfg)
+        .await
+        .map_err(|e| e.to_string())?;
+
+    let mut out = format!("Seed: {}\nURLs ({}):", res.seed_url, res.urls.len());
+    for u in &res.urls {
+        out.push('\n');
+        out.push_str(u);
+    }
+    if !res.sitemaps.is_empty() {
+        out.push_str(&format!("\n\nSitemaps ({}):", res.sitemaps.len()));
+        for s in &res.sitemaps {
+            out.push('\n');
+            out.push_str(s);
+        }
+    }
+    if let Some(llms) = &res.llms_txt {
+        out.push_str("\n\n[llms.txt]\n");
+        out.push_str(llms);
+    }
+    if let Some(llms_full) = &res.llms_full_txt {
+        out.push_str("\n\n[llms-full.txt]\n");
+        out.push_str(llms_full);
+    }
+    Ok(out)
+}
+
+pub(crate) async fn run_search_batch(
+    args: &Map<String, Value>,
+    services: &McpServices,
+) -> Result<String, String> {
+    let queries: Vec<String> = args
+        .get("queries")
+        .and_then(Value::as_array)
+        .map(|arr| {
+            arr.iter()
+                .filter_map(Value::as_str)
+                .map(|s| s.trim().to_string())
+                .filter(|s| !s.is_empty())
+                .collect()
+        })
+        .unwrap_or_default();
+
+    if queries.is_empty() {
+        return Err("queries must be a non-empty array of search queries".to_string());
+    }
+    if queries.len() > MAX_BATCH_QUERIES {
+        return Err(format!(
+            "queries exceeds maximum of {MAX_BATCH_QUERIES} per batch"
+        ));
+    }
+    for q in &queries {
+        if q.contains("!!") {
+            return Err(BeastError::SearchBangUnsupported.to_string());
+        }
+    }
+
+    let limit = parse_number(args.get("limit"), DEFAULT_LIMIT).clamp(1, MAX_LIMIT);
+    let mut sections = Vec::with_capacity(queries.len());
+    // Execute sequentially (1-by-1) to avoid tripping EngineHealth 429/CAPTCHA cooldowns.
+    for query in queries {
+        match services.search.search(&query, limit).await {
+            Ok(mut res) => {
+                let mut seen = HashSet::new();
+                res.hits.retain(|hit| seen.insert(hit.url.clone()));
+                sections.push(format!(
+                    "## {query}\n\n{}",
+                    format_search_result(&res, limit)
+                ));
+            }
+            Err(err) => {
+                sections.push(format!("## {query}\n\n[error] {err}"));
+            }
+        }
+    }
+
+    Ok(sections.join("\n\n---\n\n"))
+}
+
 async fn fetch_raw(
     url: &str,
     services: &McpServices,
     no_fallbacks: bool,
+    negotiate_markdown: bool,
 ) -> Result<FetchResponse, String> {
     let mut req = FetchRequest::get(url);
     req.allow_fallbacks = !no_fallbacks;
     req.solve_challenges = services.challenge_solver.is_some();
+    req.negotiate_markdown = negotiate_markdown;
 
     match services.fetcher.fetch(req).await {
         Ok(resp) => Ok(resp),
@@ -252,17 +420,26 @@ async fn fetch_raw(
 async fn fetch_and_extract(
     url: &str,
     services: &McpServices,
-    format: ExtractFormat,
-    css_selector: Option<String>,
-    main_content_only: bool,
+    mut opts: ExtractOptions,
     no_fallbacks: bool,
+    negotiate_markdown: bool,
 ) -> Result<(String, String, String), String> {
-    let resp = fetch_raw(url, services, no_fallbacks).await?;
-    if format == ExtractFormat::Markdown
-        && css_selector.is_none()
-        && main_content_only
+    let resp = fetch_raw(url, services, no_fallbacks, negotiate_markdown).await?;
+    let is_default_md = opts.format == ExtractFormat::Markdown
+        && opts.css_selector.is_none()
+        && opts.main_content_only
+        && opts.prune_mode == PruneMode::None
+        && !opts.no_links
+        && opts.max_chars.is_none()
+        && !opts.outline;
+
+    if resp.content_type == "text/markdown"
         && let Some(text) = resp.text
     {
+        return Ok((resp.url, resp.title.unwrap_or_default(), text));
+    }
+
+    if is_default_md && let Some(text) = resp.text {
         return Ok((resp.url, resp.title.unwrap_or_default(), text));
     }
 
@@ -271,13 +448,8 @@ async fn fetch_and_extract(
         "text/html" | "application/xhtml+xml" | ""
     );
     if is_html && !resp.body.is_empty() {
-        let opts = ExtractOptions {
-            base_url: resp.url.clone(),
-            charset: resp.charset.clone(),
-            format,
-            css_selector,
-            main_content_only,
-        };
+        opts.base_url = resp.url.clone();
+        opts.charset = resp.charset.clone();
         let page = services
             .extractor
             .extract(&resp.body, &opts)

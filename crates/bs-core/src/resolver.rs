@@ -2,7 +2,7 @@
 //! IPv4-first DNS resolution and IP-pinning [`wreq::dns::Resolve`] implementation.
 
 use std::{
-    collections::HashMap,
+    collections::{HashMap, VecDeque},
     net::{IpAddr, SocketAddr},
     sync::{Arc, RwLock},
 };
@@ -43,6 +43,46 @@ impl DnsLookup for SystemDnsLookup {
     }
 }
 
+const MAX_PIN_ENTRIES: usize = 4096;
+const MAX_PROXY_HOST_ENTRIES: usize = 256;
+
+#[derive(Default)]
+struct BoundedPinMap {
+    map: HashMap<String, Vec<SocketAddr>>,
+    order: VecDeque<String>,
+}
+
+impl BoundedPinMap {
+    fn get(&self, key: &str) -> Option<Vec<SocketAddr>> {
+        self.map.get(key).cloned()
+    }
+
+    fn insert(&mut self, key: String, addrs: Vec<SocketAddr>, cap: usize) {
+        if self.map.contains_key(&key) {
+            if let Some(pos) = self.order.iter().position(|k| k == &key) {
+                self.order.remove(pos);
+            }
+            self.order.push_back(key.clone());
+            self.map.insert(key, addrs);
+            return;
+        }
+        while self.map.len() >= cap {
+            if let Some(oldest) = self.order.pop_front() {
+                self.map.remove(&oldest);
+            } else {
+                break;
+            }
+        }
+        self.order.push_back(key.clone());
+        self.map.insert(key, addrs);
+    }
+
+    #[cfg(test)]
+    fn len(&self) -> usize {
+        self.map.len()
+    }
+}
+
 /// Custom [`wreq::dns::Resolve`] that pins pre-verified public socket addresses so
 /// BoringSSL / `wreq` never performs an unverified secondary DNS resolution.
 ///
@@ -56,8 +96,8 @@ impl DnsLookup for SystemDnsLookup {
 /// ```
 #[derive(Clone)]
 pub struct PinnedResolver {
-    pins: Arc<RwLock<HashMap<String, Vec<SocketAddr>>>>,
-    proxy_hosts: Arc<RwLock<HashMap<String, Vec<SocketAddr>>>>,
+    pins: Arc<RwLock<BoundedPinMap>>,
+    proxy_hosts: Arc<RwLock<BoundedPinMap>>,
     lookup: Arc<dyn DnsLookup>,
     ip_validator: Arc<dyn Fn(IpAddr) -> bool + Send + Sync>,
 }
@@ -83,8 +123,8 @@ impl PinnedResolver {
         ip_validator: Arc<dyn Fn(IpAddr) -> bool + Send + Sync>,
     ) -> Self {
         Self {
-            pins: Arc::new(RwLock::new(HashMap::new())),
-            proxy_hosts: Arc::new(RwLock::new(HashMap::new())),
+            pins: Arc::new(RwLock::new(BoundedPinMap::default())),
+            proxy_hosts: Arc::new(RwLock::new(BoundedPinMap::default())),
             lookup,
             ip_validator,
         }
@@ -122,10 +162,7 @@ impl PinnedResolver {
         dedup_preserve_order(&mut addrs);
 
         if let Ok(mut guard) = self.pins.write() {
-            if guard.len() > 4096 {
-                guard.clear();
-            }
-            guard.insert(validated.host.clone(), addrs.clone());
+            guard.insert(validated.host.clone(), addrs.clone(), MAX_PIN_ENTRIES);
         }
 
         Ok((validated, addrs))
@@ -154,10 +191,7 @@ impl PinnedResolver {
             });
         }
         if let Ok(mut guard) = self.proxy_hosts.write() {
-            if guard.len() > 256 {
-                guard.clear();
-            }
-            guard.insert(host, addrs);
+            guard.insert(host, addrs, MAX_PROXY_HOST_ENTRIES);
         }
         Ok(())
     }
@@ -166,10 +200,7 @@ impl PinnedResolver {
     #[must_use]
     pub fn pinned_addrs(&self, host: &str) -> Option<Vec<SocketAddr>> {
         let key = host.trim_end_matches('.').to_ascii_lowercase();
-        self.pins
-            .read()
-            .ok()
-            .and_then(|guard| guard.get(&key).cloned())
+        self.pins.read().ok().and_then(|guard| guard.get(&key))
     }
 }
 
@@ -181,12 +212,12 @@ impl Resolve for PinnedResolver {
             .pins
             .read()
             .ok()
-            .and_then(|guard| guard.get(&key).cloned())
+            .and_then(|guard| guard.get(&key))
             .or_else(|| {
                 self.proxy_hosts
                     .read()
                     .ok()
-                    .and_then(|guard| guard.get(&key).cloned())
+                    .and_then(|guard| guard.get(&key))
             });
 
         match pinned {
@@ -211,4 +242,34 @@ fn dedup_preserve_order(addrs: &mut Vec<SocketAddr>) {
         }
     }
     *addrs = unique;
+}
+
+#[cfg(test)]
+mod tests {
+    use std::net::Ipv4Addr;
+
+    use super::*;
+
+    #[test]
+    fn bounded_pin_map_evicts_oldest_without_wiping_hot_pins() {
+        let mut cache = BoundedPinMap::default();
+        let addr = vec![SocketAddr::new(
+            IpAddr::V4(Ipv4Addr::new(93, 184, 216, 34)),
+            443,
+        )];
+        for i in 0..MAX_PIN_ENTRIES {
+            cache.insert(format!("host-{i}.example"), addr.clone(), MAX_PIN_ENTRIES);
+        }
+        assert_eq!(cache.len(), MAX_PIN_ENTRIES);
+
+        // Refresh host-0 so it is no longer the oldest entry.
+        cache.insert("host-0.example".to_string(), addr.clone(), MAX_PIN_ENTRIES);
+        // Insert a new host past the cap -> host-1.example should be evicted, not host-0.
+        cache.insert("overflow.example".to_string(), addr, MAX_PIN_ENTRIES);
+
+        assert_eq!(cache.len(), MAX_PIN_ENTRIES);
+        assert!(cache.get("host-0.example").is_some());
+        assert!(cache.get("host-1.example").is_none());
+        assert!(cache.get("overflow.example").is_some());
+    }
 }

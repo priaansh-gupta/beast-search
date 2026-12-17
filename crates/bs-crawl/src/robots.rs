@@ -23,12 +23,15 @@ struct AgentGroup {
     request_rate_delay: Option<Duration>,
 }
 
+const MAX_ROBOTS_SITEMAPS: usize = 64;
+
 /// Compiled `robots.txt` ruleset for a specific `User-Agent` on a single origin.
 #[derive(Debug, Clone, Default)]
 pub struct RobotsRules {
     rules: Vec<PathRule>,
     crawl_delay: Option<Duration>,
     request_rate_delay: Option<Duration>,
+    sitemaps: Vec<String>,
 }
 
 impl RobotsRules {
@@ -48,6 +51,7 @@ impl RobotsRules {
             }],
             crawl_delay: None,
             request_rate_delay: None,
+            sitemaps: Vec::new(),
         }
     }
 
@@ -71,6 +75,7 @@ impl RobotsRules {
         let mut groups: Vec<AgentGroup> = Vec::new();
         let mut current = AgentGroup::default();
         let mut seen_non_ua_directive = false;
+        let mut sitemaps: Vec<String> = Vec::new();
 
         for raw_line in stripped.lines() {
             let line = raw_line.split('#').next().unwrap_or("").trim();
@@ -82,6 +87,16 @@ impl RobotsRules {
             };
             let field = field_raw.trim().to_ascii_lowercase();
             let val = val_raw.trim();
+
+            if field == "sitemap" {
+                if !val.is_empty()
+                    && sitemaps.len() < MAX_ROBOTS_SITEMAPS
+                    && !sitemaps.iter().any(|s| s == val)
+                {
+                    sitemaps.push(val.to_string());
+                }
+                continue;
+            }
 
             if field == "user-agent" {
                 if seen_non_ua_directive && !current.agents.is_empty() {
@@ -137,7 +152,15 @@ impl RobotsRules {
             groups.push(current);
         }
 
-        select_matching_group(&groups, user_agent)
+        let mut selected = select_matching_group(&groups, user_agent);
+        selected.sitemaps = sitemaps;
+        selected
+    }
+
+    /// Returns any `Sitemap:` URLs declared in `robots.txt` (capped).
+    #[must_use]
+    pub fn sitemaps(&self) -> &[String] {
+        &self.sitemaps
     }
 
     /// Returns `true` if `path_and_query` (e.g. `"/docs?v=1"`) is permitted.
@@ -226,6 +249,7 @@ fn select_matching_group(groups: &[AgentGroup], user_agent: &str) -> RobotsRules
             rules: g.rules.clone(),
             crawl_delay: g.crawl_delay,
             request_rate_delay: g.request_rate_delay,
+            sitemaps: Vec::new(),
         },
         None => RobotsRules::allow_all(),
     }
@@ -393,5 +417,30 @@ fn origin_key(url: &Url) -> Option<String> {
             Some(format!("{}://{host_part}:{port}", url.scheme()))
         }
         _ => Some(format!("{}://{host_part}", url.scheme())),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parses_sitemaps_across_groups_with_dedup_and_cap() {
+        let mut raw = String::from(
+            "Sitemap: https://example.com/sitemap-top.xml\n\
+             User-agent: *\n\
+             Disallow: /private/\n\
+             Sitemap: https://example.com/sitemap-top.xml\n\
+             Sitemap: https://example.com/sitemap-news.xml\n",
+        );
+        for i in 0..80 {
+            raw.push_str(&format!("Sitemap: https://example.com/s-{i}.xml\n"));
+        }
+
+        let rules = RobotsRules::parse(&raw, "BeastSearchBot/0.1");
+        assert!(!rules.is_allowed("/private/a"));
+        assert_eq!(rules.sitemaps().len(), MAX_ROBOTS_SITEMAPS);
+        assert_eq!(rules.sitemaps()[0], "https://example.com/sitemap-top.xml");
+        assert_eq!(rules.sitemaps()[1], "https://example.com/sitemap-news.xml");
     }
 }

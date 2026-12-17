@@ -1,18 +1,22 @@
 //! URL resolution, Markdown line normalization, plain-text extraction, and
 //! cleaned HTML serialization helpers for [`crate::markdown`].
 
+use std::collections::HashSet;
+
 use ego_tree::{NodeId, NodeRef};
 use url::Url;
 
 use crate::markdown::{BLOCKS, CELL, HEADINGS, has_child_element, is_shown, render_node_iterative};
 use crate::parser::{Document, DomNode, push_collapsed_inline};
 
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn render_table_row(
     row: NodeRef<'_, DomNode>,
     base_url: &str,
     base_parsed: Option<&Url>,
     cell_raw: &mut String,
     cell_norm: &mut String,
+    no_links: bool,
 ) -> Option<Vec<String>> {
     let mut found: Vec<NodeRef<'_, DomNode>> = Vec::new();
     for child in row.children() {
@@ -49,6 +53,9 @@ pub(crate) fn render_table_row(
             cell_raw,
             &mut dummy_raw,
             &mut dummy_norm,
+            no_links,
+            None,
+            None,
         );
         cell_norm.clear();
         normalize_markdown(cell_raw, cell_norm);
@@ -158,6 +165,7 @@ pub fn normalize_markdown(raw: &str, out: &mut String) {
 pub(crate) fn render_plain_text_nodes(
     doc: &Document,
     roots: &[NodeId],
+    pruned: Option<&HashSet<NodeId>>,
     scratch: &mut String,
 ) -> String {
     scratch.clear();
@@ -169,7 +177,10 @@ pub(crate) fn render_plain_text_nodes(
         match node.value() {
             DomNode::Text(t) => push_collapsed_inline(t, scratch),
             DomNode::Element(el) => {
-                if !is_shown(el) || (el.tag() == "template" && !has_child_element(node)) {
+                if !is_shown(el)
+                    || (el.tag() == "template" && !has_child_element(node))
+                    || pruned.is_some_and(|set| set.contains(&node.id()))
+                {
                     continue;
                 }
                 if BLOCKS.contains(&el.tag()) || HEADINGS.contains(&el.tag()) || el.tag() == "br" {
