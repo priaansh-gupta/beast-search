@@ -145,6 +145,16 @@ async fn spawn_http_server() -> u16 {
                     "/png" => {
                         write_resp(&mut stream, 200, "image/png", &[], b"\x89PNG").await;
                     }
+                    "/bin" => {
+                        write_resp(
+                            &mut stream,
+                            200,
+                            "application/octet-stream",
+                            &[],
+                            b"PK\x03\x04binary",
+                        )
+                        .await;
+                    }
                     "/md-ok" => {
                         let accept_ok = req
                             .lines()
@@ -288,4 +298,18 @@ async fn pinned_domain_charset_redirects_and_cutoff() {
     bot_req.solve_challenges = false;
     let bot_err = fetcher.fetch(bot_req).await.unwrap_err();
     assert!(matches!(bot_err, BeastError::Blocked { .. }));
+
+    let bin_err = fetcher
+        .fetch(FetchRequest::get(format!("{base}/bin")))
+        .await
+        .unwrap_err();
+    assert!(
+        matches!(bin_err, BeastError::UnsupportedMediaType(ref m) if m == "application/octet-stream")
+    );
+
+    let mut bin_ok = FetchRequest::get(format!("{base}/bin"));
+    bin_ok.allow_binary = true;
+    let bin_resp = fetcher.fetch(bin_ok).await.unwrap();
+    assert_eq!(bin_resp.body.as_ref(), b"PK\x03\x04binary");
+    assert!(bin_resp.text.is_none());
 }

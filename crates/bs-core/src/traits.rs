@@ -91,6 +91,9 @@ pub struct FetchRequest {
     /// Send `Accept: text/markdown, text/html;q=0.9, */*;q=0.8` to negotiate Markdown responses.
     #[serde(default)]
     pub negotiate_markdown: bool,
+    /// Allow non-text/binary `Content-Type` payloads (e.g. `application/octet-stream` for `bs update`).
+    #[serde(default)]
+    pub allow_binary: bool,
 }
 
 impl Default for FetchRequest {
@@ -111,6 +114,7 @@ impl Default for FetchRequest {
             timeout_ms: 30_000,
             proxy: None,
             negotiate_markdown: false,
+            allow_binary: false,
         }
     }
 }

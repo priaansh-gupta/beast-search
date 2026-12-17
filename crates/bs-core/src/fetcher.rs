@@ -180,9 +180,9 @@ impl BeastFetcher {
                     let sanitized = sanitize_markdown(&decoded);
                     return Ok((build_response(shown_url, hop, None, Some(sanitized)), false));
                 }
-            } else if !is_html || hop.body.trim_ascii().is_empty() {
-                let text =
-                    (!hop.body.is_empty()).then(|| decode_text(&hop.body, hop.charset.as_deref()));
+            } else if request.allow_binary || !is_html || hop.body.trim_ascii().is_empty() {
+                let text = (!request.allow_binary && !hop.body.is_empty())
+                    .then(|| decode_text(&hop.body, hop.charset.as_deref()));
                 return Ok((build_response(shown_url, hop, None, text), false));
             }
 
