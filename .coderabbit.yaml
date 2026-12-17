@@ -1,0 +1,45 @@
+# yaml-language-server: $schema=https://coderabbit.ai/integrations/schema.v2.json
+language: "en-US"
+
+reviews:
+  profile: "chill"
+  request_changes_workflow: false
+  high_level_summary: true
+  poem: false
+  collapse_walkthrough: false
+  auto_review:
+    enabled: true
+    drafts: false
+  path_filters:
+    - "!Cargo.lock"
+    - "!crates/*/fixtures/**"
+    - "!fixtures/**"
+    - "!assets/**"
+  path_instructions:
+    - path: "crates/**/*.rs"
+      instructions: |
+        - Enforce `#![forbid(unsafe_code)]` across every workspace crate.
+        - Flag `.unwrap()` or `.expect()` in non-test production code paths; prefer explicit `Result` / `BeastError` propagation.
+        - Verify SSRF protections, redirect validation, `max_bytes` streaming caps, and bounded map/cache eviction are preserved.
+        - Require concise `///` docstrings on new public types, functions, and modules.
+    - path: "crates/bs-mcp/**/*.rs"
+      instructions: |
+        - Ensure `tool_definitions(McpMode::Lean, false)` stays under the 1,100-character schema budget.
+        - Verify `PageCache` keys account for any new fetch/extraction options so cached responses never collide.
+        - Reject unbounded runtime or arbitrary disk-write parameters on MCP tools.
+    - path: "**/Cargo.toml"
+      instructions: |
+        - Verify any new dependency uses a permissive license compatible with `MIT OR Apache-2.0` (never GPL/AGPL) and does not break `cargo-zigbuild` Linux `musl` static builds.
+    - path: ".github/workflows/**"
+      instructions: |
+        - Check least-privilege `permissions:` blocks, secret handling, and that temporary files are written outside `artifacts/`.
+  tools:
+    clippy:
+      enabled: true
+    gitleaks:
+      enabled: true
+    actionlint:
+      enabled: true
+
+chat:
+  auto_reply: true

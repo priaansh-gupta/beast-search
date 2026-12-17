@@ -33,6 +33,8 @@ pub struct CoalesceKey {
     pub proxy: Option<String>,
     /// Markdown content-negotiation toggle.
     pub negotiate_markdown: bool,
+    /// Binary payload opt-in toggle.
+    pub allow_binary: bool,
 }
 
 const fn profile_tag(profile: ImpersonateProfile) -> u8 {
@@ -70,6 +72,7 @@ impl CoalesceKey {
             max_bytes: req.max_bytes,
             proxy: req.proxy.clone(),
             negotiate_markdown: req.negotiate_markdown,
+            allow_binary: req.allow_binary,
         })
     }
 }

@@ -229,7 +229,7 @@ pub async fn read_hop_payload(
         .get(http::header::CONTENT_TYPE)
         .and_then(|v| v.to_str().ok());
     let (content_type, declared_charset) = parse_content_type(raw_ct);
-    if !is_readable_media_type(&content_type) {
+    if !req.allow_binary && !is_readable_media_type(&content_type) {
         return Err(BeastError::UnsupportedMediaType(content_type));
     }
 

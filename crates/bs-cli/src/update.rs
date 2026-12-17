@@ -122,6 +122,7 @@ async fn download_bytes(fetcher: &BeastFetcher, url: &str) -> Result<Vec<u8>> {
     req.stealthy_headers = false;
     req.solve_challenges = false;
     req.allow_fallbacks = false;
+    req.allow_binary = true;
     req.max_bytes = 64 * 1024 * 1024;
     req.timeout_ms = 60_000;
     let resp = fetcher.fetch(req).await?;
