@@ -8,7 +8,8 @@ use bs_core::traits::Fetcher;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use crate::types::{SocialError, SocialResult, SocialSearchResponse};
+use crate::reddit_fallback::{apply_reddit_auth, search_reddit_fallback};
+use crate::types::{AuthFallbackConfig, SocialError, SocialResult, SocialSearchResponse};
 use crate::util::{api_get, elapsed_ms, encode_param, fetch_json, truncate_chars};
 
 /// Sort order for Reddit search queries.
@@ -92,6 +93,12 @@ pub struct RedditSearchQuery {
     /// Maximum posts to return.
     #[serde(default = "default_limit")]
     pub limit: usize,
+    /// Optional session cookies / CDP fallback config.
+    #[serde(default)]
+    pub auth: AuthFallbackConfig,
+    /// Optional Reddit OAuth bearer token for `oauth.reddit.com`.
+    #[serde(default)]
+    pub oauth_token: Option<String>,
 }
 
 const fn default_limit() -> usize {
@@ -108,6 +115,8 @@ impl RedditSearchQuery {
             sort: RedditSort::Relevance,
             time: RedditTime::All,
             limit: 25,
+            auth: AuthFallbackConfig::default(),
+            oauth_token: None,
         }
     }
 }
@@ -202,15 +211,45 @@ pub async fn search_reddit(
         ),
     };
 
-    let listing: Value = fetch_json(&*fetcher, api_get(url), "reddit").await?;
-    let posts = extract_listing_posts(&listing);
-
-    Ok(SocialSearchResponse {
-        query: trimmed.to_string(),
-        items: posts,
-        warnings: Vec::new(),
-        elapsed_ms: elapsed_ms(started),
-    })
+    let mut req = api_get(url);
+    apply_reddit_auth(&mut req, &query.auth, query.oauth_token.as_deref());
+    match fetch_json::<Value>(&*fetcher, req, "reddit").await {
+        Ok(listing) => {
+            let posts = extract_listing_posts(&listing);
+            if !posts.is_empty() {
+                return Ok(SocialSearchResponse {
+                    query: trimmed.to_string(),
+                    items: posts,
+                    warnings: Vec::new(),
+                    elapsed_ms: elapsed_ms(started),
+                });
+            }
+            let (fallback_posts, warnings) = search_reddit_fallback(
+                &*fetcher,
+                &query,
+                trimmed,
+                limit,
+                "primary .json returned empty listing",
+            )
+            .await?;
+            Ok(SocialSearchResponse {
+                query: trimmed.to_string(),
+                items: fallback_posts,
+                warnings,
+                elapsed_ms: elapsed_ms(started),
+            })
+        }
+        Err(err) => {
+            let (fallback_posts, warnings) =
+                search_reddit_fallback(&*fetcher, &query, trimmed, limit, &err.to_string()).await?;
+            Ok(SocialSearchResponse {
+                query: trimmed.to_string(),
+                items: fallback_posts,
+                warnings,
+                elapsed_ms: elapsed_ms(started),
+            })
+        }
+    }
 }
 
 /// Fetches a Reddit thread and extracts its post + nested comment tree via `.json`.
@@ -267,7 +306,7 @@ fn normalize_thread_json_url(input: &str) -> SocialResult<String> {
     }
 }
 
-fn extract_listing_posts(listing: &Value) -> Vec<RedditPost> {
+pub(crate) fn extract_listing_posts(listing: &Value) -> Vec<RedditPost> {
     let Some(children) = listing
         .get("data")
         .and_then(|d| d.get("children"))
@@ -441,5 +480,33 @@ mod tests {
         assert_eq!(thread.comments[0].replies.len(), 1);
         assert_eq!(thread.comments[0].replies[0].depth, 1);
         assert_eq!(thread.comments[0].replies[0].body, "Nested reply");
+    }
+
+    #[tokio::test]
+    async fn reddit_search_falls_back_to_dork_on_403() {
+        let dork_html = r#"<html><body>
+            <div class="result"><a class="result__a" href="https://duckduckgo.com/l/?uddg=https%3A%2F%2Fwww.reddit.com%2Fr%2Frust%2Fcomments%2Fxyz%2Fhello%2F">Hello from dork</a><div class="result__snippet">Snippet body</div></div>
+        </body></html>"#;
+        let mock = Arc::new(
+            MockFetcher::new()
+                .with_status("www.reddit.com/search.json", 403, "text/plain", "blocked")
+                .with_status("api.reddit.com/search", 403, "text/plain", "blocked")
+                .with_status("www.reddit.com/search.rss", 403, "text/plain", "blocked")
+                .with_html("html.duckduckgo.com", dork_html),
+        );
+
+        let res = search_reddit(mock.clone(), RedditSearchQuery::new("hello"))
+            .await
+            .expect("dork fallback");
+        mock.assert_no_fallbacks();
+        assert_eq!(res.items.len(), 1);
+        assert_eq!(res.items[0].subreddit, "rust");
+        assert_eq!(res.items[0].id, "xyz");
+        assert!(
+            res.items[0]
+                .url
+                .starts_with("https://www.reddit.com/r/rust/")
+        );
+        assert!(!res.warnings.is_empty());
     }
 }

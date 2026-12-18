@@ -54,6 +54,30 @@ pub const AVAILABLE_TOOLS: &[(&str, &str)] = &[
         "local",
         "Local file search, live watch, and AI session search",
     ),
+    (
+        "jobs",
+        "3-tier job search (ATS APIs, free feeds, regional boards)",
+    ),
+    (
+        "research",
+        "Zero-LLM deep research with RRF diversity and [1]..[N] citations",
+    ),
+    (
+        "docs",
+        "Live docs lookup with /llms.txt indexing and ranked chunks",
+    ),
+    (
+        "dataset",
+        "Zero-key dataset search (HF, Zenodo, OpenML, WB, OWID, Data.gov)",
+    ),
+    (
+        "pkg",
+        "Package lookup (12 registries), manifest scan, OSV advisories",
+    ),
+    (
+        "osint",
+        "Handle check (50 sites), RDAP, crt.sh, tech fingerprinting",
+    ),
 ];
 
 /// Default tools enabled in `lean` mode.
@@ -301,7 +325,7 @@ pub fn run_config(
             SelectItem::new(
                 "full",
                 "Full",
-                "All 24 tools: search, fetch, extract, batch, social, dev, audit, local",
+                "All 30 tools: search, fetch, extract, batch, social, dev, audit, local, jobs, research, docs, dataset, pkg, osint",
                 false,
             ),
             SelectItem::new("custom", "Custom", "Choose exact tools to enable", false),

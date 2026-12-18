@@ -1,0 +1,399 @@
+#![forbid(unsafe_code)]
+//! CLI command handlers for `bs-jobs`, `bs-research`, `bs-dev` (`docs`, `dataset`, `pkg`),
+//! and `bs-osint`.
+
+use std::path::PathBuf;
+use std::sync::Arc;
+
+use bs_core::error::{BeastError, Result};
+use bs_core::traits::{FetchRequest, FetchResponse, Fetcher};
+use bs_dev::{
+    DatasetSearchRequest, DatasetSource, DocEcosystem, DocsRequest, PkgEcosystem, lookup_docs,
+    lookup_package, scan_manifest, search_datasets,
+};
+use bs_jobs::{JobQuery, JobService, JobSort, TierMask};
+use bs_osint::{HandleCheckOptions, HandleStatus, OsintEngine};
+use bs_research::{ResearchConfig, ResearchEngine};
+use serde::Serialize;
+
+use crate::wire::build_services;
+
+struct ArcFetcher(Arc<dyn Fetcher>);
+
+#[async_trait::async_trait]
+impl Fetcher for ArcFetcher {
+    async fn fetch(&self, req: FetchRequest) -> Result<FetchResponse> {
+        self.0.fetch(req).await
+    }
+}
+
+fn print_json_or_pretty<T: Serialize>(value: &T, as_json: bool, summary: &str) {
+    if as_json {
+        println!(
+            "{}",
+            serde_json::to_string_pretty(value).unwrap_or_default()
+        );
+    } else {
+        println!("{summary}");
+    }
+}
+
+fn ext_err(err: impl std::fmt::Display) -> BeastError {
+    BeastError::ExtractionFailed(err.to_string())
+}
+
+fn parse_doc_ecosystem(raw: &str) -> Option<DocEcosystem> {
+    match raw.trim().to_ascii_lowercase().as_str() {
+        "docsrs" | "docs.rs" | "rust" => Some(DocEcosystem::DocsRs),
+        "mdn" | "web" => Some(DocEcosystem::Mdn),
+        "pypi" | "python" => Some(DocEcosystem::Pypi),
+        "npm" | "js" | "node" => Some(DocEcosystem::Npm),
+        "go" | "golang" => Some(DocEcosystem::Go),
+        "rfc" => Some(DocEcosystem::Rfc),
+        _ => None,
+    }
+}
+
+fn parse_dataset_source(raw: &str) -> Option<DatasetSource> {
+    match raw.trim().to_ascii_lowercase().as_str() {
+        "huggingface" | "hf" => Some(DatasetSource::HuggingFace),
+        "zenodo" => Some(DatasetSource::Zenodo),
+        "openml" => Some(DatasetSource::OpenMl),
+        "worldbank" | "world_bank" | "wb" => Some(DatasetSource::WorldBank),
+        "owid" | "ourworldindata" | "our_world_in_data" => Some(DatasetSource::OurWorldInData),
+        "datagov" | "data.gov" | "data_gov" => Some(DatasetSource::DataGov),
+        _ => None,
+    }
+}
+
+fn parse_pkg_ecosystem(raw: &str) -> Option<PkgEcosystem> {
+    match raw.trim().to_ascii_lowercase().as_str() {
+        "crates" | "crates.io" | "cargo" | "rust" => Some(PkgEcosystem::CratesIo),
+        "npm" | "js" | "node" => Some(PkgEcosystem::Npm),
+        "pypi" | "pip" | "python" => Some(PkgEcosystem::Pypi),
+        "go" | "golang" => Some(PkgEcosystem::Go),
+        "maven" | "mvn" | "java" => Some(PkgEcosystem::MavenCentral),
+        "nuget" | "dotnet" | "csharp" => Some(PkgEcosystem::NuGet),
+        "rubygems" | "ruby" | "gem" => Some(PkgEcosystem::RubyGems),
+        "packagist" | "composer" | "php" => Some(PkgEcosystem::Packagist),
+        "hex" | "elixir" => Some(PkgEcosystem::Hex),
+        "pub" | "dart" | "flutter" => Some(PkgEcosystem::Pub),
+        "cocoapods" | "pods" | "swift" => Some(PkgEcosystem::CocoaPods),
+        "homebrew" | "brew" => Some(PkgEcosystem::Homebrew),
+        _ => None,
+    }
+}
+
+/// Executes `bs jobs`.
+#[allow(clippy::too_many_arguments)]
+pub async fn run_jobs(
+    query: Option<String>,
+    company: Option<String>,
+    country: Option<String>,
+    region: Option<String>,
+    remote: bool,
+    ats_only: bool,
+    feeds_only: bool,
+    limit: usize,
+    as_json: bool,
+) -> Result<()> {
+    let svc = build_services(false)?;
+    let jobs = JobService::with_search_provider(svc.fetcher, svc.search);
+    let q_text = query.unwrap_or_default();
+    if q_text.trim().is_empty() && company.is_none() {
+        return Err(BeastError::Config(
+            "bs jobs requires <query> or --company <name|url>".to_string(),
+        ));
+    }
+    let mut jq = JobQuery::new(q_text);
+    if let Some(c) = company {
+        jq.companies = vec![c];
+        jq.tiers = TierMask::ats_only();
+    } else if ats_only {
+        jq.tiers = TierMask::ats_only();
+    } else if feeds_only {
+        jq.tiers = TierMask {
+            ats: false,
+            feeds: true,
+            dorks: false,
+        };
+    }
+    jq.country = country;
+    jq.region = region;
+    jq.remote_only = remote;
+    jq.limit = limit.clamp(1, 50);
+    jq.sort = JobSort::Relevance;
+
+    let res = jobs.search(jq).await.map_err(ext_err)?;
+    let summary = JobService::format_plain(&res);
+    print_json_or_pretty(&res, as_json, summary.trim_end());
+    Ok(())
+}
+
+/// Executes `bs research`.
+#[allow(clippy::too_many_arguments)]
+pub async fn run_research(
+    query: String,
+    depth: u8,
+    budget_tokens: usize,
+    per_domain: usize,
+    no_academic: bool,
+    as_json: bool,
+) -> Result<()> {
+    let svc = build_services(false)?;
+    let config = ResearchConfig {
+        depth: depth.clamp(1, 3),
+        budget_tokens: budget_tokens.clamp(200, 64_000),
+        per_domain: per_domain.clamp(1, 10),
+        include_academic: !no_academic,
+        ..ResearchConfig::default()
+    };
+    let engine = ResearchEngine::with_search_provider(svc.fetcher, svc.search, config);
+    let dossier = engine.research(&query).await.map_err(ext_err)?;
+    print_json_or_pretty(&dossier, as_json, &dossier.summary_markdown);
+    Ok(())
+}
+
+/// Executes `bs docs`.
+pub async fn run_docs(
+    target: String,
+    query: Option<String>,
+    version: Option<String>,
+    ecosystem: Option<String>,
+    max_chunks: usize,
+    as_json: bool,
+) -> Result<()> {
+    let svc = build_services(false)?;
+    let mut req = DocsRequest::new(target, query.unwrap_or_default());
+    req.version = version;
+    req.ecosystem = ecosystem.as_deref().and_then(parse_doc_ecosystem);
+    req.max_chunks = max_chunks.clamp(1, 20);
+    let res = lookup_docs(svc.fetcher.as_ref(), &req).await?;
+    let mut lines = Vec::new();
+    if res.chunks.is_empty() {
+        lines.push(format!(
+            "warn [docs] no chunks extracted for {}",
+            res.target
+        ));
+    } else {
+        for (i, ch) in res.chunks.iter().enumerate() {
+            lines.push(format!(
+                "### {}. {} ({})\n{}\n",
+                i + 1,
+                ch.heading,
+                ch.source_url,
+                ch.content
+            ));
+        }
+    }
+    print_json_or_pretty(&res, as_json, &lines.join("\n"));
+    Ok(())
+}
+
+/// Executes `bs dataset`.
+pub async fn run_dataset(
+    query: String,
+    sources: Vec<String>,
+    limit: usize,
+    as_json: bool,
+) -> Result<()> {
+    let svc = build_services(false)?;
+    let mut req = DatasetSearchRequest::new(query);
+    if !sources.is_empty() {
+        req.sources = sources
+            .iter()
+            .filter_map(|s| parse_dataset_source(s))
+            .collect();
+    }
+    req.limit_per_source = limit.clamp(1, 25);
+    let res = search_datasets(svc.fetcher.as_ref(), &req).await?;
+    let mut lines: Vec<String> = res
+        .entries
+        .iter()
+        .enumerate()
+        .map(|(i, e)| format!("{}. [{:?}] {} ({})", i + 1, e.source, e.title, e.url))
+        .collect();
+    for (src, err) in &res.errors {
+        let w = format!("warn [dataset:{src:?}] {err}");
+        eprintln!("{w}");
+        if lines.is_empty() {
+            lines.push(w);
+        }
+    }
+    print_json_or_pretty(&res, as_json, &lines.join("\n"));
+    Ok(())
+}
+
+/// Executes `bs pkg`.
+pub async fn run_pkg(
+    name: Option<String>,
+    ecosystem: String,
+    manifest: Option<PathBuf>,
+    advisories: bool,
+    as_json: bool,
+) -> Result<()> {
+    let svc = build_services(false)?;
+    if let Some(path) = manifest {
+        let scan = scan_manifest(svc.fetcher.as_ref(), &path, advisories).await?;
+        let mut lines = Vec::new();
+        for (i, dep) in scan.dependencies.iter().enumerate() {
+            let adv_count = scan.advisories.get(i).map_or(0, Vec::len);
+            let ver = dep.version.as_deref().unwrap_or("*");
+            let flag = if adv_count > 0 {
+                format!(" [{} advisories]", adv_count)
+            } else {
+                String::new()
+            };
+            lines.push(format!("- {:?}: {}@{ver}{flag}", dep.ecosystem, dep.name));
+        }
+        print_json_or_pretty(&scan, as_json, &lines.join("\n"));
+        return Ok(());
+    }
+    let pkg_name = name.ok_or_else(|| {
+        BeastError::Config("bs pkg requires <name> or --manifest <path>".to_string())
+    })?;
+    let eco = parse_pkg_ecosystem(&ecosystem).ok_or_else(|| {
+        BeastError::Config(format!(
+            "unknown package ecosystem '{ecosystem}' (expected crates, npm, pypi, go, maven, nuget, rubygems, packagist, hex, pub, cocoapods, homebrew)"
+        ))
+    })?;
+    let info = lookup_package(svc.fetcher.as_ref(), eco, &pkg_name, advisories).await?;
+    let mut summary = format!(
+        "{} ({}) — {}\nVersion: {}\nLicense: {}\nAdvisories: {}",
+        info.name,
+        info.ecosystem.display_name(),
+        info.description,
+        info.version.as_deref().unwrap_or("unknown"),
+        info.license.as_deref().unwrap_or("unknown"),
+        info.advisories.len()
+    );
+    if let Some(url) = info.repo_url.as_deref().or(info.homepage.as_deref()) {
+        summary.push_str(&format!("\nURL: {url}"));
+    }
+    print_json_or_pretty(&info, as_json, &summary);
+    Ok(())
+}
+
+/// Executes `bs osint`.
+pub async fn run_osint(
+    target: String,
+    handle: bool,
+    rdap: bool,
+    subdomains: bool,
+    tech: bool,
+    limit: Option<usize>,
+    as_json: bool,
+) -> Result<()> {
+    let svc = build_services(false)?;
+    let engine = OsintEngine::builtin().map_err(ext_err)?;
+    let fetcher = Arc::new(ArcFetcher(svc.fetcher));
+
+    if handle {
+        let mut opts = HandleCheckOptions::default();
+        if let Some(n) = limit {
+            opts.limit = Some(n.clamp(1, 50));
+        }
+        let results = engine
+            .check_handle(fetcher, &target, &opts)
+            .await
+            .map_err(ext_err)?;
+        let lines: Vec<String> = results
+            .iter()
+            .filter(|r| matches!(r.status, HandleStatus::Found))
+            .map(|r| format!("[found] {} — {}", r.site, r.url))
+            .collect();
+        let summary = if lines.is_empty() {
+            format!("warn [osint] no matching profiles found for '{target}'")
+        } else {
+            lines.join("\n")
+        };
+        print_json_or_pretty(&results, as_json, &summary);
+        return Ok(());
+    }
+    if rdap {
+        let rec = engine
+            .rdap(fetcher.as_ref(), &target)
+            .await
+            .map_err(ext_err)?;
+        let summary = format!(
+            "Domain: {}\nRegistrar: {}\nStatus: {}\nNameservers: {}",
+            rec.domain,
+            rec.registrar.as_deref().unwrap_or("unknown"),
+            rec.status.join(", "),
+            rec.nameservers.join(", ")
+        );
+        print_json_or_pretty(&rec, as_json, &summary);
+        return Ok(());
+    }
+    if subdomains {
+        let report = engine
+            .subdomains(fetcher.as_ref(), &target)
+            .await
+            .map_err(ext_err)?;
+        let lines: Vec<String> = report.subdomains.iter().map(|s| format!("- {s}")).collect();
+        let summary = if lines.is_empty() {
+            format!(
+                "warn [osint] no CT subdomains found for '{}'",
+                report.domain
+            )
+        } else {
+            lines.join("\n")
+        };
+        print_json_or_pretty(&report, as_json, &summary);
+        return Ok(());
+    }
+    if tech {
+        let url = if target.starts_with("http://") || target.starts_with("https://") {
+            target.clone()
+        } else {
+            format!("https://{target}/")
+        };
+        let report = engine
+            .fingerprint_url(fetcher.as_ref(), &url)
+            .await
+            .map_err(ext_err)?;
+        let lines: Vec<String> = report
+            .technologies
+            .iter()
+            .map(|d| {
+                let ver = d
+                    .version
+                    .as_deref()
+                    .map(|v| format!(" {v}"))
+                    .unwrap_or_default();
+                format!("- {}{ver} ({}%)", d.name, d.confidence)
+            })
+            .collect();
+        let summary = if lines.is_empty() {
+            format!("warn [osint] no technologies fingerprinted for '{url}'")
+        } else {
+            lines.join("\n")
+        };
+        print_json_or_pretty(&report, as_json, &summary);
+        return Ok(());
+    }
+
+    let report = engine
+        .pivot_domain(fetcher.as_ref(), &target)
+        .await
+        .map_err(ext_err)?;
+    let mut lines = vec![format!("Domain pivot: {}", report.domain)];
+    if let Some(r) = &report.rdap {
+        lines.push(format!(
+            "RDAP registrar: {}",
+            r.registrar.as_deref().unwrap_or("unknown")
+        ));
+    }
+    if let Some(c) = &report.ct {
+        lines.push(format!("CT subdomains: {}", c.subdomains.len()));
+    }
+    if let Some(t) = &report.tech {
+        let names: Vec<&str> = t.technologies.iter().map(|d| d.name.as_str()).collect();
+        lines.push(format!("Tech: {}", names.join(", ")));
+    }
+    for w in &report.warnings {
+        eprintln!("warn [osint] {w}");
+    }
+    print_json_or_pretty(&report, as_json, &lines.join("\n"));
+    Ok(())
+}

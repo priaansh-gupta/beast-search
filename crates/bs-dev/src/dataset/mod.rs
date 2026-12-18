@@ -1,0 +1,272 @@
+//! Zero-key open dataset discovery (`bs dataset`) across Hugging Face Datasets,
+//! Zenodo, OpenML, World Bank v2, Our World in Data (raw CSV catalog), and Data.gov (`DEMO_KEY`).
+
+pub mod adapters;
+pub mod parsers;
+
+use bs_core::{BeastError, Result, traits::Fetcher};
+use serde::{Deserialize, Serialize};
+
+pub use adapters::OWID_CATALOG_CSV_URL;
+
+/// Supported zero-key open dataset catalogs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DatasetSource {
+    /// Hugging Face Datasets Hub.
+    HuggingFace,
+    /// Zenodo open research repository.
+    Zenodo,
+    /// OpenML machine-learning datasets.
+    OpenMl,
+    /// World Bank Open Data v2 indicators.
+    WorldBank,
+    /// Our World in Data raw GitHub CSV catalog.
+    OurWorldInData,
+    /// Data.gov CKAN catalog (`DEMO_KEY` rate-aware).
+    DataGov,
+}
+
+impl DatasetSource {
+    /// All six built-in dataset sources.
+    pub const ALL: [Self; 6] = [
+        Self::HuggingFace,
+        Self::Zenodo,
+        Self::OpenMl,
+        Self::WorldBank,
+        Self::OurWorldInData,
+        Self::DataGov,
+    ];
+}
+
+/// Rate-limit status reported by Data.gov headers (especially with `DEMO_KEY`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct DataGovRateState {
+    /// True when the default shared `DEMO_KEY` was used.
+    pub using_demo_key: bool,
+    /// `X-RateLimit-Limit` header value if returned.
+    pub limit: Option<u64>,
+    /// `X-RateLimit-Remaining` header value if returned.
+    pub remaining: Option<u64>,
+    /// `Retry-After` seconds if returned.
+    pub retry_after_secs: Option<u64>,
+    /// True when HTTP 429 was received.
+    pub rate_limited: bool,
+}
+
+/// Normalized open dataset search hit.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DatasetEntry {
+    /// Originating dataset catalog.
+    pub source: DatasetSource,
+    /// Catalog-specific identifier.
+    pub id: String,
+    /// Human-readable dataset title.
+    pub title: String,
+    /// Summary or description text.
+    pub description: String,
+    /// Canonical landing page or CSV URL.
+    pub url: String,
+    /// Download count when provided.
+    pub downloads: Option<u64>,
+    /// License identifier when provided.
+    pub license: Option<String>,
+    /// Last updated timestamp/date when provided.
+    pub updated: Option<String>,
+    /// Keywords, tags, or topics.
+    pub tags: Vec<String>,
+}
+
+/// Request parameters for open dataset discovery (`bs dataset`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DatasetSearchRequest {
+    /// Search query string.
+    pub query: String,
+    /// Subset of sources to query (empty means all 6 sources).
+    pub sources: Vec<DatasetSource>,
+    /// Maximum entries per source (default: 10).
+    pub limit_per_source: usize,
+    /// Optional Data.gov API key (defaults to `DEMO_KEY`).
+    pub data_gov_api_key: Option<String>,
+}
+
+impl DatasetSearchRequest {
+    /// Creates a new [`DatasetSearchRequest`] searching all 6 open catalogs.
+    #[must_use]
+    pub fn new(query: impl Into<String>) -> Self {
+        Self {
+            query: query.into(),
+            sources: Vec::new(),
+            limit_per_source: 10,
+            data_gov_api_key: None,
+        }
+    }
+}
+
+/// Aggregated result of an open dataset search across catalogs.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DatasetSearchResult {
+    /// Original query string.
+    pub query: String,
+    /// Combined dataset hits across queried sources.
+    pub entries: Vec<DatasetEntry>,
+    /// Per-source errors (e.g. timeouts or 429 rate limits).
+    pub errors: Vec<(DatasetSource, String)>,
+    /// Data.gov rate-limit snapshot when Data.gov was queried.
+    pub data_gov_rate: Option<DataGovRateState>,
+}
+
+/// Searches one or all six zero-key dataset catalogs and returns aggregated results.
+pub async fn search_datasets(
+    fetcher: &dyn Fetcher,
+    req: &DatasetSearchRequest,
+) -> Result<DatasetSearchResult> {
+    let query = req.query.trim();
+    if query.is_empty() {
+        return Err(BeastError::SearchEmptyQuery);
+    }
+    let targets: Vec<DatasetSource> = if req.sources.is_empty() {
+        DatasetSource::ALL.to_vec()
+    } else {
+        req.sources.clone()
+    };
+
+    let mut entries = Vec::new();
+    let mut errors = Vec::new();
+    let mut data_gov_rate = None;
+
+    for source in targets {
+        match adapters::fetch_source(
+            fetcher,
+            source,
+            query,
+            req.limit_per_source,
+            req.data_gov_api_key.as_deref(),
+        )
+        .await
+        {
+            Ok((hits, rate)) => {
+                if let Some(r) = rate {
+                    data_gov_rate = Some(r);
+                }
+                entries.extend(hits);
+            }
+            Err(err) => {
+                if source == DatasetSource::DataGov && err.to_string().contains("rate limit") {
+                    data_gov_rate = Some(DataGovRateState {
+                        using_demo_key: req
+                            .data_gov_api_key
+                            .as_deref()
+                            .is_none_or(|k| k.trim().is_empty() || k == "DEMO_KEY"),
+                        rate_limited: true,
+                        ..Default::default()
+                    });
+                }
+                errors.push((source, err.to_string()));
+            }
+        }
+    }
+
+    Ok(DatasetSearchResult {
+        query: query.to_string(),
+        entries,
+        errors,
+        data_gov_rate,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use async_trait::async_trait;
+    use bs_core::traits::{FetchRequest, FetchResponse};
+    use bytes::Bytes;
+
+    struct DatasetMockFetcher;
+
+    #[async_trait]
+    impl Fetcher for DatasetMockFetcher {
+        async fn fetch(&self, req: FetchRequest) -> Result<FetchResponse> {
+            let (status, ct, body, headers) = if req.url.contains("huggingface.co") {
+                (
+                    200,
+                    "application/json",
+                    r#"[{"id":"squad","description":"QA dataset","downloads":999,"tags":["nlp"]}]"#,
+                    vec![],
+                )
+            } else if req.url.contains("zenodo.org") {
+                (
+                    200,
+                    "application/json",
+                    r#"{"hits":{"hits":[{"id":42,"metadata":{"title":"Climate","description":"Temps","license":{"id":"cc-by"}},"links":{"html":"https://zenodo.org/records/42"},"stats":{"downloads":12}}]}}"#,
+                    vec![],
+                )
+            } else if req.url.contains("openml.org") {
+                (
+                    200,
+                    "application/json",
+                    r#"{"data":{"dataset":[{"did":61,"name":"iris","format":"ARFF","status":"active"}]}}"#,
+                    vec![],
+                )
+            } else if req.url.contains("worldbank.org") {
+                (
+                    200,
+                    "application/json",
+                    r#"[{"page":1},[{"id":"SP.POP.TOTL","name":"Population, total","sourceNote":"Climate and population"}]]"#,
+                    vec![],
+                )
+            } else if req.url.contains("raw.githubusercontent.com/owid") {
+                (
+                    200,
+                    "text/csv",
+                    "title,url,description,tags\n\"CO2 Emissions\",co2/co2.csv,\"Global climate emissions\",climate;energy\n",
+                    vec![],
+                )
+            } else if req.url.contains("catalog.data.gov") {
+                (
+                    200,
+                    "application/json",
+                    r#"{"result":{"results":[{"name":"us-climate","title":"US Climate","notes":"NOAA data"}]}}"#,
+                    vec![
+                        ("X-RateLimit-Limit".to_string(), "30".to_string()),
+                        ("X-RateLimit-Remaining".to_string(), "29".to_string()),
+                    ],
+                )
+            } else {
+                (404, "text/plain", "not found", vec![])
+            };
+
+            Ok(FetchResponse {
+                url: req.url,
+                status,
+                content_type: ct.to_string(),
+                charset: Some("utf-8".to_string()),
+                headers,
+                body: Bytes::from(body.as_bytes().to_vec()),
+                title: None,
+                text: None,
+                elapsed_ms: 1,
+            })
+        }
+    }
+
+    #[tokio::test]
+    async fn searches_all_six_dataset_sources() {
+        let req = DatasetSearchRequest::new("climate");
+        let res = search_datasets(&DatasetMockFetcher, &req).await.unwrap();
+        assert!(res.errors.is_empty(), "errors: {:?}", res.errors);
+        assert_eq!(res.entries.len(), 6);
+        let rate = res.data_gov_rate.expect("data.gov rate state");
+        assert!(rate.using_demo_key);
+        assert_eq!(rate.remaining, Some(29));
+    }
+
+    #[test]
+    fn parses_owid_csv_with_quotes() {
+        let csv = "title,url,description,tags\n\"CO2, Global\",https://example.org/co2.csv,\"Annual emissions\",energy;co2\n";
+        let rows = parsers::parse_owid_csv(csv, "co2", 10);
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].title, "CO2, Global");
+        assert_eq!(rows[0].tags, vec!["energy", "co2"]);
+    }
+}

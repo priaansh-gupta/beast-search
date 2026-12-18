@@ -18,6 +18,9 @@ use crate::domain_exec::{
     run_audit, run_design, run_doomscroll, run_git, run_intent, run_local, run_maps, run_media,
     run_news, run_papers, run_reddit, run_social, run_startups, run_youtube,
 };
+use crate::domain_ext_exec::{
+    ext_domain_tool_definitions, run_dataset, run_docs, run_jobs, run_osint, run_pkg, run_research,
+};
 use crate::tools_exec::{
     run_batch_tool, run_extract, run_fetch, run_fetch_batch, run_map, run_search, run_search_batch,
 };
@@ -316,6 +319,7 @@ pub fn tool_definitions_for_config(
             "annotations": {"readOnlyHint": true, "openWorldHint": true}
         }));
         tools.extend(domain_tool_definitions(allow_local_roots));
+        tools.extend(ext_domain_tool_definitions());
     }
 
     if mode == McpMode::Custom {
@@ -544,6 +548,12 @@ pub(crate) async fn execute_leaf_tool(
         "git" if allow_extended_tools => run_git(args, services).await,
         "design" if allow_extended_tools => run_design(args, services).await,
         "audit" if allow_extended_tools => run_audit(args, services).await,
+        "jobs" if allow_extended_tools => run_jobs(args, services).await,
+        "research" if allow_extended_tools => run_research(args, services).await,
+        "docs" if allow_extended_tools => run_docs(args, services).await,
+        "dataset" if allow_extended_tools => run_dataset(args, services).await,
+        "pkg" if allow_extended_tools => run_pkg(args, services).await,
+        "osint" if allow_extended_tools => run_osint(args, services).await,
         "local" if allow_extended_tools && !allow_local_roots.is_empty() => {
             run_local(args, allow_local_roots).await
         }

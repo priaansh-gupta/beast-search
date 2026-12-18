@@ -114,6 +114,18 @@ impl LocalSearchEngine {
             return Err(LocalError::EmptyQuery);
         }
 
+        if roots.is_empty() || self.policy.allowed_roots().is_empty() {
+            let msg = if self.policy.allowed_roots().is_empty() {
+                "no local roots configured (allow_local_roots is empty); pass --root <DIR> / --path <DIR> or run `bs config set allow_local_roots <DIR>`".to_string()
+            } else {
+                "no search root specified; pass --root <DIR> / --path <DIR>".to_string()
+            };
+            return Ok(LocalSearchResponse {
+                warnings: vec![msg],
+                ..Default::default()
+            });
+        }
+
         let mut validated_roots = Vec::with_capacity(roots.len());
         for root in roots {
             validated_roots.push(self.policy.validate_root(root)?);
@@ -168,6 +180,20 @@ impl LocalSearchEngine {
         }
 
         Ok(response)
+    }
+
+    /// Search `roots_override` directly, temporarily allowing those explicit roots
+    /// while still enforcing the strict sensitive-path denylist.
+    pub async fn search_with_roots_override(
+        &self,
+        roots_override: &[PathBuf],
+        query: &str,
+        mode: LocalSearchMode,
+    ) -> Result<LocalSearchResponse> {
+        let mut cfg = self.config.clone();
+        cfg.allow_local_roots = roots_override.to_vec();
+        let scoped = Self::new(cfg);
+        scoped.search(roots_override, query, mode).await
     }
 
     /// Start a live `notify` watcher on `roots` (enforcing [`SecurityPolicy`]).
@@ -237,5 +263,19 @@ mod tests {
         assert!(!res.path_hits.is_empty());
         assert!(!res.content_hits.is_empty());
         assert!(res.content_hits.iter().all(|h| !is_sensitive_path(&h.path)));
+    }
+
+    #[tokio::test]
+    async fn empty_allow_local_roots_returns_actionable_warning() {
+        let engine = LocalSearchEngine::new(LocalSearchConfig::default());
+        let res = engine
+            .search(&[], "hello", LocalSearchMode::Hybrid)
+            .await
+            .expect("empty roots should warn instead of silently succeeding");
+        assert!(res.path_hits.is_empty());
+        assert!(res.content_hits.is_empty());
+        assert!(!res.warnings.is_empty());
+        assert!(res.warnings[0].contains("allow_local_roots"));
+        assert!(res.warnings[0].contains("--root"));
     }
 }

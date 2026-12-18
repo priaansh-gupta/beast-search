@@ -1,0 +1,148 @@
+#![forbid(unsafe_code)]
+//! Entity, handle, and domain pivot OSINT engine for Beast Search.
+//!
+//! Provides four zero-API-key modules:
+//! 1. **Declarative handle/site-signature checker** ([`sites`])
+//! 2. **IANA RDAP bootstrap & domain lookup** ([`rdap`])
+//! 3. **Passive certificate transparency subdomains via `crt.sh`** ([`ct`])
+//! 4. **Wappalyzer-compatible technology stack fingerprinting** ([`tech`])
+
+pub mod ct;
+pub mod error;
+pub mod rdap;
+pub mod sites;
+mod sites_types;
+pub mod tech;
+
+use std::sync::Arc;
+
+use bs_core::Fetcher;
+use serde::{Deserialize, Serialize};
+
+pub use ct::{
+    CRT_SH_BASE_URL, CtReport, CtSubdomain, crt_sh_url, lookup_subdomains, parse_crt_sh_response,
+};
+pub use error::{OsintError, Result};
+pub use rdap::{
+    IANA_RDAP_BOOTSTRAP_URL, RdapBootstrap, RdapRecord, fetch_bootstrap, lookup_domain,
+    lookup_domain_with_bootstrap, normalize_domain, parse_rdap_domain,
+};
+pub use sites::{
+    CompiledSiteRule, HandleCheckOptions, HandleCheckResult, HandleStatus, SiteRegistry,
+    SiteSignature,
+};
+pub use tech::{TechDetection, TechFingerprinter, TechReport, TechRule};
+
+/// Combined domain pivot result across RDAP, certificate transparency, and tech fingerprinting.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct DomainPivotReport {
+    /// Canonical domain name queried.
+    pub domain: String,
+    /// RDAP registration record, or error string if unavailable.
+    pub rdap: Option<RdapRecord>,
+    /// Passive CT subdomains report, or `None` if unavailable.
+    pub ct: Option<CtReport>,
+    /// Detected technology stack for `https://<domain>`, or `None` if unavailable.
+    pub tech: Option<TechReport>,
+    /// Non-fatal warnings from individual pivot sources.
+    pub warnings: Vec<String>,
+}
+
+/// High-level facade bundling the built-in site registry and tech fingerprinter.
+#[derive(Debug, Clone)]
+pub struct OsintEngine {
+    sites: SiteRegistry,
+    tech: TechFingerprinter,
+}
+
+impl OsintEngine {
+    /// Constructs an engine using the built-in `sites.json` and `tech_fingerprints.json`.
+    pub fn builtin() -> Result<Self> {
+        Ok(Self {
+            sites: SiteRegistry::builtin()?,
+            tech: TechFingerprinter::builtin()?,
+        })
+    }
+
+    /// Returns a reference to the loaded [`SiteRegistry`].
+    #[must_use]
+    pub fn sites(&self) -> &SiteRegistry {
+        &self.sites
+    }
+
+    /// Returns a reference to the loaded [`TechFingerprinter`].
+    #[must_use]
+    pub fn tech(&self) -> &TechFingerprinter {
+        &self.tech
+    }
+
+    /// Checks `handle` across declarative site signatures with bounded concurrency.
+    pub async fn check_handle<F: Fetcher + 'static>(
+        &self,
+        fetcher: Arc<F>,
+        handle: &str,
+        options: &HandleCheckOptions,
+    ) -> Result<Vec<HandleCheckResult>> {
+        self.sites.check_handle(fetcher, handle, options).await
+    }
+
+    /// Runs an RDAP lookup for `domain` via IANA bootstrap resolution.
+    pub async fn rdap<F: Fetcher>(&self, fetcher: &F, domain: &str) -> Result<RdapRecord> {
+        rdap::lookup_domain(fetcher, domain).await
+    }
+
+    /// Discovers passive certificate transparency subdomains for `domain`.
+    pub async fn subdomains<F: Fetcher>(&self, fetcher: &F, domain: &str) -> Result<CtReport> {
+        ct::lookup_subdomains(fetcher, domain).await
+    }
+
+    /// Fingerprints the technology stack at `url`.
+    pub async fn fingerprint_url<F: Fetcher>(&self, fetcher: &F, url: &str) -> Result<TechReport> {
+        self.tech.scan_url(fetcher, url).await
+    }
+
+    /// Runs RDAP, `crt.sh`, and homepage tech fingerprinting for `domain`,
+    /// collecting partial results and recording warnings for any failed leg.
+    pub async fn pivot_domain<F: Fetcher>(
+        &self,
+        fetcher: &F,
+        domain: &str,
+    ) -> Result<DomainPivotReport> {
+        let clean = normalize_domain(domain)
+            .ok_or_else(|| OsintError::InvalidInput(format!("invalid domain `{domain}`")))?;
+        let mut warnings = Vec::new();
+
+        let rdap = match rdap::lookup_domain(fetcher, &clean).await {
+            Ok(r) => Some(r),
+            Err(e) => {
+                warnings.push(format!("rdap: {e}"));
+                None
+            }
+        };
+
+        let ct = match ct::lookup_subdomains(fetcher, &clean).await {
+            Ok(c) => Some(c),
+            Err(e) => {
+                warnings.push(format!("crt.sh: {e}"));
+                None
+            }
+        };
+
+        let homepage = format!("https://{clean}/");
+        let tech = match self.tech.scan_url(fetcher, &homepage).await {
+            Ok(t) => Some(t),
+            Err(e) => {
+                warnings.push(format!("tech: {e}"));
+                None
+            }
+        };
+
+        Ok(DomainPivotReport {
+            domain: clean,
+            rdap,
+            ct,
+            tech,
+            warnings,
+        })
+    }
+}

@@ -1,0 +1,338 @@
+//! Pure JSON/CSV parsers for the 6 open dataset discovery adapters.
+
+use serde_json::Value;
+
+use super::{DatasetEntry, DatasetSource};
+
+/// Parses Hugging Face Datasets API response (`/api/datasets?search=...`).
+#[must_use]
+pub fn parse_huggingface(json: &Value, limit: usize) -> Vec<DatasetEntry> {
+    json.as_array()
+        .map(|arr| {
+            arr.iter()
+                .take(limit)
+                .filter_map(|item| {
+                    let id = item["id"].as_str()?;
+                    let tags = item["tags"]
+                        .as_array()
+                        .map(|t| {
+                            t.iter()
+                                .filter_map(Value::as_str)
+                                .take(8)
+                                .map(ToString::to_string)
+                                .collect()
+                        })
+                        .unwrap_or_default();
+                    Some(DatasetEntry {
+                        source: DatasetSource::HuggingFace,
+                        id: id.to_string(),
+                        title: id.to_string(),
+                        description: item["description"].as_str().unwrap_or("").to_string(),
+                        url: format!("https://huggingface.co/datasets/{id}"),
+                        downloads: item["downloads"].as_u64(),
+                        license: None,
+                        updated: item["lastModified"].as_str().map(ToString::to_string),
+                        tags,
+                    })
+                })
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// Parses Zenodo records API response (`/api/records?type=dataset&q=...`).
+#[must_use]
+pub fn parse_zenodo(json: &Value, limit: usize) -> Vec<DatasetEntry> {
+    json["hits"]["hits"]
+        .as_array()
+        .map(|arr| {
+            arr.iter()
+                .take(limit)
+                .filter_map(|hit| {
+                    let id = hit["id"]
+                        .as_u64()
+                        .map(|n| n.to_string())
+                        .or_else(|| hit["id"].as_str().map(ToString::to_string))?;
+                    let meta = &hit["metadata"];
+                    let title = meta["title"].as_str().unwrap_or(&id).to_string();
+                    let url = hit["links"]["html"]
+                        .as_str()
+                        .or_else(|| hit["links"]["self"].as_str())
+                        .map(ToString::to_string)
+                        .unwrap_or_else(|| format!("https://zenodo.org/records/{id}"));
+                    let tags = meta["keywords"]
+                        .as_array()
+                        .map(|k| {
+                            k.iter()
+                                .filter_map(Value::as_str)
+                                .take(8)
+                                .map(ToString::to_string)
+                                .collect()
+                        })
+                        .unwrap_or_default();
+                    Some(DatasetEntry {
+                        source: DatasetSource::Zenodo,
+                        id,
+                        title,
+                        description: meta["description"].as_str().unwrap_or("").to_string(),
+                        url,
+                        downloads: hit["stats"]["downloads"].as_u64(),
+                        license: meta["license"]["id"].as_str().map(ToString::to_string),
+                        updated: hit["updated"].as_str().map(ToString::to_string),
+                        tags,
+                    })
+                })
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// Parses OpenML dataset list JSON response (`/api/v1/json/data/list/...`).
+#[must_use]
+pub fn parse_openml(json: &Value, limit: usize) -> Vec<DatasetEntry> {
+    json["data"]["dataset"]
+        .as_array()
+        .map(|arr| {
+            arr.iter()
+                .take(limit)
+                .filter_map(|item| {
+                    let did = item["did"]
+                        .as_u64()
+                        .map(|n| n.to_string())
+                        .or_else(|| item["did"].as_str().map(ToString::to_string))?;
+                    let name = item["name"].as_str().unwrap_or(&did).to_string();
+                    let format = item["format"].as_str().unwrap_or("");
+                    let tags = if format.is_empty() {
+                        Vec::new()
+                    } else {
+                        vec![format.to_string()]
+                    };
+                    Some(DatasetEntry {
+                        source: DatasetSource::OpenMl,
+                        id: did.clone(),
+                        title: name,
+                        description: item["status"].as_str().unwrap_or("").to_string(),
+                        url: format!("https://www.openml.org/d/{did}"),
+                        downloads: None,
+                        license: None,
+                        updated: None,
+                        tags,
+                    })
+                })
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// Parses World Bank v2 indicator JSON response (`[metadata, [indicators...]]`)
+/// and filters indicators by `query` terms.
+#[must_use]
+pub fn parse_world_bank(json: &Value, query: &str, limit: usize) -> Vec<DatasetEntry> {
+    let Some(items) = json
+        .as_array()
+        .and_then(|arr| arr.get(1))
+        .and_then(Value::as_array)
+    else {
+        return Vec::new();
+    };
+    let terms = lower_terms(query);
+
+    items
+        .iter()
+        .filter_map(|item| {
+            let id = item["id"].as_str()?;
+            let name = item["name"].as_str().unwrap_or(id);
+            let note = item["sourceNote"].as_str().unwrap_or("");
+            if !terms.is_empty() && !matches_any(name, note, id, &terms) {
+                return None;
+            }
+            let tags = item["topics"]
+                .as_array()
+                .map(|t| {
+                    t.iter()
+                        .filter_map(|v| v["value"].as_str())
+                        .map(str::trim)
+                        .filter(|s| !s.is_empty())
+                        .take(6)
+                        .map(ToString::to_string)
+                        .collect()
+                })
+                .unwrap_or_default();
+            Some(DatasetEntry {
+                source: DatasetSource::WorldBank,
+                id: id.to_string(),
+                title: name.to_string(),
+                description: note.to_string(),
+                url: format!("https://data.worldbank.org/indicator/{id}"),
+                downloads: None,
+                license: Some("CC-BY-4.0".to_string()),
+                updated: None,
+                tags,
+            })
+        })
+        .take(limit)
+        .collect()
+}
+
+/// Parses an Our World in Data raw CSV catalog and filters rows by `query` terms.
+/// Supports standard quoted CSV fields with flexible header names (`title`/`name`, `url`/`path`,
+/// `description`, `tags`).
+#[must_use]
+pub fn parse_owid_csv(csv: &str, query: &str, limit: usize) -> Vec<DatasetEntry> {
+    let mut lines = csv.lines();
+    let Some(header_line) = lines.next() else {
+        return Vec::new();
+    };
+    let headers: Vec<String> = split_csv_row(header_line)
+        .into_iter()
+        .map(|h| h.trim().to_ascii_lowercase())
+        .collect();
+
+    let col = |names: &[&str]| headers.iter().position(|h| names.contains(&h.as_str()));
+    let title_idx = col(&["title", "name", "dataset", "slug"]).unwrap_or(0);
+    let url_idx = col(&["url", "path", "csv_url", "raw_url"]);
+    let desc_idx = col(&["description", "summary", "subtitle"]);
+    let tags_idx = col(&["tags", "categories", "channel"]);
+
+    let terms = lower_terms(query);
+    let mut out = Vec::new();
+
+    for line in lines {
+        if line.trim().is_empty() {
+            continue;
+        }
+        let cols = split_csv_row(line);
+        let Some(title) = cols
+            .get(title_idx)
+            .map(|s| s.trim())
+            .filter(|s| !s.is_empty())
+        else {
+            continue;
+        };
+        let description = desc_idx
+            .and_then(|i| cols.get(i))
+            .map(|s| s.trim().to_string())
+            .unwrap_or_default();
+        let raw_url = url_idx
+            .and_then(|i| cols.get(i))
+            .map(|s| s.trim())
+            .unwrap_or("");
+        if !terms.is_empty() && !matches_any(title, &description, raw_url, &terms) {
+            continue;
+        }
+        let url = if raw_url.starts_with("http://") || raw_url.starts_with("https://") {
+            raw_url.to_string()
+        } else if !raw_url.is_empty() {
+            format!(
+                "https://raw.githubusercontent.com/owid/owid-datasets/master/{}",
+                raw_url.trim_start_matches('/')
+            )
+        } else {
+            format!(
+                "https://ourworldindata.org/search?q={}",
+                url::form_urlencoded::byte_serialize(title.as_bytes()).collect::<String>()
+            )
+        };
+        let tags = tags_idx
+            .and_then(|i| cols.get(i))
+            .map(|s| {
+                s.split([';', '|', ','])
+                    .map(str::trim)
+                    .filter(|t| !t.is_empty())
+                    .take(6)
+                    .map(ToString::to_string)
+                    .collect()
+            })
+            .unwrap_or_default();
+        out.push(DatasetEntry {
+            source: DatasetSource::OurWorldInData,
+            id: title.to_string(),
+            title: title.to_string(),
+            description,
+            url,
+            downloads: None,
+            license: Some("CC-BY-4.0".to_string()),
+            updated: None,
+            tags,
+        });
+        if out.len() >= limit {
+            break;
+        }
+    }
+    out
+}
+
+/// Parses Data.gov CKAN `package_search` JSON response.
+#[must_use]
+pub fn parse_data_gov(json: &Value, limit: usize) -> Vec<DatasetEntry> {
+    json["result"]["results"]
+        .as_array()
+        .map(|arr| {
+            arr.iter()
+                .take(limit)
+                .filter_map(|item| {
+                    let name = item["name"].as_str()?;
+                    let title = item["title"].as_str().unwrap_or(name).to_string();
+                    let tags = item["tags"]
+                        .as_array()
+                        .map(|t| {
+                            t.iter()
+                                .filter_map(|v| {
+                                    v["display_name"].as_str().or_else(|| v["name"].as_str())
+                                })
+                                .take(8)
+                                .map(ToString::to_string)
+                                .collect()
+                        })
+                        .unwrap_or_default();
+                    Some(DatasetEntry {
+                        source: DatasetSource::DataGov,
+                        id: name.to_string(),
+                        title,
+                        description: item["notes"].as_str().unwrap_or("").to_string(),
+                        url: format!("https://catalog.data.gov/dataset/{name}"),
+                        downloads: None,
+                        license: item["license_title"].as_str().map(ToString::to_string),
+                        updated: item["metadata_modified"].as_str().map(ToString::to_string),
+                        tags,
+                    })
+                })
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+fn lower_terms(query: &str) -> Vec<String> {
+    query
+        .split_whitespace()
+        .filter(|s| s.len() >= 2)
+        .map(|s| s.to_ascii_lowercase())
+        .collect()
+}
+
+fn matches_any(title: &str, desc: &str, id: &str, terms: &[String]) -> bool {
+    let haystack = format!("{title} {desc} {id}").to_ascii_lowercase();
+    terms.iter().any(|t| haystack.contains(t.as_str()))
+}
+
+fn split_csv_row(line: &str) -> Vec<String> {
+    let mut fields = Vec::new();
+    let mut cur = String::new();
+    let mut in_quotes = false;
+    let mut chars = line.chars().peekable();
+    while let Some(c) = chars.next() {
+        match c {
+            '"' if in_quotes && chars.peek() == Some(&'"') => {
+                cur.push('"');
+                chars.next();
+            }
+            '"' => in_quotes = !in_quotes,
+            ',' if !in_quotes => {
+                fields.push(std::mem::take(&mut cur));
+            }
+            _ => cur.push(c),
+        }
+    }
+    fields.push(cur);
+    fields
+}

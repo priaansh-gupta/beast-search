@@ -259,7 +259,13 @@ async fn full_mode_extract_fetch_batch_and_cdp_validation() {
             "social",
             "git",
             "design",
-            "audit"
+            "audit",
+            "jobs",
+            "research",
+            "docs",
+            "dataset",
+            "pkg",
+            "osint"
         ]
     );
 

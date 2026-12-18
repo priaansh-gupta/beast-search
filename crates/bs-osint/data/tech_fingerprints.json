@@ -1,0 +1,558 @@
+[
+  {
+    "name": "Cloudflare",
+    "categories": ["CDN", "Security"],
+    "headers": {
+      "server": "^cloudflare$",
+      "cf-ray": ".+"
+    }
+  },
+  {
+    "name": "Fastly",
+    "categories": ["CDN"],
+    "headers": {
+      "x-served-by": "cache-",
+      "via": "varnish"
+    }
+  },
+  {
+    "name": "Akamai",
+    "categories": ["CDN"],
+    "headers": {
+      "server": "AkamaiGHost",
+      "x-akamai-transformed": ".+"
+    }
+  },
+  {
+    "name": "Amazon CloudFront",
+    "categories": ["CDN"],
+    "headers": {
+      "via": "cloudfront",
+      "x-amz-cf-id": ".+"
+    }
+  },
+  {
+    "name": "Vercel",
+    "categories": ["Hosting", "PaaS"],
+    "headers": {
+      "server": "^Vercel$",
+      "x-vercel-id": ".+"
+    }
+  },
+  {
+    "name": "Netlify",
+    "categories": ["Hosting", "PaaS"],
+    "headers": {
+      "server": "^Netlify$",
+      "x-nf-request-id": ".+"
+    }
+  },
+  {
+    "name": "GitHub Pages",
+    "categories": ["Hosting"],
+    "headers": {
+      "server": "^GitHub\\.com$",
+      "x-github-request-id": ".+"
+    }
+  },
+  {
+    "name": "Heroku",
+    "categories": ["PaaS"],
+    "headers": {
+      "via": "vegur"
+    }
+  },
+  {
+    "name": "Fly.io",
+    "categories": ["PaaS"],
+    "headers": {
+      "server": "^Fly/",
+      "fly-request-id": ".+"
+    }
+  },
+  {
+    "name": "Render",
+    "categories": ["PaaS"],
+    "headers": {
+      "x-render-origin-server": ".+"
+    }
+  },
+  {
+    "name": "Nginx",
+    "categories": ["Web servers"],
+    "headers": {
+      "server": "nginx(?:/([\\d.]+))?\\;version:\\1"
+    }
+  },
+  {
+    "name": "Apache",
+    "categories": ["Web servers"],
+    "headers": {
+      "server": "Apache(?:/([\\d.]+))?\\;version:\\1"
+    }
+  },
+  {
+    "name": "Caddy",
+    "categories": ["Web servers"],
+    "headers": {
+      "server": "^Caddy$"
+    }
+  },
+  {
+    "name": "LiteSpeed",
+    "categories": ["Web servers"],
+    "headers": {
+      "server": "^LiteSpeed$"
+    }
+  },
+  {
+    "name": "Express",
+    "categories": ["Web frameworks"],
+    "headers": {
+      "x-powered-by": "^Express$"
+    }
+  },
+  {
+    "name": "PHP",
+    "categories": ["Programming languages"],
+    "headers": {
+      "x-powered-by": "PHP(?:/([\\d.]+))?\\;version:\\1"
+    }
+  },
+  {
+    "name": "ASP.NET",
+    "categories": ["Web frameworks"],
+    "headers": {
+      "x-powered-by": "ASP\\.NET",
+      "x-aspnet-version": "([\\d.]+)\\;version:\\1"
+    }
+  },
+  {
+    "name": "Ruby on Rails",
+    "categories": ["Web frameworks"],
+    "headers": {
+      "x-powered-by": "Phusion Passenger",
+      "x-runtime": "^[0-9.]+$"
+    },
+    "meta": {
+      "csrf-param": "^authenticity_token$"
+    }
+  },
+  {
+    "name": "Django",
+    "categories": ["Web frameworks"],
+    "html": [
+      "name=\"csrfmiddlewaretoken\"",
+      "csrfmiddlewaretoken"
+    ]
+  },
+  {
+    "name": "Laravel",
+    "categories": ["Web frameworks"],
+    "headers": {
+      "set-cookie": "laravel_session="
+    },
+    "meta": {
+      "csrf-token": ".+"
+    }
+  },
+  {
+    "name": "Next.js",
+    "categories": ["Web frameworks", "Static site generators"],
+    "headers": {
+      "x-powered-by": "^Next\\.js(?:\\s+([\\d.]+))?\\;version:\\1",
+      "x-nextjs-cache": ".+"
+    },
+    "meta": {
+      "generator": "^Next\\.js(?:\\s+([\\d.]+))?\\;version:\\1"
+    },
+    "html": [
+      "id=\"__NEXT_DATA__\"",
+      "/_next/static/"
+    ],
+    "scripts": [
+      "/_next/static/"
+    ]
+  },
+  {
+    "name": "Nuxt.js",
+    "categories": ["Web frameworks"],
+    "html": [
+      "id=\"__nuxt\"",
+      "window\\.__NUXT__",
+      "/_nuxt/"
+    ],
+    "scripts": [
+      "/_nuxt/"
+    ]
+  },
+  {
+    "name": "Astro",
+    "categories": ["Static site generators"],
+    "meta": {
+      "generator": "^Astro(?:\\s+v?([\\d.]+))?\\;version:\\1"
+    },
+    "html": [
+      "astro-island",
+      "data-astro-cid-"
+    ]
+  },
+  {
+    "name": "Gatsby",
+    "categories": ["Static site generators"],
+    "meta": {
+      "generator": "^Gatsby(?:\\s+([\\d.]+))?\\;version:\\1"
+    },
+    "html": [
+      "id=\"___gatsby\""
+    ]
+  },
+  {
+    "name": "Hugo",
+    "categories": ["Static site generators"],
+    "meta": {
+      "generator": "^Hugo(?:\\s+([\\d.]+))?\\;version:\\1"
+    }
+  },
+  {
+    "name": "Jekyll",
+    "categories": ["Static site generators"],
+    "meta": {
+      "generator": "^Jekyll(?:\\s+v?([\\d.]+))?\\;version:\\1"
+    }
+  },
+  {
+    "name": "SvelteKit",
+    "categories": ["Web frameworks"],
+    "html": [
+      "data-sveltekit-",
+      "/_app/immutable/"
+    ],
+    "scripts": [
+      "/_app/immutable/"
+    ]
+  },
+  {
+    "name": "Remix",
+    "categories": ["Web frameworks"],
+    "html": [
+      "window\\.__remixContext",
+      "window\\.__remixManifest"
+    ]
+  },
+  {
+    "name": "React",
+    "categories": ["JavaScript frameworks"],
+    "html": [
+      "data-reactroot",
+      "data-reactid"
+    ],
+    "scripts": [
+      "react(?:-dom)?(?:\\.production\\.min)?\\.js",
+      "unpkg\\.com/react@([\\d.]+)\\;version:\\1"
+    ]
+  },
+  {
+    "name": "Vue.js",
+    "categories": ["JavaScript frameworks"],
+    "html": [
+      "data-v-[0-9a-f]{8}",
+      "data-server-rendered=\"true\""
+    ],
+    "scripts": [
+      "vue(?:\\.runtime)?(?:\\.min)?\\.js",
+      "unpkg\\.com/vue@([\\d.]+)\\;version:\\1"
+    ]
+  },
+  {
+    "name": "Angular",
+    "categories": ["JavaScript frameworks"],
+    "html": [
+      "ng-version=\"([\\d.]+)\"\\;version:\\1",
+      "<app-root"
+    ],
+    "scripts": [
+      "angular(?:\\.min)?\\.js"
+    ]
+  },
+  {
+    "name": "Alpine.js",
+    "categories": ["JavaScript frameworks"],
+    "html": [
+      "\\bx-data=",
+      "\\bx-init="
+    ],
+    "scripts": [
+      "alpinejs(?:@([\\d.]+))?\\;version:\\1"
+    ]
+  },
+  {
+    "name": "htmx",
+    "categories": ["JavaScript libraries"],
+    "html": [
+      "\\bhx-get=",
+      "\\bhx-post=",
+      "\\bhx-swap="
+    ],
+    "scripts": [
+      "htmx(?:\\.org)?(?:@([\\d.]+))?.*\\.js\\;version:\\1"
+    ]
+  },
+  {
+    "name": "jQuery",
+    "categories": ["JavaScript libraries"],
+    "scripts": [
+      "jquery(?:[-.]([\\d.]+))?(?:\\.min)?\\.js\\;version:\\1"
+    ]
+  },
+  {
+    "name": "Tailwind CSS",
+    "categories": ["UI frameworks"],
+    "html": [
+      "class=\"[^\"]*(?:flex|grid|items-center|justify-between)[^\"]*(?:px-\\d|py-\\d|space-x-\\d)[^\"]*\""
+    ],
+    "scripts": [
+      "cdn\\.tailwindcss\\.com"
+    ]
+  },
+  {
+    "name": "Bootstrap",
+    "categories": ["UI frameworks"],
+    "html": [
+      "bootstrap(?:[-.]([\\d.]+))?(?:\\.min)?\\.css\\;version:\\1"
+    ],
+    "scripts": [
+      "bootstrap(?:[-.]([\\d.]+))?(?:\\.bundle)?(?:\\.min)?\\.js\\;version:\\1"
+    ]
+  },
+  {
+    "name": "Vite",
+    "categories": ["Build tools"],
+    "html": [
+      "/@vite/client"
+    ],
+    "scripts": [
+      "/@vite/client"
+    ]
+  },
+  {
+    "name": "WordPress",
+    "categories": ["CMS"],
+    "meta": {
+      "generator": "^WordPress(?:\\s+([\\d.]+))?\\;version:\\1"
+    },
+    "html": [
+      "/wp-content/",
+      "/wp-includes/"
+    ],
+    "scripts": [
+      "/wp-content/",
+      "/wp-includes/"
+    ]
+  },
+  {
+    "name": "Drupal",
+    "categories": ["CMS"],
+    "headers": {
+      "x-drupal-cache": ".+",
+      "x-generator": "Drupal\\s*([\\d.]+)?\\;version:\\1"
+    },
+    "meta": {
+      "generator": "^Drupal(?:\\s+([\\d.]+))?\\;version:\\1"
+    },
+    "html": [
+      "data-drupal-selector="
+    ]
+  },
+  {
+    "name": "Ghost",
+    "categories": ["CMS", "Blogs"],
+    "meta": {
+      "generator": "^Ghost(?:\\s+([\\d.]+))?\\;version:\\1"
+    },
+    "headers": {
+      "x-ghost-cache-status": ".+"
+    }
+  },
+  {
+    "name": "Webflow",
+    "categories": ["CMS", "Page builders"],
+    "meta": {
+      "generator": "^Webflow$"
+    },
+    "html": [
+      "data-wf-site=",
+      "data-wf-page="
+    ],
+    "scripts": [
+      "website-files\\.com"
+    ]
+  },
+  {
+    "name": "Shopify",
+    "categories": ["Ecommerce"],
+    "headers": {
+      "x-shopid": ".+",
+      "x-shopify-stage": ".+"
+    },
+    "html": [
+      "cdn\\.shopify\\.com",
+      "Shopify\\.theme"
+    ],
+    "scripts": [
+      "cdn\\.shopify\\.com"
+    ]
+  },
+  {
+    "name": "WooCommerce",
+    "categories": ["Ecommerce"],
+    "meta": {
+      "generator": "^WooCommerce(?:\\s+([\\d.]+))?\\;version:\\1"
+    },
+    "html": [
+      "woocommerce",
+      "/wp-content/plugins/woocommerce/"
+    ]
+  },
+  {
+    "name": "Squarespace",
+    "categories": ["CMS", "Page builders"],
+    "html": [
+      "static1\\.squarespace\\.com",
+      "<!-- This is Squarespace\\. -->"
+    ]
+  },
+  {
+    "name": "Wix",
+    "categories": ["CMS", "Page builders"],
+    "meta": {
+      "generator": "Wix\\.com"
+    },
+    "html": [
+      "static\\.wixstatic\\.com"
+    ]
+  },
+  {
+    "name": "Google Analytics",
+    "categories": ["Analytics"],
+    "scripts": [
+      "google-analytics\\.com/(?:ga|analytics)\\.js",
+      "googletagmanager\\.com/gtag/js"
+    ]
+  },
+  {
+    "name": "Google Tag Manager",
+    "categories": ["Tag managers"],
+    "html": [
+      "googletagmanager\\.com/ns\\.html\\?id=GTM-"
+    ],
+    "scripts": [
+      "googletagmanager\\.com/gtm\\.js"
+    ]
+  },
+  {
+    "name": "Plausible",
+    "categories": ["Analytics"],
+    "scripts": [
+      "plausible\\.io/js/"
+    ]
+  },
+  {
+    "name": "PostHog",
+    "categories": ["Analytics"],
+    "scripts": [
+      "posthog\\.com",
+      "array\\.js.*posthog"
+    ]
+  },
+  {
+    "name": "Sentry",
+    "categories": ["Issue trackers"],
+    "scripts": [
+      "browser\\.sentry-cdn\\.com",
+      "sentry\\.io"
+    ]
+  },
+  {
+    "name": "Stripe",
+    "categories": ["Payment processors"],
+    "scripts": [
+      "js\\.stripe\\.com/v([0-9]+)\\;version:\\1"
+    ]
+  },
+  {
+    "name": "Intercom",
+    "categories": ["Live chat"],
+    "scripts": [
+      "widget\\.intercom\\.io"
+    ]
+  },
+  {
+    "name": "reCAPTCHA",
+    "categories": ["Security"],
+    "scripts": [
+      "google\\.com/recaptcha/api\\.js",
+      "recaptcha/releases/"
+    ]
+  },
+  {
+    "name": "hCaptcha",
+    "categories": ["Security"],
+    "scripts": [
+      "js\\.hcaptcha\\.com/1/api\\.js"
+    ]
+  },
+  {
+    "name": "Cloudflare Turnstile",
+    "categories": ["Security"],
+    "html": [
+      "cf-turnstile"
+    ],
+    "scripts": [
+      "challenges\\.cloudflare\\.com/turnstile/"
+    ]
+  },
+  {
+    "name": "Docusaurus",
+    "categories": ["Documentation"],
+    "meta": {
+      "generator": "^Docusaurus(?:\\s+v?([\\d.]+))?\\;version:\\1"
+    }
+  },
+  {
+    "name": "MkDocs",
+    "categories": ["Documentation"],
+    "meta": {
+      "generator": "^mkdocs-([\\d.]+)\\;version:\\1"
+    }
+  },
+  {
+    "name": "Sphinx",
+    "categories": ["Documentation"],
+    "meta": {
+      "generator": "Sphinx"
+    },
+    "html": [
+      "_static/documentation_options\\.js"
+    ]
+  },
+  {
+    "name": "mdBook",
+    "categories": ["Documentation"],
+    "html": [
+      "mdbook-theme",
+      "class=\"sidebar-scrollbox\""
+    ]
+  },
+  {
+    "name": "Swagger UI",
+    "categories": ["Documentation"],
+    "html": [
+      "swagger-ui-bundle",
+      "id=\"swagger-ui\""
+    ],
+    "scripts": [
+      "swagger-ui-bundle\\.js"
+    ]
+  }
+]

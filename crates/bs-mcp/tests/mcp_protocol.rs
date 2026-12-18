@@ -410,7 +410,13 @@ fn tool_definitions_lean_unchanged_and_full_has_new_tools() {
             "social",
             "git",
             "design",
-            "audit"
+            "audit",
+            "jobs",
+            "research",
+            "docs",
+            "dataset",
+            "pkg",
+            "osint"
         ]
     );
     let fetch_props = &full[1]["inputSchema"]["properties"];

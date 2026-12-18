@@ -37,10 +37,17 @@ pub struct IntentQuery {
     /// Maximum results to return.
     #[serde(default = "default_limit")]
     pub limit: usize,
+    /// Preferred recency window in days (default: `90`; `None` disables time filtering).
+    #[serde(default = "default_days")]
+    pub days: Option<u64>,
 }
 
 const fn default_limit() -> usize {
     20
+}
+
+const fn default_days() -> Option<u64> {
+    Some(90)
 }
 
 impl IntentQuery {
@@ -51,6 +58,7 @@ impl IntentQuery {
             topic: topic.into(),
             kind: None,
             limit: 20,
+            days: default_days(),
         }
     }
 }
@@ -72,6 +80,12 @@ pub struct IntentItem {
     pub comments: i64,
     /// Short excerpt of the pain point or recommendation.
     pub snippet: String,
+    /// Optional Unix epoch seconds timestamp (used for recency boost).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub created_utc: Option<f64>,
+    /// Recency-weighted ranking score.
+    #[serde(default)]
+    pub score: f64,
 }
 
 /// Discovers user pain points, `"alternative to ..."` threads, and `"how do I ..."` questions.
@@ -91,27 +105,46 @@ pub async fn discover_intent(
         Vec<PlatformDiagnostic>,
     )> = JoinSet::new();
 
+    let reddit_time = match query.days {
+        Some(d) if d <= 31 => RedditTime::Month,
+        Some(d) if d <= 365 => RedditTime::Year,
+        _ => RedditTime::All,
+    };
+    let target_days = query.days.unwrap_or(90).max(1) as f64;
+    let now_secs = current_epoch_secs();
+
     for (kind, probe_q) in probes {
         let f_reddit = Arc::clone(&fetcher);
         let q_reddit = probe_q.clone();
         set.spawn(async move {
             let mut rq = RedditSearchQuery::new(q_reddit);
             rq.sort = RedditSort::Relevance;
-            rq.time = RedditTime::Year;
+            rq.time = reddit_time;
             rq.limit = 10;
             match search_reddit(f_reddit, rq).await {
                 Ok(res) => {
                     let items = res
                         .items
                         .into_iter()
-                        .map(|p| IntentItem {
-                            kind: classify_intent(&p.title, kind),
-                            source: format!("reddit/r/{}", p.subreddit),
-                            title: p.title,
-                            url: p.permalink,
-                            engagement: p.score,
-                            comments: p.num_comments,
-                            snippet: p.selftext,
+                        .map(|p| {
+                            let ts = (p.created_utc > 0.0).then_some(p.created_utc);
+                            let base_eng = (p.score + p.num_comments * 2).max(1) as f64;
+                            let score = base_eng * recency_multiplier(ts, now_secs, target_days);
+                            IntentItem {
+                                kind: classify_intent(&p.title, kind),
+                                source: if p.subreddit.is_empty() {
+                                    "reddit".to_string()
+                                } else {
+                                    format!("reddit/r/{}", p.subreddit)
+                                },
+                                title: p.title,
+                                url: p.permalink,
+                                engagement: p.score,
+                                comments: p.num_comments,
+                                snippet: p.selftext,
+                                created_utc: ts,
+                                score,
+                            }
                         })
                         .collect();
                     ("reddit".to_string(), Ok(items), res.warnings)
@@ -130,14 +163,23 @@ pub async fn discover_intent(
                     let items = res
                         .items
                         .into_iter()
-                        .map(|n| IntentItem {
-                            kind: classify_intent(&n.title, kind),
-                            source: n.source,
-                            title: n.title,
-                            url: n.url,
-                            engagement: n.points.unwrap_or(0),
-                            comments: n.comments.unwrap_or(0),
-                            snippet: n.snippet,
+                        .map(|n| {
+                            let pts = n.points.unwrap_or(0);
+                            let cmt = n.comments.unwrap_or(0);
+                            let ts = n.published_at.as_deref().and_then(parse_iso_year_approx);
+                            let base_eng = (pts + cmt * 2).max(1) as f64;
+                            let score = base_eng * recency_multiplier(ts, now_secs, target_days);
+                            IntentItem {
+                                kind: classify_intent(&n.title, kind),
+                                source: n.source,
+                                title: n.title,
+                                url: n.url,
+                                engagement: pts,
+                                comments: cmt,
+                                snippet: n.snippet,
+                                created_utc: ts,
+                                score,
+                            }
                         })
                         .collect();
                     ("hackernews".to_string(), Ok(items), res.warnings)
@@ -166,7 +208,7 @@ pub async fn discover_intent(
         }
     }
 
-    items.sort_by_key(|a| std::cmp::Reverse(a.engagement + a.comments * 2));
+    items.sort_by(|a, b| b.score.total_cmp(&a.score));
     let mut seen = std::collections::HashSet::new();
     items.retain(|i| {
         let key = canonicalize_url(&i.url).unwrap_or_else(|| i.url.clone());
@@ -195,6 +237,48 @@ fn build_intent_probes(topic: &str, filter: Option<IntentKind>) -> Vec<(IntentKi
         Some(k) => all.into_iter().filter(|(kind, _)| *kind == k).collect(),
         None => all,
     }
+}
+
+fn current_epoch_secs() -> f64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs_f64())
+        .unwrap_or(0.0)
+}
+
+/// Boosts items inside `window_days` and gently decays older threads while keeping
+/// undated dork fallback items neutral (`1.0`).
+fn recency_multiplier(created_utc: Option<f64>, now_secs: f64, window_days: f64) -> f64 {
+    let Some(ts) = created_utc.filter(|t| *t > 1_000_000_000.0) else {
+        return 1.0;
+    };
+    if now_secs <= ts {
+        return 2.0;
+    }
+    let age_days = (now_secs - ts) / 86_400.0;
+    if age_days <= window_days {
+        2.0 - (age_days / window_days) * 0.5
+    } else {
+        let extra = age_days - window_days;
+        (1.0 / (1.0 + extra / (window_days * 2.0))).max(0.25)
+    }
+}
+
+/// Lightweight ISO-8601 `YYYY-MM-DD...` parser yielding approximate Unix epoch seconds.
+fn parse_iso_year_approx(raw: &str) -> Option<f64> {
+    let date_part = raw.split('T').next()?;
+    let mut parts = date_part.split('-');
+    let year: i64 = parts.next()?.parse().ok()?;
+    let month: i64 = parts.next().unwrap_or("1").parse().ok()?;
+    let day: i64 = parts.next().unwrap_or("1").parse().ok()?;
+    if !(1970..=2100).contains(&year) {
+        return None;
+    }
+    let days_since_epoch = (year - 1970) * 365
+        + (year - 1969) / 4
+        + (month - 1).clamp(0, 11) * 30
+        + (day - 1).clamp(0, 30);
+    Some((days_since_epoch as f64) * 86_400.0)
 }
 
 fn classify_intent(title: &str, fallback: IntentKind) -> IntentKind {

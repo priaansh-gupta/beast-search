@@ -1,0 +1,224 @@
+#![forbid(unsafe_code)]
+//! Tier 1 orchestrator for direct public ATS JSON/XML APIs.
+
+pub mod parsers_a;
+pub mod parsers_b;
+
+use std::sync::Arc;
+
+use bs_core::traits::{FetchRequest, Fetcher, HttpMethod};
+use futures_util::future::join_all;
+use tokio::sync::Semaphore;
+
+use crate::normalize::matches_query_tokens;
+use crate::registry::{ats_companies, detect_ats_target};
+use crate::types::{
+    AtsCompany, AtsPlatform, JobQuery, JobRecord, JobResult, JobTier, SourceDiagnostic,
+};
+
+const MAX_CONCURRENT_ATS: usize = 6;
+
+/// Selects ATS targets for `query` (explicit `companies` or top matching registry boards).
+#[must_use]
+pub fn select_targets(query: &JobQuery) -> Vec<AtsCompany> {
+    if !query.companies.is_empty() {
+        return query
+            .companies
+            .iter()
+            .filter_map(|c| detect_ats_target(c))
+            .collect();
+    }
+
+    let limit = query.max_ats_boards.max(1);
+    let want_country = query
+        .country
+        .as_deref()
+        .map(|c| c.trim().to_ascii_uppercase());
+
+    let mut candidates: Vec<&AtsCompany> = ats_companies()
+        .iter()
+        .filter(|c| match &want_country {
+            None => true,
+            Some(wc) if wc.is_empty() || wc == "GLOBAL" => true,
+            Some(wc) => {
+                c.country.eq_ignore_ascii_case(wc) || c.country.eq_ignore_ascii_case("GLOBAL")
+            }
+        })
+        .collect();
+
+    if candidates.is_empty() {
+        candidates = ats_companies().iter().collect();
+    }
+
+    candidates.into_iter().take(limit).cloned().collect()
+}
+
+/// Builds the [`FetchRequest`] for a given [`AtsCompany`] board.
+#[must_use]
+pub fn build_ats_request(company: &AtsCompany, query_text: &str) -> FetchRequest {
+    match company.ats {
+        AtsPlatform::Greenhouse => FetchRequest::get(format!(
+            "https://boards-api.greenhouse.io/v1/boards/{}/jobs?content=true",
+            company.slug
+        )),
+        AtsPlatform::Lever => FetchRequest::get(format!(
+            "https://api.lever.co/v0/postings/{}?mode=json",
+            company.slug
+        )),
+        AtsPlatform::Ashby => FetchRequest::get(format!(
+            "https://api.ashbyhq.com/posting-api/job-board/{}",
+            company.slug
+        )),
+        AtsPlatform::Workday => {
+            let parts: Vec<&str> = company.slug.split('/').collect();
+            let (tenant, shard, site) = match parts.as_slice() {
+                [t, sh, si] => (*t, *sh, *si),
+                _ => (company.slug.as_str(), "wd5", "External"),
+            };
+            let url =
+                format!("https://{tenant}.{shard}.myworkdayjobs.com/wday/cxs/{tenant}/{site}/jobs");
+            let payload = serde_json::json!({
+                "appliedFacets": {},
+                "limit": 20,
+                "offset": 0,
+                "searchText": query_text
+            });
+            FetchRequest {
+                url,
+                method: HttpMethod::Post,
+                content_type: Some("application/json".to_string()),
+                body: Some(payload.to_string().into_bytes()),
+                ..FetchRequest::default()
+            }
+        }
+        AtsPlatform::SmartRecruiters => FetchRequest::get(format!(
+            "https://api.smartrecruiters.com/v1/companies/{}/postings?limit=50",
+            company.slug
+        )),
+        AtsPlatform::Workable => FetchRequest::get(format!(
+            "https://apply.workable.com/api/v1/widget/accounts/{}",
+            company.slug
+        )),
+        AtsPlatform::Recruitee => FetchRequest::get(format!(
+            "https://{}.recruitee.com/api/offers/",
+            company.slug
+        )),
+        AtsPlatform::Personio => {
+            FetchRequest::get(format!("https://{}.jobs.personio.de/xml", company.slug))
+        }
+        AtsPlatform::Teamtailor => FetchRequest::get(format!(
+            "{}/jobs.rss",
+            company.board_url.trim_end_matches('/')
+        )),
+        AtsPlatform::Breezy => {
+            FetchRequest::get(format!("https://{}.breezy.hr/json", company.slug))
+        }
+    }
+}
+
+/// Dispatches response body parsing to the matching ATS parser.
+pub fn parse_ats_response(company: &AtsCompany, body: &str) -> JobResult<Vec<JobRecord>> {
+    match company.ats {
+        AtsPlatform::Greenhouse => parsers_a::parse_greenhouse(company, body),
+        AtsPlatform::Lever => parsers_a::parse_lever(company, body),
+        AtsPlatform::Ashby => parsers_a::parse_ashby(company, body),
+        AtsPlatform::Workday => parsers_a::parse_workday(company, body),
+        AtsPlatform::SmartRecruiters => parsers_a::parse_smartrecruiters(company, body),
+        AtsPlatform::Workable => parsers_b::parse_workable(company, body),
+        AtsPlatform::Recruitee => parsers_b::parse_recruitee(company, body),
+        AtsPlatform::Personio => parsers_b::parse_personio_xml(company, body),
+        AtsPlatform::Teamtailor => parsers_b::parse_teamtailor_rss(company, body),
+        AtsPlatform::Breezy => parsers_b::parse_breezy(company, body),
+    }
+}
+
+/// Runs Tier 1 ATS fan-out with bounded concurrency and per-company diagnostics.
+pub async fn fetch_ats_jobs(
+    fetcher: Arc<dyn Fetcher>,
+    query: &JobQuery,
+) -> (Vec<JobRecord>, Vec<SourceDiagnostic>) {
+    let targets = select_targets(query);
+    let sem = Arc::new(Semaphore::new(MAX_CONCURRENT_ATS));
+    let q_text = query.query.clone();
+
+    let tasks = targets.into_iter().map(|company| {
+        let fetcher = Arc::clone(&fetcher);
+        let sem = Arc::clone(&sem);
+        let q_text = q_text.clone();
+        async move {
+            let source_name = format!("{}:{}", company.ats.as_str(), company.slug);
+            let _permit = sem.acquire_owned().await;
+            let mut req = build_ats_request(&company, &q_text);
+            req.allow_fallbacks = false;
+            req.solve_challenges = false;
+            req.timeout_ms = 12_000;
+
+            match fetcher.fetch(req).await {
+                Ok(resp) if resp.status < 400 => {
+                    let body = String::from_utf8_lossy(&resp.body);
+                    match parse_ats_response(&company, &body) {
+                        Ok(all) => {
+                            let matched: Vec<JobRecord> = all
+                                .into_iter()
+                                .filter(|j| {
+                                    matches_query_tokens(
+                                        &q_text,
+                                        &j.title,
+                                        &j.company,
+                                        j.snippet.as_deref(),
+                                    )
+                                })
+                                .collect();
+                            let count = matched.len();
+                            (
+                                matched,
+                                SourceDiagnostic {
+                                    source: source_name,
+                                    tier: JobTier::Ats,
+                                    count,
+                                    warning: None,
+                                },
+                            )
+                        }
+                        Err(e) => (
+                            Vec::new(),
+                            SourceDiagnostic {
+                                source: source_name,
+                                tier: JobTier::Ats,
+                                count: 0,
+                                warning: Some(e.to_string()),
+                            },
+                        ),
+                    }
+                }
+                Ok(resp) => (
+                    Vec::new(),
+                    SourceDiagnostic {
+                        source: source_name,
+                        tier: JobTier::Ats,
+                        count: 0,
+                        warning: Some(format!("HTTP {}", resp.status)),
+                    },
+                ),
+                Err(e) => (
+                    Vec::new(),
+                    SourceDiagnostic {
+                        source: source_name,
+                        tier: JobTier::Ats,
+                        count: 0,
+                        warning: Some(e.to_string()),
+                    },
+                ),
+            }
+        }
+    });
+
+    let results = join_all(tasks).await;
+    let mut jobs = Vec::new();
+    let mut diagnostics = Vec::with_capacity(results.len());
+    for (batch, diag) in results {
+        jobs.extend(batch);
+        diagnostics.push(diag);
+    }
+    (jobs, diagnostics)
+}
