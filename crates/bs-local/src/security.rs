@@ -97,18 +97,20 @@ impl SecurityPolicy {
 /// (`.git`, `.ssh`, `.env*`, credentials, private keys, etc.).
 #[must_use]
 pub fn is_sensitive_path(path: &Path) -> bool {
-    for component in path.components() {
-        if let Component::Normal(os_str) = component {
-            let name = os_str.to_string_lossy();
-            let lower = name.to_ascii_lowercase();
-            if DENIED_DIR_COMPONENTS.iter().any(|d| lower == *d) {
-                return true;
-            }
+    let raw = path.to_string_lossy();
+    let mut last_segment: Option<&str> = None;
+    for segment in raw.split(['/', '\\']) {
+        if segment.is_empty() {
+            continue;
         }
+        let lower = segment.to_ascii_lowercase();
+        if DENIED_DIR_COMPONENTS.iter().any(|d| lower == *d) {
+            return true;
+        }
+        last_segment = Some(segment);
     }
 
-    if let Some(file_name) = path.file_name() {
-        let name = file_name.to_string_lossy();
+    if let Some(name) = last_segment {
         let lower = name.to_ascii_lowercase();
 
         // `.env`, `.env.local`, `.env.production`, `.envrc`, etc.
@@ -123,11 +125,10 @@ pub fn is_sensitive_path(path: &Path) -> bool {
         if lower.contains("credential") && (lower.ends_with(".json") || lower.ends_with(".toml")) {
             return true;
         }
-    }
 
-    if let Some(ext) = path.extension() {
-        let ext_lower = ext.to_string_lossy().to_ascii_lowercase();
-        if DENIED_EXTENSIONS.iter().any(|d| ext_lower == *d) {
+        if let Some((_, ext)) = lower.rsplit_once('.')
+            && DENIED_EXTENSIONS.iter().any(|d| ext == *d)
+        {
             return true;
         }
     }
