@@ -127,7 +127,7 @@ pub fn is_sensitive_path(path: &Path) -> bool {
         }
 
         if let Some((_, ext)) = lower.rsplit_once('.')
-            && DENIED_EXTENSIONS.iter().any(|d| ext == *d)
+            && DENIED_EXTENSIONS.contains(&ext)
         {
             return true;
         }
