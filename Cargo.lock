@@ -377,7 +377,7 @@ dependencies = [
 
 [[package]]
 name = "bs-challenge"
-version = "0.1.5"
+version = "0.1.6"
 dependencies = [
  "async-trait",
  "base64 0.22.1",
@@ -394,15 +394,19 @@ dependencies = [
 
 [[package]]
 name = "bs-cli"
-version = "0.1.5"
+version = "0.1.6"
 dependencies = [
+ "async-trait",
  "bs-challenge",
  "bs-core",
  "bs-crawl",
  "bs-dev",
  "bs-extract",
+ "bs-jobs",
  "bs-local",
  "bs-mcp",
+ "bs-osint",
+ "bs-research",
  "bs-search",
  "bs-social",
  "clap",
@@ -420,7 +424,7 @@ dependencies = [
 
 [[package]]
 name = "bs-core"
-version = "0.1.5"
+version = "0.1.6"
 dependencies = [
  "async-trait",
  "bytes",
@@ -438,7 +442,7 @@ dependencies = [
 
 [[package]]
 name = "bs-crawl"
-version = "0.1.5"
+version = "0.1.6"
 dependencies = [
  "async-trait",
  "bs-core",
@@ -455,7 +459,7 @@ dependencies = [
 
 [[package]]
 name = "bs-dev"
-version = "0.1.5"
+version = "0.1.6"
 dependencies = [
  "async-trait",
  "bs-core",
@@ -475,7 +479,7 @@ dependencies = [
 
 [[package]]
 name = "bs-extract"
-version = "0.1.5"
+version = "0.1.6"
 dependencies = [
  "bs-core",
  "cssparser 0.38.0",
@@ -495,8 +499,26 @@ dependencies = [
 ]
 
 [[package]]
+name = "bs-jobs"
+version = "0.1.6"
+dependencies = [
+ "async-trait",
+ "bs-core",
+ "bs-search",
+ "bytes",
+ "futures-util",
+ "percent-encoding",
+ "regex",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+ "tokio",
+ "url",
+]
+
+[[package]]
 name = "bs-local"
-version = "0.1.5"
+version = "0.1.6"
 dependencies = [
  "ignore",
  "notify",
@@ -511,7 +533,7 @@ dependencies = [
 
 [[package]]
 name = "bs-mcp"
-version = "0.1.5"
+version = "0.1.6"
 dependencies = [
  "async-trait",
  "axum",
@@ -519,7 +541,10 @@ dependencies = [
  "bs-crawl",
  "bs-dev",
  "bs-extract",
+ "bs-jobs",
  "bs-local",
+ "bs-osint",
+ "bs-research",
  "bs-social",
  "bytes",
  "http-body-util",
@@ -531,8 +556,44 @@ dependencies = [
 ]
 
 [[package]]
+name = "bs-osint"
+version = "0.1.6"
+dependencies = [
+ "async-trait",
+ "bs-core",
+ "bytes",
+ "percent-encoding",
+ "regex",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+ "tokio",
+ "url",
+]
+
+[[package]]
+name = "bs-research"
+version = "0.1.6"
+dependencies = [
+ "async-trait",
+ "bs-core",
+ "bs-extract",
+ "bs-local",
+ "bs-search",
+ "bs-social",
+ "bytes",
+ "regex",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tokio",
+ "url",
+]
+
+[[package]]
 name = "bs-search"
-version = "0.1.5"
+version = "0.1.6"
 dependencies = [
  "async-trait",
  "base64 0.22.1",
@@ -548,7 +609,7 @@ dependencies = [
 
 [[package]]
 name = "bs-social"
-version = "0.1.5"
+version = "0.1.6"
 dependencies = [
  "async-trait",
  "bs-core",

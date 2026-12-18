@@ -6,6 +6,33 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [0.1.6] - 2026-12-18
+
+### Added
+- **Deep Research Engine (`crates/bs-research` / `bs research`):** Added a zero-LLM, zero-API-key research pipeline with 5-angle query decomposition (`overview`, `benchmarks`, `critiques`, `papers`, `recency`), recursive depth `1..=3` expansion, RRF fusion with `per_domain = 2` diversity cap, code-fence-safe Okapi BM25 passage compression (`1,000`-char chunks under `budget_tokens = 8,000`), `[1]..[N]` inline citations, staleness flags, and numeric/year conflict detection.
+- **3-Tier Job Search Engine (`crates/bs-jobs` / `bs jobs`):** Added zero-key job search spanning **125** global employers across **10** ATS platforms (Greenhouse, Lever, Ashby, Workday, SmartRecruiters, Workable, Recruitee, Personio, Teamtailor, Breezy), **7** live feeds (RemoteOK, Remotive, Arbeitnow, Jobicy, Himalayas, WeWorkRemotely RSS, HN "Who's Hiring"), and **109** declarative regional/global job boards (Europe 28, APAC 22, Global 18, India 14, Americas 14, MENA 7, Africa 6), with salary/remote/country normalization and RRF dedup preferring ATS > Feed > Dork.
+- **OSINT & Domain Pivot Engine (`crates/bs-osint` / `bs osint`):** Added **50** declarative handle-check site signatures across 15 categories, **60** Wappalyzer-compatible regex tech fingerprints (version and confidence extraction), IANA RDAP bootstrap domain lookup, and `crt.sh` Certificate Transparency subdomain discovery.
+- **Developer Docs, Datasets & Packages (`bs-dev`):**
+  - `docs`: **6** ecosystems (`docs.rs`, MDN, PyPI, npm, Go, RFC), `llms.txt` parser with `Base URL:` header directive support, MDX cleanup, RST-to-Markdown conversion, and fence-safe chunking.
+  - `dataset`: **6** zero-key sources (Hugging Face, Zenodo, OpenML, World Bank, Our World in Data, Data.gov with `DEMO_KEY` rate-limit header tracking).
+  - `pkg`: **12** registries (`crates.io`, `npm`, `PyPI`, `Go`, `Maven Central`, `NuGet`, `RubyGems`, `Packagist`, `Hex`, `Pub`, `CocoaPods`, `Homebrew`), **9** manifest/lockfile families, and OSV `v1/querybatch` vulnerability checks.
+- **Complete Feature Reference (`FEATURES.md`):** Added a single reference document covering every CLI command, flag, alias, embedded registry count, and MCP tier.
+- **Live Smoke Check (`bs bench --smoke`):** Added an end-to-end live smoke runner (`crates/bs-cli/tests/live_smoke.rs`) reporting PASS/WARN/FAIL across search, fetch, social, dev, and local domains.
+
+### Fixed
+- **Reddit 3-Step Fallback (`bs-social`):** Added fallback chain (`www.reddit.com/*.json` with optional `--oauth-token` / cookie -> `api.reddit.com` / `oauth.reddit.com` / `.rss` -> `site:reddit.com` DuckDuckGo dork with `uddg=` redirect unwrapping) and explicit diagnostics.
+- **Social Platform Fallbacks (`bs-social`):** Added FxTwitter (`api.fxtwitter.com`) direct status lookup for `bs x` and `site:` dork fallback on 401/403/authwalls for `x`, `linkedin`, `insta`, and `tiktok`.
+- **Intent Recency Weighting (`bs-social`):** Added `--days` (default `90`) and recency multiplier scoring (neutral `1.0` for undated hits) on `bs intent`.
+- **Local Search Empty-Roots Warning (`bs-local`):** Replaced silent empty output when `allow_local_roots` is unset with an actionable warning pointing to `--root`/`--path` and `bs config set allow_local_roots`.
+- **Design CSS Extraction (`bs-dev`):** Added CSS comment stripping, raw `<style>` fallback, shorthand `font:`/`background:`/`color:` parsing, `html`/`a`/`:root` rules, and fetching up to 3 same-origin linked `.css` sheets.
+- **Plain-Text Diagnostic Surfacing (`bs-cli`):** Always prints `warnings` to `stderr` (and `stdout` when results are empty) so degraded or gated sources never exit 0 silently.
+
+### Changed
+- **CLI Ergonomic Aliases (`bs-cli`):** Added `--root`/`--path` on `bs local`, `--limit` alias on `bs map`, positional `search`/`ingest`/`diagram`/`wiki` on `bs git`, `show`/`set` on `bs config`, `--client antigravity` on `bs install-mcp` (`claude-desktop` preserved), `--oauth-token` on `bs reddit`, and `--days` on `bs intent`.
+- **MCP Tier Governance (`bs-mcp`):** Exposed new `v0.1.6` tools under `--mode full` and `--mode custom` only, keeping default `--mode lean` under the `1,100`-char schema cap.
+- **Workspace Expansion:** Expanded from 10 to **13 pure-Rust crates** (`bs-research`, `bs-jobs`, `bs-osint` added), all enforcing `#![forbid(unsafe_code)]`.
+- Updated `README.md`, `llms.txt`, `CHANGELOG.md`, and `server.json` for `v0.1.6`.
+
 ## [0.1.5] - 2026-12-18
 
 ### Added

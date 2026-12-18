@@ -13,6 +13,7 @@ pub mod news;
 pub mod papers;
 pub mod platforms;
 pub mod reddit;
+mod reddit_fallback;
 pub mod startups;
 pub mod types;
 pub mod util;

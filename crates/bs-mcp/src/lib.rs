@@ -9,6 +9,7 @@
 pub mod batch;
 pub mod cache;
 mod domain_exec;
+mod domain_ext_exec;
 pub mod http;
 pub mod protocol;
 pub mod stdio;

@@ -13,12 +13,31 @@ use super::{
 /// Extracts static CSS tokens, typography, spacing, and motion DNA from HTML.
 #[must_use]
 pub fn extract_static_design(url: &str, html: &str) -> DesignSpec {
+    extract_static_design_with_sheets(url, html, &[])
+}
+
+/// Extracts static CSS tokens from HTML plus up to 3 pre-fetched same-origin stylesheets.
+#[must_use]
+pub fn extract_static_design_with_sheets(
+    url: &str,
+    html: &str,
+    external_sheets: &[String],
+) -> DesignSpec {
     let sel = Selector::parse(html, url);
     let mut css_chunks = Vec::new();
 
+    for sheet in external_sheets.iter().take(3) {
+        if !sheet.trim().is_empty() {
+            css_chunks.push(sheet.clone());
+        }
+    }
+
     if let Ok(elements) = sel.css("style") {
         for el in elements {
-            css_chunks.push(el.text());
+            let text = el.text();
+            if !text.trim().is_empty() {
+                css_chunks.push(text);
+            }
         }
     }
     if let Ok(elements) = sel.css("[style]") {
@@ -29,7 +48,16 @@ pub fn extract_static_design(url: &str, html: &str) -> DesignSpec {
         }
     }
 
-    let css = css_chunks.join("\n");
+    // Fallback raw `<style>...</style>` scan in case HTML parser drops CSS text.
+    if css_chunks.is_empty() || !html.contains("style") {
+        let style_re = Regex::new(r"(?is)<style[^>]*>(.*?)</style>").expect("valid style regex");
+        for cap in style_re.captures_iter(html) {
+            css_chunks.push(cap[1].to_string());
+        }
+    }
+
+    let raw_css = css_chunks.join("\n");
+    let css = strip_css_comments(&raw_css);
     let custom_props = parse_custom_properties(&css);
     let colors = extract_colors(&css, &custom_props);
     let typography = extract_typography(&css, &custom_props);
@@ -43,11 +71,16 @@ pub fn extract_static_design(url: &str, html: &str) -> DesignSpec {
     }
     if colors.semantic.len() >= 3 {
         score += 0.20;
+    } else if colors.semantic.len() >= 2 || !colors.palette.is_empty() {
+        score += 0.12;
     }
     if !typography.styles.is_empty() {
         score += 0.15;
     }
     if !spacing.common_px.is_empty() {
+        score += 0.05;
+    }
+    if !external_sheets.is_empty() {
         score += 0.05;
     }
     let confidence = if score >= 0.75 {
@@ -72,6 +105,47 @@ pub fn extract_static_design(url: &str, html: &str) -> DesignSpec {
     };
     spec.design_md = synthesize_design_md(&spec);
     spec
+}
+
+/// Discovers up to 3 same-origin linked `.css` stylesheet URLs from HTML.
+#[must_use]
+pub fn discover_same_origin_stylesheets(page_url: &str, html: &str) -> Vec<String> {
+    let Ok(base) = url::Url::parse(page_url) else {
+        return Vec::new();
+    };
+    let sel = Selector::parse(html, page_url);
+    let Ok(links) = sel.css(r#"link[rel*="stylesheet"]"#) else {
+        return Vec::new();
+    };
+    let mut out = Vec::new();
+    let mut seen = BTreeSet::new();
+    for el in links {
+        let Some(href) = el.attr("href") else {
+            continue;
+        };
+        let Ok(resolved) = base.join(href.trim()) else {
+            continue;
+        };
+        if resolved.scheme() != base.scheme()
+            || resolved.host_str() != base.host_str()
+            || resolved.port_or_known_default() != base.port_or_known_default()
+        {
+            continue;
+        }
+        let s = resolved.to_string();
+        if seen.insert(s.clone()) {
+            out.push(s);
+            if out.len() >= 3 {
+                break;
+            }
+        }
+    }
+    out
+}
+
+fn strip_css_comments(css: &str) -> String {
+    let re = Regex::new(r"(?s)/\*.*?\*/").expect("valid comment regex");
+    re.replace_all(css, "").into_owned()
 }
 
 fn parse_custom_properties(css: &str) -> BTreeMap<String, String> {
@@ -131,12 +205,19 @@ fn extract_colors(css: &str, custom_props: &BTreeMap<String, String>) -> ColorTo
         }
     }
 
-    // Also inspect `body` / `.cta` / `button` rules when semantic roles are missing.
+    // Also inspect `body` / `html` / `main` / `a` / `.cta` / `button` rules when semantic roles are missing.
     let rule_re = Regex::new(r"(?s)([^{}]+)\{([^}]*)\}").expect("valid rule regex");
     for cap in rule_re.captures_iter(css) {
         let selector = cap[1].trim().to_ascii_lowercase();
         let decls = &cap[2];
-        if selector == "body" {
+        let is_page = selector == "body"
+            || selector == "html"
+            || selector == ":root"
+            || selector.split(',').any(|s| {
+                let t = s.trim();
+                t == "body" || t == "html"
+            });
+        if is_page {
             if !semantic.contains_key("text")
                 && let Some(c) = find_decl(decls, "color")
             {
@@ -146,14 +227,25 @@ fn extract_colors(css: &str, custom_props: &BTreeMap<String, String>) -> ColorTo
                 && let Some(bg) =
                     find_decl(decls, "background-color").or_else(|| find_decl(decls, "background"))
             {
-                semantic.insert("background".to_string(), resolve_var(&bg, custom_props));
+                let resolved = extract_color_token(&resolve_var(&bg, custom_props));
+                if !resolved.is_empty() {
+                    semantic.insert("background".to_string(), resolved);
+                }
             }
         } else if (selector.contains("cta") || selector.contains("btn") || selector == "button")
             && !semantic.contains_key("primary")
             && let Some(bg) =
                 find_decl(decls, "background-color").or_else(|| find_decl(decls, "background"))
         {
-            semantic.insert("primary".to_string(), resolve_var(&bg, custom_props));
+            let resolved = extract_color_token(&resolve_var(&bg, custom_props));
+            if !resolved.is_empty() {
+                semantic.insert("primary".to_string(), resolved);
+            }
+        } else if (selector == "a" || selector.starts_with("a:") || selector.contains("link"))
+            && !semantic.contains_key("accent")
+            && let Some(c) = find_decl(decls, "color")
+        {
+            semantic.insert("accent".to_string(), resolve_var(&c, custom_props));
         }
     }
 
@@ -162,6 +254,22 @@ fn extract_colors(css: &str, custom_props: &BTreeMap<String, String>) -> ColorTo
         custom_properties: custom_props.clone(),
         palette: palette_set.into_iter().collect(),
     }
+}
+
+fn extract_color_token(raw: &str) -> String {
+    let trimmed = raw.trim();
+    if trimmed.starts_with('#') || trimmed.starts_with("rgb") || trimmed.starts_with("hsl") {
+        return trimmed
+            .split_whitespace()
+            .next()
+            .unwrap_or(trimmed)
+            .to_string();
+    }
+    let color_re = Regex::new(r"(?i)(#[0-9a-f]{3,8}\b|rgba?\([^)]+\)|hsla?\([^)]+\))")
+        .expect("valid color re");
+    color_re
+        .find(trimmed)
+        .map_or_else(|| trimmed.to_string(), |m| m.as_str().to_string())
 }
 
 fn extract_typography(css: &str, custom_props: &BTreeMap<String, String>) -> TypographySpec {
@@ -181,7 +289,28 @@ fn extract_typography(css: &str, custom_props: &BTreeMap<String, String>) -> Typ
     for cap in rule_re.captures_iter(css) {
         let sel = cap[1].trim().to_ascii_lowercase();
         let decls = &cap[2];
-        if sel == "body" || sel == "html" {
+        let is_page = sel == "body"
+            || sel == "html"
+            || sel.split(',').any(|s| {
+                let t = s.trim();
+                t == "body" || t == "html"
+            });
+        if is_page {
+            if let Some(sh) = find_decl(decls, "font") {
+                let (fam, sz, wt, lh) = parse_font_shorthand(&resolve_var(&sh, custom_props));
+                if let Some(f) = fam {
+                    body_family = f;
+                }
+                if sz.is_some() {
+                    body_size = sz;
+                }
+                if let Some(w) = wt {
+                    body_weight = w;
+                }
+                if lh.is_some() {
+                    body_lh = lh;
+                }
+            }
             if let Some(f) = find_decl(decls, "font-family") {
                 body_family = primary_font_name(&resolve_var(&f, custom_props));
             }
@@ -197,6 +326,21 @@ fn extract_typography(css: &str, custom_props: &BTreeMap<String, String>) -> Typ
                 body_lh = Some(resolve_var(&lh, custom_props));
             }
         } else if sel == "h1" || sel.starts_with("h1,") || sel.contains("heading") {
+            if let Some(sh) = find_decl(decls, "font") {
+                let (fam, sz, wt, lh) = parse_font_shorthand(&resolve_var(&sh, custom_props));
+                if fam.is_some() {
+                    h1_family = fam;
+                }
+                if sz.is_some() {
+                    h1_size = sz;
+                }
+                if let Some(w) = wt {
+                    h1_weight = w;
+                }
+                if lh.is_some() {
+                    h1_lh = lh;
+                }
+            }
             if let Some(f) = find_decl(decls, "font-family") {
                 h1_family = Some(primary_font_name(&resolve_var(&f, custom_props)));
             }
@@ -212,6 +356,10 @@ fn extract_typography(css: &str, custom_props: &BTreeMap<String, String>) -> Typ
                 h1_lh = Some(resolve_var(&lh, custom_props));
             }
         }
+    }
+
+    if body_size.is_none() && body_family != "sans-serif" {
+        body_size = Some("16px".to_string());
     }
 
     if let Some(size) = body_size {
@@ -325,6 +473,30 @@ fn find_decl(decls: &str, prop: &str) -> Option<String> {
         }
     }
     None
+}
+
+fn parse_font_shorthand(
+    raw: &str,
+) -> (Option<String>, Option<String>, Option<u16>, Option<String>) {
+    let re = Regex::new(
+        r"(?i)(?:\b([1-9]00|bold)\b\s+)?(\d+(?:\.\d+)?(?:px|rem|em|%))(?:\s*/\s*(\d+(?:\.\d+)?(?:px|rem|em|%)?))?\s+(.+)",
+    )
+    .expect("valid font shorthand regex");
+    if let Some(cap) = re.captures(raw.trim()) {
+        let weight = cap.get(1).and_then(|m| {
+            let s = m.as_str();
+            if s.eq_ignore_ascii_case("bold") {
+                Some(700)
+            } else {
+                s.parse::<u16>().ok()
+            }
+        });
+        let size = cap.get(2).map(|m| m.as_str().to_string());
+        let line_height = cap.get(3).map(|m| m.as_str().to_string());
+        let family = cap.get(4).map(|m| primary_font_name(m.as_str()));
+        return (family, size, weight, line_height);
+    }
+    (None, None, None, None)
 }
 
 fn primary_font_name(raw: &str) -> String {

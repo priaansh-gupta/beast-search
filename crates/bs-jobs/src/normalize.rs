@@ -1,0 +1,392 @@
+#![forbid(unsafe_code)]
+//! Salary, location, remote flag, URL canonicalization, and deduplication helpers.
+
+use std::sync::LazyLock;
+
+use regex::Regex;
+use url::Url;
+
+/// Parsed compensation range normalized to annual units when possible.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ParsedSalary {
+    /// Lower bound in annual currency units.
+    pub min: Option<u64>,
+    /// Upper bound in annual currency units.
+    pub max: Option<u64>,
+    /// ISO 4217 currency code.
+    pub currency: String,
+}
+
+static RE_RANGE_K: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"(?i)(USD|EUR|GBP|CAD|AUD|SGD|CHF|INR|JPY|\$|€|£|₹|¥)?\s*(\d{1,3}(?:[.,]\d{1,2})?)\s*k\s*(?:-|–|—|to)\s*(?:USD|EUR|GBP|CAD|AUD|SGD|CHF|INR|JPY|\$|€|£|₹|¥)?\s*(\d{1,3}(?:[.,]\d{1,2})?)\s*k")
+        .expect("range k regex compiles")
+});
+
+static RE_RANGE_FULL: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"(?i)(USD|EUR|GBP|CAD|AUD|SGD|CHF|INR|JPY|\$|€|£|₹|¥)\s*(\d{2,3}(?:,\d{3})+|\d{5,7})\s*(?:-|–|—|to)\s*(?:USD|EUR|GBP|CAD|AUD|SGD|CHF|INR|JPY|\$|€|£|₹|¥)?\s*(\d{2,3}(?:,\d{3})+|\d{5,7})")
+        .expect("range full regex compiles")
+});
+
+static RE_RANGE_LPA: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"(?i)(?:₹|INR|Rs\.?)?\s*(\d{1,3}(?:\.\d{1,2})?)\s*(?:-|–|—|to)\s*(\d{1,3}(?:\.\d{1,2})?)\s*(?:LPA|lakhs?\s*(?:per\s*annum|p\.?a\.?)?)")
+        .expect("range lpa regex compiles")
+});
+
+static RE_HOURLY: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"(?i)(\$|€|£|USD|EUR|GBP)\s*(\d{2,3}(?:\.\d{1,2})?)(?:\s*(?:-|–|—|to)\s*(?:\$|€|£|USD|EUR|GBP)?\s*(\d{2,3}(?:\.\d{1,2})?))?\s*(?:/\s*|\s+per\s+)(?:hr|hour)\b")
+        .expect("hourly regex compiles")
+});
+
+static RE_SINGLE_FULL: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"(?i)(\$|€|£|₹|USD|EUR|GBP|INR|CAD|AUD|SGD|CHF)\s*(\d{2,3}(?:,\d{3})+|\d{5,7})\b")
+        .expect("single full regex compiles")
+});
+
+static RE_NON_ALNUM: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"[^a-z0-9]+").expect("non-alnum regex compiles"));
+
+static RE_HTML_TAGS: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"<[^>]+>").expect("html tag regex compiles"));
+
+static RE_WHITESPACE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"\s+").expect("whitespace regex compiles"));
+
+fn detect_currency(token: Option<&str>, haystack: &str) -> String {
+    let candidate = token.unwrap_or("").trim().to_ascii_uppercase();
+    match candidate.as_str() {
+        "$" | "USD" => "USD".to_string(),
+        "€" | "EUR" => "EUR".to_string(),
+        "£" | "GBP" => "GBP".to_string(),
+        "₹" | "INR" => "INR".to_string(),
+        "¥" | "JPY" => "JPY".to_string(),
+        "CAD" => "CAD".to_string(),
+        "AUD" => "AUD".to_string(),
+        "SGD" => "SGD".to_string(),
+        "CHF" => "CHF".to_string(),
+        _ => {
+            let lower = haystack.to_ascii_lowercase();
+            if lower.contains("€") || lower.contains(" eur") {
+                "EUR".to_string()
+            } else if lower.contains('£') || lower.contains(" gbp") {
+                "GBP".to_string()
+            } else if lower.contains('₹') || lower.contains(" inr") || lower.contains("lpa") {
+                "INR".to_string()
+            } else if lower.contains("cad") {
+                "CAD".to_string()
+            } else if lower.contains("aud") {
+                "AUD".to_string()
+            } else if lower.contains("sgd") {
+                "SGD".to_string()
+            } else if lower.contains("chf") {
+                "CHF".to_string()
+            } else {
+                "USD".to_string()
+            }
+        }
+    }
+}
+
+fn parse_number_u64(raw: &str) -> Option<u64> {
+    let cleaned = raw.replace(',', "").trim().to_string();
+    cleaned.parse::<f64>().ok().map(|v| v.round() as u64)
+}
+
+fn parse_k_u64(raw: &str) -> Option<u64> {
+    let cleaned = raw.replace(',', ".").trim().to_string();
+    cleaned
+        .parse::<f64>()
+        .ok()
+        .map(|v| (v * 1_000.0).round() as u64)
+}
+
+/// Extracts a normalized annual salary range from free-form text.
+#[must_use]
+pub fn parse_salary(text: &str) -> Option<ParsedSalary> {
+    if text.trim().is_empty() {
+        return None;
+    }
+
+    if let Some(cap) = RE_RANGE_LPA.captures(text) {
+        let lo = cap.get(1)?.as_str().parse::<f64>().ok()?;
+        let hi = cap.get(2)?.as_str().parse::<f64>().ok()?;
+        return Some(ParsedSalary {
+            min: Some((lo * 100_000.0).round() as u64),
+            max: Some((hi * 100_000.0).round() as u64),
+            currency: "INR".to_string(),
+        });
+    }
+
+    if let Some(cap) = RE_HOURLY.captures(text) {
+        let currency = detect_currency(cap.get(1).map(|m| m.as_str()), text);
+        let lo = cap.get(2)?.as_str().parse::<f64>().ok()?;
+        let hi = cap
+            .get(3)
+            .and_then(|m| m.as_str().parse::<f64>().ok())
+            .unwrap_or(lo);
+        return Some(ParsedSalary {
+            min: Some((lo * 2_080.0).round() as u64),
+            max: Some((hi * 2_080.0).round() as u64),
+            currency,
+        });
+    }
+
+    if let Some(cap) = RE_RANGE_FULL.captures(text) {
+        let currency = detect_currency(cap.get(1).map(|m| m.as_str()), text);
+        let lo = parse_number_u64(cap.get(2)?.as_str())?;
+        let hi = parse_number_u64(cap.get(3)?.as_str())?;
+        let (min, max) = if lo <= hi { (lo, hi) } else { (hi, lo) };
+        if max >= 15_000 {
+            return Some(ParsedSalary {
+                min: Some(min),
+                max: Some(max),
+                currency,
+            });
+        }
+    }
+
+    if let Some(cap) = RE_RANGE_K.captures(text) {
+        let currency = detect_currency(cap.get(1).map(|m| m.as_str()), text);
+        let lo = parse_k_u64(cap.get(2)?.as_str())?;
+        let hi = parse_k_u64(cap.get(3)?.as_str())?;
+        let (min, max) = if lo <= hi { (lo, hi) } else { (hi, lo) };
+        if max >= 15_000 {
+            return Some(ParsedSalary {
+                min: Some(min),
+                max: Some(max),
+                currency,
+            });
+        }
+    }
+
+    if let Some(cap) = RE_SINGLE_FULL.captures(text) {
+        let currency = detect_currency(cap.get(1).map(|m| m.as_str()), text);
+        let val = parse_number_u64(cap.get(2)?.as_str())?;
+        if val >= 20_000 {
+            return Some(ParsedSalary {
+                min: Some(val),
+                max: Some(val),
+                currency,
+            });
+        }
+    }
+
+    None
+}
+
+/// Detects whether a location/title/description indicates remote eligibility.
+#[must_use]
+pub fn detect_remote(location: &str, title: &str, snippet: Option<&str>) -> bool {
+    let mut combined = String::with_capacity(location.len() + title.len() + 32);
+    combined.push_str(location);
+    combined.push(' ');
+    combined.push_str(title);
+    if let Some(s) = snippet {
+        combined.push(' ');
+        combined.push_str(s);
+    }
+    let lower = combined.to_ascii_lowercase();
+    if lower.contains("on-site only")
+        || lower.contains("onsite only")
+        || lower.contains("no remote")
+    {
+        return false;
+    }
+    lower.contains("remote")
+        || lower.contains("anywhere")
+        || lower.contains("distributed")
+        || lower.contains("work from home")
+        || lower.contains("wfh")
+        || lower.contains("telecommute")
+}
+
+/// Infers a coarse ISO country code from a free-form location string.
+#[must_use]
+pub fn infer_country(location: &str, default_country: &str) -> String {
+    let lower = location.to_ascii_lowercase();
+    if lower.contains("india")
+        || lower.contains("bengaluru")
+        || lower.contains("bangalore")
+        || lower.contains("hyderabad")
+        || lower.contains("mumbai")
+        || lower.contains("pune")
+        || lower.contains("chennai")
+        || lower.contains("gurgaon")
+        || lower.contains("noida")
+        || lower.contains("delhi")
+    {
+        return "IN".to_string();
+    }
+    if lower.contains("united kingdom")
+        || lower.contains("london")
+        || lower.contains("manchester")
+        || lower.contains("edinburgh")
+        || lower.contains(", uk")
+    {
+        return "UK".to_string();
+    }
+    if lower.contains("germany")
+        || lower.contains("berlin")
+        || lower.contains("munich")
+        || lower.contains("hamburg")
+    {
+        return "DE".to_string();
+    }
+    if lower.contains("france") || lower.contains("paris") {
+        return "FR".to_string();
+    }
+    if lower.contains("netherlands") || lower.contains("amsterdam") {
+        return "NL".to_string();
+    }
+    if lower.contains("canada")
+        || lower.contains("toronto")
+        || lower.contains("vancouver")
+        || lower.contains("montreal")
+    {
+        return "CA".to_string();
+    }
+    if lower.contains("australia") || lower.contains("sydney") || lower.contains("melbourne") {
+        return "AU".to_string();
+    }
+    if lower.contains("singapore") {
+        return "SG".to_string();
+    }
+    if lower.contains("japan") || lower.contains("tokyo") {
+        return "JP".to_string();
+    }
+    if lower.contains("united states")
+        || lower.contains("san francisco")
+        || lower.contains("new york")
+        || lower.contains("seattle")
+        || lower.contains("austin")
+        || lower.contains(", us")
+        || lower.contains("usa")
+    {
+        return "US".to_string();
+    }
+    if lower.contains("dubai") || lower.contains("uae") {
+        return "AE".to_string();
+    }
+    if lower.contains("anywhere") || lower.contains("worldwide") || lower.contains("global") {
+        return "GLOBAL".to_string();
+    }
+    if default_country.trim().is_empty() {
+        "GLOBAL".to_string()
+    } else {
+        default_country.trim().to_ascii_uppercase()
+    }
+}
+
+/// Strips tracking parameters and normalizes a job URL for deduplication.
+#[must_use]
+pub fn canonicalize_url(raw: &str) -> String {
+    let trimmed = raw.trim();
+    let Ok(mut parsed) = Url::parse(trimmed) else {
+        return trimmed.to_ascii_lowercase();
+    };
+    parsed.set_fragment(None);
+    let kept: Vec<(String, String)> = parsed
+        .query_pairs()
+        .filter(|(k, _)| {
+            let kl = k.to_ascii_lowercase();
+            !kl.starts_with("utm_")
+                && kl != "ref"
+                && kl != "source"
+                && kl != "gh_src"
+                && kl != "lever-source"
+                && kl != "trk"
+                && kl != "trackingid"
+                && kl != "fbclid"
+                && kl != "gclid"
+        })
+        .map(|(k, v)| (k.into_owned(), v.into_owned()))
+        .collect();
+    if kept.is_empty() {
+        parsed.set_query(None);
+    } else {
+        let mut qp = parsed.query_pairs_mut();
+        qp.clear();
+        for (k, v) in kept {
+            qp.append_pair(&k, &v);
+        }
+    }
+    let mut out = parsed.to_string();
+    while out.ends_with('/') && out.len() > 8 {
+        out.pop();
+    }
+    out
+}
+
+/// Produces a normalized deduplication key from company and title.
+#[must_use]
+pub fn dedup_key(company: &str, title: &str) -> String {
+    let c = RE_NON_ALNUM
+        .replace_all(&company.to_ascii_lowercase(), " ")
+        .trim()
+        .to_string();
+    let t = RE_NON_ALNUM
+        .replace_all(&title.to_ascii_lowercase(), " ")
+        .trim()
+        .to_string();
+    format!("{c}|{t}")
+}
+
+/// Strips basic HTML tags and collapses whitespace for clean snippets.
+#[must_use]
+pub fn strip_html_snippet(raw: &str, max_chars: usize) -> Option<String> {
+    if raw.trim().is_empty() {
+        return None;
+    }
+    let no_tags = RE_HTML_TAGS.replace_all(raw, " ");
+    let unescaped = no_tags
+        .replace("&amp;", "&")
+        .replace("&lt;", "<")
+        .replace("&gt;", ">")
+        .replace("&quot;", "\"")
+        .replace("&#39;", "'")
+        .replace("&nbsp;", " ");
+    let collapsed = RE_WHITESPACE.replace_all(&unescaped, " ");
+    let trimmed = collapsed.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    if trimmed.chars().count() <= max_chars {
+        Some(trimmed.to_string())
+    } else {
+        let truncated: String = trimmed.chars().take(max_chars.saturating_sub(3)).collect();
+        Some(format!("{truncated}..."))
+    }
+}
+
+/// Case-insensitive substring check matching all whitespace-separated query tokens.
+#[must_use]
+pub fn matches_query_tokens(
+    query: &str,
+    title: &str,
+    company: &str,
+    snippet: Option<&str>,
+) -> bool {
+    let tokens: Vec<String> = query
+        .split_whitespace()
+        .map(|t| t.to_ascii_lowercase())
+        .filter(|t| t.len() >= 2)
+        .collect();
+    if tokens.is_empty() {
+        return true;
+    }
+    let haystack = format!(
+        "{} {} {}",
+        title.to_ascii_lowercase(),
+        company.to_ascii_lowercase(),
+        snippet.unwrap_or("").to_ascii_lowercase()
+    );
+    let matched = tokens
+        .iter()
+        .filter(|t| haystack.contains(t.as_str()))
+        .count();
+    // Require all tokens for 1-2 word queries; at least half for longer queries.
+    if tokens.len() <= 2 {
+        matched == tokens.len()
+    } else {
+        matched * 2 >= tokens.len()
+    }
+}

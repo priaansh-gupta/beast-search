@@ -398,6 +398,68 @@ fn cli_parses_config_and_extended_install_mcp_flags() {
             allow_local_roots: Some(_),
             show: false,
             reset: false,
+            ..
+        }
+    ));
+
+    let cfg_show_alias = Cli::try_parse_from(["bs", "config", "show"]).unwrap();
+    assert!(matches!(
+        cfg_show_alias.command,
+        Commands::Config { action: Some(ref a), .. } if a == "show"
+    ));
+
+    let cfg_set_alias = Cli::try_parse_from(["bs", "config", "set", "mode", "full"]).unwrap();
+    assert!(matches!(
+        cfg_set_alias.command,
+        Commands::Config {
+            action: Some(ref a),
+            key: Some(ref k),
+            value: Some(ref v),
+            ..
+        } if a == "set" && k == "mode" && v == "full"
+    ));
+
+    let map_limit =
+        Cli::try_parse_from(["bs", "map", "https://example.com", "--limit", "5"]).unwrap();
+    assert!(matches!(
+        map_limit.command,
+        Commands::Map { max_urls: 5, .. }
+    ));
+
+    let local_root = Cli::try_parse_from(["bs", "local", "cargo", "--root", "/tmp"]).unwrap();
+    assert!(matches!(
+        local_root.command,
+        Commands::Local { allow_local_roots: ref r, .. } if r.len() == 1
+    ));
+
+    let local_path = Cli::try_parse_from(["bs", "local", "cargo", "--path", "/tmp"]).unwrap();
+    assert!(matches!(
+        local_path.command,
+        Commands::Local { allow_local_roots: ref r, .. } if r.len() == 1
+    ));
+
+    let git_search = Cli::try_parse_from(["bs", "git", "search", "ripgrep"]).unwrap();
+    assert!(matches!(
+        git_search.command,
+        Commands::Git { target: ref t, target_arg: Some(ref a), .. } if t == "search" && a == "ripgrep"
+    ));
+
+    let ag_client = Cli::try_parse_from(["bs", "install-mcp", "--client", "antigravity"]).unwrap();
+    assert!(matches!(
+        ag_client.command,
+        Commands::InstallMcp {
+            client: Some(McpClientArg::Gemini),
+            ..
+        }
+    ));
+
+    let cd_client =
+        Cli::try_parse_from(["bs", "install-mcp", "--client", "claude-desktop"]).unwrap();
+    assert!(matches!(
+        cd_client.command,
+        Commands::InstallMcp {
+            client: Some(McpClientArg::ClaudeDesktop),
+            ..
         }
     ));
 

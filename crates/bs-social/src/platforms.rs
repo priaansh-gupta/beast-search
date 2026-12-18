@@ -10,6 +10,7 @@ use bs_extract::{Document, Selector};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+use crate::reddit_fallback::unwrap_ddg_redirect;
 use crate::types::{
     AuthFallbackConfig, PlatformDiagnostic, SocialError, SocialResult, SocialSearchResponse,
 };
@@ -155,6 +156,48 @@ pub async fn search_platform(
         }
     }
 
+    // Direct FxTwitter lookup when an X / Twitter status URL is provided.
+    if query.platform == PlatformKind::X
+        && let Some(fx_url) = build_fxtwitter_url(trimmed)
+    {
+        match fetch_json::<Value>(&*fetcher, api_get(fx_url), "x").await {
+            Ok(v) => {
+                if let Some(tweet) = v.get("tweet") {
+                    let text = tweet
+                        .get("text")
+                        .and_then(Value::as_str)
+                        .unwrap_or_default()
+                        .to_string();
+                    let author = tweet
+                        .get("author")
+                        .and_then(|a| a.get("screen_name"))
+                        .and_then(Value::as_str)
+                        .map(|s| format!("@{s}"));
+                    let title = author.as_deref().map_or_else(
+                        || truncate_chars(&text, 100),
+                        |a| format!("{a}: {}", truncate_chars(&text, 80)),
+                    );
+                    return Ok(SocialSearchResponse {
+                        query: trimmed.to_string(),
+                        items: vec![PlatformPost {
+                            platform: "x".to_string(),
+                            title,
+                            url: trimmed.to_string(),
+                            author,
+                            snippet: truncate_chars(&text, 280),
+                            mode: "fxtwitter".to_string(),
+                        }],
+                        warnings,
+                        elapsed_ms: elapsed_ms(started),
+                    });
+                }
+            }
+            Err(err) => {
+                warnings.push(crate::util::error_to_diagnostic("x", err));
+            }
+        }
+    }
+
     // Direct public URL fetch if user passed an explicit URL (with optional cookie fallback).
     if trimmed.starts_with("http://") || trimmed.starts_with("https://") {
         let mut req = public_html_get(trimmed);
@@ -165,21 +208,34 @@ pub async fn search_platform(
             "cookie"
         };
         let resp = fetcher.fetch(req).await?;
-        if resp.status == 401 || resp.status == 403 {
+        let auth_blocked = resp.status == 401 || resp.status == 403 || {
+            let body = String::from_utf8_lossy(&resp.body);
+            is_auth_wall(platform, &body)
+        };
+        if auth_blocked {
             warnings.push(auth_hint(platform, &query.auth));
+            // Fall back to `site:` dork search for public index snippets.
+            let dork = format!("site:{} {}", query.platform.domain(), trimmed);
+            let dork_url = format!(
+                "https://html.duckduckgo.com/html/?q={}",
+                encode_param(&dork)
+            );
+            let items = if let Ok(dresp) = fetcher.fetch(public_html_get(&dork_url)).await
+                && dresp.status < 400
+            {
+                parse_dork_results(
+                    &dresp.body,
+                    &dork_url,
+                    dresp.charset.as_deref(),
+                    platform,
+                    query.limit.clamp(1, 50),
+                )
+            } else {
+                Vec::new()
+            };
             return Ok(SocialSearchResponse {
                 query: trimmed.to_string(),
-                items: Vec::new(),
-                warnings,
-                elapsed_ms: elapsed_ms(started),
-            });
-        }
-        let body = String::from_utf8_lossy(&resp.body);
-        if is_auth_wall(platform, &body) {
-            warnings.push(auth_hint(platform, &query.auth));
-            return Ok(SocialSearchResponse {
-                query: trimmed.to_string(),
-                items: Vec::new(),
+                items,
                 warnings,
                 elapsed_ms: elapsed_ms(started),
             });
@@ -286,7 +342,7 @@ fn parse_dork_results(
         .enumerate()
         .take(limit)
         .filter_map(|(idx, el)| {
-            let href = el.attr("href")?.to_string();
+            let href = unwrap_ddg_redirect(el.attr("href")?);
             let title = el.text();
             if title.is_empty() || href.is_empty() {
                 return None;
@@ -305,6 +361,23 @@ fn parse_dork_results(
             })
         })
         .collect()
+}
+
+fn build_fxtwitter_url(raw: &str) -> Option<String> {
+    let parsed = url::Url::parse(raw.trim()).ok()?;
+    let host = parsed.host_str()?.to_ascii_lowercase();
+    if host != "x.com" && host != "www.x.com" && host != "twitter.com" && host != "www.twitter.com"
+    {
+        return None;
+    }
+    let segs: Vec<&str> = parsed.path_segments()?.collect();
+    if segs.len() >= 3 && segs[1].eq_ignore_ascii_case("status") && !segs[2].is_empty() {
+        return Some(format!(
+            "https://api.fxtwitter.com/{}/status/{}",
+            segs[0], segs[2]
+        ));
+    }
+    None
 }
 
 fn is_auth_wall(platform: &str, html: &str) -> bool {

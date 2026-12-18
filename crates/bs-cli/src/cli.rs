@@ -20,6 +20,7 @@ use crate::wire_domains::{
     run_audit, run_batch_cli, run_design, run_doomscroll, run_git, run_intent, run_local, run_maps,
     run_media, run_news, run_papers, run_platform, run_reddit, run_startups, run_youtube,
 };
+use crate::wire_ext::{run_dataset, run_docs, run_jobs, run_osint, run_pkg, run_research};
 
 fn rusty_clap_styles() -> Styles {
     let rust_primary = Color::Rgb(RgbColor(199, 77, 51));
@@ -185,7 +186,7 @@ pub enum Commands {
         /// Seed `http://` or `https://` URL.
         url: String,
         /// Maximum discovered URLs to return.
-        #[arg(long, default_value_t = 200)]
+        #[arg(long, alias = "limit", default_value_t = 200)]
         max_urls: usize,
         /// Skip 1-hop HTML link extraction on the seed page.
         #[arg(long)]
@@ -250,6 +251,12 @@ pub enum Commands {
     },
     /// View or update persistent Beast Search configuration (`config.toml`).
     Config {
+        /// Optional action alias (`show`, `set`).
+        action: Option<String>,
+        /// Configuration key for `bs config set <key> <value>` (`mode`, `tools`, `allow_local_roots`).
+        key: Option<String>,
+        /// Configuration value for `bs config set <key> <value>`.
+        value: Option<String>,
         /// MCP tool exposure mode (`lean`, `full`, or `custom`).
         #[arg(long, value_enum)]
         mode: Option<ConfigMcpModeArg>,
@@ -274,6 +281,9 @@ pub enum Commands {
         /// Run the 30-query authoritative-domain search benchmark.
         #[arg(long)]
         search: bool,
+        /// Run the live-trial CLI smoke matrix across commands (PASS / WARN / FAIL).
+        #[arg(long)]
+        smoke: bool,
         /// Custom path to `bots_sites.json`.
         #[arg(long)]
         bots_file: Option<PathBuf>,
@@ -335,6 +345,9 @@ pub enum Commands {
         /// Maximum posts or comments.
         #[arg(long, default_value_t = 10)]
         limit: usize,
+        /// Optional Reddit OAuth bearer token for `oauth.reddit.com`.
+        #[arg(long)]
+        oauth_token: Option<String>,
         /// Emit structured JSON.
         #[arg(long)]
         json: bool,
@@ -383,6 +396,9 @@ pub enum Commands {
         /// Intent kind (`alternative`, `pain`, `howto`, `comparison`).
         #[arg(long)]
         kind: Option<String>,
+        /// Preferred recency window in days (default: `90`).
+        #[arg(long, default_value_t = 90)]
+        days: u64,
         /// Maximum results.
         #[arg(long, default_value_t = 20)]
         limit: usize,
@@ -504,8 +520,10 @@ pub enum Commands {
     },
     /// Ingest repositories, generate Mermaid diagrams/wikis, or search code ecosystems.
     Git {
-        /// Repo slug (`owner/repo`), URL, local path, or search query.
+        /// Repo slug (`owner/repo`), URL, local path, or action alias (`search`, `ingest`, `diagram`, `wiki`).
         target: String,
+        /// Target argument when using an action alias (`bs git search <query>`).
+        target_arg: Option<String>,
         /// Ingest repository into LLM-ready digest (default).
         #[arg(long)]
         ingest: bool,
@@ -580,7 +598,7 @@ pub enum Commands {
         #[arg(long)]
         sessions: bool,
         /// Allowed local root directory (repeatable; defaults to `config.toml`).
-        #[arg(long = "allow-local-root")]
+        #[arg(long = "allow-local-root", alias = "root", alias = "path")]
         allow_local_roots: Vec<PathBuf>,
         /// Watch allowed local roots for live filesystem events.
         #[arg(long)]
@@ -609,6 +627,153 @@ pub enum Commands {
         #[arg(long)]
         json: bool,
     },
+    /// Search jobs across 10 ATS APIs, 7 free remote feeds, and 100+ regional job boards.
+    Jobs(Box<JobsArgs>),
+    /// Run zero-LLM multi-angle deep research with RRF diversity, BM25 compression, and `[1]..[N]` citations.
+    Research(Box<ResearchArgs>),
+    /// Look up live library documentation with `/llms.txt` indexing and ranked code-fence-safe chunks.
+    Docs(Box<DocsArgs>),
+    /// Search zero-key open datasets across Hugging Face, Zenodo, OpenML, World Bank, OWID, and Data.gov.
+    Dataset(Box<DatasetArgs>),
+    /// Look up package metadata across 12 registries or scan a manifest with OSV advisories.
+    Pkg(Box<PkgArgs>),
+    /// Entity, handle, and domain pivot OSINT (`--handle`, `--rdap`, `--subdomains`, `--tech`, or full pivot).
+    Osint(Box<OsintArgs>),
+}
+
+/// Arguments for `bs jobs`.
+#[derive(Debug, clap::Args)]
+pub struct JobsArgs {
+    /// Role or keyword query (optional when `--company` is set).
+    pub query: Option<String>,
+    /// Target a specific company name or careers URL (Tier 1 ATS lookup).
+    #[arg(long)]
+    pub company: Option<String>,
+    /// Optional country code filter (e.g. `US`, `IN`, `UK`, `DE`).
+    #[arg(long)]
+    pub country: Option<String>,
+    /// Optional region filter (`global`, `india`, `europe`, `apac`, `americas`, `mena`, `africa`).
+    #[arg(long)]
+    pub region: Option<String>,
+    /// Filter to remote positions only.
+    #[arg(long)]
+    pub remote: bool,
+    /// Query Tier 1 direct ATS APIs only.
+    #[arg(long)]
+    pub ats_only: bool,
+    /// Query Tier 2 free remote feeds only.
+    #[arg(long)]
+    pub feeds_only: bool,
+    /// Maximum job listings to return.
+    #[arg(long, default_value_t = 15)]
+    pub limit: usize,
+    /// Emit structured JSON.
+    #[arg(long)]
+    pub json: bool,
+}
+
+/// Arguments for `bs research`.
+#[derive(Debug, clap::Args)]
+pub struct ResearchArgs {
+    /// Research question or topic.
+    pub query: String,
+    /// Recursive expansion depth (`1..=3`).
+    #[arg(long, default_value_t = 1)]
+    pub depth: u8,
+    /// Token budget for BM25 passage compression.
+    #[arg(long, default_value_t = 8_000)]
+    pub budget_tokens: usize,
+    /// Maximum cited sources retained per domain.
+    #[arg(long, default_value_t = 2)]
+    pub per_domain: usize,
+    /// Disable academic paper fan-out (arXiv, Europe PMC, OpenAlex).
+    #[arg(long)]
+    pub no_academic: bool,
+    /// Emit structured JSON.
+    #[arg(long)]
+    pub json: bool,
+}
+
+/// Arguments for `bs docs`.
+#[derive(Debug, clap::Args)]
+pub struct DocsArgs {
+    /// Library name, RFC id, or direct documentation URL.
+    pub target: String,
+    /// Optional topic query used to rank documentation chunks.
+    #[arg(long)]
+    pub query: Option<String>,
+    /// Optional package or documentation version pin.
+    #[arg(long)]
+    pub version: Option<String>,
+    /// Explicit ecosystem (`docsrs`, `mdn`, `pypi`, `npm`, `go`, `rfc`).
+    #[arg(long)]
+    pub ecosystem: Option<String>,
+    /// Maximum ranked chunks to return.
+    #[arg(long, default_value_t = 8)]
+    pub limit: usize,
+    /// Emit structured JSON.
+    #[arg(long)]
+    pub json: bool,
+}
+
+/// Arguments for `bs dataset`.
+#[derive(Debug, clap::Args)]
+pub struct DatasetArgs {
+    /// Dataset search query.
+    pub query: String,
+    /// Filter dataset sources (`huggingface`, `zenodo`, `openml`, `worldbank`, `owid`, `datagov`).
+    #[arg(long = "source", value_delimiter = ',')]
+    pub sources: Vec<String>,
+    /// Maximum results per source.
+    #[arg(long, default_value_t = 5)]
+    pub limit: usize,
+    /// Emit structured JSON.
+    #[arg(long)]
+    pub json: bool,
+}
+
+/// Arguments for `bs pkg`.
+#[derive(Debug, clap::Args)]
+pub struct PkgArgs {
+    /// Package name (required unless `--manifest` is passed).
+    pub name: Option<String>,
+    /// Registry ecosystem (`crates`, `npm`, `pypi`, `go`, `maven`, `nuget`, `rubygems`, `packagist`, `hex`, `pub`, `cocoapods`, `homebrew`).
+    #[arg(long, default_value = "crates")]
+    pub ecosystem: String,
+    /// Path to a dependency manifest or lockfile (`Cargo.toml`, `package.json`, etc.).
+    #[arg(long)]
+    pub manifest: Option<PathBuf>,
+    /// Check OSV security advisories (enabled by default).
+    #[arg(long, default_value_t = true, action = clap::ArgAction::Set)]
+    pub advisories: bool,
+    /// Emit structured JSON.
+    #[arg(long)]
+    pub json: bool,
+}
+
+/// Arguments for `bs osint`.
+#[derive(Debug, clap::Args)]
+pub struct OsintArgs {
+    /// Username handle, domain name, or URL.
+    pub target: String,
+    /// Check username handle across 50 declarative site signatures.
+    #[arg(long)]
+    pub handle: bool,
+    /// Run IANA RDAP domain registration lookup.
+    #[arg(long)]
+    pub rdap: bool,
+    /// Enumerate passive certificate transparency subdomains via `crt.sh`.
+    #[arg(long)]
+    pub subdomains: bool,
+    /// Fingerprint technology stack at `target` (no browser).
+    #[arg(long)]
+    pub tech: bool,
+    /// Maximum sites to probe for `--handle`.
+    #[arg(long)]
+    pub limit: Option<usize>,
+    /// Emit structured JSON.
+    #[arg(long)]
+    pub json: bool,
 }
 
 /// HTTP methods supported by `bs extract`.
@@ -670,6 +835,7 @@ pub enum McpClientArg {
     /// OpenAI Codex CLI.
     Codex,
     /// Google Gemini / Antigravity CLI.
+    #[value(alias = "antigravity")]
     Gemini,
     /// Visual Studio Code.
     Vscode,
@@ -905,20 +1071,91 @@ pub async fn dispatch(cli: Cli) -> Result<()> {
             Ok(())
         }
         Commands::Config {
+            action,
+            key,
+            value,
             mode,
             tools,
             allow_local_roots,
             show,
             reset,
-        } => run_config(mode.map(Into::into), tools, allow_local_roots, show, reset),
+        } => {
+            let mut eff_show = show;
+            let mut eff_mode = mode.map(Into::into);
+            let mut eff_tools = tools;
+            let mut eff_roots = allow_local_roots;
+            if let Some(act) = action.as_deref() {
+                match act.trim().to_ascii_lowercase().as_str() {
+                    "show" | "get" | "list" => eff_show = true,
+                    "set" => {
+                        let k = key.as_deref().ok_or_else(|| {
+                            bs_core::error::BeastError::Config(
+                                "usage: bs config set <mode|tools|allow_local_roots> <value>"
+                                    .to_string(),
+                            )
+                        })?;
+                        let v = value.as_deref().ok_or_else(|| {
+                            bs_core::error::BeastError::Config(format!(
+                                "missing value for config key '{k}'"
+                            ))
+                        })?;
+                        match k.trim().to_ascii_lowercase().as_str() {
+                            "mode" | "mcp_mode" => {
+                                eff_mode = Some(match v.trim().to_ascii_lowercase().as_str() {
+                                    "lean" => ConfigMcpMode::Lean,
+                                    "full" => ConfigMcpMode::Full,
+                                    "custom" => ConfigMcpMode::Custom,
+                                    other => {
+                                        return Err(bs_core::error::BeastError::Config(format!(
+                                            "unknown mcp mode '{other}' (expected lean, full, custom)"
+                                        )));
+                                    }
+                                });
+                            }
+                            "tools" | "enabled_tools" => {
+                                eff_tools = Some(
+                                    v.split(',')
+                                        .map(|s| s.trim().to_string())
+                                        .filter(|s| !s.is_empty())
+                                        .collect(),
+                                );
+                            }
+                            "allow_local_roots" | "allow-local-root" | "roots" => {
+                                eff_roots = Some(
+                                    v.split(',')
+                                        .map(|s| PathBuf::from(s.trim()))
+                                        .filter(|p| !p.as_os_str().is_empty())
+                                        .collect(),
+                                );
+                            }
+                            other => {
+                                return Err(bs_core::error::BeastError::Config(format!(
+                                    "unknown config key '{other}' (expected mode, tools, allow_local_roots)"
+                                )));
+                            }
+                        }
+                    }
+                    other => {
+                        return Err(bs_core::error::BeastError::Config(format!(
+                            "unknown config action '{other}' (expected show or set)"
+                        )));
+                    }
+                }
+            }
+            run_config(eff_mode, eff_tools, eff_roots, eff_show, reset)
+        }
         Commands::Bench {
             bots,
             search,
+            smoke,
             bots_file,
             limit,
             concurrency,
             json,
         } => {
+            if smoke {
+                return crate::bench::run_smoke(limit, json).await;
+            }
             status_line(
                 json,
                 "bench",
@@ -954,10 +1191,18 @@ pub async fn dispatch(cli: Cli) -> Result<()> {
             sort,
             time,
             limit,
+            oauth_token,
             json,
         } => {
             Box::pin(run_reddit(
-                query, subreddit, thread, sort, time, limit, json,
+                query,
+                subreddit,
+                thread,
+                sort,
+                time,
+                limit,
+                oauth_token,
+                json,
             ))
             .await
         }
@@ -984,9 +1229,10 @@ pub async fn dispatch(cli: Cli) -> Result<()> {
         Commands::Intent {
             topic,
             kind,
+            days,
             limit,
             json,
-        } => Box::pin(run_intent(topic, kind, limit, json)).await,
+        } => Box::pin(run_intent(topic, kind, Some(days), limit, json)).await,
         Commands::Media {
             query,
             kind,
@@ -1047,6 +1293,7 @@ pub async fn dispatch(cli: Cli) -> Result<()> {
         }
         Commands::Git {
             target,
+            target_arg,
             ingest,
             compress,
             diagram,
@@ -1058,8 +1305,29 @@ pub async fn dispatch(cli: Cli) -> Result<()> {
             limit,
             json,
         } => {
+            let (eff_target, eff_ingest, eff_diagram, eff_wiki, eff_search) =
+                if let Some(arg) = target_arg {
+                    match target.trim().to_ascii_lowercase().as_str() {
+                        "search" => (arg, ingest, diagram, wiki, search.or(Some("github".into()))),
+                        "ingest" => (arg, true, diagram, wiki, search),
+                        "diagram" => (arg, ingest, true, wiki, search),
+                        "wiki" => (arg, ingest, diagram, true, search),
+                        _ => (target, ingest, diagram, wiki, search),
+                    }
+                } else {
+                    (target, ingest, diagram, wiki, search)
+                };
             Box::pin(run_git(
-                target, ingest, compress, diagram, wiki, search, awesome, branch, subpath, limit,
+                eff_target,
+                eff_ingest,
+                compress,
+                eff_diagram,
+                eff_wiki,
+                eff_search,
+                awesome,
+                branch,
+                subpath,
+                limit,
                 json,
             ))
             .await
@@ -1104,5 +1372,66 @@ pub async fn dispatch(cli: Cli) -> Result<()> {
             no_fallbacks,
             json,
         } => Box::pin(run_batch_cli(spec, compact, no_fallbacks, json)).await,
+        Commands::Jobs(args) => {
+            Box::pin(run_jobs(
+                args.query,
+                args.company,
+                args.country,
+                args.region,
+                args.remote,
+                args.ats_only,
+                args.feeds_only,
+                args.limit,
+                args.json,
+            ))
+            .await
+        }
+        Commands::Research(args) => {
+            Box::pin(run_research(
+                args.query,
+                args.depth,
+                args.budget_tokens,
+                args.per_domain,
+                args.no_academic,
+                args.json,
+            ))
+            .await
+        }
+        Commands::Docs(args) => {
+            Box::pin(run_docs(
+                args.target,
+                args.query,
+                args.version,
+                args.ecosystem,
+                args.limit,
+                args.json,
+            ))
+            .await
+        }
+        Commands::Dataset(args) => {
+            Box::pin(run_dataset(args.query, args.sources, args.limit, args.json)).await
+        }
+        Commands::Pkg(args) => {
+            Box::pin(run_pkg(
+                args.name,
+                args.ecosystem,
+                args.manifest,
+                args.advisories,
+                args.json,
+            ))
+            .await
+        }
+        Commands::Osint(args) => {
+            Box::pin(run_osint(
+                args.target,
+                args.handle,
+                args.rdap,
+                args.subdomains,
+                args.tech,
+                args.limit,
+                args.json,
+            ))
+            .await
+        }
     }
 }

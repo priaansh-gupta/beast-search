@@ -72,6 +72,10 @@ ICONS = {
     "briefcase": '<rect x="3.5" y="7" width="17" height="12" rx="2"/><path d="M9 7V5.5A1.5 1.5 0 0 1 10.5 4h3A1.5 1.5 0 0 1 15 5.5V7M3.5 12h17"/>',
     "at": '<circle cx="12" cy="12" r="3.5"/><path d="M15.5 12v1.2a2.3 2.3 0 0 0 4.6 0V12a8.1 8.1 0 1 0-3.2 6.5"/>',
     "camera": '<rect x="4" y="4" width="16" height="16" rx="4.5"/><circle cx="12" cy="12" r="3.6"/><circle cx="17" cy="7" r="0.9" fill="currentColor" stroke="none"/>',
+    "compass": '<circle cx="12" cy="12" r="8"/><path d="M15.5 8.5l-2 5-5 2 2-5 5-2z"/>',
+    "database": '<ellipse cx="12" cy="6" rx="7" ry="2.8"/><path d="M5 6v6c0 1.55 3.13 2.8 7 2.8s7-1.25 7-2.8V6M5 12v6c0 1.55 3.13 2.8 7 2.8s7-1.25 7-2.8v-6"/>',
+    "package": '<path d="M12 3.5l7.5 4.2v8.6L12 20.5l-7.5-4.2V7.7L12 3.5z"/><path d="M4.5 7.7L12 12l7.5-4.3M12 12v8.5"/>',
+    "eye": '<path d="M2.8 12s3.4-6 9.2-6 9.2 6 9.2 6-3.4 6-9.2 6-9.2-6-9.2-6z"/><circle cx="12" cy="12" r="2.6"/>',
 }
 
 
@@ -139,6 +143,7 @@ def render_wing_pill(
     y: float,
     h: float,
     logo_r: float,
+    hub_cy: float,
     item: dict,
     side: str,
 ) -> str:
@@ -146,30 +151,36 @@ def render_wing_pill(
     accent = ACCENTS.get(item.get("accent", "rust"), ACCENTS["rust"])
     r = h / 2.0
     cy_pill = y + r
-    label = html.escape(item["label"])
+    raw_label = item["label"]
+    label = html.escape(raw_label)
     icon_name = item.get("icon", "search")
+    est_text_w = len(raw_label) * 7.8 + 10.0
+
+    # Exact horizontal distance from circle center to the curved rim at this pill's y coordinate.
+    dy = cy_pill - hub_cy
+    rim_dx = math.sqrt(max(0.0, logo_r * logo_r - dy * dy))
 
     if side == "left":
         x = outer_x
         w = (cx - 18.0) - outer_x
         ic_x = x + r + 1.0
-        tx = ic_x + r + 6.0
-        dot_x = min(cx - logo_r - 20.0, tx + len(label) * 7.2 + 16.0)
-        line_x2 = cx - 44.0
+        tx = ic_x + r + 8.0
+        dot_x = tx + est_text_w + 14.0
+        line_x2 = cx - rim_dx + 6.0
         anchor = "start"
+        draw_conn = dot_x < (cx - rim_dx) - 8.0
     else:
         x = cx + 18.0
         w = outer_x - x
         ic_x = outer_x - r - 1.0
-        tx = ic_x - r - 6.0
-        dot_x = max(cx + logo_r + 20.0, tx - len(label) * 7.2 - 16.0)
-        line_x2 = cx + 44.0
+        tx = ic_x - r - 8.0
+        dot_x = tx - est_text_w - 14.0
+        line_x2 = cx + rim_dx - 6.0
         anchor = "end"
+        draw_conn = dot_x > (cx + rim_dx) + 8.0
 
     connector = ""
-    if (side == "left" and dot_x < line_x2 - 8.0) or (
-        side == "right" and dot_x > line_x2 + 8.0
-    ):
+    if draw_conn:
         connector = (
             f'<line x1="{dot_x:.1f}" y1="{cy_pill:.1f}" x2="{line_x2:.1f}" y2="{cy_pill:.1f}" '
             f'stroke="{accent["stroke"]}" stroke-width="1.3" stroke-opacity="0.62"/>'
@@ -230,16 +241,16 @@ def generate() -> str:
     left, right, bottom = partition_features(features, bottom_pref)
     side_rows = max(len(left), len(right), 1)
 
-    width = 1120.0
+    width = 1400.0
     cx = width / 2.0
     pill_h = 38.0 if side_rows >= 9 else 44.0
-    row_gap = 6.0 if side_rows >= 9 else 8.0
+    row_gap = 7.0 if side_rows >= 9 else 8.0
     top_pad = 24.0
     side_block_h = side_rows * pill_h + (side_rows - 1) * row_gap
     hub_cy = top_pad + side_block_h / 2.0
 
-    # Size the center circular badge so every wing pill seam tucks cleanly behind it.
-    logo_r = max(172.0, side_block_h / 2.0 + 4.0)
+    # Size the center circular badge generously so every wing pill tucks cleanly behind it.
+    logo_r = max(210.0, side_block_h / 2.0 + 6.0)
     logo_size = logo_r * 2.0
 
     # Bottom pills sit cleanly right underneath the logo rim — zero dangling/diagonal lines.
@@ -259,16 +270,16 @@ def generate() -> str:
     left_offset = (side_rows - len(left)) * (pill_h + row_gap) / 2.0
     for i, item in enumerate(left):
         t = 0.0 if len(left) == 1 else (i / (len(left) - 1)) * 2.0 - 1.0
-        outer_x = 34.0 + (t * t) * 76.0
+        outer_x = 30.0 + (t * t) * 78.0
         y = top_pad + left_offset + i * (pill_h + row_gap)
-        pills_svg.append(render_wing_pill(cx, outer_x, y, pill_h, logo_r, item, "left"))
+        pills_svg.append(render_wing_pill(cx, outer_x, y, pill_h, logo_r, hub_cy, item, "left"))
 
     right_offset = (side_rows - len(right)) * (pill_h + row_gap) / 2.0
     for i, item in enumerate(right):
         t = 0.0 if len(right) == 1 else (i / (len(right) - 1)) * 2.0 - 1.0
-        outer_x = (width - 34.0) - (t * t) * 76.0
+        outer_x = (width - 30.0) - (t * t) * 78.0
         y = top_pad + right_offset + i * (pill_h + row_gap)
-        pills_svg.append(render_wing_pill(cx, outer_x, y, pill_h, logo_r, item, "right"))
+        pills_svg.append(render_wing_pill(cx, outer_x, y, pill_h, logo_r, hub_cy, item, "right"))
 
     # Bottom row pills — clean, balanced, uncrossed, no arrows.
     bottom_svg: list[str] = []

@@ -10,10 +10,12 @@ pub mod cli;
 pub mod config;
 pub mod install_mcp;
 pub mod interactive;
+pub mod smoke;
 pub mod tui;
 pub mod update;
 pub mod wire;
 pub mod wire_domains;
+pub mod wire_ext;
 
 pub use cli::{Cli, Commands, ConfigMcpModeArg, ExtractMethod, McpClientArg, McpModeArg, dispatch};
 pub use config::{BsConfig, ConfigMcpMode};

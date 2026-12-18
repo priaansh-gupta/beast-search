@@ -11,6 +11,7 @@ use serde::{Deserialize, Serialize};
 use tokio::sync::Semaphore;
 use tokio::task::JoinSet;
 
+pub use crate::smoke::run_smoke;
 use crate::wire::build_services;
 
 /// Options controlling `bs bench`.

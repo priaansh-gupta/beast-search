@@ -19,13 +19,64 @@ use bs_mcp::{
 };
 use bs_social::{
     AuthFallbackConfig, DoomscrollPlatform, DoomscrollQuery, IntentKind, IntentQuery, MapBackend,
-    MapsQuery, MediaKind, MediaQuery, NewsQuery, NewsSource, PaperQuery, PaperSource, PlatformKind,
-    PlatformQuery, RedditSearchQuery, RedditSort, RedditTime, SocialService, StartupQuery,
+    MapsQuery, MediaKind, MediaQuery, NewsQuery, NewsSource, PaperQuery, PaperSource,
+    PlatformDiagnostic, PlatformKind, PlatformQuery, RedditSearchQuery, RedditSort, RedditTime,
+    SocialService, StartupQuery,
 };
 use serde::Serialize;
 
 use crate::config::BsConfig;
 use crate::wire::build_services;
+
+fn format_diagnostic(d: &PlatformDiagnostic) -> String {
+    match d {
+        PlatformDiagnostic::AuthRequired { platform, hint } => {
+            format!("warn [{platform}] auth_required: {hint}")
+        }
+        PlatformDiagnostic::SchemaChanged { platform, detail } => {
+            format!("warn [{platform}] schema_changed: {detail}")
+        }
+        PlatformDiagnostic::RateLimited {
+            platform,
+            retry_after_secs,
+        } => match retry_after_secs {
+            Some(s) => format!("warn [{platform}] rate_limited (retry after {s}s)"),
+            None => format!("warn [{platform}] rate_limited"),
+        },
+        PlatformDiagnostic::CdpRequired { platform, hint } => {
+            format!("warn [{platform}] cdp_required: {hint}")
+        }
+        PlatformDiagnostic::SourceError { platform, detail } => {
+            format!("warn [{platform}] {detail}")
+        }
+    }
+}
+
+fn print_social_response<T: Serialize>(
+    value: &T,
+    as_json: bool,
+    lines: &[String],
+    warnings: &[PlatformDiagnostic],
+) {
+    if as_json {
+        println!(
+            "{}",
+            serde_json::to_string_pretty(value).unwrap_or_default()
+        );
+        return;
+    }
+    let mut out = lines.to_vec();
+    for w in warnings {
+        let formatted = format_diagnostic(w);
+        eprintln!("{formatted}");
+        if lines.is_empty() {
+            out.push(formatted);
+        }
+    }
+    if !out.is_empty() {
+        println!("{}", out.join("\n"));
+    }
+}
 
 fn print_json_or_pretty<T: Serialize>(value: &T, as_json: bool, summary: &str) {
     if as_json {
@@ -86,11 +137,12 @@ pub async fn run_news(
             item.url
         ));
     }
-    print_json_or_pretty(&res, as_json, &lines.join("\n"));
+    print_social_response(&res, as_json, &lines, &res.warnings);
     Ok(())
 }
 
 /// Executes `bs reddit`.
+#[allow(clippy::too_many_arguments)]
 pub async fn run_reddit(
     query: String,
     subreddit: Option<String>,
@@ -98,6 +150,7 @@ pub async fn run_reddit(
     sort: String,
     time: String,
     limit: usize,
+    oauth_token: Option<String>,
     as_json: bool,
 ) -> Result<()> {
     let svc = build_services(false)?;
@@ -138,6 +191,8 @@ pub async fn run_reddit(
             sort: sort_mode,
             time: time_mode,
             limit,
+            auth: AuthFallbackConfig::default(),
+            oauth_token,
         })
         .await
         .map_err(social_err)?;
@@ -156,7 +211,7 @@ pub async fn run_reddit(
             )
         })
         .collect();
-    print_json_or_pretty(&res, as_json, &lines.join("\n"));
+    print_social_response(&res, as_json, &lines, &res.warnings);
     Ok(())
 }
 
@@ -201,14 +256,13 @@ pub async fn run_youtube(
         return Ok(());
     }
     let res = social.youtube(&query, limit).await.map_err(social_err)?;
-    let summary = res
+    let lines: Vec<String> = res
         .items
         .iter()
         .enumerate()
         .map(|(i, v)| format!("{}. {} ({})", i + 1, v.title, v.url))
-        .collect::<Vec<_>>()
-        .join("\n");
-    print_json_or_pretty(&res, as_json, &summary);
+        .collect();
+    print_social_response(&res, as_json, &lines, &res.warnings);
     Ok(())
 }
 
@@ -241,13 +295,13 @@ pub async fn run_doomscroll(
         })
         .await
         .map_err(social_err)?;
-    let summary = res
+    let lines: Vec<String> = res
         .items
         .iter()
         .enumerate()
         .map(|(i, t)| {
             format!(
-                "{}. [{:?}] {} (velocity: {:.1}) {}",
+                "{}. [{}] {} (velocity: {:.1}) {}",
                 i + 1,
                 t.platform,
                 t.title,
@@ -255,9 +309,8 @@ pub async fn run_doomscroll(
                 t.url
             )
         })
-        .collect::<Vec<_>>()
-        .join("\n");
-    print_json_or_pretty(&res, as_json, &summary);
+        .collect();
+    print_social_response(&res, as_json, &lines, &res.warnings);
     Ok(())
 }
 
@@ -265,6 +318,7 @@ pub async fn run_doomscroll(
 pub async fn run_intent(
     topic: String,
     kind: Option<String>,
+    days: Option<u64>,
     limit: usize,
     as_json: bool,
 ) -> Result<()> {
@@ -284,17 +338,17 @@ pub async fn run_intent(
             topic,
             kind: parsed_kind,
             limit,
+            days,
         })
         .await
         .map_err(social_err)?;
-    let summary = res
+    let lines: Vec<String> = res
         .items
         .iter()
         .enumerate()
         .map(|(i, it)| format!("{}. [{:?}] {} ({})", i + 1, it.kind, it.title, it.url))
-        .collect::<Vec<_>>()
-        .join("\n");
-    print_json_or_pretty(&res, as_json, &summary);
+        .collect();
+    print_social_response(&res, as_json, &lines, &res.warnings);
     Ok(())
 }
 
@@ -324,14 +378,13 @@ pub async fn run_media(
         })
         .await
         .map_err(social_err)?;
-    let summary = res
+    let lines: Vec<String> = res
         .items
         .iter()
         .enumerate()
         .map(|(i, m)| format!("{}. [{}] {} ({})", i + 1, m.media_type, m.title, m.url))
-        .collect::<Vec<_>>()
-        .join("\n");
-    print_json_or_pretty(&res, as_json, &summary);
+        .collect();
+    print_social_response(&res, as_json, &lines, &res.warnings);
     Ok(())
 }
 
@@ -362,14 +415,13 @@ pub async fn run_papers(
         })
         .await
         .map_err(social_err)?;
-    let summary = res
+    let lines: Vec<String> = res
         .items
         .iter()
         .enumerate()
         .map(|(i, p)| format!("{}. [{:?}] {} ({})", i + 1, p.source, p.title, p.url))
-        .collect::<Vec<_>>()
-        .join("\n");
-    print_json_or_pretty(&res, as_json, &summary);
+        .collect();
+    print_social_response(&res, as_json, &lines, &res.warnings);
     Ok(())
 }
 
@@ -391,14 +443,13 @@ pub async fn run_startups(
         })
         .await
         .map_err(social_err)?;
-    let summary = res
+    let lines: Vec<String> = res
         .items
         .iter()
         .enumerate()
         .map(|(i, s)| format!("{}. [{:?}] {} ({})", i + 1, s.directory, s.name, s.url))
-        .collect::<Vec<_>>()
-        .join("\n");
-    print_json_or_pretty(&res, as_json, &summary);
+        .collect();
+    print_social_response(&res, as_json, &lines, &res.warnings);
     Ok(())
 }
 
@@ -428,7 +479,7 @@ pub async fn run_maps(
         })
         .await
         .map_err(social_err)?;
-    let summary = res
+    let lines: Vec<String> = res
         .items
         .iter()
         .enumerate()
@@ -441,9 +492,8 @@ pub async fn run_maps(
                 m.url
             )
         })
-        .collect::<Vec<_>>()
-        .join("\n");
-    print_json_or_pretty(&res, as_json, &summary);
+        .collect();
+    print_social_response(&res, as_json, &lines, &res.warnings);
     Ok(())
 }
 
@@ -465,14 +515,13 @@ pub async fn run_platform(
         })
         .await
         .map_err(social_err)?;
-    let summary = res
+    let lines: Vec<String> = res
         .items
         .iter()
         .enumerate()
         .map(|(i, p)| format!("{}. {} — {} ({})", i + 1, p.title, p.snippet, p.url))
-        .collect::<Vec<_>>()
-        .join("\n");
-    print_json_or_pretty(&res, as_json, &summary);
+        .collect();
+    print_social_response(&res, as_json, &lines, &res.warnings);
     Ok(())
 }
 
@@ -702,6 +751,12 @@ pub async fn run_local(
             h.path.display(),
             h.snippet
         ));
+    }
+    for w in &res.warnings {
+        eprintln!("warn [local] {w}");
+        if lines.is_empty() {
+            lines.push(format!("warn [local] {w}"));
+        }
     }
     print_json_or_pretty(&res, as_json, &lines.join("\n"));
     Ok(())

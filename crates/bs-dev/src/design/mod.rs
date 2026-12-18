@@ -169,10 +169,27 @@ pub async fn extract_design(fetcher: &dyn Fetcher, req: &DesignRequest) -> Resul
         }
     };
 
+    let sheet_urls = css::discover_same_origin_stylesheets(&req.url, &html);
+    let mut external_sheets = Vec::new();
+    for sheet_url in sheet_urls.into_iter().take(3) {
+        let sheet_req = FetchRequest {
+            url: sheet_url,
+            method: HttpMethod::Get,
+            ..Default::default()
+        };
+        if let Ok(resp) = fetcher.fetch(sheet_req).await
+            && resp.status < 400
+        {
+            external_sheets.push(String::from_utf8_lossy(&resp.body).into_owned());
+        }
+    }
+
     let url = req.url.clone();
-    let mut spec = tokio::task::spawn_blocking(move || extract_static_design(&url, &html))
-        .await
-        .map_err(|e| BeastError::ExtractionFailed(format!("design extraction panicked: {e}")))?;
+    let mut spec = tokio::task::spawn_blocking(move || {
+        css::extract_static_design_with_sheets(&url, &html, &external_sheets)
+    })
+    .await
+    .map_err(|e| BeastError::ExtractionFailed(format!("design extraction panicked: {e}")))?;
 
     if let Some(cdp_url) = req.cdp_url.as_deref()
         && let Ok(Some(cdp_overlay)) =
