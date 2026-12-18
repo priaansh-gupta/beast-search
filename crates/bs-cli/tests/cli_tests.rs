@@ -152,6 +152,11 @@ fn install_mcp_preserves_existing_entries_across_clients() {
     std::fs::create_dir_all(home.join(".cursor")).unwrap();
     let vscode_dir = if cfg!(windows) {
         appdata.join("Code").join("User")
+    } else if cfg!(target_os = "macos") {
+        home.join("Library")
+            .join("Application Support")
+            .join("Code")
+            .join("User")
     } else {
         home.join(".config").join("Code").join("User")
     };
