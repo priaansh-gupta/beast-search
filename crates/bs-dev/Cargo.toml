@@ -1,0 +1,32 @@
+[package]
+name = "bs-dev"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+keywords.workspace = true
+categories.workspace = true
+readme = "../../README.md"
+description = "Developer ecosystem, documentation, and package registry search for Beast Search."
+
+[lints]
+workspace = true
+
+[dependencies]
+async-trait.workspace = true
+bs-core = { version = "0.1.5", path = "../bs-core" }
+bs-extract = { version = "0.1.5", path = "../bs-extract" }
+bytes.workspace = true
+cssparser = "0.38"
+redb = "2.6"
+regex = "1"
+serde.workspace = true
+serde_json = "1"
+thiserror.workspace = true
+tokio = { workspace = true, features = ["macros", "rt-multi-thread", "sync", "time", "fs"] }
+url = "2.5"
+zip = { version = "9", default-features = false, features = ["deflate"] }
+
+[dev-dependencies]
+tempfile = "3"

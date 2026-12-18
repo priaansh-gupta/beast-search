@@ -468,6 +468,7 @@ pub async fn run_mcp(
     allowed_hosts: Vec<String>,
     no_auth: bool,
     mode: McpModeArg,
+    tools: Vec<String>,
     extended_params: bool,
     no_fallbacks: bool,
     cdp_url: Option<String>,
@@ -476,9 +477,18 @@ pub async fn run_mcp(
         validate_cdp_url(raw_cdp)?;
     }
     let svc = build_services(true)?;
-    let mcp_mode = match mode {
-        McpModeArg::Lean => McpMode::Lean,
-        McpModeArg::Full => McpMode::Full,
+    let loaded_cfg = crate::config::BsConfig::load().unwrap_or_default();
+    let (mcp_mode, enabled_tools) = match mode {
+        McpModeArg::Lean => (McpMode::Lean, Vec::new()),
+        McpModeArg::Full => (McpMode::Full, Vec::new()),
+        McpModeArg::Custom => {
+            let list = if tools.is_empty() {
+                loaded_cfg.enabled_tools
+            } else {
+                tools
+            };
+            (McpMode::Custom, list)
+        }
     };
     let server = McpServer::new(
         McpServices {
@@ -490,6 +500,8 @@ pub async fn run_mcp(
         },
         McpConfig {
             mode: mcp_mode,
+            enabled_tools,
+            allow_local_roots: loaded_cfg.allow_local_roots,
             extended_params,
             no_fallbacks,
             cdp_url,

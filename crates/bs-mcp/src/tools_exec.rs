@@ -9,6 +9,7 @@ use bs_extract::selector::{RegexSearchOptions, Selector};
 use serde_json::{Map, Value};
 use tokio::task::JoinSet;
 
+use crate::batch::{parse_batch_request, run_batch_with_roots};
 use crate::cache::{PageCache, PageCacheKey, format_page_chunk};
 use crate::tools::{
     DEFAULT_LIMIT, MAX_BATCH_QUERIES, MAX_BATCH_URLS, MAX_LIMIT, MAX_MAP_TIMEOUT_MS, MAX_MAP_URLS,
@@ -30,10 +31,22 @@ pub(crate) async fn run_search(
     if query.contains("!!") {
         return Err(BeastError::SearchBangUnsupported.to_string());
     }
+    let scope = args
+        .get("scope")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty());
+    let effective_query = match scope {
+        Some(s) if s.contains('.') && !s.contains(':') && !s.contains(' ') => {
+            format!("{query} site:{s}")
+        }
+        Some(s) => format!("{query} {s}"),
+        None => query.to_string(),
+    };
     let limit = parse_number(args.get("limit"), DEFAULT_LIMIT).clamp(1, MAX_LIMIT);
     let res = services
         .search
-        .search(query, limit)
+        .search(&effective_query, limit)
         .await
         .map_err(|e| e.to_string())?;
     Ok(format_search_result(&res, limit))
@@ -381,6 +394,20 @@ pub(crate) async fn run_search_batch(
     }
 
     Ok(sections.join("\n\n---\n\n"))
+}
+
+pub(crate) async fn run_batch_tool(
+    args: &Map<String, Value>,
+    services: &McpServices,
+    cache: &PageCache,
+    no_fallbacks: bool,
+    allow_local_roots: &[std::path::PathBuf],
+) -> Result<String, String> {
+    let req = parse_batch_request(args)?;
+    let compact = req.compact;
+    let outcome =
+        run_batch_with_roots(req, services, cache, no_fallbacks, allow_local_roots).await?;
+    Ok(outcome.format_text(compact))
 }
 
 async fn fetch_raw(

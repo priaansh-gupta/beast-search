@@ -1,6 +1,8 @@
 #![forbid(unsafe_code)]
 //! MCP tool definitions, argument validation, and search result formatting.
 
+use std::collections::HashSet;
+use std::path::PathBuf;
 use std::sync::Arc;
 
 use async_trait::async_trait;
@@ -12,8 +14,12 @@ use serde_json::{Map, Value, json};
 use url::Url;
 
 use crate::cache::PageCache;
+use crate::domain_exec::{
+    run_audit, run_design, run_doomscroll, run_git, run_intent, run_local, run_maps, run_media,
+    run_news, run_papers, run_reddit, run_social, run_startups, run_youtube,
+};
 use crate::tools_exec::{
-    run_extract, run_fetch, run_fetch_batch, run_map, run_search, run_search_batch,
+    run_batch_tool, run_extract, run_fetch, run_fetch_batch, run_map, run_search, run_search_batch,
 };
 
 /// Default search result count (`8`).
@@ -43,8 +49,10 @@ pub enum McpMode {
     /// Default ultra-minimal 2-tool mode (`search` and `fetch` only, `<= 1,100` chars).
     #[default]
     Lean,
-    /// Full scraper mode adding `extract`, `fetch_batch`, `map`, and `search_batch`.
+    /// Full scraper mode adding `extract`, `fetch_batch`, `map`, `search_batch`, and `batch`.
     Full,
+    /// Custom mode filtering exposed tools to an explicit allowlist (`--tools` / config).
+    Custom,
 }
 
 /// Optional external WebSocket CDP bridge hook for rare visual CAPTCHA fallback.
@@ -84,6 +92,39 @@ pub struct McpServices {
     pub cdp_bridge: Option<Arc<dyn CdpBridge>>,
 }
 
+/// Parses a comma-separated `--tools` string into normalized tool names.
+#[must_use]
+pub fn parse_tools_list(raw: &str) -> Vec<String> {
+    let mut seen = HashSet::new();
+    let mut out = Vec::new();
+    for part in raw.split(',') {
+        let norm = normalize_tool_name(part);
+        if !norm.is_empty() && seen.insert(norm.clone()) {
+            out.push(norm);
+        }
+    }
+    out
+}
+
+fn normalize_tool_name(raw: &str) -> String {
+    raw.trim().to_ascii_lowercase().replace('-', "_")
+}
+
+fn resolved_custom_allowlist(enabled_tools: &[String]) -> HashSet<String> {
+    let set: HashSet<String> = enabled_tools
+        .iter()
+        .map(|s| normalize_tool_name(s))
+        .filter(|s| !s.is_empty())
+        .collect();
+    if set.is_empty() {
+        ["search".to_string(), "fetch".to_string()]
+            .into_iter()
+            .collect()
+    } else {
+        set
+    }
+}
+
 /// Returns the JSON tool schemas for `tools/list`.
 ///
 /// In [`McpMode::Lean`] with `extended_params = false`, only `search` and `fetch`
@@ -101,11 +142,33 @@ pub struct McpServices {
 /// ```
 #[must_use]
 pub fn tool_definitions(mode: McpMode, extended_params: bool) -> Vec<Value> {
+    tool_definitions_filtered(mode, extended_params, &[])
+}
+
+/// Returns the JSON tool schemas for `tools/list` with optional [`McpMode::Custom`] allowlist filtering.
+#[must_use]
+pub fn tool_definitions_filtered(
+    mode: McpMode,
+    extended_params: bool,
+    enabled_tools: &[String],
+) -> Vec<Value> {
+    tool_definitions_for_config(mode, extended_params, enabled_tools, &[])
+}
+
+/// Returns the JSON tool schemas for `tools/list` with [`McpMode::Custom`] filtering and `local` root gating.
+#[must_use]
+pub fn tool_definitions_for_config(
+    mode: McpMode,
+    extended_params: bool,
+    enabled_tools: &[String],
+    allow_local_roots: &[PathBuf],
+) -> Vec<Value> {
+    let include_full_params = matches!(mode, McpMode::Full | McpMode::Custom);
     let mut fetch_props = json!({
         "url": {"type": "string", "description": "http or https URL"},
         "offset": {"type": "number", "description": "Character offset to start from (default 0)"}
     });
-    if (extended_params || mode == McpMode::Full)
+    if (extended_params || include_full_params)
         && let Some(obj) = fetch_props.as_object_mut()
     {
         obj.insert(
@@ -117,9 +180,7 @@ pub fn tool_definitions(mode: McpMode, extended_params: bool) -> Vec<Value> {
             json!({"type": "string", "description": "Optional CSS selector filter"}),
         );
     }
-    if mode == McpMode::Full
-        && let Some(obj) = fetch_props.as_object_mut()
-    {
+    if include_full_params && let Some(obj) = fetch_props.as_object_mut() {
         obj.insert(
             "raw".to_string(),
             json!({"type": "boolean", "description": "Disable Markdown negotiation and content pruning (default false)"}),
@@ -146,7 +207,8 @@ pub fn tool_definitions(mode: McpMode, extended_params: bool) -> Vec<Value> {
                 "type": "object",
                 "properties": {
                     "query": {"type": "string", "description": "Search query"},
-                    "limit": {"type": "number", "description": "Maximum number of results (default 8, at most 20)"}
+                    "limit": {"type": "number", "description": "Maximum number of results (default 8, at most 20)"},
+                    "scope": {"type": "string", "description": "Optional domain/scope"}
                 },
                 "required": ["query"]
             },
@@ -164,7 +226,7 @@ pub fn tool_definitions(mode: McpMode, extended_params: bool) -> Vec<Value> {
         }),
     ];
 
-    if mode == McpMode::Full {
+    if include_full_params {
         tools.push(json!({
             "name": "extract",
             "description": "Fetch a web page and extract content by format, CSS selector, or regex.",
@@ -226,6 +288,43 @@ pub fn tool_definitions(mode: McpMode, extended_params: bool) -> Vec<Value> {
             },
             "annotations": {"readOnlyHint": true, "openWorldHint": true}
         }));
+        tools.push(json!({
+            "name": "batch",
+            "description": "Execute a heterogeneous DAG of up to 32 steps concurrently with $prev.<id> output chaining, per-host rate-limiting, and partial-failure resilience.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "steps": {
+                        "type": "array",
+                        "description": "Ordered DAG steps with id, tool, args, and optional depends_on",
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "id": {"type": "string"},
+                                "tool": {"type": "string"},
+                                "args": {"type": "object"},
+                                "depends_on": {"type": "array", "items": {"type": "string"}}
+                            },
+                            "required": ["tool"]
+                        }
+                    },
+                    "compact": {"type": "boolean", "description": "Emit condensed per-step output (default false)"},
+                    "max_concurrency": {"type": "number", "description": "Max concurrent steps (1..=16, default 8)"}
+                },
+                "required": ["steps"]
+            },
+            "annotations": {"readOnlyHint": true, "openWorldHint": true}
+        }));
+        tools.extend(domain_tool_definitions(allow_local_roots));
+    }
+
+    if mode == McpMode::Custom {
+        let allow = resolved_custom_allowlist(enabled_tools);
+        tools.retain(|t| {
+            t.get("name")
+                .and_then(Value::as_str)
+                .is_some_and(|n| allow.contains(&normalize_tool_name(n)))
+        });
     }
 
     tools
@@ -313,17 +412,345 @@ pub async fn execute_tool(
     extended_params: bool,
     no_fallbacks: bool,
 ) -> std::result::Result<String, String> {
-    match name {
+    execute_tool_with_filter(
+        name,
+        args,
+        services,
+        cache,
+        mode,
+        extended_params,
+        no_fallbacks,
+        &[],
+    )
+    .await
+}
+
+/// Executes an MCP tool call, enforcing [`McpMode::Custom`] `enabled_tools` filtering.
+#[allow(clippy::too_many_arguments)]
+pub async fn execute_tool_with_filter(
+    name: &str,
+    args: &Map<String, Value>,
+    services: &McpServices,
+    cache: &PageCache,
+    mode: McpMode,
+    extended_params: bool,
+    no_fallbacks: bool,
+    enabled_tools: &[String],
+) -> std::result::Result<String, String> {
+    execute_tool_with_config(
+        name,
+        args,
+        services,
+        cache,
+        mode,
+        extended_params,
+        no_fallbacks,
+        enabled_tools,
+        &[],
+    )
+    .await
+}
+
+/// Executes an MCP tool call, enforcing [`McpMode::Custom`] filtering and `allow_local_roots` gating.
+#[allow(clippy::too_many_arguments)]
+pub async fn execute_tool_with_config(
+    name: &str,
+    args: &Map<String, Value>,
+    services: &McpServices,
+    cache: &PageCache,
+    mode: McpMode,
+    extended_params: bool,
+    no_fallbacks: bool,
+    enabled_tools: &[String],
+    allow_local_roots: &[PathBuf],
+) -> std::result::Result<String, String> {
+    let norm = normalize_tool_name(name);
+    if mode == McpMode::Custom {
+        let allow = resolved_custom_allowlist(enabled_tools);
+        if !allow.contains(&norm) {
+            return Err(format!("Unknown tool: {name}"));
+        }
+    }
+
+    let allow_extended_tools = matches!(mode, McpMode::Full | McpMode::Custom);
+    let exec_mode = if mode == McpMode::Custom {
+        McpMode::Full
+    } else {
+        mode
+    };
+
+    match norm.as_str() {
+        "batch" if allow_extended_tools => {
+            run_batch_tool(args, services, cache, no_fallbacks, allow_local_roots).await
+        }
+        _ => {
+            execute_leaf_tool(
+                &norm,
+                args,
+                services,
+                cache,
+                exec_mode,
+                extended_params,
+                no_fallbacks,
+                allow_extended_tools,
+                allow_local_roots,
+            )
+            .await
+        }
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(crate) async fn execute_leaf_tool(
+    norm_name: &str,
+    args: &Map<String, Value>,
+    services: &McpServices,
+    cache: &PageCache,
+    exec_mode: McpMode,
+    extended_params: bool,
+    no_fallbacks: bool,
+    allow_extended_tools: bool,
+    allow_local_roots: &[PathBuf],
+) -> std::result::Result<String, String> {
+    match norm_name {
         "search" => run_search(args, services).await,
-        "fetch" => run_fetch(args, services, cache, mode, extended_params, no_fallbacks).await,
-        "extract" if mode == McpMode::Full => run_extract(args, services, no_fallbacks).await,
-        "fetch_batch" if mode == McpMode::Full => {
+        "fetch" => {
+            run_fetch(
+                args,
+                services,
+                cache,
+                exec_mode,
+                extended_params,
+                no_fallbacks,
+            )
+            .await
+        }
+        "extract" if allow_extended_tools => run_extract(args, services, no_fallbacks).await,
+        "fetch_batch" if allow_extended_tools => {
             run_fetch_batch(args, services, no_fallbacks).await
         }
-        "map" if mode == McpMode::Full => run_map(args, services).await,
-        "search_batch" if mode == McpMode::Full => run_search_batch(args, services).await,
-        other => Err(format!("Unknown tool: {other}")),
+        "map" if allow_extended_tools => run_map(args, services).await,
+        "search_batch" if allow_extended_tools => run_search_batch(args, services).await,
+        "news" if allow_extended_tools => run_news(args, services).await,
+        "reddit" if allow_extended_tools => run_reddit(args, services).await,
+        "youtube" if allow_extended_tools => run_youtube(args, services).await,
+        "doomscroll" if allow_extended_tools => run_doomscroll(args, services).await,
+        "intent" if allow_extended_tools => run_intent(args, services).await,
+        "media" if allow_extended_tools => run_media(args, services).await,
+        "papers" if allow_extended_tools => run_papers(args, services).await,
+        "startups" if allow_extended_tools => run_startups(args, services).await,
+        "maps" if allow_extended_tools => run_maps(args, services).await,
+        "social" if allow_extended_tools => run_social(args, services).await,
+        "git" if allow_extended_tools => run_git(args, services).await,
+        "design" if allow_extended_tools => run_design(args, services).await,
+        "audit" if allow_extended_tools => run_audit(args, services).await,
+        "local" if allow_extended_tools && !allow_local_roots.is_empty() => {
+            run_local(args, allow_local_roots).await
+        }
+        _ => Err(format!("Unknown tool: {norm_name}")),
     }
+}
+
+fn domain_tool_definitions(allow_local_roots: &[PathBuf]) -> Vec<Value> {
+    let mut defs = vec![
+        json!({
+            "name": "news",
+            "description": "Search tech news across HN, Lobsters, Product Hunt, Dev.to, Hashnode, and RSS feeds.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "query": {"type": "string", "description": "Search query"},
+                    "limit": {"type": "number", "description": "Maximum results (default 8, max 50)"}
+                },
+                "required": ["query"]
+            },
+            "annotations": {"readOnlyHint": true, "openWorldHint": true}
+        }),
+        json!({
+            "name": "reddit",
+            "description": "Search Reddit posts or extract a thread and comment tree by URL.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "query": {"type": "string", "description": "Search query (when url is not set)"},
+                    "url": {"type": "string", "description": "Reddit thread URL or permalink to extract"},
+                    "subreddit": {"type": "string", "description": "Optional subreddit filter"},
+                    "limit": {"type": "number", "description": "Maximum results (default 8, max 50)"}
+                }
+            },
+            "annotations": {"readOnlyHint": true, "openWorldHint": true}
+        }),
+        json!({
+            "name": "youtube",
+            "description": "Search YouTube videos, watch channel RSS feeds, or extract video transcripts.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "query": {"type": "string", "description": "Video search query"},
+                    "video": {"type": "string", "description": "Video ID or URL for transcript extraction"},
+                    "channel_id": {"type": "string", "description": "Channel ID for RSS feed"},
+                    "quote": {"type": "string", "description": "Timestamped quote search in transcript"},
+                    "limit": {"type": "number", "description": "Maximum results (default 8, max 50)"}
+                }
+            },
+            "annotations": {"readOnlyHint": true, "openWorldHint": true}
+        }),
+        json!({
+            "name": "doomscroll",
+            "description": "Concurrent multi-platform trend radar across Reddit, News, YouTube, GitHub, and X.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "topic": {"type": "string", "description": "Topic to monitor"},
+                    "limit": {"type": "number", "description": "Maximum trend items (default 20, max 100)"}
+                },
+                "required": ["topic"]
+            },
+            "annotations": {"readOnlyHint": true, "openWorldHint": true}
+        }),
+        json!({
+            "name": "intent",
+            "description": "Discover user pain points and alternatives for a product or topic.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "topic": {"type": "string", "description": "Product or problem topic"},
+                    "limit": {"type": "number", "description": "Maximum results (default 8, max 50)"}
+                },
+                "required": ["topic"]
+            },
+            "annotations": {"readOnlyHint": true, "openWorldHint": true}
+        }),
+        json!({
+            "name": "media",
+            "description": "Search Creative Commons images and audio via Openverse.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "query": {"type": "string", "description": "Media search query"},
+                    "limit": {"type": "number", "description": "Maximum results (default 8, max 50)"}
+                },
+                "required": ["query"]
+            },
+            "annotations": {"readOnlyHint": true, "openWorldHint": true}
+        }),
+        json!({
+            "name": "papers",
+            "description": "Search academic papers across arXiv, OpenAlex, Semantic Scholar, and Europe PMC.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "query": {"type": "string", "description": "Research query"},
+                    "limit": {"type": "number", "description": "Maximum results (default 8, max 50)"}
+                },
+                "required": ["query"]
+            },
+            "annotations": {"readOnlyHint": true, "openWorldHint": true}
+        }),
+        json!({
+            "name": "startups",
+            "description": "Search startup launches across YC directory, Show HN, and Product Hunt.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "query": {"type": "string", "description": "Startup or market query"},
+                    "limit": {"type": "number", "description": "Maximum results (default 8, max 50)"}
+                },
+                "required": ["query"]
+            },
+            "annotations": {"readOnlyHint": true, "openWorldHint": true}
+        }),
+        json!({
+            "name": "maps",
+            "description": "Search places and points of interest via OpenStreetMap Nominatim/Overpass.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "query": {"type": "string", "description": "Place or address query"},
+                    "limit": {"type": "number", "description": "Maximum results (default 8, max 50)"}
+                },
+                "required": ["query"]
+            },
+            "annotations": {"readOnlyHint": true, "openWorldHint": true}
+        }),
+        json!({
+            "name": "social",
+            "description": "Search public social platforms (x, linkedin, insta, tiktok) with auth diagnostics.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "platform": {"type": "string", "description": "Platform: x, linkedin, insta, or tiktok (default x)"},
+                    "query": {"type": "string", "description": "Search query"},
+                    "limit": {"type": "number", "description": "Maximum results (default 8, max 50)"}
+                },
+                "required": ["query"]
+            },
+            "annotations": {"readOnlyHint": true, "openWorldHint": true}
+        }),
+        json!({
+            "name": "git",
+            "description": "Ingest repos, generate Mermaid diagrams or wikis, and search GitHub/crates.io/npm/PyPI/awesome.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "action": {"type": "string", "description": "ingest, diagram, wiki, search, or awesome (default ingest)"},
+                    "target": {"type": "string", "description": "Repo slug, URL, or path (for ingest/diagram/wiki)"},
+                    "query": {"type": "string", "description": "Search query (for search/awesome)"},
+                    "ecosystem": {"type": "string", "description": "github, crates, npm, or pypi (for search)"},
+                    "compress": {"type": "boolean", "description": "Compress ingested output"},
+                    "limit": {"type": "number", "description": "Maximum results"}
+                }
+            },
+            "annotations": {"readOnlyHint": true, "openWorldHint": true}
+        }),
+        json!({
+            "name": "design",
+            "description": "Extract a DESIGN.md specification, color tokens, typography, and motion DNA from a URL.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "url": {"type": "string", "description": "Target http or https URL"},
+                    "cdp_url": {"type": "string", "description": "Optional CDP HTTP endpoint for rendered styles"}
+                },
+                "required": ["url"]
+            },
+            "annotations": {"readOnlyHint": true, "openWorldHint": true}
+        }),
+        json!({
+            "name": "audit",
+            "description": "Run a unified SEO, GEO, and AEO technical visibility audit on a URL.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "url": {"type": "string", "description": "Target http or https URL"},
+                    "max_graph_pages": {"type": "number", "description": "Additional internal pages for PageRank graph (default 0, max 50)"}
+                },
+                "required": ["url"]
+            },
+            "annotations": {"readOnlyHint": true, "openWorldHint": true}
+        }),
+    ];
+
+    if !allow_local_roots.is_empty() {
+        defs.push(json!({
+            "name": "local",
+            "description": "Search allowed local filesystem roots (fuzzy path, BM25 content, or AI session logs).",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "query": {"type": "string", "description": "Search query"},
+                    "mode": {"type": "string", "description": "fuzzy, bm25, or hybrid (default hybrid)"},
+                    "sessions": {"type": "boolean", "description": "Search local AI session logs (default false)"},
+                    "roots": {"type": "array", "items": {"type": "string"}, "description": "Subset of allowed local roots"},
+                    "limit": {"type": "number", "description": "Maximum results (default 25, max 200)"}
+                },
+                "required": ["query"]
+            },
+            "annotations": {"readOnlyHint": true, "openWorldHint": false}
+        }));
+    }
+
+    defs
 }
 
 pub(crate) fn parse_format(raw: &str) -> std::result::Result<ExtractFormat, String> {

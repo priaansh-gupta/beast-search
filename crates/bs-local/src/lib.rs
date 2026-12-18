@@ -1,0 +1,241 @@
+#![forbid(unsafe_code)]
+//! Local filesystem indexing, fuzzy matching, BM25 content search, live watching,
+//! OS fast-path hooks, and AI session log search for Beast Search.
+
+pub mod error;
+pub mod fast_path;
+pub mod fuzzy;
+pub mod index;
+pub mod security;
+pub mod sessions;
+pub mod walk;
+pub mod watch;
+
+pub use error::{LocalError, Result};
+pub use fast_path::{FastPathBackend, FastPathProbe, probe_fast_path, try_fast_path_paths};
+pub use fuzzy::{FuzzyMatch, FuzzyMatcher};
+pub use index::{ContentHit, DEFAULT_MAX_INDEX_FILE_BYTES, IndexStats, LocalContentIndex};
+pub use security::{SecurityPolicy, is_sensitive_path};
+pub use sessions::{
+    DiscoveredSessionFile, SessionProvider, SessionRoot, SessionSearchConfig, SessionSearchReport,
+    SessionSearchResult, SessionWalkPolicy, SessionWarning, WarningStage, default_session_roots,
+    discover_session_files, search_sessions,
+};
+pub use walk::{WalkOptions, WalkResult, walk_parallel, walk_root};
+pub use watch::{LocalWatcher, WatchEvent, WatchEventKind};
+
+use serde::{Deserialize, Serialize};
+use std::path::PathBuf;
+
+/// Search mode for [`LocalSearchEngine::search`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum LocalSearchMode {
+    /// Sub-millisecond fuzzy path matching via `nucleo`.
+    FuzzyPath,
+    /// Full-text BM25 content search via `tantivy` (`tokio::task::spawn_blocking`).
+    ContentBm25,
+    /// Combine fuzzy path hits and BM25 content hits.
+    Hybrid,
+}
+
+/// Configuration for [`LocalSearchEngine`].
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct LocalSearchConfig {
+    /// Allowed root directories (`--allow-local-roots`). Empty fails closed.
+    pub allow_local_roots: Vec<PathBuf>,
+    /// Traversal options for `ignore` parallel walking.
+    pub walk_options: WalkOptions,
+    /// Maximum file size in bytes indexed by Tantivy.
+    pub max_index_file_bytes: usize,
+    /// Whether to attempt OS fast-path hooks (`mdfind`, `plocate`, Windows NTFS probe)
+    /// before falling back to `ignore` traversal.
+    pub use_os_fast_path: bool,
+    /// Maximum number of results to return.
+    pub limit: usize,
+}
+
+impl Default for LocalSearchConfig {
+    fn default() -> Self {
+        Self {
+            allow_local_roots: Vec::new(),
+            walk_options: WalkOptions::default(),
+            max_index_file_bytes: DEFAULT_MAX_INDEX_FILE_BYTES,
+            use_os_fast_path: true,
+            limit: 25,
+        }
+    }
+}
+
+/// Unified local file search response.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct LocalSearchResponse {
+    /// Fuzzy path matches.
+    pub path_hits: Vec<FuzzyMatch>,
+    /// BM25 content matches.
+    pub content_hits: Vec<ContentHit>,
+    /// Fast-path backend used (or `WalkFallback`).
+    pub backend: Option<FastPathBackend>,
+    /// Non-fatal traversal warnings.
+    pub warnings: Vec<String>,
+}
+
+/// High-level local search orchestrator enforcing [`SecurityPolicy`].
+#[derive(Debug, Clone)]
+pub struct LocalSearchEngine {
+    policy: SecurityPolicy,
+    config: LocalSearchConfig,
+}
+
+impl LocalSearchEngine {
+    /// Construct a new [`LocalSearchEngine`] from `config`.
+    #[must_use]
+    pub fn new(config: LocalSearchConfig) -> Self {
+        let policy = SecurityPolicy::new(config.allow_local_roots.clone());
+        Self { policy, config }
+    }
+
+    /// Return a reference to the enforced [`SecurityPolicy`].
+    #[must_use]
+    pub const fn policy(&self) -> &SecurityPolicy {
+        &self.policy
+    }
+
+    /// Search `roots` according to `mode`, enforcing `--allow-local-roots` and
+    /// the strict sensitive-path denylist.
+    pub async fn search(
+        &self,
+        roots: &[PathBuf],
+        query: &str,
+        mode: LocalSearchMode,
+    ) -> Result<LocalSearchResponse> {
+        let trimmed = query.trim();
+        if trimmed.is_empty() {
+            return Err(LocalError::EmptyQuery);
+        }
+
+        let mut validated_roots = Vec::with_capacity(roots.len());
+        for root in roots {
+            validated_roots.push(self.policy.validate_root(root)?);
+        }
+
+        let mut backend_used = None;
+        let mut candidate_files = Vec::new();
+        let mut warnings = Vec::new();
+
+        if self.config.use_os_fast_path && mode == LocalSearchMode::FuzzyPath {
+            let mut all_fast_paths = Vec::new();
+            let mut fast_ok = !validated_roots.is_empty();
+            for root in &validated_roots {
+                let outcome = try_fast_path_paths(root, trimmed, self.config.limit);
+                backend_used = Some(outcome.backend);
+                if let Some(paths) = outcome.paths {
+                    all_fast_paths.extend(paths);
+                } else {
+                    fast_ok = false;
+                    break;
+                }
+            }
+            if fast_ok {
+                candidate_files = all_fast_paths;
+            }
+        }
+
+        if candidate_files.is_empty() {
+            backend_used.get_or_insert(FastPathBackend::WalkFallback);
+            let walk_res = walk_parallel(&validated_roots, &self.config.walk_options);
+            candidate_files = walk_res.files;
+            warnings = walk_res.warnings;
+        }
+
+        let mut response = LocalSearchResponse {
+            backend: backend_used,
+            warnings,
+            ..Default::default()
+        };
+
+        if matches!(mode, LocalSearchMode::FuzzyPath | LocalSearchMode::Hybrid) {
+            let mut matcher = FuzzyMatcher::new();
+            response.path_hits = matcher.rank_paths(trimmed, &candidate_files, self.config.limit);
+        }
+
+        if matches!(mode, LocalSearchMode::ContentBm25 | LocalSearchMode::Hybrid) {
+            let index = LocalContentIndex::in_ram()?;
+            index
+                .index_files(candidate_files, self.config.max_index_file_bytes)
+                .await?;
+            response.content_hits = index.search(trimmed, self.config.limit).await?;
+        }
+
+        Ok(response)
+    }
+
+    /// Start a live `notify` watcher on `roots` (enforcing [`SecurityPolicy`]).
+    pub fn watch(
+        &self,
+        roots: &[PathBuf],
+    ) -> Result<(
+        LocalWatcher,
+        tokio::sync::mpsc::UnboundedReceiver<WatchEvent>,
+    )> {
+        LocalWatcher::watch_roots(roots, &self.policy)
+    }
+
+    /// Execute `--sessions` AI session search.
+    pub fn search_sessions(
+        &self,
+        query: &str,
+        config: &SessionSearchConfig,
+    ) -> Result<SessionSearchReport> {
+        sessions::search_sessions(query, config)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use tempfile::tempdir;
+
+    #[tokio::test]
+    async fn engine_hybrid_search_enforces_roots_and_excludes_sensitive_files() {
+        let dir = tempdir().unwrap();
+        let outside = tempdir().unwrap();
+
+        let src_dir = dir.path().join("src");
+        std::fs::create_dir_all(&src_dir).unwrap();
+        let rust_file = src_dir.join("search_engine.rs");
+        std::fs::write(
+            &rust_file,
+            "pub fn hybrid_search() { /* beast local tantivy nucleo */ }",
+        )
+        .unwrap();
+        std::fs::write(dir.path().join(".env"), "SECRET=tantivy_secret").unwrap();
+
+        let engine = LocalSearchEngine::new(LocalSearchConfig {
+            allow_local_roots: vec![dir.path().to_path_buf()],
+            ..Default::default()
+        });
+
+        let denied = engine
+            .search(
+                &[outside.path().to_path_buf()],
+                "search",
+                LocalSearchMode::FuzzyPath,
+            )
+            .await;
+        assert!(matches!(denied, Err(LocalError::RootNotAllowed(_))));
+
+        let res = engine
+            .search(
+                &[dir.path().to_path_buf()],
+                "search_engine",
+                LocalSearchMode::Hybrid,
+            )
+            .await
+            .unwrap();
+
+        assert!(!res.path_hits.is_empty());
+        assert!(!res.content_hits.is_empty());
+        assert!(res.content_hits.iter().all(|h| !is_sensitive_path(&h.path)));
+    }
+}

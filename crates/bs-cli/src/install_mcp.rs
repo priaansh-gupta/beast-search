@@ -12,28 +12,57 @@ use crate::cli::McpModeArg;
 /// Supported MCP host applications.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum McpClient {
-    /// Claude Code (`~/.claude.json`, `mcpServers`).
+    /// Claude Desktop / Claude (`~/.claude.json`, `mcpServers`).
     Claude,
+    /// Claude Code (`~/.claude/settings.json`, `mcpServers`).
+    ClaudeCode,
     /// Claude Desktop (`claude_desktop_config.json`, `mcpServers`).
     ClaudeDesktop,
-    /// Cursor IDE (`mcpServers`).
+    /// Cursor IDE (`~/.cursor/mcp.json`, `mcpServers`).
     Cursor,
-    /// OpenAI Codex CLI (`config.toml`).
+    /// OpenAI Codex CLI (`~/.codex/config.toml`).
     Codex,
     /// Google Gemini / Antigravity CLI (`mcpServers`).
     Gemini,
     /// VS Code (`servers`).
     Vscode,
+    /// Windsurf IDE (`~/.codeium/windsurf/mcp_config.json`, `mcpServers`).
+    Windsurf,
+    /// Cline VS Code extension (`cline_mcp_settings.json`, `mcpServers`).
+    Cline,
+    /// Zed Editor (`settings.json`, `context_servers`).
+    Zed,
+    /// OpenCode CLI (`~/.config/opencode/opencode.json`, `mcp`).
+    Opencode,
 }
 
 impl McpClient {
-    const ALL: [Self; 6] = [
+    const ALL: [Self; 11] = [
         Self::Claude,
+        Self::ClaudeCode,
         Self::ClaudeDesktop,
         Self::Cursor,
         Self::Codex,
         Self::Gemini,
         Self::Vscode,
+        Self::Windsurf,
+        Self::Cline,
+        Self::Zed,
+        Self::Opencode,
+    ];
+
+    /// The 10 coding IDEs/clients presented in the interactive `bs install-mcp` wizard.
+    pub const INTERACTIVE_CLIENTS: [Self; 10] = [
+        Self::Claude,
+        Self::ClaudeCode,
+        Self::Cursor,
+        Self::Codex,
+        Self::Gemini,
+        Self::Vscode,
+        Self::Windsurf,
+        Self::Cline,
+        Self::Zed,
+        Self::Opencode,
     ];
 }
 
@@ -41,11 +70,16 @@ impl fmt::Display for McpClient {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Claude => f.write_str("claude"),
+            Self::ClaudeCode => f.write_str("claude-code"),
             Self::ClaudeDesktop => f.write_str("claude-desktop"),
             Self::Cursor => f.write_str("cursor"),
             Self::Codex => f.write_str("codex"),
             Self::Gemini => f.write_str("gemini"),
             Self::Vscode => f.write_str("vscode"),
+            Self::Windsurf => f.write_str("windsurf"),
+            Self::Cline => f.write_str("cline"),
+            Self::Zed => f.write_str("zed"),
+            Self::Opencode => f.write_str("opencode"),
         }
     }
 }
@@ -107,18 +141,58 @@ pub fn install_mcp_configs(
         None => detect_clients(&home, &appdata),
     };
 
+    install_mcp_configs_for_clients(
+        &clients,
+        binary_path,
+        mode,
+        &[],
+        dry_run,
+        Some(&home),
+        Some(&appdata),
+    )
+}
+
+/// Registers `bs mcp` for an explicit list of `clients` with optional custom `tools`.
+pub fn install_mcp_configs_for_clients(
+    clients: &[McpClient],
+    binary_path: &Path,
+    mode: McpModeArg,
+    tools: &[String],
+    dry_run: bool,
+    home_override: Option<&Path>,
+    appdata_override: Option<&Path>,
+) -> Result<Vec<InstallReport>> {
+    let home = home_override
+        .map(PathBuf::from)
+        .or_else(resolve_home_dir)
+        .ok_or_else(|| BeastError::Config("could not determine user home directory".to_string()))?;
+    let appdata = appdata_override
+        .map(PathBuf::from)
+        .or_else(resolve_appdata_dir)
+        .unwrap_or_else(|| home.clone());
+
+    let owned_tools = tools.join(",");
     let args: Vec<&str> = match mode {
         McpModeArg::Lean => vec!["mcp"],
         McpModeArg::Full => vec!["mcp", "--mode", "full"],
+        McpModeArg::Custom => {
+            if owned_tools.is_empty() {
+                vec!["mcp", "--mode", "custom"]
+            } else {
+                vec!["mcp", "--mode", "custom", "--tools", owned_tools.as_str()]
+            }
+        }
     };
 
     let mut reports = Vec::with_capacity(clients.len());
-    for client in clients {
+    for &client in clients {
         let path = client_config_path(client, &home, &appdata);
         if !dry_run {
             match client {
                 McpClient::Codex => write_codex_toml(&path, binary_path, &args)?,
                 McpClient::Vscode => write_json_config(&path, "servers", binary_path, &args)?,
+                McpClient::Zed => write_json_config(&path, "context_servers", binary_path, &args)?,
+                McpClient::Opencode => write_opencode_json(&path, binary_path, &args)?,
                 _ => write_json_config(&path, "mcpServers", binary_path, &args)?,
             }
         }
@@ -129,6 +203,30 @@ pub fn install_mcp_configs(
         });
     }
     Ok(reports)
+}
+
+/// Inspects all 10 interactive clients, returning `(client, config_path, is_detected)`.
+pub fn inspect_interactive_clients(
+    home_override: Option<&Path>,
+    appdata_override: Option<&Path>,
+) -> Result<Vec<(McpClient, PathBuf, bool)>> {
+    let home = home_override
+        .map(PathBuf::from)
+        .or_else(resolve_home_dir)
+        .ok_or_else(|| BeastError::Config("could not determine user home directory".to_string()))?;
+    let appdata = appdata_override
+        .map(PathBuf::from)
+        .or_else(resolve_appdata_dir)
+        .unwrap_or_else(|| home.clone());
+
+    Ok(McpClient::INTERACTIVE_CLIENTS
+        .into_iter()
+        .map(|client| {
+            let path = client_config_path(client, &home, &appdata);
+            let detected = path.exists() || path.parent().is_some_and(Path::exists);
+            (client, path, detected)
+        })
+        .collect())
 }
 
 fn detect_clients(home: &Path, appdata: &Path) -> Vec<McpClient> {
@@ -149,6 +247,7 @@ fn detect_clients(home: &Path, appdata: &Path) -> Vec<McpClient> {
 fn client_config_path(client: McpClient, home: &Path, appdata: &Path) -> PathBuf {
     match client {
         McpClient::Claude => home.join(".claude.json"),
+        McpClient::ClaudeCode => home.join(".claude").join("settings.json"),
         McpClient::ClaudeDesktop => {
             if cfg!(windows) {
                 appdata.join("Claude").join("claude_desktop_config.json")
@@ -179,6 +278,12 @@ fn client_config_path(client: McpClient, home: &Path, appdata: &Path) -> PathBuf
         McpClient::Vscode => {
             if cfg!(windows) {
                 appdata.join("Code").join("User").join("mcp.json")
+            } else if cfg!(target_os = "macos") {
+                home.join("Library")
+                    .join("Application Support")
+                    .join("Code")
+                    .join("User")
+                    .join("mcp.json")
             } else {
                 home.join(".config")
                     .join("Code")
@@ -186,6 +291,35 @@ fn client_config_path(client: McpClient, home: &Path, appdata: &Path) -> PathBuf
                     .join("mcp.json")
             }
         }
+        McpClient::Windsurf => home
+            .join(".codeium")
+            .join("windsurf")
+            .join("mcp_config.json"),
+        McpClient::Cline => {
+            let user_dir = if cfg!(windows) {
+                appdata.join("Code").join("User")
+            } else if cfg!(target_os = "macos") {
+                home.join("Library")
+                    .join("Application Support")
+                    .join("Code")
+                    .join("User")
+            } else {
+                home.join(".config").join("Code").join("User")
+            };
+            user_dir
+                .join("globalStorage")
+                .join("saoudrizwan.claude-dev")
+                .join("settings")
+                .join("cline_mcp_settings.json")
+        }
+        McpClient::Zed => {
+            if cfg!(windows) {
+                appdata.join("Zed").join("settings.json")
+            } else {
+                home.join(".config").join("zed").join("settings.json")
+            }
+        }
+        McpClient::Opencode => home.join(".config").join("opencode").join("opencode.json"),
     }
 }
 
@@ -218,6 +352,49 @@ fn write_json_config(path: &Path, top_key: &str, binary_path: &Path, args: &[&st
         json!({
             "command": binary_path.to_string_lossy(),
             "args": args
+        }),
+    );
+
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    let formatted = serde_json::to_string_pretty(&root).unwrap_or_else(|_| "{}".to_string());
+    std::fs::write(path, format!("{formatted}\n"))?;
+    Ok(())
+}
+
+fn write_opencode_json(path: &Path, binary_path: &Path, args: &[&str]) -> Result<()> {
+    let mut root: Value = if path.exists() {
+        let raw = std::fs::read_to_string(path)?;
+        if raw.trim().is_empty() {
+            json!({})
+        } else {
+            serde_json::from_str(&raw).map_err(|e| {
+                BeastError::Config(format!("invalid JSON in {}: {e}", path.display()))
+            })?
+        }
+    } else {
+        json!({})
+    };
+
+    let obj = root.as_object_mut().ok_or_else(|| {
+        BeastError::Config(format!("{} must contain a JSON object", path.display()))
+    })?;
+    let mcp = obj
+        .entry("mcp".to_string())
+        .or_insert_with(|| Value::Object(Map::new()));
+    let mcp_obj = mcp.as_object_mut().ok_or_else(|| {
+        BeastError::Config(format!("mcp in {} must be an object", path.display()))
+    })?;
+
+    let mut command = vec![binary_path.to_string_lossy().into_owned()];
+    command.extend(args.iter().map(|a| (*a).to_string()));
+    mcp_obj.insert(
+        "beast-search".to_string(),
+        json!({
+            "type": "local",
+            "command": command,
+            "enabled": true
         }),
     );
 

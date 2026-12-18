@@ -9,7 +9,13 @@ use bs_core::error::{BeastError, Result};
 use clap::Parser;
 
 use crate::cli::{Cli, McpModeArg, dispatch};
-use crate::install_mcp::{InstallReport, McpClient, install_mcp_configs};
+use crate::config::{AVAILABLE_TOOLS, BsConfig, ConfigMcpMode, DEFAULT_LEAN_TOOLS};
+use crate::install_mcp::{
+    InstallReport, McpClient, inspect_interactive_clients, install_mcp_configs_for_clients,
+};
+use crate::tui::{
+    BOLD, RESET, RUST_GOLD, RUST_PRIMARY, RUST_SAGE, SelectItem, multi_select, select_one,
+};
 
 const BANNER: &str = r#"
   ____                 _     ____                      _
@@ -26,7 +32,7 @@ pub fn print_banner() {
     }
     let version = env!("CARGO_PKG_VERSION");
     eprintln!(
-        "\x1b[38;5;208m{BANNER}\x1b[0m  \x1b[36mv{version}\x1b[0m · Stealth Search · Fetch · Extract · Crawl · MCP\n"
+        "{RUST_PRIMARY}{BOLD}{BANNER}{RESET}  {RUST_GOLD}v{version}{RESET} {RUST_SAGE}· Stealth Search · Fetch · Extract · Crawl · MCP{RESET}\n"
     );
 }
 
@@ -35,7 +41,7 @@ pub fn status_line(quiet: bool, tag: &str, message: &str) {
     if quiet || !io::stderr().is_terminal() {
         return;
     }
-    eprintln!("\x1b[36m[{tag}]\x1b[0m {message}");
+    eprintln!("{RUST_GOLD}[{tag}]{RESET} {message}");
 }
 
 /// Returns `true` when `bs` was launched with no arguments inside an interactive TTY.
@@ -55,7 +61,7 @@ pub async fn run_repl() -> Result<()> {
     let mut line = String::new();
 
     loop {
-        print!("\x1b[38;5;208mbs>\x1b[0m ");
+        print!("{RUST_PRIMARY}{BOLD}bs>{RESET} ");
         io::stdout().flush()?;
         line.clear();
         if reader.read_line(&mut line)? == 0 {
@@ -93,54 +99,118 @@ pub async fn run_repl() -> Result<()> {
     Ok(())
 }
 
-/// Interactive `bs install-mcp` prompt when `--client` and `--yes` are omitted in a TTY.
+/// Interactive 3-step `bs install-mcp` wizard when run without flags in a TTY.
 pub fn run_install_mcp_interactive(
     exe: &Path,
     default_mode: McpModeArg,
 ) -> Result<Vec<InstallReport>> {
     print_banner();
-    let detected = install_mcp_configs(None, exe, default_mode, true, None, None)?;
-    if detected.is_empty() {
+
+    // Step 1: Choose Lean / Full / Custom
+    let default_idx = match default_mode {
+        McpModeArg::Lean => 0,
+        McpModeArg::Full => 1,
+        McpModeArg::Custom => 2,
+    };
+    let mode_choice = select_one(
+        "Step 1/3 · Choose MCP tool exposure mode:",
+        vec![
+            SelectItem::new(
+                "lean",
+                "Lean",
+                "2 tools: search, fetch (minimal context)",
+                false,
+            ),
+            SelectItem::new(
+                "full",
+                "Full",
+                "All 6 tools: +extract, fetch_batch, map, search_batch",
+                false,
+            ),
+            SelectItem::new(
+                "custom",
+                "Custom",
+                "Multi-select exact tools to enable",
+                false,
+            ),
+        ],
+        default_idx,
+    )?;
+
+    let (mode, config_mode, tools) = match mode_choice.as_str() {
+        "full" => (
+            McpModeArg::Full,
+            ConfigMcpMode::Full,
+            AVAILABLE_TOOLS
+                .iter()
+                .map(|(n, _)| (*n).to_string())
+                .collect::<Vec<_>>(),
+        ),
+        "custom" => {
+            // Step 2: Multi-select exact tools/domains
+            let existing = BsConfig::load().unwrap_or_default();
+            let tool_items: Vec<SelectItem> = AVAILABLE_TOOLS
+                .iter()
+                .map(|(name, desc)| {
+                    let checked = if existing.enabled_tools.is_empty() {
+                        DEFAULT_LEAN_TOOLS.contains(name)
+                    } else {
+                        existing.enabled_tools.iter().any(|t| t == name)
+                    };
+                    SelectItem::new(*name, *name, *desc, checked)
+                })
+                .collect();
+            let chosen = multi_select("Step 2/3 · Select MCP tools to enable:", tool_items)?;
+            (McpModeArg::Custom, ConfigMcpMode::Custom, chosen)
+        }
+        _ => (
+            McpModeArg::Lean,
+            ConfigMcpMode::Lean,
+            DEFAULT_LEAN_TOOLS
+                .iter()
+                .map(|s| (*s).to_string())
+                .collect::<Vec<_>>(),
+        ),
+    };
+
+    // Persist selection in config.toml (best-effort if config dir is writable)
+    if let Ok(mut cfg) = BsConfig::load() {
+        cfg.mcp_mode = config_mode;
+        cfg.enabled_tools = tools.clone();
+        let _ = cfg.save();
+    }
+
+    // Step 3: Multi-select from 10 coding IDEs/clients
+    let inspected = inspect_interactive_clients(None, None)?;
+    let client_items: Vec<SelectItem> = inspected
+        .iter()
+        .map(|(client, path, detected)| {
+            let status = if *detected { "detected" } else { "not found" };
+            SelectItem::new(
+                client.to_string(),
+                format!("{client:<12}"),
+                format!("{} ({status})", path.display()),
+                *detected,
+            )
+        })
+        .collect();
+    let step_label = if mode == McpModeArg::Custom {
+        "Step 3/3 · Select coding IDEs/clients to configure:"
+    } else {
+        "Step 2/2 · Select coding IDEs/clients to configure:"
+    };
+    let selected_ids = multi_select(step_label, client_items)?;
+    let selected_clients: Vec<McpClient> = inspected
+        .into_iter()
+        .filter(|(c, _, _)| selected_ids.iter().any(|id| id == &c.to_string()))
+        .map(|(c, _, _)| c)
+        .collect();
+
+    if selected_clients.is_empty() {
         return Ok(Vec::new());
     }
 
-    println!("Detected MCP clients:");
-    for (idx, item) in detected.iter().enumerate() {
-        println!(
-            "  [{}] {:<14} ({})",
-            idx + 1,
-            item.client,
-            item.path.display()
-        );
-    }
-    print!("Select clients (comma-separated, or Enter for all): ");
-    io::stdout().flush()?;
-
-    let mut choice = String::new();
-    io::stdin().read_line(&mut choice)?;
-    let selected = parse_client_selection(&choice, &detected)?;
-
-    print!("Tool mode: [1] lean (930 chars)  [2] full (+extract, +fetch_batch) [default 1]: ");
-    io::stdout().flush()?;
-    let mut mode_line = String::new();
-    io::stdin().read_line(&mut mode_line)?;
-    let mode = match mode_line.trim() {
-        "2" | "full" => McpModeArg::Full,
-        _ => default_mode,
-    };
-
-    let mut out = Vec::with_capacity(selected.len());
-    for client in selected {
-        out.extend(install_mcp_configs(
-            Some(client),
-            exe,
-            mode,
-            false,
-            None,
-            None,
-        )?);
-    }
-    Ok(out)
+    install_mcp_configs_for_clients(&selected_clients, exe, mode, &tools, false, None, None)
 }
 
 /// Parses comma-separated 1-based client indices (empty returns all detected clients).

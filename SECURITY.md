@@ -24,9 +24,10 @@ You can expect an initial acknowledgment within **72 hours**, followed by an ass
 
 ## Security Design Scope
 
-Beast Search enforces the following boundaries by default:
+Beast Search enforces these boundaries by default:
 
-- **Memory safety**: `#![forbid(unsafe_code)]` across all workspace crates.
-- **SSRF protection**: Only `http://` and `https://` targets are allowed. Loopback, private, link-local, and metadata IP ranges are blocked, with DNS resolution pinned prior to connection.
-- **HTTP MCP authentication**: `bs mcp --http` requires Bearer authentication and loopback binding by default unless explicitly overridden (`--no-auth`).
-- **Offline challenge sandbox**: JavaScript challenges run inside an isolated QuickJS-NG runtime with strict memory and execution limits.
+- **Memory safety**: `#![forbid(unsafe_code)]` across all 10 workspace crates (`0` unsafe blocks).
+- **SSRF protection**: Only `http://` and `https://` targets are allowed. Loopback, private, link-local, CGNAT, ULA, IPv4-mapped IPv6, NAT64, and metadata IP ranges are blocked, with DNS resolution pinned prior to connection and re-checked on every redirect.
+- **HTTP MCP authentication**: `bs mcp --http` requires Bearer authentication and loopback binding by default unless explicitly overridden (`--no-auth`), plus `Origin` and `Host` checks and rate limits.
+- **Offline challenge sandbox**: JavaScript challenges run inside an isolated QuickJS-NG runtime (`16 MiB` heap, `256 KiB` stack, `5s` timeout) with zero filesystem, network, process, or environment access.
+- **Fail-closed local search**: `bs local` is excluded from MCP unless `allow_local_roots` is explicitly configured. A strict denylist blocks `.git`, `.ssh`, `.env*`, and credential files across traversal, fast paths, and live watchers.
