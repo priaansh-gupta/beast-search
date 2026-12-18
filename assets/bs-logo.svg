@@ -1,18 +1,100 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-label="Beast Search (bs) minimal Beast and Globe logo">
-  <rect x="1" y="1" width="62" height="62" rx="14" fill="#0f172a" stroke="#f97316" stroke-width="2"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128" role="img" aria-label="Beast Search (bs) circular rusty octopus logo">
+  <defs>
+    <path id="top-arc" d="M 23,58 A 41,41 0 0,1 105,58"/>
+  </defs>
 
-  <!-- Minimal Wireframe Globe -->
-  <g fill="none" stroke="#22d3ee" stroke-linecap="round">
-    <circle cx="32" cy="33" r="20" stroke-width="1.8" stroke-opacity="0.88"/>
-    <ellipse cx="32" cy="33" rx="9.5" ry="20" stroke-width="1.2" stroke-opacity="0.45"/>
-    <line x1="12" y1="33" x2="52" y2="33" stroke-width="1.2" stroke-opacity="0.45"/>
-    <path d="M14.7 23 Q32 27 49.3 23" stroke-width="1.2" stroke-opacity="0.45"/>
-    <path d="M14.7 43 Q32 39 49.3 43" stroke-width="1.2" stroke-opacity="0.45"/>
+  <!-- Outer Circular Badge -->
+  <circle cx="64" cy="64" r="61" fill="#140d11" stroke="#c74d33" stroke-width="3.5"/>
+  <circle cx="64" cy="64" r="56" fill="none" stroke="#839794" stroke-width="1" stroke-dasharray="2.5 2"/>
+  <path d="M 27,54 A 37,37 0 0,1 101,54" fill="none" stroke="#c74d33" stroke-width="1.2" stroke-dasharray="2 1.5"/>
+
+  <!-- Compass / Gauge Ticks on Lower Rim -->
+  <g stroke="#c74d33" stroke-width="1.2" stroke-linecap="round">
+    <line x1="12" y1="64" x2="17" y2="64"/>
+    <line x1="111" y1="64" x2="116" y2="64"/>
+    <line x1="16" y1="84" x2="21" y2="82"/>
+    <line x1="112" y1="84" x2="107" y2="82"/>
+    <line x1="28" y1="101" x2="32" y2="97"/>
+    <line x1="100" y1="101" x2="96" y2="97"/>
+    <line x1="46" y1="112" x2="48" y2="107"/>
+    <line x1="82" y1="112" x2="80" y2="107"/>
+    <line x1="64" y1="116" x2="64" y2="110"/>
+  </g>
+  <g stroke="#839794" stroke-width="0.9" stroke-linecap="round" opacity="0.8">
+    <line x1="13" y1="74" x2="16" y2="73"/>
+    <line x1="115" y1="74" x2="112" y2="73"/>
+    <line x1="21" y1="93" x2="24" y2="90"/>
+    <line x1="107" y1="93" x2="104" y2="90"/>
+    <line x1="36" y1="107" x2="39" y2="104"/>
+    <line x1="92" y1="107" x2="89" y2="104"/>
+    <line x1="55" y1="115" x2="56" y2="111"/>
+    <line x1="73" y1="115" x2="72" y2="111"/>
   </g>
 
-  <!-- Minimal Angular Beast Silhouette -->
-  <path d="M32 21 L17 11 L20 27 L17 31 L24 41 L32 49 L40 41 L47 31 L44 27 L47 11 Z" fill="#0f172a" stroke="#f8fafc" stroke-width="2.4" stroke-linejoin="round"/>
-  <path d="M23 28 L29 31 L24 32 Z" fill="#f97316"/>
-  <path d="M41 28 L35 31 L40 32 Z" fill="#f97316"/>
-  <path d="M32 34 L29 39 L32 42 L35 39 Z" fill="#22d3ee"/>
+  <!-- Arched Title -->
+  <text fill="#c7964d" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="11.5" font-weight="800" letter-spacing="2.2">
+    <textPath href="#top-arc" startOffset="50%" text-anchor="middle">BEAST SEARCH</textPath>
+  </text>
+
+  <!-- Backpack & Antennae -->
+  <g stroke="#839794" stroke-width="1.4" fill="#140d11" stroke-linecap="round" stroke-linejoin="round">
+    <rect x="44" y="54" width="8" height="16" rx="2"/>
+    <rect x="76" y="54" width="8" height="16" rx="2"/>
+    <line x1="47" y1="54" x2="45" y2="43"/>
+    <line x1="81" y1="54" x2="83" y2="43"/>
+    <circle cx="83" cy="42" r="1.2" fill="#839794"/>
+  </g>
+
+  <!-- Octopus Tentacles -->
+  <g fill="none" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M 52,66 C 42,66 36,56 32,48" stroke="#c74d33" stroke-width="3.2"/>
+    <path d="M 50,69 C 38,73 28,80 22,78" stroke="#c7964d" stroke-width="3"/>
+    <path d="M 54,71 C 46,84 36,92 32,96" stroke="#c74d33" stroke-width="3.2"/>
+    <path d="M 58,72 C 56,88 58,104 48,106 C 42,107 40,101 44,98" stroke="#c7964d" stroke-width="3"/>
+    <path d="M 70,72 C 72,88 70,104 80,106 C 86,107 88,101 84,98" stroke="#c74d33" stroke-width="3"/>
+    <path d="M 74,71 C 82,84 90,90 92,94" stroke="#c7964d" stroke-width="3"/>
+    <path d="M 78,69 C 90,73 98,74 103,70" stroke="#c74d33" stroke-width="3.2"/>
+    <path d="M 76,66 C 86,65 93,56 96,47" stroke="#c7964d" stroke-width="3"/>
+  </g>
+
+  <!-- Octopus Head Dome -->
+  <path d="M 51,60 C 49,43 55,34 64,34 C 73,34 79,43 77,60 Z" fill="#140d11" stroke="#c7964d" stroke-width="1.8"/>
+  <path d="M 55,44 H 59 M 68,44 H 73 M 54,49 H 58 M 70,49 H 74" stroke="#839794" stroke-width="1.2" stroke-linecap="round" opacity="0.85"/>
+
+  <!-- Rusty Goggles -->
+  <rect x="60" y="56" width="8" height="3" fill="#c74d33"/>
+  <circle cx="55" cy="58" r="6.8" fill="#140d11" stroke="#c74d33" stroke-width="2.2"/>
+  <circle cx="55" cy="58" r="4.2" fill="none" stroke="#839794" stroke-width="1.4"/>
+  <circle cx="53.5" cy="56.5" r="1" fill="#839794"/>
+  <circle cx="73" cy="58" r="6.8" fill="#140d11" stroke="#c74d33" stroke-width="2.2"/>
+  <circle cx="73" cy="58" r="4.2" fill="none" stroke="#839794" stroke-width="1.4"/>
+  <circle cx="71.5" cy="56.5" r="1" fill="#839794"/>
+
+  <!-- Held Tools (Magnifier, Compass, Terminal, Lantern, Scroll, Probe) -->
+  <!-- Magnifying Glass (top-left) -->
+  <circle cx="38" cy="40" r="6" fill="#140d11" stroke="#c7964d" stroke-width="1.8"/>
+  <circle cx="38" cy="40" r="4" fill="none" stroke="#839794" stroke-width="0.9"/>
+  <line x1="34" y1="45" x2="28" y2="53" stroke="#c74d33" stroke-width="2" stroke-linecap="round"/>
+
+  <!-- Compass (mid-left) -->
+  <circle cx="23" cy="76" r="6.5" fill="#140d11" stroke="#c7964d" stroke-width="1.5"/>
+  <polygon points="23,71.5 24.8,76 23,80.5 21.2,76" fill="#839794"/>
+  <polygon points="23,71.5 24.3,76 21.7,76" fill="#c74d33"/>
+
+  <!-- Terminal >_ (bottom-left) -->
+  <rect x="27" y="88" width="13" height="10" rx="1.5" fill="#140d11" stroke="#839794" stroke-width="1.4"/>
+  <path d="M 30,91.5 L 33,93.5 L 30,95.5 M 34.5,95.5 H 37.5" fill="none" stroke="#c7964d" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/>
+
+  <!-- Lantern (bottom-right) -->
+  <rect x="86" y="86" width="8" height="10" rx="2" fill="#140d11" stroke="#c74d33" stroke-width="1.5"/>
+  <path d="M 90,88.5 C 91.5,90.5 91.5,92.5 90,94 C 88.5,92.5 88.5,90.5 90,88.5 Z" fill="#c7964d"/>
+
+  <!-- Scroll (mid-right) -->
+  <rect x="98" y="62" width="6" height="16" rx="2" transform="rotate(14 101 70)" fill="#140d11" stroke="#839794" stroke-width="1.4"/>
+  <line x1="99" y1="67" x2="103" y2="68" stroke="#c7964d" stroke-width="1.2"/>
+  <line x1="98" y1="71" x2="102" y2="72" stroke="#c7964d" stroke-width="1.2"/>
+
+  <!-- Probe / Antenna (top-right) -->
+  <line x1="98" y1="43" x2="94" y2="52" stroke="#839794" stroke-width="1.8" stroke-linecap="round"/>
+  <circle cx="98.5" cy="42" r="1.3" fill="#c74d33"/>
 </svg>

@@ -4,3 +4,4 @@ fixtures/* linguist-vendored
 fixtures/** linguist-vendored
 crates/bs-cli/fixtures/* linguist-vendored
 crates/bs-challenge/src/dom_shim.js linguist-vendored
+assets/generate_features_svg.py linguist-vendored

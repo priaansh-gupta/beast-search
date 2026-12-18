@@ -83,9 +83,7 @@ fn make_server(mode: McpMode) -> McpServer {
         },
         McpConfig {
             mode,
-            extended_params: false,
-            no_fallbacks: false,
-            cdp_url: None,
+            ..McpConfig::default()
         },
     )
 }
@@ -247,7 +245,21 @@ async fn full_mode_extract_fetch_batch_and_cdp_validation() {
             "extract",
             "fetch_batch",
             "map",
-            "search_batch"
+            "search_batch",
+            "batch",
+            "news",
+            "reddit",
+            "youtube",
+            "doomscroll",
+            "intent",
+            "media",
+            "papers",
+            "startups",
+            "maps",
+            "social",
+            "git",
+            "design",
+            "audit"
         ]
     );
 

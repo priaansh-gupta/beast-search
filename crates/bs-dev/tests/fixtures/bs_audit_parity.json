@@ -1,0 +1,23 @@
+{
+  "input": {
+    "base_url": "https://example.com",
+    "html_sample": "<!doctype html><html><head><title>Example Site</title><script type=\"application/ld+json\">{\"@context\":\"https://schema.org\",\"@type\":\"FAQPage\",\"datePublished\":\"2026-01-15\",\"author\":{\"@type\":\"Person\",\"name\":\"Ada\"}}</script></head><body><h1>Example</h1></body></html>",
+    "robots_txt": "User-agent: GPTBot\nDisallow: /\n\nUser-agent: ClaudeBot\nAllow: /\n"
+  },
+  "expected_heuristics": {
+    "ai_bots_checked": [
+      "GPTBot",
+      "ChatGPT-User",
+      "OAI-SearchBot",
+      "ClaudeBot",
+      "anthropic-ai",
+      "PerplexityBot",
+      "GoogleOther",
+      "Google-Extended",
+      "Amazonbot",
+      "Applebot-Extended",
+      "Bytespider",
+      "CCBot"
+    ]
+  }
+}

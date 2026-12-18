@@ -1,0 +1,28 @@
+{
+  "title": "Beast Search",
+  "bottom_preferred": 0,
+  "features": [
+    { "label": "Web Search", "icon": "search", "accent": "rust" },
+    { "label": "Stealth Fetch", "icon": "shield", "accent": "teal" },
+    { "label": "Clean Extract", "icon": "scissors", "accent": "gold" },
+    { "label": "Site Crawler", "icon": "spider", "accent": "rust" },
+    { "label": "AI Site Map", "icon": "map", "accent": "teal" },
+    { "label": "Batch Workflows", "icon": "layers", "accent": "gold" },
+    { "label": "Local & Sessions", "icon": "folder", "accent": "rust" },
+    { "label": "Intent Signals", "icon": "target", "accent": "teal" },
+
+    { "label": "News Radar", "icon": "news", "accent": "teal" },
+    { "label": "Reddit Threads", "icon": "message", "accent": "rust" },
+    { "label": "YouTube Captions", "icon": "video", "accent": "gold" },
+    { "label": "Trend Radar", "icon": "radar", "accent": "teal" },
+    { "label": "Git Intelligence", "icon": "git", "accent": "rust" },
+    { "label": "Design Systems", "icon": "palette", "accent": "gold" },
+    { "label": "SEO · GEO · AEO", "icon": "gauge", "accent": "teal" },
+    { "label": "Papers & Media", "icon": "book", "accent": "rust" },
+
+    { "label": "LinkedIn", "icon": "briefcase", "accent": "teal" },
+    { "label": "X · Twitter", "icon": "at", "accent": "rust" },
+    { "label": "Insta & TikTok", "icon": "camera", "accent": "gold" },
+    { "label": "Maps & Startups", "icon": "pin", "accent": "teal" }
+  ]
+}

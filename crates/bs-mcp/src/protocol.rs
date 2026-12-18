@@ -1,12 +1,13 @@
 #![forbid(unsafe_code)]
 //! JSON-RPC 2.0 MCP protocol dispatcher and server state.
 
+use std::path::PathBuf;
 use std::sync::Arc;
 
 use serde_json::{Map, Value, json};
 
 use crate::cache::{PageCache, WorkLimiter};
-use crate::tools::{McpMode, McpServices, execute_tool, tool_definitions};
+use crate::tools::{McpMode, McpServices, execute_tool_with_config, tool_definitions_for_config};
 
 /// Default MCP protocol version advertised during `initialize`.
 pub const DEFAULT_PROTOCOL_VERSION: &str = "2025-11-25";
@@ -14,8 +15,12 @@ pub const DEFAULT_PROTOCOL_VERSION: &str = "2025-11-25";
 /// Configuration for [`McpServer`].
 #[derive(Debug, Clone, Default)]
 pub struct McpConfig {
-    /// Tool exposure mode (`Lean` = 2 tools, `Full` = 4 tools).
+    /// Tool exposure mode (`Lean` = 2 tools, `Full` = all tools, `Custom` = `enabled_tools` allowlist).
     pub mode: McpMode,
+    /// Explicit tool allowlist used when `mode == McpMode::Custom`.
+    pub enabled_tools: Vec<String>,
+    /// Allowed local filesystem roots for the `local` tool (empty = `local` disabled).
+    pub allow_local_roots: Vec<PathBuf>,
     /// Expose `format` and `css_selector` on the `fetch` tool in lean mode.
     pub extended_params: bool,
     /// Disable link-preview fallback user agents when blocked.
@@ -172,7 +177,12 @@ impl McpServer {
             "initialize" => self.handle_initialize(&params),
             "ping" => json!({}),
             "tools/list" => json!({
-                "tools": tool_definitions(self.inner.config.mode, self.inner.config.extended_params)
+                "tools": tool_definitions_for_config(
+                    self.inner.config.mode,
+                    self.inner.config.extended_params,
+                    &self.inner.config.enabled_tools,
+                    &self.inner.config.allow_local_roots
+                )
             }),
             "tools/call" => self.handle_tools_call(&params).await,
             _ => {
@@ -233,7 +243,7 @@ impl McpServer {
             .unwrap_or_default();
 
         let _permit = self.inner.work_limiter.acquire().await;
-        match execute_tool(
+        match execute_tool_with_config(
             name,
             &arguments,
             &self.inner.services,
@@ -241,6 +251,8 @@ impl McpServer {
             self.inner.config.mode,
             self.inner.config.extended_params,
             self.inner.config.no_fallbacks,
+            &self.inner.config.enabled_tools,
+            &self.inner.config.allow_local_roots,
         )
         .await
         {

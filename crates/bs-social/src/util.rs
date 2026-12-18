@@ -1,0 +1,399 @@
+#![forbid(unsafe_code)]
+//! Shared HTTP helpers, URL canonicalization, RRF fusion, and RSS/Atom parsing.
+
+use std::collections::HashMap;
+use std::time::Instant;
+
+use bs_core::traits::{FetchRequest, FetchResponse, Fetcher, HttpMethod, ImpersonateProfile};
+use percent_encoding::{NON_ALPHANUMERIC, utf8_percent_encode};
+use url::Url;
+
+use crate::types::{PlatformDiagnostic, SocialError, SocialResult};
+
+const TRACKING_PARAMS: &[&str] = &[
+    "utm_source",
+    "utm_medium",
+    "utm_campaign",
+    "utm_term",
+    "utm_content",
+    "fbclid",
+    "gclid",
+    "mc_cid",
+    "mc_eid",
+    "ref_src",
+    "igshid",
+];
+
+/// Builds a structured API `FetchRequest` with `allow_fallbacks = false`.
+#[must_use]
+pub fn api_get(url: impl Into<String>) -> FetchRequest {
+    let mut req = FetchRequest::get(url);
+    req.allow_fallbacks = false;
+    req.solve_challenges = false;
+    req.stealthy_headers = false;
+    req.negotiate_markdown = false;
+    req.impersonate = ImpersonateProfile::None;
+    req.headers.push((
+        "Accept".to_string(),
+        "application/json, application/xml, text/xml;q=0.9, */*;q=0.8".to_string(),
+    ));
+    req.headers.push((
+        "User-Agent".to_string(),
+        "beast-search/0.1.4 (social-client)".to_string(),
+    ));
+    req
+}
+
+/// Builds a structured JSON POST `FetchRequest` with `allow_fallbacks = false`.
+#[must_use]
+pub fn api_post_json(url: impl Into<String>, body: Vec<u8>) -> FetchRequest {
+    let mut req = api_get(url);
+    req.method = HttpMethod::Post;
+    req.content_type = Some("application/json".to_string());
+    req.body = Some(body);
+    req
+}
+
+/// Builds a public HTML `FetchRequest` with `allow_fallbacks = false`.
+#[must_use]
+pub fn public_html_get(url: impl Into<String>) -> FetchRequest {
+    let mut req = FetchRequest::get(url);
+    req.allow_fallbacks = false;
+    req.solve_challenges = false;
+    req.impersonate = ImpersonateProfile::Chrome;
+    req
+}
+
+/// Percent-encodes a query parameter value.
+#[must_use]
+pub fn encode_param(value: &str) -> String {
+    utf8_percent_encode(value.trim(), NON_ALPHANUMERIC).to_string()
+}
+
+/// Fetches a URL and parses the body as JSON, returning a `SocialResult`.
+pub async fn fetch_json<T: serde::de::DeserializeOwned>(
+    fetcher: &dyn Fetcher,
+    req: FetchRequest,
+    source_name: &str,
+) -> SocialResult<T> {
+    let resp = fetcher.fetch(req).await?;
+    check_status(&resp, source_name)?;
+    serde_json::from_slice(&resp.body).map_err(|e| SocialError::Parse {
+        source_name: source_name.to_string(),
+        detail: e.to_string(),
+    })
+}
+
+/// Fetches a URL and returns the UTF-8 text body.
+pub async fn fetch_text(
+    fetcher: &dyn Fetcher,
+    req: FetchRequest,
+    source_name: &str,
+) -> SocialResult<String> {
+    let resp = fetcher.fetch(req).await?;
+    check_status(&resp, source_name)?;
+    Ok(String::from_utf8_lossy(&resp.body).into_owned())
+}
+
+/// Checks HTTP status for auth walls or rate limits.
+pub fn check_status(resp: &FetchResponse, platform: &str) -> SocialResult<()> {
+    if resp.status == 401 || resp.status == 403 {
+        return Err(SocialError::AuthRequired {
+            platform: platform.to_string(),
+            hint: format!("HTTP {} returned; supply cookies or --cdp", resp.status),
+        });
+    }
+    if resp.status == 429 {
+        return Err(SocialError::Fetch(bs_core::BeastError::Blocked {
+            status: Some(429),
+            reason: format!("{platform} rate limited (HTTP 429)"),
+        }));
+    }
+    if resp.status >= 400 {
+        return Err(SocialError::Fetch(bs_core::BeastError::HttpStatus(
+            resp.status,
+        )));
+    }
+    Ok(())
+}
+
+/// Converts a `SocialError` into a non-fatal `PlatformDiagnostic`.
+#[must_use]
+pub fn error_to_diagnostic(platform: &str, err: SocialError) -> PlatformDiagnostic {
+    match err {
+        SocialError::AuthRequired { platform, hint } => {
+            PlatformDiagnostic::AuthRequired { platform, hint }
+        }
+        SocialError::SchemaChanged { platform, detail } => {
+            PlatformDiagnostic::SchemaChanged { platform, detail }
+        }
+        SocialError::Fetch(bs_core::BeastError::Blocked {
+            status: Some(429), ..
+        }) => PlatformDiagnostic::RateLimited {
+            platform: platform.to_string(),
+            retry_after_secs: None,
+        },
+        other => PlatformDiagnostic::SourceError {
+            platform: platform.to_string(),
+            detail: other.to_string(),
+        },
+    }
+}
+
+/// Canonicalizes an HTTP(S) URL by stripping common tracking parameters and trailing slashes.
+#[must_use]
+pub fn canonicalize_url(raw: &str) -> Option<String> {
+    let mut parsed = Url::parse(raw.trim()).ok()?;
+    if !matches!(parsed.scheme(), "http" | "https") {
+        return None;
+    }
+    parsed.host_str()?;
+    let kept: Vec<(String, String)> = parsed
+        .query_pairs()
+        .filter(|(k, _)| {
+            let lower = k.to_ascii_lowercase();
+            !lower.starts_with("utm_") && !TRACKING_PARAMS.contains(&lower.as_str())
+        })
+        .map(|(k, v)| (k.into_owned(), v.into_owned()))
+        .collect();
+    if kept.is_empty() {
+        parsed.set_query(None);
+    } else {
+        let mut pairs = parsed.query_pairs_mut();
+        pairs.clear();
+        for (k, v) in kept {
+            pairs.append_pair(&k, &v);
+        }
+    }
+    let path = parsed.path().to_string();
+    if path.len() > 1 && path.ends_with('/') {
+        parsed.set_path(path.trim_end_matches('/'));
+    }
+    Some(parsed.into())
+}
+
+/// Ranked item trait for generic Reciprocal Rank Fusion (RRF) deduplication.
+pub trait RrfItem {
+    /// Destination URL used for canonical deduplication.
+    fn item_url(&self) -> &str;
+    /// Sets the fused RRF score.
+    fn set_score(&mut self, score: f64);
+    /// Current score.
+    fn score(&self) -> f64;
+}
+
+/// Fuses multiple ranked lists using Reciprocal Rank Fusion (`k = 60.0`) and deduplicates by URL.
+pub fn fuse_rrf<T: RrfItem>(batches: Vec<(f64, Vec<T>)>, k: f64, limit: usize) -> Vec<T> {
+    let k = if k.is_finite() && k > 0.0 { k } else { 60.0 };
+    let mut by_url: HashMap<String, usize> = HashMap::new();
+    let mut items: Vec<T> = Vec::new();
+
+    for (weight, batch) in batches {
+        let mut seen_in_batch = HashMap::<String, ()>::new();
+        for (idx, mut item) in batch.into_iter().enumerate() {
+            let key = canonicalize_url(item.item_url())
+                .unwrap_or_else(|| item.item_url().trim().to_string());
+            if key.is_empty() || seen_in_batch.insert(key.clone(), ()).is_some() {
+                continue;
+            }
+            let contrib = weight / (k + (idx + 1) as f64);
+            if let Some(&slot) = by_url.get(&key) {
+                let next = items[slot].score() + contrib;
+                items[slot].set_score(next);
+            } else {
+                let slot = items.len();
+                item.set_score(contrib);
+                by_url.insert(key, slot);
+                items.push(item);
+            }
+        }
+    }
+
+    items.sort_by(|a, b| b.score().total_cmp(&a.score()));
+    if limit > 0 && items.len() > limit {
+        items.truncate(limit);
+    }
+    items
+}
+
+/// Normalized RSS 2.0 / Atom feed entry.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FeedEntry {
+    /// Entry title.
+    pub title: String,
+    /// Entry link URL.
+    pub url: String,
+    /// Summary or description text (HTML tags stripped).
+    pub summary: String,
+    /// Publication timestamp string if present.
+    pub published: Option<String>,
+    /// Author name if present.
+    pub author: Option<String>,
+    /// Source feed identifier.
+    pub source: String,
+}
+
+/// Parses RSS `<item>` or Atom `<entry>` blocks from XML.
+#[must_use]
+pub fn parse_feed_entries(xml: &str, source: &str) -> Vec<FeedEntry> {
+    let mut out = Vec::new();
+    let blocks = if xml.contains("<entry") {
+        extract_blocks(xml, "entry")
+    } else {
+        extract_blocks(xml, "item")
+    };
+    for block in blocks {
+        let title = extract_tag_text(block, "title").unwrap_or_default();
+        let url = extract_atom_link(block)
+            .or_else(|| extract_tag_text(block, "link"))
+            .unwrap_or_default();
+        if title.is_empty() && url.is_empty() {
+            continue;
+        }
+        let raw_summary = extract_tag_text(block, "description")
+            .or_else(|| extract_tag_text(block, "summary"))
+            .or_else(|| extract_tag_text(block, "content"))
+            .unwrap_or_default();
+        let summary = truncate_chars(&strip_html_tags(&raw_summary), 400);
+        let published = extract_tag_text(block, "pubDate")
+            .or_else(|| extract_tag_text(block, "published"))
+            .or_else(|| extract_tag_text(block, "updated"));
+        let author = extract_tag_text(block, "name")
+            .or_else(|| extract_tag_text(block, "author"))
+            .or_else(|| extract_tag_text(block, "dc:creator"));
+        out.push(FeedEntry {
+            title: decode_xml_entities(&title),
+            url: decode_xml_entities(&url),
+            summary,
+            published,
+            author,
+            source: source.to_string(),
+        });
+    }
+    out
+}
+
+/// Extracts all `<tag ...>...</tag>` slices from `xml`.
+#[must_use]
+pub fn extract_blocks<'a>(xml: &'a str, tag: &str) -> Vec<&'a str> {
+    let open = format!("<{tag}");
+    let close = format!("</{tag}>");
+    let mut blocks = Vec::new();
+    let mut rest = xml;
+    while let Some(start) = rest.find(&open) {
+        let after_open = &rest[start..];
+        let Some(end) = after_open.find(&close) else {
+            break;
+        };
+        blocks.push(&after_open[..end + close.len()]);
+        rest = &after_open[end + close.len()..];
+    }
+    blocks
+}
+
+/// Extracts inner text of the first `<tag ...>...</tag>` in `block`.
+#[must_use]
+pub fn extract_tag_text(block: &str, tag: &str) -> Option<String> {
+    let open = format!("<{tag}");
+    let close = format!("</{tag}>");
+    let mut search = block;
+    while let Some(idx) = search.find(&open) {
+        let after = &search[idx + open.len()..];
+        let next_char = after.chars().next()?;
+        if next_char == '>' || next_char.is_whitespace() {
+            let gt = after.find('>')?;
+            let inner = &after[gt + 1..];
+            let end = inner.find(&close)?;
+            let raw = strip_cdata(inner[..end].trim());
+            return Some(decode_xml_entities(raw).trim().to_string());
+        }
+        search = after;
+    }
+    None
+}
+
+fn extract_atom_link(block: &str) -> Option<String> {
+    let mut rest = block;
+    while let Some(idx) = rest.find("<link") {
+        let after = &rest[idx..];
+        let Some(end) = after.find('>') else { break };
+        let tag = &after[..end];
+        if let Some(href) = extract_attr(tag, "href") {
+            return Some(href);
+        }
+        rest = &after[end + 1..];
+    }
+    None
+}
+
+/// Extracts an XML/HTML attribute value (`name="value"` or `name='value'`).
+#[must_use]
+pub fn extract_attr(tag: &str, name: &str) -> Option<String> {
+    for quote in ['"', '\''] {
+        let pat = format!("{name}={quote}");
+        if let Some(idx) = tag.find(&pat) {
+            let val_start = &tag[idx + pat.len()..];
+            if let Some(end) = val_start.find(quote) {
+                return Some(val_start[..end].to_string());
+            }
+        }
+    }
+    None
+}
+
+fn strip_cdata(s: &str) -> &str {
+    s.strip_prefix("<![CDATA[")
+        .and_then(|v| v.strip_suffix("]]>"))
+        .unwrap_or(s)
+}
+
+/// Decodes common XML/HTML entities.
+#[must_use]
+pub fn decode_xml_entities(s: &str) -> String {
+    s.replace("&amp;", "&")
+        .replace("&lt;", "<")
+        .replace("&gt;", ">")
+        .replace("&quot;", "\"")
+        .replace("&#39;", "'")
+        .replace("&apos;", "'")
+}
+
+/// Strips HTML tags and normalizes whitespace.
+#[must_use]
+pub fn strip_html_tags(input: &str) -> String {
+    let mut out = String::with_capacity(input.len());
+    let mut in_tag = false;
+    for ch in input.chars() {
+        match ch {
+            '<' => in_tag = true,
+            '>' => {
+                in_tag = false;
+                out.push(' ');
+            }
+            _ if !in_tag => out.push(ch),
+            _ => {}
+        }
+    }
+    decode_xml_entities(&out)
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+/// Truncates a string to at most `max_chars` Unicode scalar values.
+#[must_use]
+pub fn truncate_chars(s: &str, max_chars: usize) -> String {
+    let mut chars = s.chars();
+    let collected: String = chars.by_ref().take(max_chars).collect();
+    if chars.next().is_some() {
+        format!("{collected}...")
+    } else {
+        collected
+    }
+}
+
+/// Computes elapsed milliseconds since `started`.
+#[must_use]
+pub fn elapsed_ms(started: Instant) -> u64 {
+    u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX)
+}

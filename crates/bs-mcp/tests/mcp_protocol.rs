@@ -13,9 +13,13 @@ use bs_core::traits::{
     PruneMode, SearchHit, SearchProvider, SearchResult,
 };
 use bs_extract::BeastExtractor;
+use bs_mcp::batch::{BatchStepStatus, MAX_CONCURRENT_PER_HOST};
 use bs_mcp::cache::{PageCache, PageCacheKey};
 use bs_mcp::stdio::serve_stdio_rw;
-use bs_mcp::tools::{McpMode, McpServices, execute_tool, tool_definitions};
+use bs_mcp::tools::{
+    McpMode, McpServices, execute_tool, parse_tools_list, tool_definitions,
+    tool_definitions_filtered,
+};
 use bs_mcp::{McpConfig, McpServer};
 use bytes::Bytes;
 use serde_json::{Value, json};
@@ -373,9 +377,13 @@ fn tool_definitions_lean_unchanged_and_full_has_new_tools() {
     assert_eq!(lean.len(), 2);
     let lean_json = serde_json::to_string(&lean).unwrap();
     assert!(
-        lean_json.len() <= 930,
-        "lean schema exceeded 930 chars: {}",
+        lean_json.len() <= 1_100,
+        "lean schema exceeded 1,100 chars: {} ({lean_json})",
         lean_json.len()
+    );
+    assert!(
+        lean[0]["inputSchema"]["properties"].get("scope").is_some(),
+        "lean search should expose compact scope string"
     );
 
     let full = tool_definitions(McpMode::Full, false);
@@ -388,7 +396,21 @@ fn tool_definitions_lean_unchanged_and_full_has_new_tools() {
             "extract",
             "fetch_batch",
             "map",
-            "search_batch"
+            "search_batch",
+            "batch",
+            "news",
+            "reddit",
+            "youtube",
+            "doomscroll",
+            "intent",
+            "media",
+            "papers",
+            "startups",
+            "maps",
+            "social",
+            "git",
+            "design",
+            "audit"
         ]
     );
     let fetch_props = &full[1]["inputSchema"]["properties"];
@@ -409,6 +431,484 @@ fn tool_definitions_lean_unchanged_and_full_has_new_tools() {
             "missing extract prop {key}"
         );
     }
+}
+
+#[tokio::test]
+async fn mcp_custom_mode_filters_tools_list_and_calls() {
+    let fetcher = Arc::new(MockFetcher::default());
+    let services = McpServices {
+        fetcher,
+        search: Arc::new(MockSearch),
+        extractor: Arc::new(BeastExtractor::new()),
+        challenge_solver: None,
+        cdp_bridge: None,
+    };
+    let enabled = parse_tools_list("search, extract, batch, search");
+    assert_eq!(enabled, vec!["search", "extract", "batch"]);
+
+    let custom_defs = tool_definitions_filtered(McpMode::Custom, false, &enabled);
+    let custom_names: Vec<&str> = custom_defs
+        .iter()
+        .filter_map(|t| t["name"].as_str())
+        .collect();
+    assert_eq!(custom_names, vec!["search", "extract", "batch"]);
+
+    // Empty allowlist in Custom mode falls back to search + fetch.
+    let fallback_defs = tool_definitions_filtered(McpMode::Custom, false, &[]);
+    let fallback_names: Vec<&str> = fallback_defs
+        .iter()
+        .filter_map(|t| t["name"].as_str())
+        .collect();
+    assert_eq!(fallback_names, vec!["search", "fetch"]);
+
+    let server = McpServer::new(
+        services,
+        McpConfig {
+            mode: McpMode::Custom,
+            enabled_tools: enabled,
+            ..McpConfig::default()
+        },
+    );
+
+    let list_resp = server
+        .handle_line(r#"{"jsonrpc":"2.0","id":1,"method":"tools/list"}"#)
+        .await
+        .unwrap()
+        .payload;
+    let listed: Vec<&str> = list_resp["result"]["tools"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|t| t["name"].as_str())
+        .collect();
+    assert_eq!(listed, vec!["search", "extract", "batch"]);
+
+    // Allowed tool succeeds
+    let ok_call = server
+        .handle_line(r#"{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"search","arguments":{"query":"rust","scope":"docs.rs"}}}"#)
+        .await
+        .unwrap()
+        .payload;
+    assert_ne!(ok_call["result"]["isError"], true);
+
+    // Unlisted tool is rejected
+    let blocked_call = server
+        .handle_line(r#"{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"fetch","arguments":{"url":"https://one.example/"}}}"#)
+        .await
+        .unwrap()
+        .payload;
+    assert_eq!(blocked_call["result"]["isError"], true);
+}
+
+#[tokio::test]
+async fn batch_dag_runs_10_plus_steps_with_prev_chaining_rate_limit_and_partial_failure() {
+    struct BatchMockFetcher {
+        in_flight_per_host: Mutex<std::collections::HashMap<String, usize>>,
+        max_per_host: Mutex<std::collections::HashMap<String, usize>>,
+    }
+
+    #[async_trait]
+    impl Fetcher for BatchMockFetcher {
+        async fn fetch(&self, req: FetchRequest) -> Result<FetchResponse> {
+            let host = url::Url::parse(&req.url)
+                .ok()
+                .and_then(|u| u.host_str().map(str::to_string))
+                .unwrap_or_default();
+            {
+                let mut cur_map = self.in_flight_per_host.lock().await;
+                let cur = cur_map.entry(host.clone()).or_insert(0);
+                *cur += 1;
+                let mut max_map = self.max_per_host.lock().await;
+                let max_v = max_map.entry(host.clone()).or_insert(0);
+                if *cur > *max_v {
+                    *max_v = *cur;
+                }
+            }
+
+            tokio::time::sleep(Duration::from_millis(15)).await;
+
+            {
+                let mut cur_map = self.in_flight_per_host.lock().await;
+                if let Some(cur) = cur_map.get_mut(&host) {
+                    *cur = cur.saturating_sub(1);
+                }
+            }
+
+            if req.url.contains("fail.example") {
+                return Err(BeastError::Transport("simulated failure".to_string()));
+            }
+            Ok(FetchResponse {
+                url: req.url.clone(),
+                status: 200,
+                content_type: "text/html".to_string(),
+                charset: Some("utf-8".to_string()),
+                headers: Vec::new(),
+                body: format!("<html><body><p>Body for {}</p></body></html>", req.url)
+                    .into_bytes()
+                    .into(),
+                title: Some(format!("Title {}", req.url)),
+                text: None,
+                elapsed_ms: 1,
+            })
+        }
+    }
+
+    struct BatchMockSearch;
+    #[async_trait]
+    impl SearchProvider for BatchMockSearch {
+        fn name(&self) -> &'static str {
+            "batch-mock"
+        }
+        async fn search(&self, query: &str, _limit: usize) -> Result<SearchResult> {
+            Ok(SearchResult {
+                query: query.to_string(),
+                hits: vec![SearchHit {
+                    title: "Target".into(),
+                    url: "https://chained.example/page".into(),
+                    snippet: "found".into(),
+                    engine: "batch-mock".into(),
+                    score: 1.0,
+                }],
+                ..SearchResult::default()
+            })
+        }
+    }
+
+    let fetcher = Arc::new(BatchMockFetcher {
+        in_flight_per_host: Mutex::new(std::collections::HashMap::new()),
+        max_per_host: Mutex::new(std::collections::HashMap::new()),
+    });
+    let services = McpServices {
+        fetcher: fetcher.clone(),
+        search: Arc::new(BatchMockSearch),
+        extractor: Arc::new(BeastExtractor::new()),
+        challenge_solver: None,
+        cdp_bridge: None,
+    };
+    let cache = PageCache::new();
+
+    // 11 heterogeneous steps:
+    // - s_search -> s_chained_fetch ($prev.s_search.first_url)
+    // - s_fail -> s_skipped (depends on s_fail)
+    // - 4 same-host fetches on samehost.example (verify per-host concurrency cap)
+    // - 3 distinct-host fetches (verify independent steps still succeed)
+    let steps = vec![
+        bs_mcp::BatchStep {
+            id: "s_search".into(),
+            tool: "search".into(),
+            args: serde_json::from_value(json!({"query": "beast search"})).unwrap(),
+            depends_on: vec![],
+        },
+        bs_mcp::BatchStep {
+            id: "s_chained_fetch".into(),
+            tool: "fetch".into(),
+            args: serde_json::from_value(json!({"url": "$prev.s_search.first_url"})).unwrap(),
+            depends_on: vec![],
+        },
+        bs_mcp::BatchStep {
+            id: "s_fail".into(),
+            tool: "fetch".into(),
+            args: serde_json::from_value(json!({"url": "https://fail.example/boom"})).unwrap(),
+            depends_on: vec![],
+        },
+        bs_mcp::BatchStep {
+            id: "s_skipped".into(),
+            tool: "extract".into(),
+            args: serde_json::from_value(
+                json!({"url": "https://ok1.example/", "css_selector": "$prev.s_fail"}),
+            )
+            .unwrap(),
+            depends_on: vec![],
+        },
+        bs_mcp::BatchStep {
+            id: "same_1".into(),
+            tool: "fetch".into(),
+            args: serde_json::from_value(json!({"url": "https://samehost.example/1"})).unwrap(),
+            depends_on: vec![],
+        },
+        bs_mcp::BatchStep {
+            id: "same_2".into(),
+            tool: "fetch".into(),
+            args: serde_json::from_value(json!({"url": "https://samehost.example/2"})).unwrap(),
+            depends_on: vec![],
+        },
+        bs_mcp::BatchStep {
+            id: "same_3".into(),
+            tool: "fetch".into(),
+            args: serde_json::from_value(json!({"url": "https://samehost.example/3"})).unwrap(),
+            depends_on: vec![],
+        },
+        bs_mcp::BatchStep {
+            id: "same_4".into(),
+            tool: "fetch".into(),
+            args: serde_json::from_value(json!({"url": "https://samehost.example/4"})).unwrap(),
+            depends_on: vec![],
+        },
+        bs_mcp::BatchStep {
+            id: "ind_1".into(),
+            tool: "extract".into(),
+            args: serde_json::from_value(json!({"url": "https://alpha.example/a"})).unwrap(),
+            depends_on: vec![],
+        },
+        bs_mcp::BatchStep {
+            id: "ind_2".into(),
+            tool: "fetch".into(),
+            args: serde_json::from_value(json!({"url": "https://beta.example/b"})).unwrap(),
+            depends_on: vec![],
+        },
+        bs_mcp::BatchStep {
+            id: "ind_3".into(),
+            tool: "fetch".into(),
+            args: serde_json::from_value(json!({"url": "https://gamma.example/c"})).unwrap(),
+            depends_on: vec![],
+        },
+    ];
+
+    let outcome = bs_mcp::run_batch(
+        bs_mcp::BatchRequest {
+            steps,
+            compact: true,
+            max_concurrency: 8,
+        },
+        &services,
+        &cache,
+        false,
+    )
+    .await
+    .unwrap();
+
+    assert_eq!(outcome.steps.len(), 11);
+    assert_eq!(outcome.succeeded, 9);
+    assert_eq!(outcome.failed, 1);
+    assert_eq!(outcome.skipped, 1);
+    assert_eq!(outcome.steps[1].status, BatchStepStatus::Ok);
+    assert!(
+        outcome.steps[1]
+            .output
+            .as_deref()
+            .unwrap()
+            .contains("https://chained.example/page")
+    );
+    assert_eq!(outcome.steps[2].status, BatchStepStatus::Failed);
+    assert_eq!(outcome.steps[3].status, BatchStepStatus::Skipped);
+
+    let same_max = *fetcher
+        .max_per_host
+        .lock()
+        .await
+        .get("samehost.example")
+        .unwrap_or(&0);
+    assert!(
+        same_max <= MAX_CONCURRENT_PER_HOST,
+        "per-host concurrency exceeded cap: {same_max} > {MAX_CONCURRENT_PER_HOST}"
+    );
+
+    let compact_text = outcome.format_text(true);
+    assert!(compact_text.contains("batch: 9 ok, 1 failed, 1 skipped"));
+
+    // Protocol-level batch call in Full mode vs rejected in Lean mode
+    let full_server = McpServer::new(
+        services.clone(),
+        McpConfig {
+            mode: McpMode::Full,
+            ..McpConfig::default()
+        },
+    );
+    let batch_call = full_server
+        .handle_line(r#"{"jsonrpc":"2.0","id":99,"method":"tools/call","params":{"name":"batch","arguments":{"compact":true,"steps":[{"id":"q","tool":"search","args":{"query":"hello"}},{"id":"f","tool":"fetch","args":{"url":"$prev.q.first_url"}}]}}}"#)
+        .await
+        .unwrap()
+        .payload;
+    assert_ne!(batch_call["result"]["isError"], true);
+    let batch_text = batch_call["result"]["content"][0]["text"].as_str().unwrap();
+    assert!(batch_text.contains("batch: 2 ok, 0 failed, 0 skipped"));
+
+    let lean_server = McpServer::new(services, McpConfig::default());
+    let lean_batch = lean_server
+        .handle_line(r#"{"jsonrpc":"2.0","id":100,"method":"tools/call","params":{"name":"batch","arguments":{"steps":[{"tool":"search","args":{"query":"hi"}}]}}}"#)
+        .await
+        .unwrap()
+        .payload;
+    assert_eq!(lean_batch["result"]["isError"], true);
+}
+
+#[tokio::test]
+async fn batch_dag_rejects_cycles_unknown_deps_and_recursive_batch() {
+    let services = McpServices {
+        fetcher: Arc::new(MockFetcher::default()),
+        search: Arc::new(MockSearch),
+        extractor: Arc::new(BeastExtractor::new()),
+        challenge_solver: None,
+        cdp_bridge: None,
+    };
+    let cache = PageCache::new();
+
+    let cycle = bs_mcp::BatchRequest {
+        steps: vec![
+            bs_mcp::BatchStep {
+                id: "a".into(),
+                tool: "search".into(),
+                args: serde_json::from_value(json!({"query": "$prev.b"})).unwrap(),
+                depends_on: vec![],
+            },
+            bs_mcp::BatchStep {
+                id: "b".into(),
+                tool: "search".into(),
+                args: serde_json::from_value(json!({"query": "$prev.a"})).unwrap(),
+                depends_on: vec![],
+            },
+        ],
+        compact: false,
+        max_concurrency: 4,
+    };
+    assert!(
+        bs_mcp::run_batch(cycle, &services, &cache, false)
+            .await
+            .unwrap_err()
+            .contains("cycle")
+    );
+
+    let recursive = bs_mcp::BatchRequest {
+        steps: vec![bs_mcp::BatchStep {
+            id: "r".into(),
+            tool: "batch".into(),
+            args: serde_json::Map::new(),
+            depends_on: vec![],
+        }],
+        compact: false,
+        max_concurrency: 4,
+    };
+    assert!(
+        bs_mcp::run_batch(recursive, &services, &cache, false)
+            .await
+            .unwrap_err()
+            .contains("recursively")
+    );
+}
+
+#[tokio::test]
+async fn domain_tools_wired_and_local_strictly_gated_by_allow_local_roots() {
+    struct DomainMockFetcher;
+    #[async_trait]
+    impl Fetcher for DomainMockFetcher {
+        async fn fetch(&self, req: FetchRequest) -> Result<FetchResponse> {
+            let body = if req.url.contains("robots.txt") {
+                "User-agent: *\nAllow: /\n".to_string()
+            } else {
+                "<html><head><title>Design Site</title><style>:root{--brand:#c74d33;}</style></head><body><h1>Hello</h1><p>World</p></body></html>".to_string()
+            };
+            Ok(FetchResponse {
+                url: req.url,
+                status: 200,
+                content_type: "text/html".to_string(),
+                charset: Some("utf-8".to_string()),
+                headers: Vec::new(),
+                body: body.into_bytes().into(),
+                title: Some("Design Site".to_string()),
+                text: None,
+                elapsed_ms: 1,
+            })
+        }
+    }
+
+    let services = McpServices {
+        fetcher: Arc::new(DomainMockFetcher),
+        search: Arc::new(MockSearch),
+        extractor: Arc::new(BeastExtractor::new()),
+        challenge_solver: None,
+        cdp_bridge: None,
+    };
+
+    // 1. Without allow_local_roots, `local` is absent from tools/list and rejected in tools/call
+    let server_no_local = McpServer::new(
+        services.clone(),
+        McpConfig {
+            mode: McpMode::Full,
+            ..McpConfig::default()
+        },
+    );
+    let list_no_local = server_no_local
+        .handle_line(r#"{"jsonrpc":"2.0","id":1,"method":"tools/list"}"#)
+        .await
+        .unwrap()
+        .payload;
+    let names_no_local: Vec<&str> = list_no_local["result"]["tools"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|t| t["name"].as_str())
+        .collect();
+    assert!(!names_no_local.contains(&"local"));
+    assert!(names_no_local.contains(&"news"));
+    assert!(names_no_local.contains(&"design"));
+    assert!(names_no_local.contains(&"audit"));
+    assert!(names_no_local.contains(&"git"));
+
+    let denied_local = server_no_local
+        .handle_line(r#"{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"local","arguments":{"query":"hello"}}}"#)
+        .await
+        .unwrap()
+        .payload;
+    assert_eq!(denied_local["result"]["isError"], true);
+
+    // 2. With allow_local_roots configured, `local` is exposed and searches the root
+    let temp_dir = std::env::temp_dir().join(format!("bs_mcp_local_test_{}", std::process::id()));
+    std::fs::create_dir_all(&temp_dir).unwrap();
+    std::fs::write(
+        temp_dir.join("rusty_notes.md"),
+        "Beast Search MCP local test",
+    )
+    .unwrap();
+
+    let server_with_local = McpServer::new(
+        services,
+        McpConfig {
+            mode: McpMode::Custom,
+            enabled_tools: vec![
+                "local".into(),
+                "design".into(),
+                "audit".into(),
+                "batch".into(),
+            ],
+            allow_local_roots: vec![temp_dir.clone()],
+            ..McpConfig::default()
+        },
+    );
+    let list_with_local = server_with_local
+        .handle_line(r#"{"jsonrpc":"2.0","id":3,"method":"tools/list"}"#)
+        .await
+        .unwrap()
+        .payload;
+    let names_with_local: Vec<&str> = list_with_local["result"]["tools"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|t| t["name"].as_str())
+        .collect();
+    assert_eq!(names_with_local, vec!["batch", "design", "audit", "local"]);
+
+    let local_call = server_with_local
+        .handle_line(r#"{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"local","arguments":{"query":"rusty_notes","mode":"fuzzy"}}}"#)
+        .await
+        .unwrap()
+        .payload;
+    assert_ne!(local_call["result"]["isError"], true);
+    let local_text = local_call["result"]["content"][0]["text"].as_str().unwrap();
+    assert!(local_text.contains("rusty_notes.md"));
+
+    // 3. Batch DAG can dispatch domain tools (`design` + `audit` + `local`)
+    let batch_domain = server_with_local
+        .handle_line(r#"{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"batch","arguments":{"compact":true,"steps":[{"id":"d","tool":"design","args":{"url":"https://brand.example/"}},{"id":"a","tool":"audit","args":{"url":"https://brand.example/"}},{"id":"l","tool":"local","args":{"query":"rusty_notes","mode":"fuzzy"}}]}}}"#)
+        .await
+        .unwrap()
+        .payload;
+    assert_ne!(batch_domain["result"]["isError"], true);
+    let batch_text = batch_domain["result"]["content"][0]["text"]
+        .as_str()
+        .unwrap();
+    assert!(batch_text.contains("batch: 3 ok, 0 failed, 0 skipped"));
+
+    let _ = std::fs::remove_dir_all(&temp_dir);
 }
 
 #[tokio::test]

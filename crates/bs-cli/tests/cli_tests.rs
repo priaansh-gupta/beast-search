@@ -7,8 +7,8 @@ use std::path::Path;
 use std::process::{Command, Stdio};
 
 use bs_cli::bench::percentile_stats;
-use bs_cli::cli::{Cli, Commands, ExtractMethod, McpClientArg, McpModeArg};
-use bs_cli::install_mcp::{McpClient, install_mcp_configs};
+use bs_cli::cli::{Cli, Commands, ConfigMcpModeArg, ExtractMethod, McpClientArg, McpModeArg};
+use bs_cli::install_mcp::{McpClient, install_mcp_configs, install_mcp_configs_for_clients};
 use bs_cli::wire::{parse_extract_format, parse_impersonate};
 use bs_core::traits::{ExtractFormat, ImpersonateProfile};
 use clap::Parser;
@@ -370,4 +370,285 @@ fn cli_parses_fetch_flags_map_and_search_batch() {
         Cli::try_parse_from(["bs", "search-batch", "q1", "q2", "q3", "q4", "q5", "q6"]).is_err(),
         "search-batch must reject more than 5 queries"
     );
+}
+
+#[test]
+fn cli_parses_config_and_extended_install_mcp_flags() {
+    let cfg = Cli::try_parse_from([
+        "bs",
+        "config",
+        "--mode",
+        "custom",
+        "--tools",
+        "search,fetch,map",
+        "--allow-local-root",
+        "/tmp/docs",
+    ])
+    .unwrap();
+    assert!(matches!(
+        cfg.command,
+        Commands::Config {
+            mode: Some(ConfigMcpModeArg::Custom),
+            tools: Some(_),
+            allow_local_roots: Some(_),
+            show: false,
+            reset: false,
+        }
+    ));
+
+    let cfg_show = Cli::try_parse_from(["bs", "config", "--show"]).unwrap();
+    assert!(matches!(
+        cfg_show.command,
+        Commands::Config { show: true, .. }
+    ));
+
+    let cfg_reset = Cli::try_parse_from(["bs", "config", "--reset"]).unwrap();
+    assert!(matches!(
+        cfg_reset.command,
+        Commands::Config { reset: true, .. }
+    ));
+
+    for (arg, expected) in [
+        ("claude-code", McpClientArg::ClaudeCode),
+        ("windsurf", McpClientArg::Windsurf),
+        ("cline", McpClientArg::Cline),
+        ("zed", McpClientArg::Zed),
+        ("opencode", McpClientArg::Opencode),
+    ] {
+        let parsed = Cli::try_parse_from([
+            "bs",
+            "install-mcp",
+            "--client",
+            arg,
+            "--mode",
+            "custom",
+            "--tools",
+            "search,map",
+            "--dry-run",
+        ])
+        .unwrap();
+        assert!(matches!(
+            parsed.command,
+            Commands::InstallMcp {
+                client: Some(c),
+                mode: Some(McpModeArg::Custom),
+                dry_run: true,
+                ..
+            } if c == expected
+        ));
+    }
+}
+
+#[test]
+fn install_mcp_writes_all_ten_interactive_clients() {
+    let tmp = tempfile::tempdir().unwrap();
+    let home = tmp.path();
+    let appdata = tmp.path().join("appdata");
+    let bin = Path::new("/opt/bin/bs");
+
+    let reports = install_mcp_configs_for_clients(
+        &McpClient::INTERACTIVE_CLIENTS,
+        bin,
+        McpModeArg::Custom,
+        &["search".to_string(), "map".to_string()],
+        false,
+        Some(home),
+        Some(&appdata),
+    )
+    .unwrap();
+    assert_eq!(reports.len(), 10);
+    assert!(reports.iter().all(|r| r.written && r.path.exists()));
+
+    let zed: Value = serde_json::from_str(
+        &std::fs::read_to_string(
+            &reports
+                .iter()
+                .find(|r| r.client == McpClient::Zed)
+                .unwrap()
+                .path,
+        )
+        .unwrap(),
+    )
+    .unwrap();
+    assert!(zed["context_servers"]["beast-search"].is_object());
+
+    let opencode: Value = serde_json::from_str(
+        &std::fs::read_to_string(
+            &reports
+                .iter()
+                .find(|r| r.client == McpClient::Opencode)
+                .unwrap()
+                .path,
+        )
+        .unwrap(),
+    )
+    .unwrap();
+    assert_eq!(opencode["mcp"]["beast-search"]["type"], "local");
+    assert_eq!(opencode["mcp"]["beast-search"]["enabled"], true);
+}
+
+#[test]
+fn cli_parses_all_social_dev_and_local_subcommands() {
+    assert!(matches!(
+        Cli::try_parse_from(["bs", "news", "rust", "--source", "hn,lobsters", "--json"])
+            .unwrap()
+            .command,
+        Commands::News { json: true, .. }
+    ));
+    assert!(matches!(
+        Cli::try_parse_from(["bs", "reddit", "tokio", "-r", "rust", "--sort", "top"])
+            .unwrap()
+            .command,
+        Commands::Reddit { .. }
+    ));
+    assert!(matches!(
+        Cli::try_parse_from([
+            "bs",
+            "youtube",
+            "dQw4w9WgXcQ",
+            "--transcript",
+            "--lang",
+            "en"
+        ])
+        .unwrap()
+        .command,
+        Commands::Youtube {
+            transcript: true,
+            ..
+        }
+    ));
+    assert!(matches!(
+        Cli::try_parse_from(["bs", "youtube", "UC123", "--rss"])
+            .unwrap()
+            .command,
+        Commands::Youtube { rss: true, .. }
+    ));
+    assert!(matches!(
+        Cli::try_parse_from(["bs", "doomscroll", "ai agents"])
+            .unwrap()
+            .command,
+        Commands::Doomscroll { .. }
+    ));
+    assert!(matches!(
+        Cli::try_parse_from(["bs", "intent", "notion", "--kind", "alternative"])
+            .unwrap()
+            .command,
+        Commands::Intent { .. }
+    ));
+    assert!(matches!(
+        Cli::try_parse_from(["bs", "media", "cyberpunk", "--kind", "audio"])
+            .unwrap()
+            .command,
+        Commands::Media { .. }
+    ));
+    assert!(matches!(
+        Cli::try_parse_from(["bs", "papers", "transformers", "--source", "arxiv"])
+            .unwrap()
+            .command,
+        Commands::Papers { .. }
+    ));
+    assert!(matches!(
+        Cli::try_parse_from(["bs", "startups", "search", "--batch", "W24"])
+            .unwrap()
+            .command,
+        Commands::Startups { .. }
+    ));
+    assert!(matches!(
+        Cli::try_parse_from(["bs", "maps", "coffee", "--osm"])
+            .unwrap()
+            .command,
+        Commands::Maps { osm: true, .. }
+    ));
+    assert!(matches!(
+        Cli::try_parse_from(["bs", "x", "rustlang"])
+            .unwrap()
+            .command,
+        Commands::X { .. }
+    ));
+    assert!(matches!(
+        Cli::try_parse_from(["bs", "linkedin", "rust"])
+            .unwrap()
+            .command,
+        Commands::Linkedin { .. }
+    ));
+    assert!(matches!(
+        Cli::try_parse_from(["bs", "insta", "rust"])
+            .unwrap()
+            .command,
+        Commands::Insta { .. }
+    ));
+    assert!(matches!(
+        Cli::try_parse_from(["bs", "tiktok", "rust"])
+            .unwrap()
+            .command,
+        Commands::Tiktok { .. }
+    ));
+    assert!(matches!(
+        Cli::try_parse_from(["bs", "git", "tokio-rs/tokio", "--diagram", "--compress"])
+            .unwrap()
+            .command,
+        Commands::Git {
+            diagram: true,
+            compress: true,
+            ..
+        }
+    ));
+    assert!(matches!(
+        Cli::try_parse_from(["bs", "git", "ratatui", "--search", "crates", "--awesome"])
+            .unwrap()
+            .command,
+        Commands::Git { awesome: true, .. }
+    ));
+    assert!(matches!(
+        Cli::try_parse_from([
+            "bs",
+            "design",
+            "https://example.com/",
+            "--cdp-url",
+            "http://127.0.0.1:9222"
+        ])
+        .unwrap()
+        .command,
+        Commands::Design { .. }
+    ));
+    assert!(matches!(
+        Cli::try_parse_from(["bs", "seo", "https://example.com/", "--keywords"])
+            .unwrap()
+            .command,
+        Commands::Audit { keywords: true, .. }
+    ));
+    assert!(matches!(
+        Cli::try_parse_from([
+            "bs",
+            "local",
+            "fn main",
+            "--sessions",
+            "--allow-local-root",
+            ".",
+            "--watch"
+        ])
+        .unwrap()
+        .command,
+        Commands::Local {
+            sessions: true,
+            watch: true,
+            ..
+        }
+    ));
+    assert!(matches!(
+        Cli::try_parse_from([
+            "bs",
+            "batch",
+            r#"{"steps":[{"id":"s1","tool":"search","args":{"query":"rust"}}]}"#,
+            "--compact",
+            "--json"
+        ])
+        .unwrap()
+        .command,
+        Commands::Batch {
+            compact: true,
+            json: true,
+            ..
+        }
+    ));
 }

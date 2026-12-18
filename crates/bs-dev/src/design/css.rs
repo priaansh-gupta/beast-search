@@ -1,0 +1,337 @@
+//! Static CSS & DOM design token extractor (Tier 1).
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use bs_extract::Selector;
+use regex::Regex;
+
+use super::{
+    ColorTokens, ConfidenceTier, DesignSpec, MotionDna, SpacingScaleType, SpacingSpec,
+    TypographySpec, TypographyStyle, synth::synthesize_design_md,
+};
+
+/// Extracts static CSS tokens, typography, spacing, and motion DNA from HTML.
+#[must_use]
+pub fn extract_static_design(url: &str, html: &str) -> DesignSpec {
+    let sel = Selector::parse(html, url);
+    let mut css_chunks = Vec::new();
+
+    if let Ok(elements) = sel.css("style") {
+        for el in elements {
+            css_chunks.push(el.text());
+        }
+    }
+    if let Ok(elements) = sel.css("[style]") {
+        for el in elements {
+            if let Some(val) = el.attr("style") {
+                css_chunks.push(format!("inline {{ {val} }}"));
+            }
+        }
+    }
+
+    let css = css_chunks.join("\n");
+    let custom_props = parse_custom_properties(&css);
+    let colors = extract_colors(&css, &custom_props);
+    let typography = extract_typography(&css, &custom_props);
+    let spacing = extract_spacing(&css);
+    let border_radius = extract_border_radii(&css);
+    let motion_dna = extract_motion_dna(&css);
+
+    let mut score = 0.35_f32;
+    if !custom_props.is_empty() {
+        score += 0.25;
+    }
+    if colors.semantic.len() >= 3 {
+        score += 0.20;
+    }
+    if !typography.styles.is_empty() {
+        score += 0.15;
+    }
+    if !spacing.common_px.is_empty() {
+        score += 0.05;
+    }
+    let confidence = if score >= 0.75 {
+        ConfidenceTier::High
+    } else if score >= 0.45 {
+        ConfidenceTier::Medium
+    } else {
+        ConfidenceTier::Low
+    };
+
+    let mut spec = DesignSpec {
+        url: url.to_string(),
+        confidence,
+        confidence_score: score.min(1.0),
+        cdp_used: false,
+        colors,
+        typography,
+        spacing,
+        border_radius,
+        motion_dna,
+        design_md: String::new(),
+    };
+    spec.design_md = synthesize_design_md(&spec);
+    spec
+}
+
+fn parse_custom_properties(css: &str) -> BTreeMap<String, String> {
+    let mut map = BTreeMap::new();
+    let re = Regex::new(r"(--[a-zA-Z0-9_-]+)\s*:\s*([^;\}]+)").expect("valid regex");
+    for cap in re.captures_iter(css) {
+        let key = cap[1].trim().to_string();
+        let val = cap[2].trim().to_string();
+        map.entry(key).or_insert(val);
+    }
+    map
+}
+
+fn resolve_var(val: &str, custom_props: &BTreeMap<String, String>) -> String {
+    let trimmed = val.trim();
+    if let Some(inner) = trimmed
+        .strip_prefix("var(")
+        .and_then(|s| s.strip_suffix(')'))
+    {
+        let (var_name, fallback) = inner
+            .split_once(',')
+            .map_or((inner.trim(), None), |(n, f)| (n.trim(), Some(f.trim())));
+        if let Some(resolved) = custom_props.get(var_name) {
+            return resolved.clone();
+        }
+        if let Some(fb) = fallback {
+            return fb.to_string();
+        }
+    }
+    trimmed.to_string()
+}
+
+fn extract_colors(css: &str, custom_props: &BTreeMap<String, String>) -> ColorTokens {
+    let mut semantic = BTreeMap::new();
+    let mut palette_set = BTreeSet::new();
+
+    let hex_re = Regex::new(r"#[0-9a-fA-F]{3,8}\b").expect("valid hex regex");
+    for m in hex_re.find_iter(css) {
+        palette_set.insert(m.as_str().to_ascii_lowercase());
+    }
+
+    for (k, v) in custom_props {
+        let kl = k.to_ascii_lowercase();
+        let val = resolve_var(v, custom_props);
+        if (kl.contains("primary") || kl.contains("brand")) && !semantic.contains_key("primary") {
+            semantic.insert("primary".to_string(), val.clone());
+        } else if (kl == "--bg" || kl.contains("background") || kl.contains("surface"))
+            && !semantic.contains_key("background")
+        {
+            semantic.insert("background".to_string(), val.clone());
+        } else if (kl.contains("text") || kl.contains("foreground"))
+            && !semantic.contains_key("text")
+        {
+            semantic.insert("text".to_string(), val.clone());
+        } else if kl.contains("accent") && !semantic.contains_key("accent") {
+            semantic.insert("accent".to_string(), val.clone());
+        }
+    }
+
+    // Also inspect `body` / `.cta` / `button` rules when semantic roles are missing.
+    let rule_re = Regex::new(r"(?s)([^{}]+)\{([^}]*)\}").expect("valid rule regex");
+    for cap in rule_re.captures_iter(css) {
+        let selector = cap[1].trim().to_ascii_lowercase();
+        let decls = &cap[2];
+        if selector == "body" {
+            if !semantic.contains_key("text")
+                && let Some(c) = find_decl(decls, "color")
+            {
+                semantic.insert("text".to_string(), resolve_var(&c, custom_props));
+            }
+            if !semantic.contains_key("background")
+                && let Some(bg) =
+                    find_decl(decls, "background-color").or_else(|| find_decl(decls, "background"))
+            {
+                semantic.insert("background".to_string(), resolve_var(&bg, custom_props));
+            }
+        } else if (selector.contains("cta") || selector.contains("btn") || selector == "button")
+            && !semantic.contains_key("primary")
+            && let Some(bg) =
+                find_decl(decls, "background-color").or_else(|| find_decl(decls, "background"))
+        {
+            semantic.insert("primary".to_string(), resolve_var(&bg, custom_props));
+        }
+    }
+
+    ColorTokens {
+        semantic,
+        custom_properties: custom_props.clone(),
+        palette: palette_set.into_iter().collect(),
+    }
+}
+
+fn extract_typography(css: &str, custom_props: &BTreeMap<String, String>) -> TypographySpec {
+    let mut styles = Vec::new();
+    let rule_re = Regex::new(r"(?s)([^{}]+)\{([^}]*)\}").expect("valid rule regex");
+
+    let mut body_family = "sans-serif".to_string();
+    let mut body_size = None;
+    let mut body_weight = 400_u16;
+    let mut body_lh = None;
+
+    let mut h1_family = None;
+    let mut h1_size = None;
+    let mut h1_weight = 700_u16;
+    let mut h1_lh = None;
+
+    for cap in rule_re.captures_iter(css) {
+        let sel = cap[1].trim().to_ascii_lowercase();
+        let decls = &cap[2];
+        if sel == "body" || sel == "html" {
+            if let Some(f) = find_decl(decls, "font-family") {
+                body_family = primary_font_name(&resolve_var(&f, custom_props));
+            }
+            if let Some(s) = find_decl(decls, "font-size") {
+                body_size = Some(resolve_var(&s, custom_props));
+            }
+            if let Some(w) = find_decl(decls, "font-weight")
+                && let Ok(parsed) = w.trim().parse::<u16>()
+            {
+                body_weight = parsed;
+            }
+            if let Some(lh) = find_decl(decls, "line-height") {
+                body_lh = Some(resolve_var(&lh, custom_props));
+            }
+        } else if sel == "h1" || sel.starts_with("h1,") || sel.contains("heading") {
+            if let Some(f) = find_decl(decls, "font-family") {
+                h1_family = Some(primary_font_name(&resolve_var(&f, custom_props)));
+            }
+            if let Some(s) = find_decl(decls, "font-size") {
+                h1_size = Some(resolve_var(&s, custom_props));
+            }
+            if let Some(w) = find_decl(decls, "font-weight")
+                && let Ok(parsed) = w.trim().parse::<u16>()
+            {
+                h1_weight = parsed;
+            }
+            if let Some(lh) = find_decl(decls, "line-height") {
+                h1_lh = Some(resolve_var(&lh, custom_props));
+            }
+        }
+    }
+
+    if let Some(size) = body_size {
+        styles.push(TypographyStyle {
+            family: body_family.clone(),
+            size,
+            weight: body_weight,
+            line_height: body_lh,
+            context: "body".to_string(),
+        });
+    }
+    if let Some(size) = h1_size {
+        styles.push(TypographyStyle {
+            family: h1_family.unwrap_or(body_family),
+            size,
+            weight: h1_weight,
+            line_height: h1_lh,
+            context: "heading".to_string(),
+        });
+    }
+
+    TypographySpec { styles }
+}
+
+fn extract_spacing(css: &str) -> SpacingSpec {
+    let spacing_re = Regex::new(r"(?i)(?:padding|margin|gap|row-gap|column-gap)\s*:\s*([^;\}]+)")
+        .expect("valid spacing regex");
+    let px_re = Regex::new(r"(\d+(?:\.\d+)?)px").expect("valid px regex");
+    let mut vals = BTreeSet::new();
+
+    for cap in spacing_re.captures_iter(css) {
+        for px_cap in px_re.captures_iter(&cap[1]) {
+            if let Ok(v) = px_cap[1].parse::<f64>() {
+                let rounded = v.round() as u32;
+                if rounded > 0 {
+                    vals.insert(rounded);
+                }
+            }
+        }
+    }
+
+    let common_px: Vec<u32> = vals.into_iter().collect();
+    let scale_type = classify_spacing_scale(&common_px);
+
+    SpacingSpec {
+        common_px,
+        scale_type,
+    }
+}
+
+fn classify_spacing_scale(vals: &[u32]) -> SpacingScaleType {
+    if vals.len() < 2 {
+        return SpacingScaleType::Custom;
+    }
+    let diffs: Vec<u32> = vals.windows(2).map(|w| w[1] - w[0]).collect();
+    if diffs.windows(2).all(|w| w[0] == w[1]) {
+        return SpacingScaleType::Linear;
+    }
+    if vals.iter().all(|&v| v % 4 == 0) {
+        return SpacingScaleType::Modular;
+    }
+    SpacingScaleType::Custom
+}
+
+fn extract_border_radii(css: &str) -> Vec<String> {
+    let re = Regex::new(r"(?i)border-radius\s*:\s*([^;\}]+)").expect("valid radius regex");
+    let mut set = BTreeSet::new();
+    for cap in re.captures_iter(css) {
+        set.insert(cap[1].trim().to_string());
+    }
+    set.into_iter().collect()
+}
+
+fn extract_motion_dna(css: &str) -> MotionDna {
+    let trans_re = Regex::new(r"(?i)transition\s*:\s*([^;\}]+)").expect("valid transition regex");
+    let anim_re = Regex::new(r"(?i)@keyframes\s+([a-zA-Z0-9_-]+)").expect("valid keyframes regex");
+    let shadow_re = Regex::new(r"(?i)box-shadow\s*:\s*([^;\}]+)").expect("valid shadow regex");
+
+    let transitions = trans_re
+        .captures_iter(css)
+        .map(|c| c[1].trim().to_string())
+        .collect::<BTreeSet<_>>()
+        .into_iter()
+        .collect();
+    let animations = anim_re
+        .captures_iter(css)
+        .map(|c| c[1].trim().to_string())
+        .collect::<BTreeSet<_>>()
+        .into_iter()
+        .collect();
+    let shadows = shadow_re
+        .captures_iter(css)
+        .map(|c| c[1].trim().to_string())
+        .collect::<BTreeSet<_>>()
+        .into_iter()
+        .collect();
+
+    MotionDna {
+        transitions,
+        animations,
+        shadows,
+    }
+}
+
+fn find_decl(decls: &str, prop: &str) -> Option<String> {
+    for part in decls.split(';') {
+        if let Some((k, v)) = part.split_once(':')
+            && k.trim().eq_ignore_ascii_case(prop)
+        {
+            return Some(v.trim().to_string());
+        }
+    }
+    None
+}
+
+fn primary_font_name(raw: &str) -> String {
+    raw.split(',')
+        .next()
+        .unwrap_or(raw)
+        .trim()
+        .trim_matches(|c| c == '\'' || c == '"')
+        .to_string()
+}

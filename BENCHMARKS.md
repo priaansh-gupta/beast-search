@@ -1,23 +1,24 @@
 # Beast Search (`bs`) Test & Benchmark Suite
 
-This document records the complete test coverage and empirical **LLVM PGO + Fat LTO** verification results for `Beast Search (bs)`. All benchmarks were run unmocked against live targets on Windows `x86_64`.
+This document records the test coverage and empirical **LLVM PGO + Fat LTO** verification results for **Beast Search (`bs`)**. Live host benchmarks were captured unmocked on Windows `x86_64` (`v0.1.0` baseline).
 
 ## Summary Scorecard
 
 | Suite | Scope | Measured Result | Peak RSS / Size |
 | :--- | :--- | :--- | :--- |
-| **Workspace Unit & Integration** | 7 crates (`cargo test --workspace --all-targets --all-features`) | **70 passed, 0 failed** (`1` ignored live gate) | `0` unsafe blocks |
-| **Workspace Doctests** | 7 crates (`cargo test --workspace --doc --all-features`) | **38 / 38 passed** | `#![forbid(unsafe_code)]` |
-| **`bs bench --bots`** | 61 bot-protected sites (`fixtures/bots_sites.json`) | **44 / 61 (72.13%)**, `0.9678s` med, `3.5528s` p95 | **32.52 MiB** (`34,103,296` B) |
-| **`bs bench --search`** | 30 authoritative-domain queries | **30 / 30 (100.0%)**, `0.6750s` med, `0.8100s` p95 | **18.70 MiB** (`19,611,648` B) |
+| **Workspace Tests (`v0.1.5`)** | 10 crates, 36 suites (`cargo test --workspace -j 2`, incl. doctests) | **177 passed, 0 failed** (`1` ignored live gate) | `0` unsafe blocks |
+| **`bs bench --bots` (`v0.1.0` baseline)** | 61 bot-protected sites (`fixtures/bots_sites.json`) | **44 / 61 (72.13%)**, `0.9678s` med, `3.5528s` p95 | **32.52 MiB** (`34,103,296` B) |
+| **`bs bench --search` (`v0.1.0` baseline)** | 30 authoritative-domain queries | **30 / 30 (100.0%)**, `0.6750s` med, `0.8100s` p95 | **18.70 MiB** (`19,611,648` B) |
 | **4-Way Concurrent MCP + Anubis** | Simultaneous `search` + 3 live `fetch`es over HTTP MCP | **4 / 4 HTTP 200** | **18.54 MiB** (`19,443,712` B) |
-| **`tests/bs_e2e_mcp.ps1`** | `stdio` + Streamable HTTP + Bearer Auth E2E | **18 passed, 0 failed** (`930` chars lean schema) | `12.00 MiB` static binary |
-| **`bs_5000` Benchmark** | 5,000 nested `.item` HTML nodes (100 iterations) | **0.6316 ms avg** (`0.6346 ms` parse, `0.1000 ms` CSS) | `59.7×` vs `37.70 ms` Python |
+| **`tests/bs_e2e_mcp.ps1` (`v0.1.0` baseline)** | `stdio` + Streamable HTTP + Bearer Auth E2E | **18 passed, 0 failed** (`989`-char lean schema in `v0.1.5`) | `12.00 MiB` static binary |
+| **`bs_5000` Benchmark** | 5,000 nested `.item` HTML nodes (100 iterations) | **0.6316 ms avg** (`0.6346 ms` parse, `0.1000 ms` CSS) | `59.7x` vs `37.70 ms` Python |
 | **600-Page Crawl (`bs-crawl`)** | Bounded frontier + `redb` + streaming export | **100% bounded completion** | **33.41 MiB** (`< 100 MiB` cap) |
 
 ---
 
-## 1. Workspace Tests & Doctests (`70` Tests + `38` Doctests)
+## 1. Historical `v0.1.0` 7-Crate Breakdown (`70` Tests + `38` Doctests)
+
+> For `v0.1.5`, the workspace expanded to **10 crates** (adding `bs-social`, `bs-dev`, and unified `bs-local`), passing **177** unit, integration, and doc tests across **36** suites with `0` failures (`1` live network test ignored).
 
 | Crate | Unit & Integration Tests | Doctests | Key Verified Behaviors |
 | :--- | :---: | :---: | :--- |

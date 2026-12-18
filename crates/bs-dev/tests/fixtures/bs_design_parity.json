@@ -1,0 +1,16 @@
+{
+  "input": {
+    "url": "https://example.com",
+    "html_sample": "<!doctype html><html><head><title>Example</title><style>:root { --color-primary: #2563eb; --color-background: #ffffff; --color-text: #111827; --color-accent: #f59e0b; } body { font-family: 'Inter', sans-serif; font-size: 16px; font-weight: 400; line-height: 1.5; padding: 16px; } h1 { font-family: 'Inter', sans-serif; font-size: 32px; font-weight: 700; margin: 24px; } .card { border-radius: 8px; }</style></head><body><h1>Hello</h1></body></html>"
+  },
+  "expected_output": {
+    "colors": {
+      "semantic": {
+        "primary": "#2563eb",
+        "background": "#ffffff",
+        "text": "#111827",
+        "accent": "#f59e0b"
+      }
+    }
+  }
+}

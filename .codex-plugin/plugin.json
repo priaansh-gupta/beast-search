@@ -1,7 +1,15 @@
 {
   "name": "beast-search",
-  "version": "0.1.4",
+  "version": "0.1.5",
   "description": "Zero-dependency Rust stealth web search, fetch, HTML-to-Markdown extraction, crawler, and ultra-lean MCP plugin.",
   "skills": "./skills/",
-  "mcpServers": "./.mcp.json"
+  "mcpServers": "./.mcp.json",
+  "interface": {
+    "displayName": "Beast Search",
+    "shortDescription": "Rust stealth search, fetch & MCP",
+    "category": "Productivity",
+    "brandColor": "#c74d33",
+    "logo": "./assets/bs-logo.svg",
+    "composerIcon": "./assets/bs-logo.png"
+  }
 }

@@ -1,13 +1,26 @@
 #![forbid(unsafe_code)]
 //! Unified CLI binary (`bs`) entrypoint with capped Tokio runtime.
 
+use std::io::IsTerminal;
 use std::process::ExitCode;
 
 use clap::Parser;
 
+use bs_cli::tui::{RESET, RUST_PRIMARY};
 use bs_cli::{Cli, dispatch};
 
 fn main() -> ExitCode {
+    match std::thread::Builder::new()
+        .name("bs-main".into())
+        .stack_size(8 * 1024 * 1024)
+        .spawn(run_main)
+    {
+        Ok(handle) => handle.join().unwrap_or(ExitCode::FAILURE),
+        Err(_) => run_main(),
+    }
+}
+
+fn run_main() -> ExitCode {
     let interactive_repl = bs_cli::interactive::should_launch_repl();
     let cli = if interactive_repl {
         None
@@ -16,7 +29,7 @@ fn main() -> ExitCode {
     };
     let runtime = match tokio::runtime::Builder::new_multi_thread()
         .worker_threads(4)
-        .thread_stack_size(512 * 1024)
+        .thread_stack_size(2 * 1024 * 1024)
         .enable_all()
         .build()
     {
@@ -36,7 +49,11 @@ fn main() -> ExitCode {
     match res {
         Ok(()) => ExitCode::SUCCESS,
         Err(err) => {
-            eprintln!("bs: {err}");
+            if std::io::stderr().is_terminal() {
+                eprintln!("{RUST_PRIMARY}bs:{RESET} {err}");
+            } else {
+                eprintln!("bs: {err}");
+            }
             ExitCode::FAILURE
         }
     }
