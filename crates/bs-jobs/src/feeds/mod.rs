@@ -2,11 +2,13 @@
 //! Tier 2 orchestrator for free zero-key job APIs and feeds.
 
 pub mod json_feeds;
+pub mod linkedin_guest;
 pub mod xml_hn_feeds;
 
 use std::sync::Arc;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use bs_core::traits::{FetchRequest, Fetcher};
+use bs_core::traits::{FetchRequest, Fetcher, ImpersonateProfile};
 use futures_util::future::join_all;
 use percent_encoding::{NON_ALPHANUMERIC, utf8_percent_encode};
 
@@ -22,10 +24,11 @@ enum FeedKind {
     Himalayas,
     WeWorkRemotely,
     HnHiring,
+    LinkedinGuest,
 }
 
 impl FeedKind {
-    const ALL: [Self; 7] = [
+    const ALL: [Self; 8] = [
         Self::RemoteOk,
         Self::Remotive,
         Self::Arbeitnow,
@@ -33,6 +36,7 @@ impl FeedKind {
         Self::Himalayas,
         Self::WeWorkRemotely,
         Self::HnHiring,
+        Self::LinkedinGuest,
     ];
 
     const fn as_str(self) -> &'static str {
@@ -44,10 +48,19 @@ impl FeedKind {
             Self::Himalayas => "himalayas",
             Self::WeWorkRemotely => "weworkremotely",
             Self::HnHiring => "hn_hiring",
+            Self::LinkedinGuest => "linkedin_guest",
         }
     }
 
-    fn url(self, encoded_query: &str) -> String {
+    const fn timeout_ms(self) -> u64 {
+        match self {
+            Self::WeWorkRemotely => 18_000,
+            Self::LinkedinGuest => 15_000,
+            _ => 12_000,
+        }
+    }
+
+    fn url(self, encoded_query: &str, encoded_location: &str) -> String {
         match self {
             Self::RemoteOk => "https://remoteok.com/api".to_string(),
             Self::Remotive => {
@@ -62,6 +75,9 @@ impl FeedKind {
             Self::HnHiring => format!(
                 "https://hn.algolia.com/api/v1/search_by_date?tags=comment&query=hiring+{encoded_query}&hitsPerPage=25"
             ),
+            Self::LinkedinGuest => format!(
+                "https://www.linkedin.com/jobs-guest/jobs/api/seeMoreJobPostings/search?keywords={encoded_query}&location={encoded_location}&start=0"
+            ),
         }
     }
 
@@ -74,28 +90,85 @@ impl FeedKind {
             Self::Himalayas => json_feeds::parse_himalayas(body),
             Self::WeWorkRemotely => xml_hn_feeds::parse_weworkremotely_rss(body),
             Self::HnHiring => xml_hn_feeds::parse_hn_whos_hiring(body),
+            Self::LinkedinGuest => linkedin_guest::parse_linkedin_guest(body),
         }
     }
 }
 
-/// Runs Tier 2 free zero-key feed fan-out concurrently across all 7 adapters.
+fn is_transient_connect_error(msg: &str) -> bool {
+    let lower = msg.to_ascii_lowercase();
+    lower.contains("connect")
+        || lower.contains("timeout")
+        || lower.contains("timed out")
+        || lower.contains("reset")
+        || lower.contains("dns")
+        || lower.contains("broken pipe")
+}
+
+fn retry_429_delay_ms() -> u64 {
+    let nanos = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |d| d.subsec_nanos());
+    350 + u64::from(nanos % 450)
+}
+
+/// Runs Tier 2 free zero-key feed fan-out concurrently across all 8 adapters.
 pub async fn fetch_feed_jobs(
     fetcher: Arc<dyn Fetcher>,
     query: &JobQuery,
 ) -> (Vec<JobRecord>, Vec<SourceDiagnostic>) {
     let encoded_query = utf8_percent_encode(query.query.trim(), NON_ALPHANUMERIC).to_string();
+    let raw_location = query
+        .location
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .or(if query.remote_only {
+            Some("Remote")
+        } else {
+            query
+                .country
+                .as_deref()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+        })
+        .unwrap_or("");
+    let encoded_location = utf8_percent_encode(raw_location, NON_ALPHANUMERIC).to_string();
     let q_text = query.query.clone();
 
     let tasks = FeedKind::ALL.into_iter().map(|kind| {
         let fetcher = Arc::clone(&fetcher);
-        let url = kind.url(&encoded_query);
+        let url = kind.url(&encoded_query, &encoded_location);
         let q_text = q_text.clone();
         async move {
-            let mut req = FetchRequest::get(url);
-            req.allow_fallbacks = false;
-            req.solve_challenges = false;
-            req.timeout_ms = 12_000;
-            match fetcher.fetch(req).await {
+            let make_req = || {
+                let mut req = FetchRequest::get(url.clone());
+                req.allow_fallbacks = false;
+                req.solve_challenges = false;
+                req.timeout_ms = kind.timeout_ms();
+                req.max_bytes = 16 * 1024 * 1024;
+                if matches!(kind, FeedKind::LinkedinGuest) {
+                    req.impersonate = ImpersonateProfile::Chrome;
+                    req.stealthy_headers = true;
+                    req.headers
+                        .push(("Accept-Language".to_string(), "en-US,en;q=0.9".to_string()));
+                }
+                req
+            };
+            let result = match fetcher.fetch(make_req()).await {
+                Err(e)
+                    if matches!(kind, FeedKind::HnHiring)
+                        && is_transient_connect_error(&e.to_string()) =>
+                {
+                    fetcher.fetch(make_req()).await
+                }
+                Ok(resp) if matches!(kind, FeedKind::LinkedinGuest) && resp.status == 429 => {
+                    tokio::time::sleep(Duration::from_millis(retry_429_delay_ms())).await;
+                    fetcher.fetch(make_req()).await
+                }
+                other => other,
+            };
+            match result {
                 Ok(resp) if resp.status < 400 => {
                     let body = String::from_utf8_lossy(&resp.body);
                     match kind.parse(&body) {

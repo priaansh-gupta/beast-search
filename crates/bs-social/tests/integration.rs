@@ -102,16 +102,22 @@ async fn social_service_end_to_end_all_modules() {
                 r#"{"data":{"feed":{"edges":[]}}}"#,
             )
             .route(
-                "reddit.com/search.json",
+                "api.pullpush.io/reddit/search/submission/",
                 200,
                 "application/json",
-                r#"{"data":{"children":[{"data":{"id":"p1","title":"Alternative to X","subreddit":"rust","author":"u1","score":90,"num_comments":12,"permalink":"/r/rust/comments/p1/alt/","selftext":"details","created_utc":1.0}}]}}"#,
+                r#"{"data":[{"id":"p1","title":"Alternative to X","subreddit":"rust","author":"u1","score":90,"num_comments":12,"permalink":"/r/rust/comments/p1/alt/","selftext":"details","created_utc":1.0}]}"#,
             )
             .route(
-                "comments/p1/alt.json",
+                "arctic-shift.photon-reddit.com/api/posts/search",
                 200,
                 "application/json",
-                r#"[{"data":{"children":[{"data":{"id":"p1","title":"Alternative to X","subreddit":"rust","author":"u1","score":90,"num_comments":1,"permalink":"/r/rust/comments/p1/alt/","selftext":"details","created_utc":1.0}}]}},{"data":{"children":[{"kind":"t1","data":{"id":"c1","author":"u2","body":"Try Beast","score":20,"created_utc":2.0,"replies":""}}]}}]"#,
+                r#"{"data":[{"id":"p1","title":"Alternative to X","subreddit":"rust","author":"u1","score":90,"num_comments":1,"permalink":"/r/rust/comments/p1/alt/","selftext":"details","created_utc":1.0}]}"#,
+            )
+            .route(
+                "arctic-shift.photon-reddit.com/api/comments/search",
+                200,
+                "application/json",
+                r#"{"data":[{"id":"c1","parent_id":"t3_p1","author":"u2","body":"Try Beast","score":20,"created_utc":2.0}]}"#,
             )
             .route(
                 "youtube.com/results",

@@ -3,7 +3,7 @@
   "name": "io.github.priaansh-gupta/beast-search",
   "title": "Beast Search (bs)",
   "description": "Zero-key Rust search, BoringSSL stealth fetch, crawler, domain intelligence, local search, and 989-char lean MCP server.",
-  "version": "0.1.6",
+  "version": "0.1.7",
   "icons": [
     {
       "src": "https://raw.githubusercontent.com/priaansh-gupta/beast-search/main/assets/bs-logo.svg",
@@ -28,7 +28,7 @@
     {
       "registryType": "npm",
       "identifier": "@priaansh-gupta/beast-search",
-      "version": "0.1.6",
+      "version": "0.1.7",
       "transport": {
         "type": "stdio"
       }

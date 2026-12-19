@@ -374,8 +374,8 @@ mod tests {
         let mock = Arc::new(
             MockFetcher::new()
                 .with_json(
-                    "reddit.com",
-                    r#"{"data":{"children":[{"data":{"id":"1","title":"Rust Trend","subreddit":"rust","author":"a","score":400,"num_comments":50,"permalink":"/r/rust/comments/1/t/","selftext":"hot","created_utc":1.0}}]}}"#,
+                    "api.pullpush.io",
+                    r#"{"data":[{"id":"1","title":"Rust Trend","subreddit":"rust","author":"a","score":400,"num_comments":50,"permalink":"/r/rust/comments/1/t/","selftext":"hot","created_utc":1.0}]}"#,
                 )
                 .with_json(
                     "hn.algolia.com",

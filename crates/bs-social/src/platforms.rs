@@ -1,20 +1,24 @@
 #![forbid(unsafe_code)]
-//! Zero-auth public/dork endpoints for `bs x`, `bs linkedin`, `bs insta`, and `bs tiktok`
-//! with explicit `AuthRequired`/`SchemaChanged` diagnostics and optional cookie/CDP fallback.
+//! 3-tier public/embed/dork endpoints for `bs x`, `bs linkedin`, `bs insta`, and `bs tiktok`
+//! with strict domain validation, optional cookie configuration, and explicit diagnostics.
 
 use std::sync::Arc;
 use std::time::Instant;
 
-use bs_core::traits::Fetcher;
+use bs_core::traits::{Fetcher, HttpMethod, ImpersonateProfile};
 use bs_extract::{Document, Selector};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::reddit_fallback::unwrap_ddg_redirect;
+use crate::session::SocialSessionConfig;
 use crate::types::{
     AuthFallbackConfig, PlatformDiagnostic, SocialError, SocialResult, SocialSearchResponse,
 };
-use crate::util::{api_get, elapsed_ms, encode_param, fetch_json, public_html_get, truncate_chars};
+use crate::util::{
+    api_get, elapsed_ms, encode_param, fetch_json, public_html_get, truncate_chars,
+    url_matches_domain,
+};
 
 /// Supported social platforms for `bs x`, `bs linkedin`, `bs insta`, and `bs tiktok`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -28,6 +32,8 @@ pub enum PlatformKind {
     Instagram,
     /// TikTok.
     TikTok,
+    /// Facebook.
+    Facebook,
 }
 
 impl PlatformKind {
@@ -39,6 +45,7 @@ impl PlatformKind {
             Self::LinkedIn => "linkedin",
             Self::Instagram => "instagram",
             Self::TikTok => "tiktok",
+            Self::Facebook => "facebook",
         }
     }
 
@@ -50,6 +57,19 @@ impl PlatformKind {
             Self::LinkedIn => "linkedin.com",
             Self::Instagram => "instagram.com",
             Self::TikTok => "tiktok.com",
+            Self::Facebook => "facebook.com",
+        }
+    }
+
+    /// Allowed domains for strict `site:` dork hit validation.
+    #[must_use]
+    pub const fn allowed_domains(self) -> &'static [&'static str] {
+        match self {
+            Self::X => &["x.com", "twitter.com"],
+            Self::LinkedIn => &["linkedin.com"],
+            Self::Instagram => &["instagram.com"],
+            Self::TikTok => &["tiktok.com"],
+            Self::Facebook => &["facebook.com"],
         }
     }
 }
@@ -99,11 +119,11 @@ pub struct PlatformPost {
     pub author: Option<String>,
     /// Extracted text snippet.
     pub snippet: String,
-    /// Retrieval mode (`"public_dork"`, `"oembed"`, `"cookie"`, `"cdp"`).
+    /// Retrieval mode (`"public_dork"`, `"oembed"`, `"fxtwitter"`, `"syndication"`, `"og_jsonld"`, `"cookie"`, `"cdp"`).
     pub mode: String,
 }
 
-/// Searches X, LinkedIn, Instagram, or TikTok using zero-auth public/dork endpoints by default.
+/// Searches X, LinkedIn, Instagram, or TikTok using a 3-tier public/embed/dork strategy.
 pub async fn search_platform(
     fetcher: Arc<dyn Fetcher>,
     query: PlatformQuery,
@@ -114,18 +134,19 @@ pub async fn search_platform(
     }
     let started = Instant::now();
     let platform = query.platform.as_str();
+    let session = SocialSessionConfig::from_env();
     let mut warnings = Vec::new();
 
-    // Direct TikTok oEmbed when a TikTok URL is provided.
-    if query.platform == PlatformKind::TikTok
-        && (trimmed.starts_with("https://www.tiktok.com/")
-            || trimmed.starts_with("https://tiktok.com/"))
-    {
+    // Direct TikTok oEmbed via GET (never HEAD, since TikTok responds with 302 redirects).
+    if query.platform == PlatformKind::TikTok && is_tiktok_url(trimmed) {
         let oembed_url = format!(
             "https://www.tiktok.com/oembed?url={}",
             encode_param(trimmed)
         );
-        match fetch_json::<Value>(&*fetcher, api_get(oembed_url), "tiktok").await {
+        let mut req = api_get(oembed_url);
+        req.method = HttpMethod::Get;
+        session.apply_to_request(&mut req, platform, &query.auth.cookies);
+        match fetch_json::<Value>(&*fetcher, req, "tiktok").await {
             Ok(v) => {
                 let title = v
                     .get("title")
@@ -156,37 +177,40 @@ pub async fn search_platform(
         }
     }
 
-    // Direct FxTwitter lookup when an X / Twitter status URL is provided.
+    // Direct X/Twitter status URL: FxTwitter -> cdn.syndication.twimg.com embed fallback.
     if query.platform == PlatformKind::X
-        && let Some(fx_url) = build_fxtwitter_url(trimmed)
+        && let Some((fx_url, tweet_id)) = build_x_lookup_urls(trimmed)
     {
-        match fetch_json::<Value>(&*fetcher, api_get(fx_url), "x").await {
+        let mut fx_req = api_get(fx_url);
+        session.apply_to_request(&mut fx_req, "x", &query.auth.cookies);
+        match fetch_json::<Value>(&*fetcher, fx_req, "x").await {
             Ok(v) => {
-                if let Some(tweet) = v.get("tweet") {
-                    let text = tweet
-                        .get("text")
-                        .and_then(Value::as_str)
-                        .unwrap_or_default()
-                        .to_string();
-                    let author = tweet
-                        .get("author")
-                        .and_then(|a| a.get("screen_name"))
-                        .and_then(Value::as_str)
-                        .map(|s| format!("@{s}"));
-                    let title = author.as_deref().map_or_else(
-                        || truncate_chars(&text, 100),
-                        |a| format!("{a}: {}", truncate_chars(&text, 80)),
-                    );
+                if let Some(post) = parse_fxtwitter_post(&v, trimmed) {
                     return Ok(SocialSearchResponse {
                         query: trimmed.to_string(),
-                        items: vec![PlatformPost {
-                            platform: "x".to_string(),
-                            title,
-                            url: trimmed.to_string(),
-                            author,
-                            snippet: truncate_chars(&text, 280),
-                            mode: "fxtwitter".to_string(),
-                        }],
+                        items: vec![post],
+                        warnings,
+                        elapsed_ms: elapsed_ms(started),
+                    });
+                }
+            }
+            Err(err) => {
+                warnings.push(crate::util::error_to_diagnostic("x", err));
+            }
+        }
+
+        let syn_url = format!(
+            "https://cdn.syndication.twimg.com/tweet-result?id={}&token=0",
+            encode_param(&tweet_id)
+        );
+        let mut syn_req = api_get(syn_url);
+        session.apply_to_request(&mut syn_req, "x", &query.auth.cookies);
+        match fetch_json::<Value>(&*fetcher, syn_req, "x").await {
+            Ok(v) => {
+                if let Some(post) = parse_syndication_post(&v, trimmed) {
+                    return Ok(SocialSearchResponse {
+                        query: trimmed.to_string(),
+                        items: vec![post],
                         warnings,
                         elapsed_ms: elapsed_ms(started),
                     });
@@ -198,12 +222,54 @@ pub async fn search_platform(
         }
     }
 
-    // Direct public URL fetch if user passed an explicit URL (with optional cookie fallback).
+    // Direct Instagram public web_profile_info probe (stealth TLS + X-IG-App-ID).
+    if query.platform == PlatformKind::Instagram
+        && let Some(handle) = extract_instagram_handle(trimmed)
+    {
+        let api_url = format!(
+            "https://www.instagram.com/api/v1/users/web_profile_info/?username={}",
+            encode_param(&handle)
+        );
+        let mut ig_req = api_get(api_url);
+        ig_req.impersonate = ImpersonateProfile::Chrome;
+        ig_req.stealthy_headers = true;
+        ig_req
+            .headers
+            .push(("X-IG-App-ID".to_string(), "936619743392459".to_string()));
+        session.apply_to_request(&mut ig_req, "instagram", &query.auth.cookies);
+        match fetch_json::<Value>(&*fetcher, ig_req, "instagram").await {
+            Ok(v) => {
+                if let Some(post) = parse_ig_profile_info(&v, &handle, trimmed) {
+                    return Ok(SocialSearchResponse {
+                        query: trimmed.to_string(),
+                        items: vec![post],
+                        warnings,
+                        elapsed_ms: elapsed_ms(started),
+                    });
+                }
+            }
+            Err(err) => {
+                warnings.push(crate::util::error_to_diagnostic("instagram", err));
+            }
+        }
+    }
+
+    // Direct public URL fetch with OG/JSON-LD metadata probe (and optional session cookies).
     if trimmed.starts_with("http://") || trimmed.starts_with("https://") {
         let mut req = public_html_get(trimmed);
-        req.cookies = query.auth.cookies.clone();
+        if matches!(
+            query.platform,
+            PlatformKind::X
+                | PlatformKind::LinkedIn
+                | PlatformKind::Instagram
+                | PlatformKind::Facebook
+        ) {
+            req.impersonate = ImpersonateProfile::Chrome;
+            req.stealthy_headers = true;
+        }
+        session.apply_to_request(&mut req, platform, &query.auth.cookies);
         let mode = if req.cookies.is_empty() {
-            "public_url"
+            "og_jsonld"
         } else {
             "cookie"
         };
@@ -213,26 +279,16 @@ pub async fn search_platform(
             is_auth_wall(platform, &body)
         };
         if auth_blocked {
-            warnings.push(auth_hint(platform, &query.auth));
-            // Fall back to `site:` dork search for public index snippets.
-            let dork = format!("site:{} {}", query.platform.domain(), trimmed);
-            let dork_url = format!(
-                "https://html.duckduckgo.com/html/?q={}",
-                encode_param(&dork)
-            );
-            let items = if let Ok(dresp) = fetcher.fetch(public_html_get(&dork_url)).await
-                && dresp.status < 400
-            {
-                parse_dork_results(
-                    &dresp.body,
-                    &dork_url,
-                    dresp.charset.as_deref(),
-                    platform,
-                    query.limit.clamp(1, 50),
-                )
-            } else {
-                Vec::new()
-            };
+            warnings.push(auth_hint(platform, &query.auth, &session));
+            let items = run_dork_search(
+                &*fetcher,
+                query.platform,
+                trimmed,
+                query.limit.clamp(1, 50),
+                &query.auth,
+                &session,
+            )
+            .await;
             return Ok(SocialSearchResponse {
                 query: trimmed.to_string(),
                 items,
@@ -240,47 +296,51 @@ pub async fn search_platform(
                 elapsed_ms: elapsed_ms(started),
             });
         }
-        let doc = Document::parse(&resp.body, trimmed, resp.charset.as_deref());
-        let title = doc.title();
-        if title.is_empty() {
-            warnings.push(PlatformDiagnostic::SchemaChanged {
-                platform: platform.to_string(),
-                detail: "public page returned empty <title>; DOM schema may require JS/CDP"
-                    .to_string(),
-            });
+
+        if let Some(post) =
+            extract_og_jsonld_post(&resp.body, trimmed, resp.charset.as_deref(), platform, mode)
+        {
             return Ok(SocialSearchResponse {
                 query: trimmed.to_string(),
-                items: Vec::new(),
+                items: vec![post],
                 warnings,
                 elapsed_ms: elapsed_ms(started),
             });
         }
+
+        warnings.push(PlatformDiagnostic::SchemaChanged {
+            platform: platform.to_string(),
+            detail: "public page returned no OG/JSON-LD metadata or <title>; falling back to dork"
+                .to_string(),
+        });
+        let items = run_dork_search(
+            &*fetcher,
+            query.platform,
+            trimmed,
+            query.limit.clamp(1, 50),
+            &query.auth,
+            &session,
+        )
+        .await;
         return Ok(SocialSearchResponse {
             query: trimmed.to_string(),
-            items: vec![PlatformPost {
-                platform: platform.to_string(),
-                title: title.clone(),
-                url: trimmed.to_string(),
-                author: None,
-                snippet: title,
-                mode: mode.to_string(),
-            }],
+            items,
             warnings,
             elapsed_ms: elapsed_ms(started),
         });
     }
 
-    // Default zero-auth public dork query via DuckDuckGo HTML.
+    // Default zero-auth domain-validated `site:` dork search via DuckDuckGo HTML.
     let dork = format!("site:{} {}", query.platform.domain(), trimmed);
     let dork_url = format!(
         "https://html.duckduckgo.com/html/?q={}",
         encode_param(&dork)
     );
     let mut req = public_html_get(&dork_url);
-    req.cookies = query.auth.cookies.clone();
+    session.apply_to_request(&mut req, platform, &query.auth.cookies);
     let resp = fetcher.fetch(req).await?;
     if resp.status == 401 || resp.status == 403 {
-        warnings.push(auth_hint(platform, &query.auth));
+        warnings.push(auth_hint(platform, &query.auth, &session));
         return Ok(SocialSearchResponse {
             query: trimmed.to_string(),
             items: Vec::new(),
@@ -290,7 +350,7 @@ pub async fn search_platform(
     }
     let body = String::from_utf8_lossy(&resp.body);
     if is_auth_wall(platform, &body) {
-        warnings.push(auth_hint(platform, &query.auth));
+        warnings.push(auth_hint(platform, &query.auth, &session));
         return Ok(SocialSearchResponse {
             query: trimmed.to_string(),
             items: Vec::new(),
@@ -303,13 +363,13 @@ pub async fn search_platform(
         &resp.body,
         &dork_url,
         resp.charset.as_deref(),
-        platform,
+        query.platform,
         query.limit.clamp(1, 50),
     );
     if items.is_empty() && !body.contains("No results") {
         warnings.push(PlatformDiagnostic::SchemaChanged {
             platform: platform.to_string(),
-            detail: "public dork HTML yielded no recognizable result selectors".to_string(),
+            detail: "public dork HTML yielded no domain-matched result selectors".to_string(),
         });
     }
 
@@ -321,11 +381,41 @@ pub async fn search_platform(
     })
 }
 
+async fn run_dork_search(
+    fetcher: &dyn Fetcher,
+    platform: PlatformKind,
+    query: &str,
+    limit: usize,
+    auth: &AuthFallbackConfig,
+    session: &SocialSessionConfig,
+) -> Vec<PlatformPost> {
+    let dork = format!("site:{} {}", platform.domain(), query);
+    let dork_url = format!(
+        "https://html.duckduckgo.com/html/?q={}",
+        encode_param(&dork)
+    );
+    let mut req = public_html_get(&dork_url);
+    session.apply_to_request(&mut req, platform.as_str(), &auth.cookies);
+    if let Ok(dresp) = fetcher.fetch(req).await
+        && dresp.status < 400
+    {
+        parse_dork_results(
+            &dresp.body,
+            &dork_url,
+            dresp.charset.as_deref(),
+            platform,
+            limit,
+        )
+    } else {
+        Vec::new()
+    }
+}
+
 fn parse_dork_results(
     body: &[u8],
     base_url: &str,
     charset: Option<&str>,
-    platform: &str,
+    platform: PlatformKind,
     limit: usize,
 ) -> Vec<PlatformPost> {
     let sel = Selector::parse_bytes(body, base_url, charset);
@@ -340,9 +430,12 @@ fn parse_dork_results(
     links
         .into_iter()
         .enumerate()
-        .take(limit)
         .filter_map(|(idx, el)| {
             let href = unwrap_ddg_redirect(el.attr("href")?);
+            // Strictly drop any hit whose URL does not match the target platform domain.
+            if !url_matches_domain(&href, platform.allowed_domains()) {
+                return None;
+            }
             let title = el.text();
             if title.is_empty() || href.is_empty() {
                 return None;
@@ -352,7 +445,7 @@ fn parse_dork_results(
                 .map(|s| truncate_chars(s, 280))
                 .unwrap_or_default();
             Some(PlatformPost {
-                platform: platform.to_string(),
+                platform: platform.as_str().to_string(),
                 title,
                 url: href,
                 author: None,
@@ -360,10 +453,191 @@ fn parse_dork_results(
                 mode: "public_dork".to_string(),
             })
         })
+        .take(limit)
         .collect()
 }
 
-fn build_fxtwitter_url(raw: &str) -> Option<String> {
+fn extract_og_jsonld_post(
+    body: &[u8],
+    url: &str,
+    charset: Option<&str>,
+    platform: &str,
+    mode: &str,
+) -> Option<PlatformPost> {
+    let sel = Selector::parse_bytes(body, url, charset);
+    let og_title = meta_content(&sel, "meta[property='og:title']")
+        .or_else(|| meta_content(&sel, "meta[name='twitter:title']"));
+    let og_desc = meta_content(&sel, "meta[property='og:description']")
+        .or_else(|| meta_content(&sel, "meta[name='description']"))
+        .or_else(|| meta_content(&sel, "meta[name='twitter:description']"));
+    let (ld_title, ld_desc, ld_author) = extract_jsonld_metadata(&sel);
+
+    let doc = Document::parse(body, url, charset);
+    let page_title = doc.title();
+
+    let title = og_title
+        .or(ld_title)
+        .or_else(|| (!page_title.is_empty()).then_some(page_title))?;
+    let snippet = truncate_chars(&og_desc.or(ld_desc).unwrap_or_else(|| title.clone()), 400);
+
+    Some(PlatformPost {
+        platform: platform.to_string(),
+        title,
+        url: url.to_string(),
+        author: ld_author,
+        snippet,
+        mode: mode.to_string(),
+    })
+}
+
+fn meta_content(sel: &Selector, css: &str) -> Option<String> {
+    let els = sel.css(css).ok()?;
+    for el in els {
+        if let Some(val) = el.attr("content").map(str::trim).filter(|s| !s.is_empty()) {
+            return Some(val.to_string());
+        }
+    }
+    None
+}
+
+fn extract_jsonld_metadata(sel: &Selector) -> (Option<String>, Option<String>, Option<String>) {
+    let Ok(scripts) = sel.css("script[type='application/ld+json']") else {
+        return (None, None, None);
+    };
+    for script in scripts {
+        let raw = script.text();
+        let Ok(val) = serde_json::from_str::<Value>(raw.trim()) else {
+            continue;
+        };
+        let title = val
+            .get("name")
+            .or_else(|| val.get("headline"))
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_string);
+        let desc = val
+            .get("description")
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_string);
+        let author = val
+            .get("author")
+            .and_then(|a| a.get("name").or(Some(a)))
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_string);
+        if title.is_some() || desc.is_some() || author.is_some() {
+            return (title, desc, author);
+        }
+    }
+    (None, None, None)
+}
+
+fn parse_fxtwitter_post(v: &Value, raw_url: &str) -> Option<PlatformPost> {
+    let tweet = v.get("tweet")?;
+    let text = tweet
+        .get("text")
+        .and_then(Value::as_str)
+        .unwrap_or_default()
+        .to_string();
+    let author = tweet
+        .get("author")
+        .and_then(|a| a.get("screen_name"))
+        .and_then(Value::as_str)
+        .map(|s| format!("@{s}"));
+    let title = author.as_deref().map_or_else(
+        || truncate_chars(&text, 100),
+        |a| format!("{a}: {}", truncate_chars(&text, 80)),
+    );
+    Some(PlatformPost {
+        platform: "x".to_string(),
+        title,
+        url: raw_url.to_string(),
+        author,
+        snippet: truncate_chars(&text, 280),
+        mode: "fxtwitter".to_string(),
+    })
+}
+
+fn parse_syndication_post(v: &Value, raw_url: &str) -> Option<PlatformPost> {
+    let text = v
+        .get("text")
+        .and_then(Value::as_str)
+        .filter(|s| !s.trim().is_empty())?
+        .to_string();
+    let author = v
+        .get("user")
+        .and_then(|u| u.get("screen_name"))
+        .and_then(Value::as_str)
+        .map(|s| format!("@{s}"));
+    let title = author.as_deref().map_or_else(
+        || truncate_chars(&text, 100),
+        |a| format!("{a}: {}", truncate_chars(&text, 80)),
+    );
+    Some(PlatformPost {
+        platform: "x".to_string(),
+        title,
+        url: raw_url.to_string(),
+        author,
+        snippet: truncate_chars(&text, 280),
+        mode: "syndication".to_string(),
+    })
+}
+
+fn is_tiktok_url(raw: &str) -> bool {
+    url_matches_domain(raw, &["tiktok.com"])
+}
+
+fn extract_instagram_handle(raw: &str) -> Option<String> {
+    if !url_matches_domain(raw, &["instagram.com"]) {
+        return None;
+    }
+    let parsed = url::Url::parse(raw.trim()).ok()?;
+    let seg = parsed.path_segments()?.find(|s| !s.is_empty())?;
+    let lower = seg.to_ascii_lowercase();
+    if matches!(
+        lower.as_str(),
+        "p" | "reel" | "reels" | "tv" | "stories" | "explore" | "accounts" | "direct"
+    ) {
+        return None;
+    }
+    Some(seg.trim_start_matches('@').to_string())
+}
+
+fn parse_ig_profile_info(v: &Value, handle: &str, raw_url: &str) -> Option<PlatformPost> {
+    let user = v.pointer("/data/user")?;
+    let full_name = user
+        .get("full_name")
+        .and_then(Value::as_str)
+        .filter(|s| !s.trim().is_empty())
+        .unwrap_or(handle);
+    let bio = user
+        .get("biography")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .trim();
+    let followers = user
+        .pointer("/edge_followed_by/count")
+        .and_then(Value::as_u64);
+    let snippet = match followers {
+        Some(f) if !bio.is_empty() => format!("{f} followers — {}", truncate_chars(bio, 300)),
+        Some(f) => format!("{f} followers"),
+        None => truncate_chars(bio, 300),
+    };
+    Some(PlatformPost {
+        platform: "instagram".to_string(),
+        title: format!("{full_name} (@{handle})"),
+        url: raw_url.to_string(),
+        author: Some(format!("@{handle}")),
+        snippet,
+        mode: "ig_profile_api".to_string(),
+    })
+}
+
+fn build_x_lookup_urls(raw: &str) -> Option<(String, String)> {
     let parsed = url::Url::parse(raw.trim()).ok()?;
     let host = parsed.host_str()?.to_ascii_lowercase();
     if host != "x.com" && host != "www.x.com" && host != "twitter.com" && host != "www.twitter.com"
@@ -372,9 +646,10 @@ fn build_fxtwitter_url(raw: &str) -> Option<String> {
     }
     let segs: Vec<&str> = parsed.path_segments()?.collect();
     if segs.len() >= 3 && segs[1].eq_ignore_ascii_case("status") && !segs[2].is_empty() {
-        return Some(format!(
-            "https://api.fxtwitter.com/{}/status/{}",
-            segs[0], segs[2]
+        let id = segs[2].to_string();
+        return Some((
+            format!("https://api.fxtwitter.com/{}/status/{id}", segs[0]),
+            id,
         ));
     }
     None
@@ -389,13 +664,17 @@ fn is_auth_wall(platform: &str, html: &str) -> bool {
         || (platform == "x" && lower.contains("log in to x"))
 }
 
-fn auth_hint(platform: &str, auth: &AuthFallbackConfig) -> PlatformDiagnostic {
+fn auth_hint(
+    platform: &str,
+    auth: &AuthFallbackConfig,
+    session: &SocialSessionConfig,
+) -> PlatformDiagnostic {
     let mode_hint = if auth.cdp_endpoint.is_some() {
         "CDP endpoint configured but session is unauthenticated"
-    } else if !auth.cookies.is_empty() {
+    } else if !auth.cookies.is_empty() || session.has_auth_for(platform) {
         "provided cookies were rejected or expired"
     } else {
-        "supply session cookies or --cdp browser fallback"
+        "supply optional session cookies or --cdp browser fallback"
     };
     PlatformDiagnostic::AuthRequired {
         platform: platform.to_string(),
@@ -409,9 +688,11 @@ mod tests {
     use crate::test_support::MockFetcher;
 
     #[tokio::test]
-    async fn platform_dork_extracts_public_results_and_tiktok_oembed() {
+    async fn platform_dork_filters_domains_and_uses_tiktok_get_oembed() {
         let dork_html = r#"<html><body>
+            <div class="result"><a class="result__a" href="https://spam.example.com/fake">Spam</a><div class="result__snippet">drop me</div></div>
             <div class="result"><a class="result__a" href="https://x.com/rustlang/status/1">Rust 1.98</a><div class="result__snippet">Released today!</div></div>
+            <div class="result"><a class="result__a" href="https://twitter.com/rustlang/status/2">Mirror</a><div class="result__snippet">Also allowed</div></div>
         </body></html>"#;
         let mock = Arc::new(
             MockFetcher::new()
@@ -428,8 +709,14 @@ mod tests {
         )
         .await
         .expect("x");
-        assert_eq!(x_res.items.len(), 1);
-        assert_eq!(x_res.items[0].mode, "public_dork");
+        assert_eq!(x_res.items.len(), 2);
+        assert!(x_res.items.iter().all(|i| i.mode == "public_dork"));
+        assert!(
+            x_res
+                .items
+                .iter()
+                .all(|i| !i.url.contains("spam.example.com"))
+        );
 
         let tt_res = search_platform(
             mock.clone(),
@@ -441,8 +728,77 @@ mod tests {
         .await
         .expect("tiktok");
         mock.assert_no_fallbacks();
+        let tt_req = mock
+            .recorded_requests()
+            .into_iter()
+            .find(|r| r.url.contains("tiktok.com/oembed"))
+            .expect("tiktok request");
+        assert_eq!(tt_req.method, HttpMethod::Get);
         assert_eq!(tt_res.items[0].mode, "oembed");
         assert_eq!(tt_res.items[0].author.as_deref(), Some("ferris"));
+    }
+
+    #[tokio::test]
+    async fn x_status_falls_back_from_fxtwitter_to_syndication() {
+        let mock = Arc::new(
+            MockFetcher::new()
+                .with_status("api.fxtwitter.com", 502, "text/plain", "bad gateway")
+                .with_json(
+                    "cdn.syndication.twimg.com/tweet-result",
+                    r#"{"text":"Hello from syndication","user":{"screen_name":"ferris"}}"#,
+                ),
+        );
+
+        let res = search_platform(
+            mock.clone(),
+            PlatformQuery::new(PlatformKind::X, "https://x.com/ferris/status/12345"),
+        )
+        .await
+        .expect("x syndication");
+        mock.assert_no_fallbacks();
+        assert_eq!(res.items.len(), 1);
+        assert_eq!(res.items[0].mode, "syndication");
+        assert_eq!(res.items[0].author.as_deref(), Some("@ferris"));
+    }
+
+    #[tokio::test]
+    async fn linkedin_and_insta_probe_og_and_jsonld_metadata() {
+        let li_html = r#"<html><head>
+            <meta property="og:title" content="Ferris Crab - Engineer" />
+            <meta property="og:description" content="Systems programmer in Rust" />
+            <script type="application/ld+json">{"@type":"Person","name":"Ferris Crab","author":{"name":"Ferris"}}</script>
+        </head><body></body></html>"#;
+        let ig_html = r#"<html><head>
+            <meta property="og:title" content="@ferris on Instagram" />
+            <meta name="description" content="Crab photos" />
+        </head><body></body></html>"#;
+        let mock = Arc::new(
+            MockFetcher::new()
+                .with_html("linkedin.com/in/ferris", li_html)
+                .with_html("instagram.com/ferris", ig_html),
+        );
+
+        let li = search_platform(
+            mock.clone(),
+            PlatformQuery::new(PlatformKind::LinkedIn, "https://www.linkedin.com/in/ferris"),
+        )
+        .await
+        .expect("li");
+        assert_eq!(li.items.len(), 1);
+        assert_eq!(li.items[0].mode, "og_jsonld");
+        assert_eq!(li.items[0].author.as_deref(), Some("Ferris"));
+        assert!(li.items[0].snippet.contains("Systems programmer"));
+
+        let ig = search_platform(
+            mock.clone(),
+            PlatformQuery::new(PlatformKind::Instagram, "https://www.instagram.com/ferris"),
+        )
+        .await
+        .expect("ig");
+        mock.assert_no_fallbacks();
+        assert_eq!(ig.items.len(), 1);
+        assert_eq!(ig.items[0].mode, "og_jsonld");
+        assert_eq!(ig.items[0].snippet, "Crab photos");
     }
 
     #[tokio::test]
@@ -481,5 +837,57 @@ mod tests {
             ig.warnings.first(),
             Some(PlatformDiagnostic::SchemaChanged { platform, .. }) if platform == "instagram"
         ));
+    }
+
+    #[tokio::test]
+    async fn instagram_profile_api_and_facebook_probe_use_stealth_tls() {
+        let fb_html = r#"<html><head>
+            <meta property="og:title" content="Beast Labs" />
+            <meta property="og:description" content="Open search engine" />
+        </head><body></body></html>"#;
+        let mock = Arc::new(
+            MockFetcher::new()
+                .with_json(
+                    "instagram.com/api/v1/users/web_profile_info/",
+                    r#"{"data":{"user":{"full_name":"Ferris Crab","biography":"Rust mascot","edge_followed_by":{"count":4200}}}}"#,
+                )
+                .with_html("facebook.com/beastlabs", fb_html),
+        );
+
+        let ig = search_platform(
+            mock.clone(),
+            PlatformQuery::new(PlatformKind::Instagram, "https://www.instagram.com/ferris/"),
+        )
+        .await
+        .expect("ig profile api");
+        assert_eq!(ig.items.len(), 1);
+        assert_eq!(ig.items[0].mode, "ig_profile_api");
+        assert_eq!(ig.items[0].author.as_deref(), Some("@ferris"));
+        assert!(ig.items[0].snippet.contains("4200 followers"));
+
+        let fb = search_platform(
+            mock.clone(),
+            PlatformQuery::new(PlatformKind::Facebook, "https://www.facebook.com/beastlabs"),
+        )
+        .await
+        .expect("fb");
+        assert_eq!(fb.items.len(), 1);
+        assert_eq!(fb.items[0].mode, "og_jsonld");
+        assert_eq!(fb.items[0].title, "Beast Labs");
+
+        let reqs = mock.recorded_requests();
+        assert!(reqs.iter().any(|r| {
+            r.url.contains("web_profile_info")
+                && r.impersonate == ImpersonateProfile::Chrome
+                && r.stealthy_headers
+                && r.headers
+                    .iter()
+                    .any(|(k, v)| k == "X-IG-App-ID" && v == "936619743392459")
+        }));
+        assert!(reqs.iter().any(|r| {
+            r.url.contains("facebook.com/beastlabs")
+                && r.impersonate == ImpersonateProfile::Chrome
+                && r.stealthy_headers
+        }));
     }
 }

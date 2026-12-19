@@ -47,7 +47,7 @@ bs extract get https://example.com/ page.md --css-selector "article"
 bs crawl https://example.com/docs --depth 2 --max-pages 100 --robots --out docs.jsonl
 bs map https://example.com/ --limit 100 --json
 
-# Deep research, jobs, domain/handle lookup, docs, datasets & packages (v0.1.6)
+# Deep research, jobs, domain/handle lookup, docs, datasets & packages (v0.1.7)
 bs research "speculative decoding benchmarks" --depth 2 --budget-tokens 6000 --json
 bs jobs "rust engineer" --remote --limit 10 --json
 bs osint --domain example.com --json

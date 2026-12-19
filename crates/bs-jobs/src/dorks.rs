@@ -6,6 +6,7 @@ use std::sync::Arc;
 use bs_core::traits::{SearchHit, SearchProvider};
 use futures_util::future::join_all;
 use tokio::sync::Semaphore;
+use url::Url;
 
 use crate::normalize::{canonicalize_url, detect_remote, infer_country, parse_salary};
 use crate::registry::filter_job_boards;
@@ -125,6 +126,44 @@ fn slugify_board(name: &str) -> String {
         .to_string()
 }
 
+/// Returns `true` when `url` is HTTP(S) and matches `board_domain` (host or
+/// subdomain, plus optional path prefix such as `linkedin.com/jobs`).
+#[must_use]
+pub fn url_matches_board_domain(url: &str, board_domain: &str) -> bool {
+    let Ok(parsed) = Url::parse(url.trim()) else {
+        return false;
+    };
+    if !matches!(parsed.scheme(), "http" | "https") {
+        return false;
+    }
+    let Some(host) = parsed.host_str() else {
+        return false;
+    };
+    let dom = board_domain
+        .trim()
+        .trim_start_matches("www.")
+        .trim_end_matches('/');
+    let (expected_host, path_prefix) = match dom.split_once('/') {
+        Some((h, p)) => (
+            h.to_ascii_lowercase(),
+            Some(format!("/{}", p.to_ascii_lowercase())),
+        ),
+        None => (dom.to_ascii_lowercase(), None),
+    };
+    if expected_host.is_empty() {
+        return false;
+    }
+    let host_lower = host.to_ascii_lowercase();
+    let host_ok = host_lower == expected_host || host_lower.ends_with(&format!(".{expected_host}"));
+    if !host_ok {
+        return false;
+    }
+    match path_prefix {
+        Some(prefix) => parsed.path().to_ascii_lowercase().starts_with(&prefix),
+        None => true,
+    }
+}
+
 /// Executes Tier 3 board dork searches through the supplied [`SearchProvider`].
 pub async fn fetch_dork_jobs(
     provider: Arc<dyn SearchProvider>,
@@ -142,21 +181,39 @@ pub async fn fetch_dork_jobs(
             let _permit = sem.acquire_owned().await;
             match provider.search(&plan.search_query, per_board_limit).await {
                 Ok(res) => {
+                    let raw_count = res.hits.len();
                     let jobs: Vec<JobRecord> = res
                         .hits
                         .into_iter()
+                        .filter(|h| url_matches_board_domain(&h.url, &plan.board.domain))
                         .map(|h| hit_to_job_record(h, &plan.board))
                         .collect();
                     let count = jobs.len();
-                    let warning = if !res.unresponsive_engines.is_empty() && count == 0 {
-                        Some(format!(
-                            "search engines unresponsive: {}",
-                            res.unresponsive_engines
-                                .iter()
-                                .map(|(e, r)| format!("{e} ({r})"))
-                                .collect::<Vec<_>>()
-                                .join(", ")
-                        ))
+                    let dropped = raw_count.saturating_sub(count);
+                    let warning = if count == 0 {
+                        let engines_note = if res.unresponsive_engines.is_empty() {
+                            String::new()
+                        } else {
+                            format!(
+                                "; unresponsive engines: {}",
+                                res.unresponsive_engines
+                                    .iter()
+                                    .map(|(e, r)| format!("{e} ({r})"))
+                                    .collect::<Vec<_>>()
+                                    .join(", ")
+                            )
+                        };
+                        if dropped > 0 {
+                            Some(format!(
+                                "dork_blocked: 0 hits matching {} (dropped {dropped} off-domain{engines_note})",
+                                plan.board.domain
+                            ))
+                        } else {
+                            Some(format!(
+                                "dork_blocked: 0 hits matching {}{engines_note}",
+                                plan.board.domain
+                            ))
+                        }
                     } else {
                         None
                     };

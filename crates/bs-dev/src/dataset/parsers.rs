@@ -174,6 +174,42 @@ pub fn parse_world_bank(json: &Value, query: &str, limit: usize) -> Vec<DatasetE
         .collect()
 }
 
+/// Parses the Our World in Data live search API JSON response (`/api/search`).
+#[must_use]
+pub fn parse_owid_search(json: &Value, limit: usize) -> Vec<DatasetEntry> {
+    json["results"]
+        .as_array()
+        .map(|arr| {
+            arr.iter()
+                .take(limit)
+                .filter_map(|item| {
+                    let slug = item["slug"].as_str().or_else(|| item["title"].as_str())?;
+                    let title = item["title"].as_str().unwrap_or(slug).to_string();
+                    let url = item["url"]
+                        .as_str()
+                        .map(ToString::to_string)
+                        .unwrap_or_else(|| format!("https://ourworldindata.org/grapher/{slug}"));
+                    let tags = item["type"]
+                        .as_str()
+                        .map(|t| vec![t.to_string()])
+                        .unwrap_or_default();
+                    Some(DatasetEntry {
+                        source: DatasetSource::OurWorldInData,
+                        id: slug.to_string(),
+                        title,
+                        description: item["subtitle"].as_str().unwrap_or("").to_string(),
+                        url,
+                        downloads: None,
+                        license: Some("CC-BY-4.0".to_string()),
+                        updated: item["updatedAt"].as_str().map(ToString::to_string),
+                        tags,
+                    })
+                })
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
 /// Parses an Our World in Data raw CSV catalog and filters rows by `query` terms.
 /// Supports standard quoted CSV fields with flexible header names (`title`/`name`, `url`/`path`,
 /// `description`, `tags`).
@@ -294,6 +330,70 @@ pub fn parse_data_gov(json: &Value, limit: usize) -> Vec<DatasetEntry> {
                         downloads: None,
                         license: item["license_title"].as_str().map(ToString::to_string),
                         updated: item["metadata_modified"].as_str().map(ToString::to_string),
+                        tags,
+                    })
+                })
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// Parses Data.gov Catalog API v4 `/v4/search` JSON response.
+#[must_use]
+pub fn parse_data_gov_v4(json: &Value, limit: usize) -> Vec<DatasetEntry> {
+    json["results"]
+        .as_array()
+        .map(|arr| {
+            arr.iter()
+                .take(limit)
+                .filter_map(|item| {
+                    let slug = item["slug"].as_str().or_else(|| item["id"].as_str())?;
+                    let title = item["title"].as_str().unwrap_or(slug).to_string();
+                    let dcat = &item["dcat"];
+                    let url = dcat["landingPage"]
+                        .as_str()
+                        .map(str::trim)
+                        .filter(|s| !s.is_empty())
+                        .map(ToString::to_string)
+                        .unwrap_or_else(|| format!("https://catalog.data.gov/dataset/{slug}"));
+                    let updated = dcat["modified"]
+                        .as_str()
+                        .map(str::trim)
+                        .filter(|s| !s.is_empty())
+                        .map(ToString::to_string);
+                    let mut tags: Vec<String> = item["keyword"]
+                        .as_array()
+                        .map(|k| {
+                            k.iter()
+                                .filter_map(Value::as_str)
+                                .map(str::trim)
+                                .filter(|s| !s.is_empty())
+                                .take(8)
+                                .map(ToString::to_string)
+                                .collect()
+                        })
+                        .unwrap_or_default();
+                    if let Some(org) = item["organization"]["name"]
+                        .as_str()
+                        .map(str::trim)
+                        .filter(|s| !s.is_empty())
+                        && !tags.iter().any(|t| t.eq_ignore_ascii_case(org))
+                    {
+                        tags.push(org.to_string());
+                    }
+                    Some(DatasetEntry {
+                        source: DatasetSource::DataGov,
+                        id: slug.to_string(),
+                        title,
+                        description: item["description"].as_str().unwrap_or("").to_string(),
+                        url,
+                        downloads: None,
+                        license: dcat["license"]
+                            .as_str()
+                            .map(str::trim)
+                            .filter(|s| !s.is_empty())
+                            .map(ToString::to_string),
+                        updated,
                         tags,
                     })
                 })

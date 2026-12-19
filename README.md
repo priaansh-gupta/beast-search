@@ -37,7 +37,7 @@ See **[`FEATURES.md`](FEATURES.md)** for the full catalog of every CLI command, 
 | :--- | :--- | :--- |
 | **Web & Crawling** | `search`, `search-batch`, `fetch`, `extract`, `crawl`, `map` | 6 engines + Wikipedia (`k=60` RRF), BoringSSL TLS, QuickJS-NG sandbox, `redb` spill crawling |
 | **Deep Research** | `research` | Zero-LLM 5-angle decomposition, `per_domain = 2` cap, BM25 compression (`1,000`-char chunks), `[1]..[N]` citations, conflict & staleness detection |
-| **Job Search** | `jobs` | **125** employers / **10** ATS platforms, **7** live zero-key feeds, **109** regional/global job boards, LinkedIn dual-listed, salary & remote normalization |
+| **Job Search** | `jobs` | **533** employers / **10** ATS platforms, **7** live zero-key feeds, **109** regional/global job boards, LinkedIn dual-listed, salary & remote normalization |
 | **Domain & Handles** | `osint` | **50** handle site signatures, **60** Wappalyzer-compatible tech fingerprints, IANA RDAP, `crt.sh` CT subdomains |
 | **Docs, Datasets & Packages** | `docs`, `dataset`, `pkg` | **6** doc ecosystems (`llms.txt` `Base URL:`), **6** dataset sources, **12** package registries + **9** manifest families + OSV `v1/querybatch` |
 | **Social, News & Media** | `news`, `reddit`, `youtube`, `doomscroll`, `intent`, `media`, `papers`, `startups`, `maps`, `x`, `linkedin`, `insta`, `tiktok` | 3-step Reddit fallback + `--oauth-token`, FxTwitter status lookup, `site:` authwall fallbacks, `--days` recency weighting |
@@ -192,7 +192,7 @@ bs extract get https://example.com/ article.md --css-selector "article"
 bs crawl https://example.com/ --depth 2 --max-pages 200 --robots --out corpus.jsonl
 bs map https://example.com/ --limit 100 --json
 
-# New in v0.1.6: deep research, jobs, OSINT, docs, datasets & packages
+# New in v0.1.7: deep research, jobs, OSINT, docs, datasets & packages
 bs research "speculative decoding benchmarks" --json
 bs jobs "rust engineer" --json
 bs osint --domain example.com --json
@@ -261,7 +261,7 @@ bs update            # Verified self-update from GitHub Releases
 | [`crates/bs-search`](crates/bs-search) | Zero-key async meta-search (DuckDuckGo, Bing, Yahoo, Startpage, Mojeek, Wikipedia) with RRF (`k=60`) and 60s circuit breakers |
 | [`crates/bs-crawl`](crates/bs-crawl) | Bounded frontier (`VecDeque` + `redb` spill), `AutoThrottle`, RFC 9309 `robots.txt`, `bs map` |
 | [`crates/bs-research`](crates/bs-research) | Zero-LLM deep research dossiers (5-angle decomposition, BM25 compression, `[1]..[N]` citations, conflict & staleness detection) |
-| [`crates/bs-jobs`](crates/bs-jobs) | 3-tier job search: 125 employers / 10 ATS platforms, 7 live feeds, 109 regional/global job boards |
+| [`crates/bs-jobs`](crates/bs-jobs) | 3-tier job search: 533 employers / 10 ATS platforms, 7 live feeds, 109 regional/global job boards |
 | [`crates/bs-osint`](crates/bs-osint) | 50 handle site signatures, 60 Wappalyzer-compatible tech fingerprints, IANA RDAP, `crt.sh` CT subdomains |
 | [`crates/bs-social`](crates/bs-social) | `news`, `reddit`, `youtube`, `doomscroll`, `intent`, `media`, `papers`, `startups`, `maps`, `x`, `linkedin`, `insta`, `tiktok` |
 | [`crates/bs-dev`](crates/bs-dev) | `git`, `design`, `audit` (SEO, GEO & AEO), `docs` (6 ecosystems), `dataset` (6 sources), `pkg` (12 registries + OSV) |
@@ -277,17 +277,17 @@ Embed Beast Search directly in Rust applications (add only the crates you need):
 
 ```toml
 [dependencies]
-bs-core = "0.1.6"
-bs-search = "0.1.6"
-bs-extract = "0.1.6"
-bs-crawl = "0.1.6"
+bs-core = "0.1.7"
+bs-search = "0.1.7"
+bs-extract = "0.1.7"
+bs-crawl = "0.1.7"
 # Optional vertical engines:
-# bs-research = "0.1.6"
-# bs-jobs = "0.1.6"
-# bs-osint = "0.1.6"
-# bs-social = "0.1.6"
-# bs-dev = "0.1.6"
-# bs-local = "0.1.6"
+# bs-research = "0.1.7"
+# bs-jobs = "0.1.7"
+# bs-osint = "0.1.7"
+# bs-social = "0.1.7"
+# bs-dev = "0.1.7"
+# bs-local = "0.1.7"
 ```
 
 All crates compile with `#![forbid(unsafe_code)]`, Rust Edition `2024`, MSRV `1.98`, and dual `MIT OR Apache-2.0` licensing.
@@ -337,7 +337,7 @@ It impersonates browser TLS and HTTP/2 fingerprints (`safari`, `chrome`, `firefo
 <details>
 <summary><strong>How many ATS platforms, job boards, and OSINT rules are built in?</strong></summary>
 
-`bs jobs` ships **125** global employers across **10** ATS platforms (Greenhouse, Lever, Ashby, Workday, SmartRecruiters, Workable, Recruitee, Personio, Teamtailor, Breezy), **7** live zero-key feeds, and **109** regional/global job boards. `bs osint` ships **50** handle site signatures and **60** Wappalyzer-compatible tech fingerprint rules alongside IANA RDAP and `crt.sh` CT lookup.
+`bs jobs` ships **533** global employers across **10** ATS platforms (Greenhouse, Lever, Ashby, Workday, SmartRecruiters, Workable, Recruitee, Personio, Teamtailor, Breezy), **7** live zero-key feeds, and **109** regional/global job boards. `bs osint` ships **50** handle site signatures and **60** Wappalyzer-compatible tech fingerprint rules alongside IANA RDAP and `crt.sh` CT lookup.
 
 </details>
 

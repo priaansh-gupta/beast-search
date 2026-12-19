@@ -1,7 +1,7 @@
 #![forbid(unsafe_code)]
 //! CLI command handlers for `bs-social`, `bs-dev`, and `bs-local`.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use bs_core::error::{BeastError, Result};
 use bs_dev::{
@@ -19,14 +19,106 @@ use bs_mcp::{
 };
 use bs_social::{
     AuthFallbackConfig, DoomscrollPlatform, DoomscrollQuery, IntentKind, IntentQuery, MapBackend,
-    MapsQuery, MediaKind, MediaQuery, NewsQuery, NewsSource, PaperQuery, PaperSource,
+    MapsQuery, MediaKind, MediaQuery, NewsQuery, NewsSource, PaperQuery, PaperSource, PatentQuery,
     PlatformDiagnostic, PlatformKind, PlatformQuery, RedditSearchQuery, RedditSort, RedditTime,
-    SocialService, StartupQuery,
+    SocialService, StartupQuery, detect_country_code,
 };
 use serde::Serialize;
 
 use crate::config::BsConfig;
+use crate::resolve::resolve_target_url;
 use crate::wire::build_services;
+
+fn parse_cookie_file_contents(raw: &str) -> Vec<(String, String)> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return Vec::new();
+    }
+    if trimmed.starts_with('[')
+        && let Ok(serde_json::Value::Array(arr)) = serde_json::from_str(trimmed)
+    {
+        return arr
+            .into_iter()
+            .filter_map(|item| {
+                let name = item.get("name")?.as_str()?.trim();
+                let value = item.get("value")?.as_str()?.trim();
+                (!name.is_empty()).then(|| (name.to_string(), value.to_string()))
+            })
+            .collect();
+    }
+    if trimmed.starts_with('{')
+        && let Ok(serde_json::Value::Object(map)) = serde_json::from_str(trimmed)
+    {
+        return map
+            .into_iter()
+            .filter_map(|(k, v)| {
+                let val = v.as_str()?;
+                (!k.trim().is_empty()).then(|| (k.trim().to_string(), val.to_string()))
+            })
+            .collect();
+    }
+    let mut cookies = Vec::new();
+    let has_tabs = trimmed
+        .lines()
+        .any(|l| !l.trim().is_empty() && !l.trim_start().starts_with('#') && l.contains('\t'));
+    if has_tabs {
+        for line in trimmed.lines() {
+            let line = line.trim();
+            if line.is_empty() || (line.starts_with('#') && !line.starts_with("#HttpOnly_")) {
+                continue;
+            }
+            let cols: Vec<&str> = line.split('\t').collect();
+            if cols.len() >= 7 && !cols[5].trim().is_empty() {
+                cookies.push((cols[5].trim().to_string(), cols[6].trim().to_string()));
+            }
+        }
+        return cookies;
+    }
+    for pair in trimmed.split(';') {
+        if let Some((k, v)) = pair.split_once('=') {
+            let k = k.trim();
+            if !k.is_empty() {
+                cookies.push((k.to_string(), v.trim().to_string()));
+            }
+        }
+    }
+    cookies
+}
+
+/// Builds an [`AuthFallbackConfig`] from explicit CLI flags, falling back to
+/// `BS_COOKIES_FILE` and `BS_CDP_URL` environment variables.
+pub fn build_auth_fallback(
+    cookie_file: Option<&Path>,
+    cdp_url: Option<String>,
+) -> Result<AuthFallbackConfig> {
+    let env_cookie_file = std::env::var_os("BS_COOKIES_FILE")
+        .filter(|v| !v.is_empty())
+        .map(PathBuf::from);
+    let effective_cookie_file = cookie_file.map(Path::to_path_buf).or(env_cookie_file);
+    let cookies = if let Some(path) = effective_cookie_file {
+        let raw = std::fs::read_to_string(&path).map_err(|e| {
+            BeastError::Config(format!(
+                "failed to read --cookie-file {}: {e}",
+                path.display()
+            ))
+        })?;
+        parse_cookie_file_contents(&raw)
+    } else {
+        Vec::new()
+    };
+
+    let cdp_endpoint = cdp_url.or_else(|| {
+        std::env::var("BS_CDP_URL")
+            .ok()
+            .map(|v| v.trim().to_string())
+            .filter(|v| !v.is_empty())
+    });
+
+    Ok(AuthFallbackConfig {
+        cookies,
+        cdp_endpoint,
+    })
+}
 
 fn format_diagnostic(d: &PlatformDiagnostic) -> String {
     match d {
@@ -65,16 +157,11 @@ fn print_social_response<T: Serialize>(
         );
         return;
     }
-    let mut out = lines.to_vec();
     for w in warnings {
-        let formatted = format_diagnostic(w);
-        eprintln!("{formatted}");
-        if lines.is_empty() {
-            out.push(formatted);
-        }
+        eprintln!("{}", format_diagnostic(w));
     }
-    if !out.is_empty() {
-        println!("{}", out.join("\n"));
+    if !lines.is_empty() {
+        println!("{}", lines.join("\n"));
     }
 }
 
@@ -105,8 +192,30 @@ pub async fn run_news(
     limit: usize,
     as_json: bool,
 ) -> Result<()> {
+    run_news_with_options(query, sources, feed_urls, None, None, false, limit, as_json).await
+}
+
+/// Executes `bs news` with optional Google News country, topic, and auto-detected local country.
+#[allow(clippy::too_many_arguments)]
+pub async fn run_news_with_options(
+    query: String,
+    sources: Vec<String>,
+    feed_urls: Vec<String>,
+    country: Option<String>,
+    topic: Option<String>,
+    local: bool,
+    limit: usize,
+    as_json: bool,
+) -> Result<()> {
     let svc = build_services(false)?;
-    let social = SocialService::new(svc.fetcher);
+    let social = SocialService::new(svc.fetcher.clone());
+    let effective_country = if let Some(cc) = country {
+        Some(cc.trim().to_ascii_uppercase())
+    } else if local {
+        Some(detect_country_code(svc.fetcher.as_ref()).await)
+    } else {
+        None
+    };
     let parsed_sources: Vec<NewsSource> = sources
         .iter()
         .filter_map(|s| match s.trim().to_ascii_lowercase().as_str() {
@@ -115,6 +224,7 @@ pub async fn run_news(
             "producthunt" | "product_hunt" | "ph" => Some(NewsSource::ProductHunt),
             "devto" | "dev.to" => Some(NewsSource::DevTo),
             "hashnode" => Some(NewsSource::Hashnode),
+            "google" | "googlenews" | "google_news" | "gnews" => Some(NewsSource::GoogleNews),
             _ => None,
         })
         .collect();
@@ -123,6 +233,8 @@ pub async fn run_news(
             query,
             sources: parsed_sources,
             feed_urls,
+            country: effective_country,
+            topic: topic.map(|t| t.trim().to_ascii_lowercase()),
             limit,
         })
         .await
@@ -151,6 +263,34 @@ pub async fn run_reddit(
     time: String,
     limit: usize,
     oauth_token: Option<String>,
+    as_json: bool,
+) -> Result<()> {
+    let auth = build_auth_fallback(None, None)?;
+    run_reddit_with_auth(
+        query,
+        subreddit,
+        thread,
+        sort,
+        time,
+        limit,
+        oauth_token,
+        auth,
+        as_json,
+    )
+    .await
+}
+
+/// Executes `bs reddit` with explicit [`AuthFallbackConfig`].
+#[allow(clippy::too_many_arguments)]
+pub async fn run_reddit_with_auth(
+    query: String,
+    subreddit: Option<String>,
+    thread: bool,
+    sort: String,
+    time: String,
+    limit: usize,
+    oauth_token: Option<String>,
+    auth: AuthFallbackConfig,
     as_json: bool,
 ) -> Result<()> {
     let svc = build_services(false)?;
@@ -191,7 +331,7 @@ pub async fn run_reddit(
             sort: sort_mode,
             time: time_mode,
             limit,
-            auth: AuthFallbackConfig::default(),
+            auth,
             oauth_token,
         })
         .await
@@ -273,6 +413,18 @@ pub async fn run_doomscroll(
     limit: usize,
     as_json: bool,
 ) -> Result<()> {
+    let auth = build_auth_fallback(None, None)?;
+    run_doomscroll_with_auth(topic, platforms, limit, auth, as_json).await
+}
+
+/// Executes `bs doomscroll` with explicit [`AuthFallbackConfig`].
+pub async fn run_doomscroll_with_auth(
+    topic: String,
+    platforms: Vec<String>,
+    limit: usize,
+    auth: AuthFallbackConfig,
+    as_json: bool,
+) -> Result<()> {
     let svc = build_services(false)?;
     let social = SocialService::new(svc.fetcher);
     let parsed: Vec<DoomscrollPlatform> = platforms
@@ -291,7 +443,7 @@ pub async fn run_doomscroll(
             topic,
             platforms: parsed,
             limit,
-            auth: AuthFallbackConfig::default(),
+            auth,
         })
         .await
         .map_err(social_err)?;
@@ -425,6 +577,49 @@ pub async fn run_papers(
     Ok(())
 }
 
+/// Executes `bs patents`.
+pub async fn run_patents(query: String, limit: usize, as_json: bool) -> Result<()> {
+    let svc = build_services(false)?;
+    let social = SocialService::new(svc.fetcher);
+    let res = social
+        .patents(PatentQuery { query, limit })
+        .await
+        .map_err(social_err)?;
+    let lines: Vec<String> = res
+        .items
+        .iter()
+        .enumerate()
+        .map(|(i, p)| {
+            let assignee = p.assignee.as_deref().unwrap_or("");
+            let date = p
+                .pub_date
+                .as_deref()
+                .or(p.filing_date.as_deref())
+                .unwrap_or("");
+            let id = if p.patent_id.is_empty() {
+                p.source.as_str()
+            } else {
+                p.patent_id.as_str()
+            };
+            if !assignee.is_empty() || !date.is_empty() {
+                format!(
+                    "{}. [{}] {} — {} ({}) {}",
+                    i + 1,
+                    id,
+                    p.title,
+                    assignee,
+                    date,
+                    p.url
+                )
+            } else {
+                format!("{}. [{}] {} ({})", i + 1, id, p.title, p.url)
+            }
+        })
+        .collect();
+    print_social_response(&res, as_json, &lines, &res.warnings);
+    Ok(())
+}
+
 /// Executes `bs startups`.
 pub async fn run_startups(
     query: String,
@@ -462,6 +657,20 @@ pub async fn run_maps(
     limit: usize,
     as_json: bool,
 ) -> Result<()> {
+    let auth = build_auth_fallback(None, None)?;
+    run_maps_with_auth(query, osm, google, overpass_ql, limit, auth, as_json).await
+}
+
+/// Executes `bs maps` with explicit [`AuthFallbackConfig`].
+pub async fn run_maps_with_auth(
+    query: String,
+    osm: bool,
+    google: bool,
+    overpass_ql: Option<String>,
+    limit: usize,
+    auth: AuthFallbackConfig,
+    as_json: bool,
+) -> Result<()> {
     let svc = build_services(false)?;
     let social = SocialService::new(svc.fetcher);
     let backend = if google && !osm {
@@ -475,7 +684,7 @@ pub async fn run_maps(
             backend,
             overpass_ql,
             limit,
-            auth: AuthFallbackConfig::default(),
+            auth,
         })
         .await
         .map_err(social_err)?;
@@ -504,6 +713,18 @@ pub async fn run_platform(
     limit: usize,
     as_json: bool,
 ) -> Result<()> {
+    let auth = build_auth_fallback(None, None)?;
+    run_platform_with_auth(platform, query, limit, auth, as_json).await
+}
+
+/// Executes `bs x`, `bs linkedin`, `bs insta`, or `bs tiktok` with explicit [`AuthFallbackConfig`].
+pub async fn run_platform_with_auth(
+    platform: PlatformKind,
+    query: String,
+    limit: usize,
+    auth: AuthFallbackConfig,
+    as_json: bool,
+) -> Result<()> {
     let svc = build_services(false)?;
     let social = SocialService::new(svc.fetcher);
     let res = social
@@ -511,7 +732,7 @@ pub async fn run_platform(
             platform,
             query,
             limit,
-            auth: AuthFallbackConfig::default(),
+            auth,
         })
         .await
         .map_err(social_err)?;
@@ -624,8 +845,9 @@ pub async fn run_design(
     as_json: bool,
 ) -> Result<()> {
     let svc = build_services(true)?;
+    let resolved_url = resolve_target_url(&url, svc.search.as_ref()).await?;
     let dev = DevService::new(svc.fetcher);
-    let mut req = DesignRequest::new(url);
+    let mut req = DesignRequest::new(resolved_url);
     req.cdp_url = cdp_url;
     req.viewport_width = width;
     req.viewport_height = height;
@@ -643,8 +865,9 @@ pub async fn run_audit(
     as_json: bool,
 ) -> Result<()> {
     let svc = build_services(true)?;
+    let resolved_url = resolve_target_url(&url, svc.search.as_ref()).await?;
     let dev = DevService::new(svc.fetcher);
-    let mut req = AuditRequest::new(url);
+    let mut req = AuditRequest::new(resolved_url);
     req.max_graph_pages = max_graph_pages;
     req.graph_db_path = graph_db;
     let report = dev.audit_site(&req).await?;

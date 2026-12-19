@@ -56,7 +56,7 @@ pub fn select_targets(query: &JobQuery) -> Vec<AtsCompany> {
 /// Builds the [`FetchRequest`] for a given [`AtsCompany`] board.
 #[must_use]
 pub fn build_ats_request(company: &AtsCompany, query_text: &str) -> FetchRequest {
-    match company.ats {
+    let mut req = match company.ats {
         AtsPlatform::Greenhouse => FetchRequest::get(format!(
             "https://boards-api.greenhouse.io/v1/boards/{}/jobs?content=true",
             company.slug
@@ -113,7 +113,9 @@ pub fn build_ats_request(company: &AtsCompany, query_text: &str) -> FetchRequest
         AtsPlatform::Breezy => {
             FetchRequest::get(format!("https://{}.breezy.hr/json", company.slug))
         }
-    }
+    };
+    req.max_bytes = 16 * 1024 * 1024;
+    req
 }
 
 /// Dispatches response body parsing to the matching ATS parser.

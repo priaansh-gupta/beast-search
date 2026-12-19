@@ -7,8 +7,8 @@ use bs_core::traits::SearchHit;
 
 use crate::JobService;
 use crate::ats::{build_ats_request, parse_ats_response};
-use crate::dorks::{hit_to_job_record, plan_dorks};
-use crate::feeds::{json_feeds, xml_hn_feeds};
+use crate::dorks::{fetch_dork_jobs, hit_to_job_record, plan_dorks, url_matches_board_domain};
+use crate::feeds::{json_feeds, linkedin_guest, xml_hn_feeds};
 use crate::normalize::{canonicalize_url, dedup_key, detect_remote, infer_country, parse_salary};
 use crate::rank::dedup_and_rank;
 use crate::registry::{
@@ -353,11 +353,12 @@ async fn job_service_orchestrates_all_three_tiers() {
             .with_status("jobicy.com", 500)
             .with_status("himalayas.app", 500)
             .with_status("weworkremotely.com", 500)
-            .with_status("hn.algolia.com", 500),
+            .with_status("hn.algolia.com", 500)
+            .with_status("linkedin.com", 500),
     );
     let search = Arc::new(MockSearchProvider::new(vec![SearchHit {
         title: "Staff Rust Engineer at Gamma".to_string(),
-        url: "https://wellfound.com/jobs/gamma-rust".to_string(),
+        url: "https://in.linkedin.com/jobs/view/gamma-rust".to_string(),
         snippet: "Remote USD 180k - 220k".to_string(),
         engine: "mock".to_string(),
         score: 0.8,
@@ -375,4 +376,81 @@ async fn job_service_orchestrates_all_three_tiers() {
     let plain = JobService::format_plain(&res);
     assert!(plain.contains("Senior Rust Engineer"));
     assert!(plain.contains("Warnings:"));
+}
+
+#[test]
+fn linkedin_guest_parser_extracts_job_cards() {
+    let html = r#"
+      <li>
+        <div class="base-card base-search-card job-search-card">
+          <a class="base-card__full-link" href="https://br.linkedin.com/jobs/view/senior-rust-4459?position=1&amp;utm_source=li"></a>
+          <div class="base-search-card__info">
+            <h3 class="base-search-card__title">Senior Rust Engineer</h3>
+            <h4 class="base-search-card__subtitle">
+              <a class="hidden-nested-link" href="https://www.linkedin.com/company/krakenfx">Kraken</a>
+            </h4>
+            <div class="base-search-card__metadata">
+              <span class="job-search-card__location">Remote, US</span>
+              <time class="job-search-card__listdate--new" datetime="2026-12-16">2 days ago</time>
+            </div>
+          </div>
+        </div>
+      </li>
+    "#;
+    let jobs = linkedin_guest::parse_linkedin_guest(html).expect("linkedin guest parse");
+    assert_eq!(jobs.len(), 1);
+    assert_eq!(jobs[0].title, "Senior Rust Engineer");
+    assert_eq!(jobs[0].company, "Kraken");
+    assert_eq!(jobs[0].location, "Remote, US");
+    assert_eq!(jobs[0].posted.as_deref(), Some("2026-12-16"));
+    assert!(jobs[0].remote);
+    assert_eq!(jobs[0].country, "US");
+    assert_eq!(jobs[0].source, "linkedin_guest");
+    assert_eq!(
+        jobs[0].apply_url,
+        "https://br.linkedin.com/jobs/view/senior-rust-4459?position=1"
+    );
+}
+
+#[tokio::test]
+async fn dorks_filter_off_domain_and_emit_dork_blocked() {
+    assert!(url_matches_board_domain(
+        "https://www.linkedin.com/jobs/view/123",
+        "linkedin.com/jobs"
+    ));
+    assert!(url_matches_board_domain(
+        "https://in.linkedin.com/jobs/view/456",
+        "linkedin.com/jobs"
+    ));
+    assert!(!url_matches_board_domain(
+        "https://www.linkedin.com/in/some-person",
+        "linkedin.com/jobs"
+    ));
+    assert!(url_matches_board_domain(
+        "https://www.naukri.com/job-listings-rust-123",
+        "naukri.com"
+    ));
+    assert!(!url_matches_board_domain(
+        "https://evil-naukri.com/job-listings-rust-123",
+        "naukri.com"
+    ));
+
+    let provider = Arc::new(MockSearchProvider::new(vec![SearchHit {
+        title: "Unrelated Blog Post".to_string(),
+        url: "https://example.com/blog/rust".to_string(),
+        snippet: "Not a job board hit".to_string(),
+        engine: "mock".to_string(),
+        score: 0.9,
+    }]));
+    let mut query = JobQuery::new("rust engineer");
+    query.max_dork_queries = 1;
+    let (jobs, diags) = fetch_dork_jobs(provider, &query).await;
+    assert!(jobs.is_empty());
+    assert_eq!(diags.len(), 1);
+    let warning = diags[0].warning.as_deref().unwrap_or("");
+    assert!(
+        warning.contains("dork_blocked"),
+        "expected dork_blocked warning, got: {warning}"
+    );
+    assert!(warning.contains("dropped 1 off-domain"));
 }

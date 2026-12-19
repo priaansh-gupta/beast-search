@@ -10,7 +10,7 @@
     {
       "name": "beast-search",
       "description": "Lean 930-char MCP server (search, fetch) bundled with cross-IDE SKILL.md workflows and Rust CLI tools.",
-      "version": "0.1.6",
+      "version": "0.1.7",
       "source": "./"
     }
   ]

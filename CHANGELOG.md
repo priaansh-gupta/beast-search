@@ -6,6 +6,28 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [0.1.7] - 2026-12-19
+
+### Added
+- **Zero-Key Patents (`bs patents` / `bs-social`):** Added Google Patents public `/xhr/query` JSON search with domain-validated `site:patents.google.com/patent` dork fallback — zero API keys required.
+- **Global + Local Country News (`bs news` / `bs-social`):** Added **196** direct RSS news channels across **32** countries + `GLOBAL` (`crates/bs-social/data/news_feeds.json`) plus Google News RSS (`--country`, `--topic`, `--local` auto-detection via `ipwho.is` / locale).
+- **LinkedIn Guest Jobs (`bs-jobs`):** Added zero-key, zero-cookie Tier 2 adapter for LinkedIn's public guest job search endpoint with Chrome TLS impersonation and jittered `429` retry.
+- **Expanded ATS Employer Registry (`bs-jobs`):** Expanded `ats_companies.json` from **125** to **533** verified live HTTP 200 OK global employers across all 10 ATS platforms (replacing stale 404 slugs `backbase` → `bunq`, `breezyhr` → `ninjaholdings`).
+- **Smart Keyword-to-URL Auto-Resolution (`bs-cli`):** Added shared `resolve_target_url` helper so `bs map`, `bs design`, `bs audit`, `bs fetch`, and `bs crawl` accept either a URL, a bare domain, or a plain keyword (`"qobiq"` → `https://qobiq.com/`).
+- **Facebook + Optional Session/CDP Support (`bs-social`, `bs-cli`):** Added `bs facebook`, Instagram `web_profile_info` probe (`X-IG-App-ID` + stealth TLS), X `cdn.syndication.twimg.com` fallback, and opt-in `--cookie-file` / `--cdp-url` flags (plus `BS_SEARXNG_URL` in `bs-search`).
+
+### Fixed
+- **Reddit Zero-Key Access (`bs-social`):** Added **PullPush** (`api.pullpush.io`) global keyword search and **Arctic Shift** (`arctic-shift.photon-reddit.com`) subreddit/author/comment-tree support with relative `/r/...` URL normalization and post ID/URL deduplication.
+- **Strict `site:` Filtering (`bs-search`, `bs-jobs`, `bs-social`):** Added post-fetch `site:` enforcement + `lite.duckduckgo.com/lite/` POST fallback in `bs-search` and strict `board.domain` validation in `bs-jobs/src/dorks.rs` so fallback engines never leak off-site pages (`geeksforgeeks.org`, `w3schools.com`) under job board or social labels.
+- **Data.gov Catalog API v4 (`bs-dev`):** Migrated retired CKAN v3 (`HTTP 404`) to `api.gsa.gov/technology/datagov/v4/search` (`DEMO_KEY` rate-limit tracking), replaced dead OWID raw CSV (`404`) with `/api/search`, and handled OpenML multi-word/412 responses cleanly.
+- **OSINT CT Subdomain Fallbacks (`bs-osint`):** Added `crt.sh` retry on `502`/`503`/`504` with automatic cascade to **CertSpotter** and **HackerTarget**.
+- **2 MiB Truncation & Schema Fixes (`bs-jobs`, `bs-social`):** Raised `max_bytes` to `16 MiB` for large Greenhouse boards, `arbeitnow`, and YC `all.json` (`11 MiB`); handled YC `team_size: -1` safely; switched Lobsters to `newest.json`; removed deprecated Hashnode GraphQL (`301`).
+- **Academic Papers (`bs-social`):** Added DOI/title canonical deduplication, recency+citation ranking, and Semantic Scholar `429` retry.
+- **Duplicate Social Warnings (`bs-cli`):** Stopped echoing social `warnings` to both `stderr` and `stdout` when results are empty.
+
+### Changed
+- **Features Reference (`FEATURES.md`):** Reformatted with every single command and feature on its own row, grouped by category, updated for `v0.1.7`.
+
 ## [0.1.6] - 2026-12-18
 
 ### Added

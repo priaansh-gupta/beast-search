@@ -160,7 +160,7 @@ struct YcCompany {
     batch: Option<String>,
     tags: Option<Vec<String>>,
     all_locations: Option<String>,
-    team_size: Option<u32>,
+    team_size: Option<i64>,
 }
 
 async fn fetch_yc_directory(
@@ -169,12 +169,9 @@ async fn fetch_yc_directory(
     batch_filter: Option<&str>,
     limit: usize,
 ) -> SocialResult<Vec<StartupItem>> {
-    let companies: Vec<YcCompany> = fetch_json(
-        fetcher,
-        api_get("https://yc-oss.github.io/api/companies/all.json"),
-        "yc",
-    )
-    .await?;
+    let mut req = api_get("https://yc-oss.github.io/api/companies/all.json");
+    req.max_bytes = 16 * 1024 * 1024;
+    let companies: Vec<YcCompany> = fetch_json(fetcher, req, "yc").await?;
     let needle = q.to_ascii_lowercase();
     let batch_needle = batch_filter.map(|b| b.trim().to_ascii_lowercase());
 
@@ -214,7 +211,7 @@ async fn fetch_yc_directory(
             batch: c.batch,
             tags: c.tags.unwrap_or_default(),
             location: c.all_locations,
-            team_size: c.team_size,
+            team_size: c.team_size.and_then(|n| u32::try_from(n).ok()),
             launched_at: None,
         })
         .collect())
