@@ -116,10 +116,10 @@
       <circle cx="61.5" cy="448.0" r="13.0"
               fill="#321c19" stroke="#c74d33" stroke-width="1.1" stroke-opacity="0.72"/>
       <g transform="translate(53.4,439.8) scale(0.6800)" fill="none" stroke="#e47b60" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3.5l7.5 4.2v8.6L12 20.5l-7.5-4.2V7.7L12 3.5z"/><path d="M4.5 7.7L12 12l7.5-4.3M12 12v8.5"/></g>
-      <line x1="221.7" y1="448.0" x2="409.1" y2="448.0" stroke="#c74d33" stroke-width="1.3" stroke-opacity="0.62"/><circle cx="221.7" cy="448.0" r="2.8" fill="#221515" stroke="#c74d33" stroke-width="1.35"/>
+      <line x1="260.7" y1="448.0" x2="409.1" y2="448.0" stroke="#c74d33" stroke-width="1.3" stroke-opacity="0.62"/><circle cx="260.7" cy="448.0" r="2.8" fill="#221515" stroke="#c74d33" stroke-width="1.35"/>
       <text x="88.5" y="452.5" fill="#f6ece8" text-anchor="start"
             font-family="ui-sans-serif, -apple-system, Segoe UI, Helvetica, Arial, sans-serif"
-            font-size="13" font-weight="650">Packages &amp; OSV</text>
+            font-size="13" font-weight="650">Packages &amp; Security</text>
     </g>
     <g filter="url(#pill-shadow)">
       <rect x="52.6" y="474.0" width="629.4" height="38.0" rx="19.0"
@@ -182,10 +182,10 @@
       <circle cx="1294.2" cy="88.0" r="13.0"
               fill="#321c19" stroke="#c74d33" stroke-width="1.1" stroke-opacity="0.72"/>
       <g transform="translate(1286.0,79.8) scale(0.6800)" fill="none" stroke="#e47b60" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M2.8 12s3.4-6 9.2-6 9.2 6 9.2 6-3.4 6-9.2 6-9.2-6-9.2-6z"/><circle cx="12" cy="12" r="2.6"/></g>
-      <line x1="1118.4" y1="88.0" x2="892.9" y2="88.0" stroke="#c74d33" stroke-width="1.3" stroke-opacity="0.62"/><circle cx="1118.4" cy="88.0" r="2.8" fill="#221515" stroke="#c74d33" stroke-width="1.35"/>
+      <line x1="1196.4" y1="88.0" x2="892.9" y2="88.0" stroke="#c74d33" stroke-width="1.3" stroke-opacity="0.62"/><circle cx="1196.4" cy="88.0" r="2.8" fill="#221515" stroke="#c74d33" stroke-width="1.35"/>
       <text x="1267.2" y="92.5" fill="#f6ece8" text-anchor="end"
             font-family="ui-sans-serif, -apple-system, Segoe UI, Helvetica, Arial, sans-serif"
-            font-size="13" font-weight="650">Domain &amp; Handles</text>
+            font-size="13" font-weight="650">Hunter</text>
     </g>
     <g filter="url(#pill-shadow)">
       <rect x="718.0" y="114.0" width="614.6" height="38.0" rx="19.0"
@@ -215,10 +215,10 @@
       <circle cx="1338.5" cy="223.0" r="13.0"
               fill="#321c19" stroke="#c74d33" stroke-width="1.1" stroke-opacity="0.72"/>
       <g transform="translate(1330.3,214.8) scale(0.6800)" fill="none" stroke="#e47b60" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="4.5"/><circle cx="12" cy="12" r="1.2"/></g>
-      <line x1="1178.3" y1="223.0" x2="990.9" y2="223.0" stroke="#c74d33" stroke-width="1.3" stroke-opacity="0.62"/><circle cx="1178.3" cy="223.0" r="2.8" fill="#221515" stroke="#c74d33" stroke-width="1.35"/>
+      <line x1="1147.1" y1="223.0" x2="990.9" y2="223.0" stroke="#c74d33" stroke-width="1.3" stroke-opacity="0.62"/><circle cx="1147.1" cy="223.0" r="2.8" fill="#221515" stroke="#c74d33" stroke-width="1.35"/>
       <text x="1311.5" y="227.5" fill="#f6ece8" text-anchor="end"
             font-family="ui-sans-serif, -apple-system, Segoe UI, Helvetica, Arial, sans-serif"
-            font-size="13" font-weight="650">Intent Signals</text>
+            font-size="13" font-weight="650">Community Insights</text>
     </g>
     <g filter="url(#pill-shadow)">
       <rect x="718.0" y="249.0" width="647.8" height="38.0" rx="19.0"
@@ -226,17 +226,17 @@
       <circle cx="1345.8" cy="268.0" r="13.0"
               fill="#332618" stroke="#c7964d" stroke-width="1.1" stroke-opacity="0.72"/>
       <g transform="translate(1337.7,259.8) scale(0.6800)" fill="none" stroke="#e5ba73" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M4.5 6.5A2 2 0 0 1 6.5 4.5H12v15H6.5a2 2 0 0 0-2 2v-15z"/><path d="M19.5 6.5a2 2 0 0 0-2-2H12v15h5.5a2 2 0 0 1 2 2v-15z"/></g>
-      <line x1="1248.0" y1="268.0" x2="1004.2" y2="268.0" stroke="#c7964d" stroke-width="1.3" stroke-opacity="0.62"/><circle cx="1248.0" cy="268.0" r="2.8" fill="#221b14" stroke="#c7964d" stroke-width="1.35"/>
+      <line x1="1170.0" y1="268.0" x2="1004.2" y2="268.0" stroke="#c7964d" stroke-width="1.3" stroke-opacity="0.62"/><circle cx="1170.0" cy="268.0" r="2.8" fill="#221b14" stroke="#c7964d" stroke-width="1.35"/>
       <text x="1318.8" y="272.5" fill="#f7f0e4" text-anchor="end"
             font-family="ui-sans-serif, -apple-system, Segoe UI, Helvetica, Arial, sans-serif"
-            font-size="13" font-weight="650">Papers</text>
+            font-size="13" font-weight="650">Papers &amp; Patents</text>
     </g>
     <g filter="url(#pill-shadow)">
       <rect x="718.0" y="294.0" width="651.5" height="38.0" rx="19.0"
             fill="#161f20" stroke="#839794" stroke-width="1.45"/>
       <circle cx="1349.5" cy="313.0" r="13.0"
               fill="#202e2f" stroke="#839794" stroke-width="1.1" stroke-opacity="0.72"/>
-      <g transform="translate(1341.4,304.8) scale(0.6800)" fill="none" stroke="#a8c1bd" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="4" width="16" height="16" rx="4.5"/><circle cx="12" cy="12" r="3.6"/><circle cx="17" cy="7" r="0.9" fill="currentColor" stroke="none"/></g>
+      <g transform="translate(1341.4,304.8) scale(0.6800)" fill="none" stroke="#a8c1bd" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="5" width="17" height="14" rx="2.5"/><circle cx="8.8" cy="9.6" r="1.6"/><path d="M4.5 17l4.6-4.6 3.5 3.4 2.7-2.6 4.2 3.8"/></g>
       <line x1="1259.5" y1="313.0" x2="1010.7" y2="313.0" stroke="#839794" stroke-width="1.3" stroke-opacity="0.62"/><circle cx="1259.5" cy="313.0" r="2.8" fill="#161f20" stroke="#839794" stroke-width="1.35"/>
       <text x="1322.5" y="317.5" fill="#ebf2f1" text-anchor="end"
             font-family="ui-sans-serif, -apple-system, Segoe UI, Helvetica, Arial, sans-serif"
@@ -269,7 +269,7 @@
             fill="#161f20" stroke="#839794" stroke-width="1.45"/>
       <circle cx="1338.5" cy="448.0" r="13.0"
               fill="#202e2f" stroke="#839794" stroke-width="1.1" stroke-opacity="0.72"/>
-      <g transform="translate(1330.3,439.8) scale(0.6800)" fill="none" stroke="#a8c1bd" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3.5"/><path d="M15.5 12v1.2a2.3 2.3 0 0 0 4.6 0V12a8.1 8.1 0 1 0-3.2 6.5"/></g>
+      <g transform="translate(1330.3,439.8) scale(0.6800)" fill="none" stroke="#a8c1bd" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M4.5 4.5l5.9 7.8L4.5 19.5h2.2l4.8-5.7 4.2 5.7h4l-6.2-8.2 5.6-6.8h-2.2l-4.5 5.4-4-5.4H4.5z" fill="currentColor" stroke="none"/></g>
       <line x1="1217.3" y1="448.0" x2="990.9" y2="448.0" stroke="#839794" stroke-width="1.3" stroke-opacity="0.62"/><circle cx="1217.3" cy="448.0" r="2.8" fill="#161f20" stroke="#839794" stroke-width="1.35"/>
       <text x="1311.5" y="452.5" fill="#ebf2f1" text-anchor="end"
             font-family="ui-sans-serif, -apple-system, Segoe UI, Helvetica, Arial, sans-serif"
@@ -291,11 +291,11 @@
             fill="#221b14" stroke="#c7964d" stroke-width="1.45"/>
       <circle cx="1312.6" cy="538.0" r="13.0"
               fill="#332618" stroke="#c7964d" stroke-width="1.1" stroke-opacity="0.72"/>
-      <g transform="translate(1304.5,529.8) scale(0.6800)" fill="none" stroke="#e5ba73" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="5.5" width="17" height="13" rx="2.5"/><path d="M10 9.5l5 2.5-5 2.5v-5z"/></g>
-      <line x1="1214.8" y1="538.0" x2="938.5" y2="538.0" stroke="#c7964d" stroke-width="1.3" stroke-opacity="0.62"/><circle cx="1214.8" cy="538.0" r="2.8" fill="#221b14" stroke="#c7964d" stroke-width="1.35"/>
+      <g transform="translate(1304.5,529.8) scale(0.6800)" fill="none" stroke="#e5ba73" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><circle cx="9.5" cy="8.5" r="2.8"/><path d="M4.5 18.5c0-2.6 2.2-4.5 5-4.5s5 1.9 5 4.5"/><circle cx="16.5" cy="9.5" r="2"/><path d="M16.5 14c1.9 0 3.5 1.3 3.5 3.2"/></g>
+      <line x1="1199.2" y1="538.0" x2="938.5" y2="538.0" stroke="#c7964d" stroke-width="1.3" stroke-opacity="0.62"/><circle cx="1199.2" cy="538.0" r="2.8" fill="#221b14" stroke="#c7964d" stroke-width="1.35"/>
       <text x="1285.6" y="542.5" fill="#f7f0e4" text-anchor="end"
             font-family="ui-sans-serif, -apple-system, Segoe UI, Helvetica, Arial, sans-serif"
-            font-size="13" font-weight="650">TikTok</text>
+            font-size="13" font-weight="650">Facebook</text>
     </g>
     <g filter="url(#pill-shadow)">
       <rect x="718.0" y="564.0" width="596.2" height="38.0" rx="19.0"

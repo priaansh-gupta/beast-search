@@ -6,6 +6,14 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [0.1.8] - 2026-12-19
+
+### Added
+- **Expanded Handle Hunter (`bs hunter` / `bs-osint`):** Promoted **`bs hunter`** as the primary command (with `bs osint` kept as a backwards-compatible alias) and expanded `crates/bs-osint/data/sites.json` from **50** to **480** deduplicated declarative site signatures.
+
+### Changed
+- **Feature Matrix & Docs (`assets/bs-features.{json,svg}`, `FEATURES.md`):** Simplified labels (**Hunter**, **Packages & Security**, **Community Insights**, **Papers & Patents**), replaced the `X/Twitter` icon with a clean **X** logo mark, replaced the `Media` icon with a **gallery/image** icon, and added **Facebook**.
+
 ## [0.1.7] - 2026-12-19
 
 ### Added

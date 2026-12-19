@@ -192,7 +192,7 @@ bs extract get https://example.com/ article.md --css-selector "article"
 bs crawl https://example.com/ --depth 2 --max-pages 200 --robots --out corpus.jsonl
 bs map https://example.com/ --limit 100 --json
 
-# New in v0.1.7: deep research, jobs, OSINT, docs, datasets & packages
+# New in v0.1.8: deep research, jobs, OSINT, docs, datasets & packages
 bs research "speculative decoding benchmarks" --json
 bs jobs "rust engineer" --json
 bs osint --domain example.com --json
@@ -277,17 +277,17 @@ Embed Beast Search directly in Rust applications (add only the crates you need):
 
 ```toml
 [dependencies]
-bs-core = "0.1.7"
-bs-search = "0.1.7"
-bs-extract = "0.1.7"
-bs-crawl = "0.1.7"
+bs-core = "0.1.8"
+bs-search = "0.1.8"
+bs-extract = "0.1.8"
+bs-crawl = "0.1.8"
 # Optional vertical engines:
-# bs-research = "0.1.7"
-# bs-jobs = "0.1.7"
-# bs-osint = "0.1.7"
-# bs-social = "0.1.7"
-# bs-dev = "0.1.7"
-# bs-local = "0.1.7"
+# bs-research = "0.1.8"
+# bs-jobs = "0.1.8"
+# bs-osint = "0.1.8"
+# bs-social = "0.1.8"
+# bs-dev = "0.1.8"
+# bs-local = "0.1.8"
 ```
 
 All crates compile with `#![forbid(unsafe_code)]`, Rust Edition `2024`, MSRV `1.98`, and dual `MIT OR Apache-2.0` licensing.

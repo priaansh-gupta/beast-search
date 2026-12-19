@@ -1,6 +1,6 @@
 # Beast Search (`bs`) Features Reference
 
-Complete feature-by-feature reference for Beast Search (`bs`) `v0.1.7`. Every command and capability has its own row, grouped by category.
+Complete feature-by-feature reference for Beast Search (`bs`) `v0.1.8`. Every command and capability has its own row, grouped by category.
 
 All features ship in one static Rust binary across **13 pure-Rust crates** (`#![forbid(unsafe_code)]`) with **zero API keys required by default** and zero Python, Node.js, Deno, or Docker runtime dependencies.
 
@@ -28,7 +28,7 @@ All features ship in one static Rust binary across **13 pure-Rust crates** (`#![
 | **Patents** | `bs patents <query>` | `bs-social` | Zero-key Google Patents search (`/xhr/query` JSON + domain-validated dork fallback) returning IDs, assignees, inventors, dates, and abstracts |
 | **Datasets** | `bs dataset <query>` | `bs-dev` | Searches 6 zero-key catalogs: Hugging Face, Zenodo, OpenML, World Bank v2, Our World in Data (`/api/search`), and Data.gov Catalog API v4 (`DEMO_KEY`) |
 | **Developer Docs** | `bs docs <query>` | `bs-dev` | Looks up `docs.rs`, MDN, PyPI, npm, Go, and RFC docs with `/llms.txt` (`Base URL:`), MDX/RST-to-Markdown, and fence-safe chunking |
-| **Packages & Advisories** | `bs pkg <name\|--manifest>` | `bs-dev` | Queries 12 registries, parses 9 manifest/lockfile families, and checks live OSV `v1/querybatch` vulnerabilities |
+| **Packages & Security** | `bs pkg <name\|--manifest>` | `bs-dev` | Queries 12 registries, parses 9 manifest/lockfile families, and checks live OSV (Open Source Vulnerabilities) advisories |
 
 ---
 
@@ -48,7 +48,7 @@ All features ship in one static Rust binary across **13 pure-Rust crates** (`#![
 | **Reddit** | `bs reddit <query>` | `bs-social` | Zero-key PullPush global search + Arctic Shift subreddit/author/comment trees + optional OAuth/cookies + domain-validated `site:reddit.com` fallback |
 | **YouTube** | `bs youtube <query>` | `bs-social` | Zero-key `ytInitialData` video search, channel RSS watcher, caption/transcript extraction, and timestamp quote lookup |
 | **Trend Radar** | `bs doomscroll <query>` | `bs-social` | Concurrent trend discovery across GitHub, Reddit (PullPush/Arctic Shift), News, YouTube, and X ranked by engagement velocity |
-| **Intent Signals** | `bs intent <query>` | `bs-social` | Discovers pain points, comparisons, alternatives, and how-to discussions with `--days` recency weighting |
+| **Community Insights** | `bs intent <query>` | `bs-social` | Searches communities for pain points, comparisons, alternatives, feedback, and how-to discussions with `--days` recency weighting |
 | **Startups** | `bs startups <query>` | `bs-social` | Searches Y Combinator directory (`16 MiB` full JSON), Show HN, and Product Hunt launches |
 | **Media** | `bs media <query>` | `bs-social` | Searches Openverse Creative Commons images, audio, and SFX |
 | **Maps** | `bs maps <query>` | `bs-social` | OpenStreetMap (Nominatim/Overpass) place search with optional `--cdp-url` fallback |
@@ -71,7 +71,7 @@ All features ship in one static Rust binary across **13 pure-Rust crates** (`#![
 
 | Feature | Command | Crate | What It Does |
 | :--- | :--- | :--- | :--- |
-| **Domain & Handles** | `bs osint <target>` | `bs-osint` | **50** handle site signatures, **60** Wappalyzer-compatible tech fingerprints, IANA RDAP, and CT subdomains (`crt.sh` retry → CertSpotter → HackerTarget) |
+| **Hunter** | `bs hunter <target>` | `bs-osint` | Alias `bs osint`; **480** handle site signatures, **60** Wappalyzer-compatible tech fingerprints, IANA RDAP, and CT subdomains (`crt.sh` retry → CertSpotter → HackerTarget) |
 | **Git Intelligence** | `bs git <search\|ingest\|diagram\|wiki>` | `bs-dev` | Repo ingest (`.gitignore`-aware token counts), Mermaid diagrams, wiki/module maps, ecosystem search, and `awesome-*` lookup |
 | **Design Systems** | `bs design <url\|keyword>` | `bs-dev` | Two-tier `DESIGN.md` token extractor (CSS/shorthands/linked sheets + optional `--cdp-url` computed styles) with keyword-to-URL auto-resolution |
 | **SEO, GEO & AEO Audit** | `bs audit <url\|keyword>` | `bs-dev` | Alias `bs seo`; 125+ technical rules, `redb` PageRank, `/llms.txt` + AI bot `robots.txt` checks, Schema.org/JSON-LD, and keyword-to-URL auto-resolution |

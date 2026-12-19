@@ -717,7 +717,8 @@ pub enum Commands {
     Dataset(Box<DatasetArgs>),
     /// Look up package metadata across 12 registries or scan a manifest with OSV advisories.
     Pkg(Box<PkgArgs>),
-    /// Entity, handle, and domain pivot OSINT (`--handle`, `--rdap`, `--subdomains`, `--tech`, or full pivot).
+    /// Hunter: check username handles across 480+ sites, RDAP, CT subdomains, and tech stack.
+    #[command(name = "hunter", visible_alias = "osint")]
     Osint(Box<OsintArgs>),
 }
 
@@ -836,7 +837,7 @@ pub struct PkgArgs {
 pub struct OsintArgs {
     /// Username handle, domain name, or URL.
     pub target: String,
-    /// Check username handle across 50 declarative site signatures.
+    /// Check username handle across 480 declarative site signatures.
     #[arg(long)]
     pub handle: bool,
     /// Run IANA RDAP domain registration lookup.
