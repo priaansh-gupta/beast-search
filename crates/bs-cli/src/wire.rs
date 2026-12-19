@@ -22,6 +22,7 @@ use bs_search::{DEFAULT_LIMIT, MAX_LIMIT, MetaSearchEngine, format_search_result
 use serde_json::json;
 
 use crate::cli::{ExtractMethod, McpModeArg};
+use crate::resolve::resolve_target_url;
 
 /// Bundled Beast Search runtime services constructed for CLI commands.
 pub struct RuntimeServices {
@@ -181,6 +182,7 @@ pub async fn run_fetch(
     as_json: bool,
 ) -> Result<()> {
     let svc = build_services(!no_challenges)?;
+    let resolved_url = resolve_target_url(url, svc.search.as_ref()).await?;
     let extract_fmt = parse_extract_format(format)?;
     let prune_mode = if raw {
         PruneMode::None
@@ -188,7 +190,7 @@ pub async fn run_fetch(
         PruneMode::Balanced
     };
 
-    let mut req = FetchRequest::get(url);
+    let mut req = FetchRequest::get(&resolved_url);
     req.impersonate = parse_impersonate(impersonate)?;
     req.allow_fallbacks = !no_fallbacks;
     req.solve_challenges = !no_challenges;
@@ -385,7 +387,8 @@ pub async fn run_crawl(
     as_json: bool,
 ) -> Result<()> {
     let svc = build_services(true)?;
-    let mut cfg = SpiderConfig::for_url(url);
+    let resolved_url = resolve_target_url(url, svc.search.as_ref()).await?;
+    let mut cfg = SpiderConfig::for_url(&resolved_url);
     cfg.max_depth = depth;
     cfg.max_pages = max_pages.max(1);
     cfg.concurrent_requests = concurrency.max(1);
@@ -426,7 +429,8 @@ pub async fn run_crawl(
 /// Executes `bs map`.
 pub async fn run_map(url: &str, max_urls: usize, no_links: bool, as_json: bool) -> Result<()> {
     let svc = build_services(false)?;
-    let mut cfg = MapConfig::for_url(url);
+    let resolved_url = resolve_target_url(url, svc.search.as_ref()).await?;
+    let mut cfg = MapConfig::for_url(&resolved_url);
     cfg.max_urls = max_urls.max(1);
     cfg.include_links = !no_links;
 

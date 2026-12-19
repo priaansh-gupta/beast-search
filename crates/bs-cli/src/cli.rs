@@ -17,8 +17,9 @@ use crate::wire::{
     run_crawl, run_extract, run_fetch, run_map, run_mcp, run_search, run_search_batch,
 };
 use crate::wire_domains::{
-    run_audit, run_batch_cli, run_design, run_doomscroll, run_git, run_intent, run_local, run_maps,
-    run_media, run_news, run_papers, run_platform, run_reddit, run_startups, run_youtube,
+    build_auth_fallback, run_audit, run_batch_cli, run_design, run_doomscroll_with_auth, run_git,
+    run_intent, run_local, run_maps_with_auth, run_media, run_news_with_options, run_papers,
+    run_patents, run_platform_with_auth, run_reddit_with_auth, run_startups, run_youtube,
 };
 use crate::wire_ext::{run_dataset, run_docs, run_jobs, run_osint, run_pkg, run_research};
 
@@ -309,16 +310,25 @@ pub enum Commands {
     },
     /// Start interactive Beast Search shell (`bs>`).
     Shell,
-    /// Search tech news across Hacker News, Lobsters, Product Hunt, Dev.to, Hashnode, and RSS.
+    /// Search tech & global/local news across Google News RSS, HN, Lobsters, Product Hunt, Dev.to, and RSS.
     News {
         /// Topic or keywords.
         query: String,
-        /// Filter sources (`hn`, `lobsters`, `producthunt`, `devto`, `hashnode`).
+        /// Filter sources (`hn`, `lobsters`, `producthunt`, `devto`, `hashnode`, `google`).
         #[arg(long = "source", value_delimiter = ',')]
         sources: Vec<String>,
         /// Additional RSS/Atom feed URLs.
         #[arg(long = "feed")]
         feed_urls: Vec<String>,
+        /// Optional ISO-2 country code for Google News RSS (e.g. `US`, `IN`, `GB`, `DE`).
+        #[arg(long)]
+        country: Option<String>,
+        /// Optional Google News topic (`world`, `nation`, `business`, `technology`, `entertainment`, `sports`, `science`, `health`).
+        #[arg(long)]
+        topic: Option<String>,
+        /// Auto-detect country for local Google News RSS headlines.
+        #[arg(long)]
+        local: bool,
         /// Maximum items to return.
         #[arg(long, default_value_t = 10)]
         limit: usize,
@@ -348,6 +358,12 @@ pub enum Commands {
         /// Optional Reddit OAuth bearer token for `oauth.reddit.com`.
         #[arg(long)]
         oauth_token: Option<String>,
+        /// Optional cookie file path (Netscape `cookies.txt`, JSON, or `name=value; ...`).
+        #[arg(long)]
+        cookie_file: Option<PathBuf>,
+        /// Optional external Chromium WebSocket/HTTP CDP endpoint.
+        #[arg(long)]
+        cdp_url: Option<String>,
         /// Emit structured JSON.
         #[arg(long)]
         json: bool,
@@ -385,6 +401,12 @@ pub enum Commands {
         /// Maximum ranked trend items.
         #[arg(long, default_value_t = 20)]
         limit: usize,
+        /// Optional cookie file path (Netscape `cookies.txt`, JSON, or `name=value; ...`).
+        #[arg(long)]
+        cookie_file: Option<PathBuf>,
+        /// Optional external Chromium WebSocket/HTTP CDP endpoint.
+        #[arg(long)]
+        cdp_url: Option<String>,
         /// Emit structured JSON.
         #[arg(long)]
         json: bool,
@@ -440,6 +462,17 @@ pub enum Commands {
         #[arg(long)]
         json: bool,
     },
+    /// Search zero-key Google Patents by keyword, assignee, or inventor.
+    Patents {
+        /// Patent search query.
+        query: String,
+        /// Maximum results.
+        #[arg(long, default_value_t = 10)]
+        limit: usize,
+        /// Emit structured JSON.
+        #[arg(long)]
+        json: bool,
+    },
     /// Search startup launch directories (YC, Show HN, Product Hunt).
     Startups {
         /// Startup name, sector, or keyword.
@@ -470,6 +503,12 @@ pub enum Commands {
         /// Maximum results.
         #[arg(long, default_value_t = 10)]
         limit: usize,
+        /// Optional cookie file path (Netscape `cookies.txt`, JSON, or `name=value; ...`).
+        #[arg(long)]
+        cookie_file: Option<PathBuf>,
+        /// Optional external Chromium WebSocket/HTTP CDP endpoint.
+        #[arg(long)]
+        cdp_url: Option<String>,
         /// Emit structured JSON.
         #[arg(long)]
         json: bool,
@@ -481,6 +520,12 @@ pub enum Commands {
         /// Maximum results.
         #[arg(long, default_value_t = 10)]
         limit: usize,
+        /// Optional cookie file path (Netscape `cookies.txt`, JSON, or `name=value; ...`).
+        #[arg(long)]
+        cookie_file: Option<PathBuf>,
+        /// Optional external Chromium WebSocket/HTTP CDP endpoint.
+        #[arg(long)]
+        cdp_url: Option<String>,
         /// Emit structured JSON.
         #[arg(long)]
         json: bool,
@@ -492,6 +537,12 @@ pub enum Commands {
         /// Maximum results.
         #[arg(long, default_value_t = 10)]
         limit: usize,
+        /// Optional cookie file path (Netscape `cookies.txt`, JSON, or `name=value; ...`).
+        #[arg(long)]
+        cookie_file: Option<PathBuf>,
+        /// Optional external Chromium WebSocket/HTTP CDP endpoint.
+        #[arg(long)]
+        cdp_url: Option<String>,
         /// Emit structured JSON.
         #[arg(long)]
         json: bool,
@@ -503,6 +554,12 @@ pub enum Commands {
         /// Maximum results.
         #[arg(long, default_value_t = 10)]
         limit: usize,
+        /// Optional cookie file path (Netscape `cookies.txt`, JSON, or `name=value; ...`).
+        #[arg(long)]
+        cookie_file: Option<PathBuf>,
+        /// Optional external Chromium WebSocket/HTTP CDP endpoint.
+        #[arg(long)]
+        cdp_url: Option<String>,
         /// Emit structured JSON.
         #[arg(long)]
         json: bool,
@@ -514,6 +571,29 @@ pub enum Commands {
         /// Maximum results.
         #[arg(long, default_value_t = 10)]
         limit: usize,
+        /// Optional cookie file path (Netscape `cookies.txt`, JSON, or `name=value; ...`).
+        #[arg(long)]
+        cookie_file: Option<PathBuf>,
+        /// Optional external Chromium WebSocket/HTTP CDP endpoint.
+        #[arg(long)]
+        cdp_url: Option<String>,
+        /// Emit structured JSON.
+        #[arg(long)]
+        json: bool,
+    },
+    /// Search public Facebook pages and posts.
+    Facebook {
+        /// Search query or public URL.
+        query: String,
+        /// Maximum results.
+        #[arg(long, default_value_t = 10)]
+        limit: usize,
+        /// Optional cookie file path (Netscape `cookies.txt`, JSON, or `name=value; ...`).
+        #[arg(long)]
+        cookie_file: Option<PathBuf>,
+        /// Optional external Chromium WebSocket/HTTP CDP endpoint.
+        #[arg(long)]
+        cdp_url: Option<String>,
         /// Emit structured JSON.
         #[arg(long)]
         json: bool,
@@ -1181,9 +1261,17 @@ pub async fn dispatch(cli: Cli) -> Result<()> {
             query,
             sources,
             feed_urls,
+            country,
+            topic,
+            local,
             limit,
             json,
-        } => Box::pin(run_news(query, sources, feed_urls, limit, json)).await,
+        } => {
+            Box::pin(run_news_with_options(
+                query, sources, feed_urls, country, topic, local, limit, json,
+            ))
+            .await
+        }
         Commands::Reddit {
             query,
             subreddit,
@@ -1192,9 +1280,12 @@ pub async fn dispatch(cli: Cli) -> Result<()> {
             time,
             limit,
             oauth_token,
+            cookie_file,
+            cdp_url,
             json,
         } => {
-            Box::pin(run_reddit(
+            let auth = build_auth_fallback(cookie_file.as_deref(), cdp_url)?;
+            Box::pin(run_reddit_with_auth(
                 query,
                 subreddit,
                 thread,
@@ -1202,6 +1293,7 @@ pub async fn dispatch(cli: Cli) -> Result<()> {
                 time,
                 limit,
                 oauth_token,
+                auth,
                 json,
             ))
             .await
@@ -1224,8 +1316,16 @@ pub async fn dispatch(cli: Cli) -> Result<()> {
             topic,
             platforms,
             limit,
+            cookie_file,
+            cdp_url,
             json,
-        } => Box::pin(run_doomscroll(topic, platforms, limit, json)).await,
+        } => {
+            let auth = build_auth_fallback(cookie_file.as_deref(), cdp_url)?;
+            Box::pin(run_doomscroll_with_auth(
+                topic, platforms, limit, auth, json,
+            ))
+            .await
+        }
         Commands::Intent {
             topic,
             kind,
@@ -1247,6 +1347,7 @@ pub async fn dispatch(cli: Cli) -> Result<()> {
             limit,
             json,
         } => Box::pin(run_papers(query, sources, limit, json)).await,
+        Commands::Patents { query, limit, json } => Box::pin(run_patents(query, limit, json)).await,
         Commands::Startups {
             query,
             batch,
@@ -1259,34 +1360,103 @@ pub async fn dispatch(cli: Cli) -> Result<()> {
             google,
             overpass_ql,
             limit,
+            cookie_file,
+            cdp_url,
             json,
-        } => Box::pin(run_maps(query, osm, google, overpass_ql, limit, json)).await,
-        Commands::X { query, limit, json } => {
-            Box::pin(run_platform(bs_social::PlatformKind::X, query, limit, json)).await
+        } => {
+            let auth = build_auth_fallback(cookie_file.as_deref(), cdp_url)?;
+            Box::pin(run_maps_with_auth(
+                query,
+                osm,
+                google,
+                overpass_ql,
+                limit,
+                auth,
+                json,
+            ))
+            .await
         }
-        Commands::Linkedin { query, limit, json } => {
-            Box::pin(run_platform(
+        Commands::X {
+            query,
+            limit,
+            cookie_file,
+            cdp_url,
+            json,
+        } => {
+            let auth = build_auth_fallback(cookie_file.as_deref(), cdp_url)?;
+            Box::pin(run_platform_with_auth(
+                bs_social::PlatformKind::X,
+                query,
+                limit,
+                auth,
+                json,
+            ))
+            .await
+        }
+        Commands::Linkedin {
+            query,
+            limit,
+            cookie_file,
+            cdp_url,
+            json,
+        } => {
+            let auth = build_auth_fallback(cookie_file.as_deref(), cdp_url)?;
+            Box::pin(run_platform_with_auth(
                 bs_social::PlatformKind::LinkedIn,
                 query,
                 limit,
+                auth,
                 json,
             ))
             .await
         }
-        Commands::Insta { query, limit, json } => {
-            Box::pin(run_platform(
+        Commands::Insta {
+            query,
+            limit,
+            cookie_file,
+            cdp_url,
+            json,
+        } => {
+            let auth = build_auth_fallback(cookie_file.as_deref(), cdp_url)?;
+            Box::pin(run_platform_with_auth(
                 bs_social::PlatformKind::Instagram,
                 query,
                 limit,
+                auth,
                 json,
             ))
             .await
         }
-        Commands::Tiktok { query, limit, json } => {
-            Box::pin(run_platform(
+        Commands::Tiktok {
+            query,
+            limit,
+            cookie_file,
+            cdp_url,
+            json,
+        } => {
+            let auth = build_auth_fallback(cookie_file.as_deref(), cdp_url)?;
+            Box::pin(run_platform_with_auth(
                 bs_social::PlatformKind::TikTok,
                 query,
                 limit,
+                auth,
+                json,
+            ))
+            .await
+        }
+        Commands::Facebook {
+            query,
+            limit,
+            cookie_file,
+            cdp_url,
+            json,
+        } => {
+            let auth = build_auth_fallback(cookie_file.as_deref(), cdp_url)?;
+            Box::pin(run_platform_with_auth(
+                bs_social::PlatformKind::Facebook,
+                query,
+                limit,
+                auth,
                 json,
             ))
             .await

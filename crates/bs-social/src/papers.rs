@@ -1,9 +1,9 @@
 #![forbid(unsafe_code)]
 //! Academic paper search across arXiv, OpenAlex, Semantic Scholar, and Europe PMC (`bs papers`).
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use bs_core::traits::Fetcher;
 use serde::{Deserialize, Serialize};
@@ -152,12 +152,73 @@ pub async fn search_papers(
         }
     }
 
+    let items = dedup_and_rank_papers(items);
+
     Ok(SocialSearchResponse {
         query: trimmed.to_string(),
         items,
         warnings,
         elapsed_ms: elapsed_ms(started),
     })
+}
+
+/// Deduplicates papers by normalized DOI (when present) or normalized lowercase title,
+/// retaining the richer metadata record, and sorts by recency (`year` desc) then citations.
+#[must_use]
+pub fn dedup_and_rank_papers(raw: Vec<PaperItem>) -> Vec<PaperItem> {
+    let mut index_by_key: HashMap<String, usize> = HashMap::new();
+    let mut out: Vec<PaperItem> = Vec::new();
+    for item in raw {
+        let key = paper_dedup_key(&item);
+        if let Some(&slot) = index_by_key.get(&key) {
+            if paper_richness(&item) > paper_richness(&out[slot]) {
+                out[slot] = item;
+            }
+        } else {
+            let slot = out.len();
+            index_by_key.insert(key, slot);
+            out.push(item);
+        }
+    }
+    out.sort_by(|a, b| {
+        b.year
+            .unwrap_or(0)
+            .cmp(&a.year.unwrap_or(0))
+            .then_with(|| b.citations.unwrap_or(0).cmp(&a.citations.unwrap_or(0)))
+            .then_with(|| a.title.cmp(&b.title))
+    });
+    out
+}
+
+fn paper_dedup_key(p: &PaperItem) -> String {
+    if let Some(doi) = p.doi.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+        let clean = doi
+            .to_ascii_lowercase()
+            .trim_start_matches("https://doi.org/")
+            .trim_start_matches("http://doi.org/")
+            .trim_start_matches("doi:")
+            .trim()
+            .to_string();
+        if !clean.is_empty() {
+            return format!("doi:{clean}");
+        }
+    }
+    let norm_title: String = p
+        .title
+        .to_ascii_lowercase()
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric())
+        .collect();
+    format!("title:{norm_title}")
+}
+
+fn paper_richness(p: &PaperItem) -> (u64, usize, usize, usize) {
+    (
+        p.citations.unwrap_or(0),
+        usize::from(p.doi.is_some()),
+        usize::from(p.pdf_url.is_some()),
+        p.abstract_text.len(),
+    )
 }
 
 /// Formats a [`PaperItem`] as a clean BibTeX `@article` entry.
@@ -396,7 +457,16 @@ async fn fetch_semantic_scholar(
         "https://api.semanticscholar.org/graph/v1/paper/search?query={}&limit={limit}&fields=title,authors,year,abstract,url,openAccessPdf,citationCount,externalIds",
         encode_param(q)
     );
-    let resp: S2Response = fetch_json(fetcher, api_get(url), "semantic_scholar").await?;
+    let resp: S2Response = match fetch_json(fetcher, api_get(&url), "semantic_scholar").await {
+        Ok(r) => r,
+        Err(SocialError::Fetch(bs_core::BeastError::Blocked {
+            status: Some(429), ..
+        })) => {
+            tokio::time::sleep(Duration::from_millis(400)).await;
+            fetch_json(fetcher, api_get(&url), "semantic_scholar").await?
+        }
+        Err(err) => return Err(err),
+    };
     Ok(resp
         .data
         .into_iter()
@@ -532,5 +602,47 @@ mod tests {
                 .iter()
                 .any(|p| p.source == "arxiv" && p.pdf_url.is_some())
         );
+    }
+
+    #[test]
+    fn dedup_and_rank_papers_merges_doi_and_title_and_sorts_recency_citations() {
+        let mk =
+            |src: &str, title: &str, year: Option<u16>, doi: Option<&str>, cit: Option<u64>| {
+                PaperItem {
+                    source: src.to_string(),
+                    title: title.to_string(),
+                    authors: vec![],
+                    year,
+                    abstract_text: String::new(),
+                    url: "https://example.org".to_string(),
+                    pdf_url: None,
+                    doi: doi.map(str::to_string),
+                    citations: cit,
+                    bibtex: String::new(),
+                }
+            };
+        let ranked = dedup_and_rank_papers(vec![
+            mk(
+                "arxiv",
+                "Alpha Paper",
+                Some(2024),
+                Some("10.1000/a"),
+                Some(5),
+            ),
+            mk(
+                "openalex",
+                "Alpha Paper (v2)",
+                Some(2024),
+                Some("https://doi.org/10.1000/A"),
+                Some(40),
+            ),
+            mk("arxiv", "Beta: Study!", Some(2025), None, Some(2)),
+            mk("europe_pmc", "beta study", Some(2025), None, Some(15)),
+            mk("openalex", "Gamma Work", Some(2025), None, Some(30)),
+        ]);
+        assert_eq!(ranked.len(), 3);
+        assert_eq!(ranked[0].title, "Gamma Work");
+        assert_eq!(ranked[1].citations, Some(15));
+        assert_eq!(ranked[2].citations, Some(40));
     }
 }

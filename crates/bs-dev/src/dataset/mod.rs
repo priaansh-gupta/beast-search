@@ -23,7 +23,7 @@ pub enum DatasetSource {
     WorldBank,
     /// Our World in Data raw GitHub CSV catalog.
     OurWorldInData,
-    /// Data.gov CKAN catalog (`DEMO_KEY` rate-aware).
+    /// Data.gov Catalog API v4 (`DEMO_KEY` rate-aware).
     DataGov,
 }
 
@@ -215,18 +215,24 @@ mod tests {
                     r#"[{"page":1},[{"id":"SP.POP.TOTL","name":"Population, total","sourceNote":"Climate and population"}]]"#,
                     vec![],
                 )
-            } else if req.url.contains("raw.githubusercontent.com/owid") {
-                (
-                    200,
-                    "text/csv",
-                    "title,url,description,tags\n\"CO2 Emissions\",co2/co2.csv,\"Global climate emissions\",climate;energy\n",
-                    vec![],
-                )
-            } else if req.url.contains("catalog.data.gov") {
+            } else if req.url.contains("ourworldindata.org/api/search") {
                 (
                     200,
                     "application/json",
-                    r#"{"result":{"results":[{"name":"us-climate","title":"US Climate","notes":"NOAA data"}]}}"#,
+                    r#"{"query":"climate","results":[{"slug":"co2-emissions","title":"CO2 Emissions","subtitle":"Global climate emissions","type":"chart","url":"https://ourworldindata.org/grapher/co2-emissions","updatedAt":"2026-12-10T00:00:00.000Z"}]}"#,
+                    vec![],
+                )
+            } else if req.url.contains("api.gsa.gov/technology/datagov/v4/search") {
+                assert!(
+                    req.headers
+                        .iter()
+                        .any(|(k, v)| k.eq_ignore_ascii_case("x-api-key") && v == "DEMO_KEY"),
+                    "expected X-Api-Key: DEMO_KEY header"
+                );
+                (
+                    200,
+                    "application/json",
+                    r#"{"results":[{"slug":"us-climate","title":"US Climate","description":"NOAA data","dcat":{"landingPage":"https://catalog.data.gov/dataset/us-climate","modified":"2026-12-01T00:00:00Z"},"keyword":["climate","weather"],"organization":{"name":"NOAA"}}]}"#,
                     vec![
                         ("X-RateLimit-Limit".to_string(), "30".to_string()),
                         ("X-RateLimit-Remaining".to_string(), "29".to_string()),
@@ -259,6 +265,15 @@ mod tests {
         let rate = res.data_gov_rate.expect("data.gov rate state");
         assert!(rate.using_demo_key);
         assert_eq!(rate.remaining, Some(29));
+        let dg = res
+            .entries
+            .iter()
+            .find(|e| e.source == DatasetSource::DataGov)
+            .expect("data.gov entry");
+        assert_eq!(dg.id, "us-climate");
+        assert_eq!(dg.url, "https://catalog.data.gov/dataset/us-climate");
+        assert_eq!(dg.updated.as_deref(), Some("2026-12-01T00:00:00Z"));
+        assert_eq!(dg.tags, vec!["climate", "weather", "NOAA"]);
     }
 
     #[test]

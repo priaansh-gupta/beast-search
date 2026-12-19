@@ -156,6 +156,106 @@ pub fn normalized_host(raw: &str) -> Option<String> {
     Some(host.strip_prefix("www.").unwrap_or(&host).to_string())
 }
 
+/// Parsed `site:<domain>[/<path_prefix>]` filter extracted from a search query.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SiteFilter {
+    /// Lowercase normalized domain without leading `www.` or trailing `.`.
+    pub domain: String,
+    /// Optional lowercase path prefix starting with `/` and without trailing `/`.
+    pub path_prefix: Option<String>,
+}
+
+/// Extracts all positive `site:<domain_or_path_prefix>` filters from `query`.
+///
+/// Negated operators like `-site:example.com` are ignored.
+#[must_use]
+pub fn extract_site_filters(query: &str) -> Vec<SiteFilter> {
+    let mut filters = Vec::new();
+    for raw_token in query.split_whitespace() {
+        let token =
+            raw_token.trim_matches(|c: char| matches!(c, '(' | ')' | ',' | ';' | '"' | '\''));
+        if token.starts_with('-') {
+            continue;
+        }
+        let Some((prefix, rest)) = token.split_once(':') else {
+            continue;
+        };
+        if !prefix.eq_ignore_ascii_case("site") {
+            continue;
+        }
+        let stripped = rest
+            .trim()
+            .strip_prefix("https://")
+            .or_else(|| rest.trim().strip_prefix("http://"))
+            .unwrap_or(rest.trim());
+        let (raw_domain, raw_path) = match stripped.split_once('/') {
+            Some((d, p)) => (d, Some(p)),
+            None => (stripped, None),
+        };
+        let lower_domain = raw_domain
+            .to_ascii_lowercase()
+            .trim_end_matches('.')
+            .to_string();
+        let domain = lower_domain
+            .strip_prefix("www.")
+            .unwrap_or(&lower_domain)
+            .to_string();
+        if domain.is_empty() {
+            continue;
+        }
+        let path_prefix = raw_path.and_then(|p| {
+            let trimmed = p.split(['?', '#']).next().unwrap_or(p).trim_matches('/');
+            if trimmed.is_empty() {
+                None
+            } else {
+                Some(format!("/{}", trimmed.to_ascii_lowercase()))
+            }
+        });
+        filters.push(SiteFilter {
+            domain,
+            path_prefix,
+        });
+    }
+    filters
+}
+
+/// Returns `true` if `raw_url` matches the given [`SiteFilter`].
+#[must_use]
+pub fn matches_site_filter(raw_url: &str, filter: &SiteFilter) -> bool {
+    let Ok(parsed) = Url::parse(raw_url.trim()) else {
+        return false;
+    };
+    if !matches!(parsed.scheme(), "http" | "https") {
+        return false;
+    }
+    let Some(raw_host) = parsed.host_str() else {
+        return false;
+    };
+    let lower_host = raw_host.to_ascii_lowercase();
+    let host = lower_host.strip_prefix("www.").unwrap_or(&lower_host);
+    let domain_matches = host == filter.domain
+        || host
+            .strip_suffix(filter.domain.as_str())
+            .is_some_and(|prefix| prefix.ends_with('.'));
+    if !domain_matches {
+        return false;
+    }
+    if let Some(ref required_prefix) = filter.path_prefix {
+        let path = parsed.path().to_ascii_lowercase();
+        return path == *required_prefix
+            || path
+                .strip_prefix(required_prefix.as_str())
+                .is_some_and(|rest| rest.starts_with('/'));
+    }
+    true
+}
+
+/// Returns `true` if `filters` is empty or `raw_url` matches at least one filter.
+#[must_use]
+pub fn matches_any_site_filter(raw_url: &str, filters: &[SiteFilter]) -> bool {
+    filters.is_empty() || filters.iter().any(|f| matches_site_filter(raw_url, f))
+}
+
 fn is_tracking_param(key: &str) -> bool {
     let lower: Cow<'_, str> = if key.bytes().any(|b| b.is_ascii_uppercase()) {
         Cow::Owned(key.to_ascii_lowercase())
@@ -240,5 +340,71 @@ mod tests {
             canonicalize_url("https://www.rust-lang.org?utm_medium=cpc").as_deref(),
             Some("https://www.rust-lang.org/")
         );
+    }
+
+    #[test]
+    fn site_filter_drops_offsite_and_enforces_path_prefix() {
+        let domain_filters = extract_site_filters("rust async site:doc.rust-lang.org");
+        assert_eq!(domain_filters.len(), 1);
+        assert!(matches_any_site_filter(
+            "https://doc.rust-lang.org/std/index.html",
+            &domain_filters
+        ));
+        assert!(matches_any_site_filter(
+            "https://sub.doc.rust-lang.org/book/",
+            &domain_filters
+        ));
+        assert!(!matches_any_site_filter(
+            "https://www.geeksforgeeks.org/rust/",
+            &domain_filters
+        ));
+        assert!(!matches_any_site_filter(
+            "https://fake-doc.rust-lang.org/",
+            &domain_filters
+        ));
+
+        let path_filters = extract_site_filters("rust engineer site:linkedin.com/jobs");
+        assert_eq!(path_filters.len(), 1);
+        assert_eq!(path_filters[0].domain, "linkedin.com");
+        assert_eq!(path_filters[0].path_prefix.as_deref(), Some("/jobs"));
+        assert!(matches_any_site_filter(
+            "https://www.linkedin.com/jobs/view/12345",
+            &path_filters
+        ));
+        assert!(matches_any_site_filter(
+            "https://in.linkedin.com/jobs",
+            &path_filters
+        ));
+        assert!(!matches_any_site_filter(
+            "https://www.linkedin.com/in/someone",
+            &path_filters
+        ));
+        assert!(!matches_any_site_filter(
+            "https://www.linkedin.com/jobsboard/123",
+            &path_filters
+        ));
+        assert!(!matches_any_site_filter(
+            "https://www.geeksforgeeks.org/jobs/",
+            &path_filters
+        ));
+
+        // Negated -site: is ignored as a positive filter.
+        assert!(extract_site_filters("rust -site:pinterest.com").is_empty());
+
+        // Multiple site: operators act as OR.
+        let or_filters = extract_site_filters("(site:github.com OR site:gitlab.com) rust");
+        assert_eq!(or_filters.len(), 2);
+        assert!(matches_any_site_filter(
+            "https://github.com/rust-lang/rust",
+            &or_filters
+        ));
+        assert!(matches_any_site_filter(
+            "https://gitlab.com/group/project",
+            &or_filters
+        ));
+        assert!(!matches_any_site_filter(
+            "https://geeksforgeeks.org/rust",
+            &or_filters
+        ));
     }
 }

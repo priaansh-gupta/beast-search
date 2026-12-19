@@ -20,7 +20,9 @@ use bs_core::Fetcher;
 use serde::{Deserialize, Serialize};
 
 pub use ct::{
-    CRT_SH_BASE_URL, CtReport, CtSubdomain, crt_sh_url, lookup_subdomains, parse_crt_sh_response,
+    CERTSPOTTER_BASE_URL, CRT_SH_BASE_URL, CtReport, CtSubdomain, HACKERTARGET_BASE_URL,
+    certspotter_url, crt_sh_url, hackertarget_url, lookup_subdomains, parse_certspotter_response,
+    parse_crt_sh_response, parse_hackertarget_response,
 };
 pub use error::{OsintError, Result};
 pub use rdap::{

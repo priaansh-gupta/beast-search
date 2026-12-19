@@ -10,6 +10,7 @@ pub mod cli;
 pub mod config;
 pub mod install_mcp;
 pub mod interactive;
+pub mod resolve;
 pub mod smoke;
 pub mod tui;
 pub mod update;

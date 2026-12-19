@@ -15,11 +15,21 @@ pub fn ddg_html_url(query: &str) -> String {
     format!("https://html.duckduckgo.com/html/?q={encoded}")
 }
 
+/// Endpoint URL for DuckDuckGo Lite POST form fallback.
+pub const DDG_LITE_POST_URL: &str = "https://lite.duckduckgo.com/lite/";
+
 /// Builds the DuckDuckGo Lite search URL for `query`.
 #[must_use]
 pub fn ddg_lite_url(query: &str) -> String {
     let encoded: String = utf8_percent_encode(query, NON_ALPHANUMERIC).collect();
     format!("https://lite.duckduckgo.com/lite/?q={encoded}")
+}
+
+/// Builds the `application/x-www-form-urlencoded` body for a DuckDuckGo Lite POST query.
+#[must_use]
+pub fn ddg_lite_form_body(query: &str) -> String {
+    let encoded: String = utf8_percent_encode(query, NON_ALPHANUMERIC).collect();
+    format!("q={encoded}")
 }
 
 /// Builds the DuckDuckGo Instant Answer JSON API URL for `query`.

@@ -8,8 +8,13 @@ use bs_core::traits::Fetcher;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use crate::reddit_fallback::{apply_reddit_auth, search_reddit_fallback};
-use crate::types::{AuthFallbackConfig, SocialError, SocialResult, SocialSearchResponse};
+use crate::reddit_fallback::{
+    apply_reddit_session, extract_post_id_from_url, fetch_thread_archive, search_reddit_zero_key,
+};
+use crate::session::SocialSessionConfig;
+use crate::types::{
+    AuthFallbackConfig, PlatformDiagnostic, SocialError, SocialResult, SocialSearchResponse,
+};
 use crate::util::{api_get, elapsed_ms, encode_param, fetch_json, truncate_chars};
 
 /// Sort order for Reddit search queries.
@@ -176,7 +181,8 @@ pub struct RedditThread {
     pub comments: Vec<RedditComment>,
 }
 
-/// Searches Reddit globally or within a specific subreddit using `.json` endpoints.
+/// Searches Reddit using optional user OAuth/cookies first, then zero-key PullPush /
+/// Arctic Shift archives, and finally a domain-validated `site:reddit.com` dork.
 pub async fn search_reddit(
     fetcher: Arc<dyn Fetcher>,
     query: RedditSearchQuery,
@@ -187,7 +193,77 @@ pub async fn search_reddit(
     }
     let started = Instant::now();
     let limit = query.limit.clamp(1, 100);
-    let url = match query
+    let session = SocialSessionConfig::from_env();
+    let effective_oauth = query
+        .oauth_token
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .or_else(|| session.reddit_oauth_token());
+    let has_cookies =
+        !query.auth.cookies.is_empty() || !session.cookies_for_platform("reddit").is_empty();
+    let mut initial_warning: Option<PlatformDiagnostic> = None;
+
+    // (a) Optional user OAuth/cookie -> live Reddit JSON API.
+    if effective_oauth.is_some() || has_cookies {
+        let url = build_live_search_url(&query, trimmed, limit, effective_oauth.is_some());
+        let mut req = api_get(url);
+        apply_reddit_session(
+            &mut req,
+            &query.auth,
+            query.oauth_token.as_deref(),
+            &session,
+        );
+        match fetch_json::<Value>(&*fetcher, req, "reddit").await {
+            Ok(listing) => {
+                let posts = extract_listing_posts(&listing);
+                if !posts.is_empty() {
+                    return Ok(SocialSearchResponse {
+                        query: trimmed.to_string(),
+                        items: posts,
+                        warnings: Vec::new(),
+                        elapsed_ms: elapsed_ms(started),
+                    });
+                }
+                initial_warning = Some(PlatformDiagnostic::SourceError {
+                    platform: "reddit".to_string(),
+                    detail: "live Reddit JSON returned empty listing; trying zero-key archives"
+                        .to_string(),
+                });
+            }
+            Err(err) => {
+                initial_warning = Some(PlatformDiagnostic::SourceError {
+                    platform: "reddit".to_string(),
+                    detail: format!("live Reddit JSON failed ({err}); trying zero-key archives"),
+                });
+            }
+        }
+    }
+
+    // (b)-(d) Zero-key PullPush / Arctic Shift -> domain-validated `site:reddit.com` dork.
+    let (items, warnings) =
+        search_reddit_zero_key(&*fetcher, &query, trimmed, limit, initial_warning).await?;
+    Ok(SocialSearchResponse {
+        query: trimmed.to_string(),
+        items,
+        warnings,
+        elapsed_ms: elapsed_ms(started),
+    })
+}
+
+fn build_live_search_url(
+    query: &RedditSearchQuery,
+    trimmed: &str,
+    limit: usize,
+    use_oauth_host: bool,
+) -> String {
+    let base = if use_oauth_host {
+        "https://oauth.reddit.com"
+    } else {
+        "https://www.reddit.com"
+    };
+    let suffix = if use_oauth_host { "" } else { ".json" };
+    match query
         .subreddit
         .as_deref()
         .map(str::trim)
@@ -196,7 +272,7 @@ pub async fn search_reddit(
         Some(sub) => {
             let clean_sub = sub.strip_prefix("r/").unwrap_or(sub);
             format!(
-                "https://www.reddit.com/r/{}/search.json?q={}&restrict_sr=1&sort={}&t={}&limit={limit}&raw_json=1",
+                "{base}/r/{}/search{suffix}?q={}&restrict_sr=1&sort={}&t={}&limit={limit}&raw_json=1",
                 encode_param(clean_sub),
                 encode_param(trimmed),
                 query.sort.as_str(),
@@ -204,95 +280,92 @@ pub async fn search_reddit(
             )
         }
         None => format!(
-            "https://www.reddit.com/search.json?q={}&sort={}&t={}&limit={limit}&raw_json=1",
+            "{base}/search{suffix}?q={}&sort={}&t={}&limit={limit}&raw_json=1",
             encode_param(trimmed),
             query.sort.as_str(),
             query.time.as_str()
         ),
-    };
-
-    let mut req = api_get(url);
-    apply_reddit_auth(&mut req, &query.auth, query.oauth_token.as_deref());
-    match fetch_json::<Value>(&*fetcher, req, "reddit").await {
-        Ok(listing) => {
-            let posts = extract_listing_posts(&listing);
-            if !posts.is_empty() {
-                return Ok(SocialSearchResponse {
-                    query: trimmed.to_string(),
-                    items: posts,
-                    warnings: Vec::new(),
-                    elapsed_ms: elapsed_ms(started),
-                });
-            }
-            let (fallback_posts, warnings) = search_reddit_fallback(
-                &*fetcher,
-                &query,
-                trimmed,
-                limit,
-                "primary .json returned empty listing",
-            )
-            .await?;
-            Ok(SocialSearchResponse {
-                query: trimmed.to_string(),
-                items: fallback_posts,
-                warnings,
-                elapsed_ms: elapsed_ms(started),
-            })
-        }
-        Err(err) => {
-            let (fallback_posts, warnings) =
-                search_reddit_fallback(&*fetcher, &query, trimmed, limit, &err.to_string()).await?;
-            Ok(SocialSearchResponse {
-                query: trimmed.to_string(),
-                items: fallback_posts,
-                warnings,
-                elapsed_ms: elapsed_ms(started),
-            })
-        }
     }
 }
 
-/// Fetches a Reddit thread and extracts its post + nested comment tree via `.json`.
+/// Fetches a Reddit thread and extracts its post + nested comment tree.
+///
+/// Uses live Reddit JSON API when OAuth/cookies are configured, and Arctic Shift
+/// (`/api/comments/search?link_id=...`) zero-key archive otherwise.
 pub async fn fetch_reddit_thread(
     fetcher: Arc<dyn Fetcher>,
     url_or_permalink: &str,
     max_depth: usize,
     max_comments: usize,
 ) -> SocialResult<RedditThread> {
-    let json_url = normalize_thread_json_url(url_or_permalink)?;
-    let listings: Vec<Value> = fetch_json(&*fetcher, api_get(json_url), "reddit").await?;
-    let post_listing = listings.first().ok_or_else(|| SocialError::Parse {
-        source_name: "reddit".to_string(),
-        detail: "missing post listing in thread JSON".to_string(),
-    })?;
-    let post = extract_listing_posts(post_listing)
-        .into_iter()
-        .next()
-        .ok_or_else(|| SocialError::Parse {
-            source_name: "reddit".to_string(),
-            detail: "no post found in thread listing".to_string(),
-        })?;
+    let session = SocialSessionConfig::from_env();
+    let has_auth = session.has_auth_for("reddit");
 
+    if has_auth {
+        let json_url =
+            normalize_thread_json_url(url_or_permalink, session.reddit_oauth_token().is_some())?;
+        let mut req = api_get(json_url);
+        apply_reddit_session(&mut req, &AuthFallbackConfig::default(), None, &session);
+        if let Ok(listings) = fetch_json::<Vec<Value>>(&*fetcher, req, "reddit").await
+            && let Some(thread) = parse_thread_listings(&listings, max_depth, max_comments)
+        {
+            return Ok(thread);
+        }
+    }
+
+    if let Some(link_id) = extract_post_id_from_url(url_or_permalink)
+        && let Some((post, comments)) =
+            fetch_thread_archive(&*fetcher, &link_id, max_depth, max_comments).await
+    {
+        return Ok(RedditThread { post, comments });
+    }
+
+    let json_url = normalize_thread_json_url(url_or_permalink, false)?;
+    let listings: Vec<Value> = fetch_json(&*fetcher, api_get(json_url), "reddit").await?;
+    parse_thread_listings(&listings, max_depth, max_comments).ok_or_else(|| SocialError::Parse {
+        source_name: "reddit".to_string(),
+        detail: "no post found in thread listing".to_string(),
+    })
+}
+
+fn parse_thread_listings(
+    listings: &[Value],
+    max_depth: usize,
+    max_comments: usize,
+) -> Option<RedditThread> {
+    let post_listing = listings.first()?;
+    let post = extract_listing_posts(post_listing).into_iter().next()?;
     let mut remaining = max_comments.max(1);
     let comments = listings
         .get(1)
         .map(|v| extract_comments_from_listing(v, 0, max_depth, &mut remaining))
         .unwrap_or_default();
-
-    Ok(RedditThread { post, comments })
+    Some(RedditThread { post, comments })
 }
 
-fn normalize_thread_json_url(input: &str) -> SocialResult<String> {
+fn normalize_thread_json_url(input: &str, use_oauth_host: bool) -> SocialResult<String> {
     let trimmed = input.trim();
     if trimmed.is_empty() {
         return Err(SocialError::InvalidInput("empty thread URL".to_string()));
     }
-    let base = if trimmed.starts_with("http://") || trimmed.starts_with("https://") {
-        trimmed.to_string()
-    } else if trimmed.starts_with('/') {
-        format!("https://www.reddit.com{trimmed}")
+    let host = if use_oauth_host {
+        "https://oauth.reddit.com"
     } else {
-        format!("https://www.reddit.com/comments/{trimmed}")
+        "https://www.reddit.com"
+    };
+    let base = if trimmed.starts_with("http://") || trimmed.starts_with("https://") {
+        if use_oauth_host {
+            trimmed
+                .replace("https://www.reddit.com", host)
+                .replace("https://old.reddit.com", host)
+                .replace("http://www.reddit.com", host)
+        } else {
+            trimmed.to_string()
+        }
+    } else if trimmed.starts_with('/') {
+        format!("{host}{trimmed}")
+    } else {
+        format!("{host}/comments/{trimmed}")
     };
     let clean = base
         .split('?')
@@ -321,7 +394,7 @@ pub(crate) fn extract_listing_posts(listing: &Value) -> Vec<RedditPost> {
         .collect()
 }
 
-fn parse_post_data(d: &Value) -> Option<RedditPost> {
+pub(crate) fn parse_post_data(d: &Value) -> Option<RedditPost> {
     let title = d.get("title")?.as_str()?.to_string();
     let id = d
         .get("id")
@@ -347,14 +420,23 @@ fn parse_post_data(d: &Value) -> Option<RedditPost> {
         .unwrap_or_default();
     let permalink = if raw_permalink.starts_with("http") {
         raw_permalink.to_string()
-    } else {
+    } else if !raw_permalink.is_empty() {
         format!("https://www.reddit.com{raw_permalink}")
+    } else if !subreddit.is_empty() && !id.is_empty() {
+        format!("https://www.reddit.com/r/{subreddit}/comments/{id}/")
+    } else if !id.is_empty() {
+        format!("https://www.reddit.com/comments/{id}/")
+    } else {
+        String::new()
     };
-    let url = d
-        .get("url")
-        .and_then(Value::as_str)
-        .unwrap_or(&permalink)
-        .to_string();
+    let raw_url = d.get("url").and_then(Value::as_str).unwrap_or(&permalink);
+    let url = if raw_url.starts_with('/') {
+        format!("https://www.reddit.com{raw_url}")
+    } else if raw_url.is_empty() {
+        permalink.clone()
+    } else {
+        raw_url.to_string()
+    };
     let selftext = truncate_chars(d.get("selftext").and_then(Value::as_str).unwrap_or(""), 800);
     let created_utc = d.get("created_utc").and_then(Value::as_f64).unwrap_or(0.0);
 
@@ -437,9 +519,9 @@ mod tests {
     use crate::test_support::MockFetcher;
 
     #[tokio::test]
-    async fn reddit_search_uses_subreddit_sort_and_time() {
+    async fn reddit_oauth_uses_live_api_with_bearer_header() {
         let mock = Arc::new(MockFetcher::new().with_json(
-            "reddit.com/r/rust/search.json",
+            "oauth.reddit.com/r/rust/search",
             r#"{"data":{"children":[{"data":{"id":"abc","title":"Async Traits","subreddit":"rust","author":"ferris","score":120,"upvote_ratio":0.97,"num_comments":15,"permalink":"/r/rust/comments/abc/async/","url":"https://www.reddit.com/r/rust/comments/abc/async/","selftext":"Great news","created_utc":1700000000.0}}]}}"#,
         ));
 
@@ -447,29 +529,80 @@ mod tests {
         q.subreddit = Some("r/rust".to_string());
         q.sort = RedditSort::Top;
         q.time = RedditTime::Week;
-        let res = search_reddit(mock.clone(), q).await.expect("reddit");
+        q.oauth_token = Some("tok_test".to_string());
+        let res = search_reddit(mock.clone(), q).await.expect("reddit oauth");
         mock.assert_no_fallbacks();
-        let req_url = &mock.recorded_requests()[0].url;
-        assert!(req_url.contains("sort=top&t=week"));
-        assert!(req_url.contains("restrict_sr=1"));
+        let req = &mock.recorded_requests()[0];
+        assert!(req.url.contains("oauth.reddit.com/r/rust/search"));
+        assert!(req.url.contains("sort=top&t=week"));
+        assert!(
+            req.headers
+                .iter()
+                .any(|(k, v)| k == "Authorization" && v == "Bearer tok_test")
+        );
         assert_eq!(res.items.len(), 1);
         assert_eq!(res.items[0].title, "Async Traits");
     }
 
     #[tokio::test]
-    async fn reddit_thread_extracts_nested_comments() {
+    async fn reddit_zero_key_global_uses_pullpush() {
         let mock = Arc::new(MockFetcher::new().with_json(
-            "comments/xyz/t.json",
-            r#"[
-              {"data":{"children":[{"data":{"id":"xyz","title":"Thread Title","subreddit":"rust","author":"op","score":50,"num_comments":2,"permalink":"/r/rust/comments/xyz/t/","selftext":"Body","created_utc":1700000000.0}}]}},
-              {"data":{"children":[
-                {"kind":"t1","data":{"id":"c1","author":"u1","body":"Top comment","score":10,"created_utc":1700000010.0,"replies":{
-                  "data":{"children":[{"kind":"t1","data":{"id":"c2","author":"u2","body":"Nested reply","score":3,"created_utc":1700000020.0,"replies":""}}]}
-                }}},
-                {"kind":"more","data":{"count":5}}
-              ]}}
-            ]"#,
+            "api.pullpush.io/reddit/search/submission/",
+            r#"{"data":[
+              {"id":"pp1","title":"Global Rust Post","subreddit":"rust","author":"ferris","score":42,"num_comments":7,"permalink":"/r/rust/comments/pp1/global/","url":"/r/rust/comments/pp1/global/","selftext":"hello","created_utc":1700000000},
+              {"id":"pp1","title":"Duplicate Rust Post","subreddit":"rust","author":"ferris","score":40,"num_comments":6,"permalink":"/r/rust/comments/pp1/global/","url":"/r/rust/comments/pp1/global/","selftext":"dup","created_utc":1700000000}
+            ]}"#,
         ));
+
+        let res = search_reddit(mock.clone(), RedditSearchQuery::new("rust"))
+            .await
+            .expect("pullpush");
+        mock.assert_no_fallbacks();
+        assert!(mock.recorded_requests()[0].url.contains("api.pullpush.io"));
+        assert_eq!(res.items.len(), 1);
+        assert_eq!(res.items[0].id, "pp1");
+        assert_eq!(
+            res.items[0].url,
+            "https://www.reddit.com/r/rust/comments/pp1/global/"
+        );
+    }
+
+    #[tokio::test]
+    async fn reddit_zero_key_subreddit_and_author_use_arctic_shift() {
+        let mock = Arc::new(MockFetcher::new().with_json(
+            "arctic-shift.photon-reddit.com/api/posts/search",
+            r#"{"data":[{"id":"as1","title":"Subreddit Post","subreddit":"rust","author":"ferris","score":99,"num_comments":12,"permalink":"/r/rust/comments/as1/sub/","selftext":"body","created_utc":1700000000}]}"#,
+        ));
+
+        let mut q = RedditSearchQuery::new("author:ferris async");
+        q.subreddit = Some("rust".to_string());
+        let res = search_reddit(mock.clone(), q).await.expect("arctic shift");
+        mock.assert_no_fallbacks();
+        let req_url = &mock.recorded_requests()[0].url;
+        assert!(req_url.contains("arctic-shift.photon-reddit.com/api/posts/search"));
+        assert!(req_url.contains("subreddit=rust"));
+        assert!(req_url.contains("author=ferris"));
+        assert!(req_url.contains("query=async"));
+        assert_eq!(res.items.len(), 1);
+        assert_eq!(res.items[0].id, "as1");
+    }
+
+    #[tokio::test]
+    async fn reddit_thread_uses_arctic_shift_comments_and_nests_replies() {
+        let mock = Arc::new(
+            MockFetcher::new()
+                .with_json(
+                    "arctic-shift.photon-reddit.com/api/posts/search",
+                    r#"{"data":[{"id":"xyz","title":"Thread Title","subreddit":"rust","author":"op","score":50,"num_comments":2,"permalink":"/r/rust/comments/xyz/t/","selftext":"Body","created_utc":1700000000}]}"#,
+                )
+                .with_json(
+                    "arctic-shift.photon-reddit.com/api/comments/search",
+                    r#"{"data":[
+                      {"id":"c1","parent_id":"t3_xyz","author":"u1","body":"Top comment","score":10,"created_utc":1700000010},
+                      {"id":"c2","parent_id":"t1_c1","author":"u2","body":"Nested reply","score":3,"created_utc":1700000020}
+                    ]}"#,
+                ),
+        );
 
         let thread = fetch_reddit_thread(mock.clone(), "/r/rust/comments/xyz/t/", 4, 20)
             .await
@@ -483,15 +616,14 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn reddit_search_falls_back_to_dork_on_403() {
+    async fn reddit_dork_fallback_strictly_filters_non_reddit_domains() {
         let dork_html = r#"<html><body>
+            <div class="result"><a class="result__a" href="https://duckduckgo.com/l/?uddg=https%3A%2F%2Fevil-example.com%2Fr%2Frust%2Fcomments%2Ffake%2F">Fake hit</a><div class="result__snippet">bad</div></div>
             <div class="result"><a class="result__a" href="https://duckduckgo.com/l/?uddg=https%3A%2F%2Fwww.reddit.com%2Fr%2Frust%2Fcomments%2Fxyz%2Fhello%2F">Hello from dork</a><div class="result__snippet">Snippet body</div></div>
         </body></html>"#;
         let mock = Arc::new(
             MockFetcher::new()
-                .with_status("www.reddit.com/search.json", 403, "text/plain", "blocked")
-                .with_status("api.reddit.com/search", 403, "text/plain", "blocked")
-                .with_status("www.reddit.com/search.rss", 403, "text/plain", "blocked")
+                .with_status("api.pullpush.io", 503, "text/plain", "down")
                 .with_html("html.duckduckgo.com", dork_html),
         );
 

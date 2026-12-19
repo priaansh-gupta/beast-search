@@ -1,0 +1,1178 @@
+[
+  {
+    "name": "BBC World News",
+    "country": "GLOBAL",
+    "category": "world",
+    "url": "https://feeds.bbci.co.uk/news/world/rss.xml"
+  },
+  {
+    "name": "Al Jazeera",
+    "country": "GLOBAL",
+    "category": "world",
+    "url": "https://www.aljazeera.com/xml/rss/all.xml"
+  },
+  {
+    "name": "DW World",
+    "country": "GLOBAL",
+    "category": "world",
+    "url": "https://rss.dw.com/xml/rss-en-all"
+  },
+  {
+    "name": "France 24",
+    "country": "GLOBAL",
+    "category": "world",
+    "url": "https://www.france24.com/en/rss"
+  },
+  {
+    "name": "The Guardian World",
+    "country": "GLOBAL",
+    "category": "world",
+    "url": "https://www.theguardian.com/world/rss"
+  },
+  {
+    "name": "CNBC Top News",
+    "country": "GLOBAL",
+    "category": "business",
+    "url": "https://www.cnbc.com/id/100003114/device/rss/rss.html"
+  },
+  {
+    "name": "TechCrunch",
+    "country": "GLOBAL",
+    "category": "technology",
+    "url": "https://techcrunch.com/feed/"
+  },
+  {
+    "name": "The Verge",
+    "country": "GLOBAL",
+    "category": "technology",
+    "url": "https://www.theverge.com/rss/index.xml"
+  },
+  {
+    "name": "Ars Technica",
+    "country": "GLOBAL",
+    "category": "technology",
+    "url": "https://feeds.arstechnica.com/arstechnica/index"
+  },
+  {
+    "name": "NPR News",
+    "country": "GLOBAL",
+    "category": "world",
+    "url": "https://feeds.npr.org/1001/rss.xml"
+  },
+  {
+    "name": "The Hindu",
+    "country": "IN",
+    "category": "nation",
+    "url": "https://www.thehindu.com/news/national/feeder/default.rss"
+  },
+  {
+    "name": "Times of India",
+    "country": "IN",
+    "category": "nation",
+    "url": "https://timesofindia.indiatimes.com/rssfeedstopstories.cms"
+  },
+  {
+    "name": "NDTV Top Stories",
+    "country": "IN",
+    "category": "nation",
+    "url": "https://feeds.feedburner.com/ndtvnews-top-stories"
+  },
+  {
+    "name": "Indian Express",
+    "country": "IN",
+    "category": "nation",
+    "url": "https://indianexpress.com/feed/"
+  },
+  {
+    "name": "Hindustan Times",
+    "country": "IN",
+    "category": "nation",
+    "url": "https://www.hindustantimes.com/feeds/rss/india-news/rssfeed.xml"
+  },
+  {
+    "name": "Republic World",
+    "country": "IN",
+    "category": "nation",
+    "url": "https://www.republicworld.com/rss/india-news.xml"
+  },
+  {
+    "name": "Times Now",
+    "country": "IN",
+    "category": "nation",
+    "url": "https://www.timesnownews.com/rssfeeds/india.xml"
+  },
+  {
+    "name": "Livemint",
+    "country": "IN",
+    "category": "business",
+    "url": "https://www.livemint.com/rss/news"
+  },
+  {
+    "name": "CNA Singapore",
+    "country": "SG",
+    "category": "nation",
+    "url": "https://www.channelnewsasia.com/api/v1/rss-outbound-feed?_format=xml"
+  },
+  {
+    "name": "Straits Times",
+    "country": "SG",
+    "category": "nation",
+    "url": "https://www.straitstimes.com/news/singapore/rss.xml"
+  },
+  {
+    "name": "Khaleej Times",
+    "country": "AE",
+    "category": "nation",
+    "url": "https://www.khaleejtimes.com/rss"
+  },
+  {
+    "name": "The National UAE",
+    "country": "AE",
+    "category": "nation",
+    "url": "https://www.thenationalnews.com/arc/outboundfeeds/rss/"
+  },
+  {
+    "name": "Arab News",
+    "country": "SA",
+    "category": "nation",
+    "url": "https://www.arabnews.com/rss.xml"
+  },
+  {
+    "name": "Yonhap News",
+    "country": "KR",
+    "category": "nation",
+    "url": "https://en.yna.co.kr/RSS/news.xml"
+  },
+  {
+    "name": "Korea Herald",
+    "country": "KR",
+    "category": "nation",
+    "url": "https://www.koreaherald.com/common/rss_xml.php?ct=102"
+  },
+  {
+    "name": "NOS Nieuws",
+    "country": "NL",
+    "category": "nation",
+    "url": "https://feeds.nos.nl/nosnieuwsalgemeen"
+  },
+  {
+    "name": "SVT Nyheter",
+    "country": "SE",
+    "category": "nation",
+    "url": "https://www.svt.se/nyheter/rss.xml"
+  },
+  {
+    "name": "Times of Israel",
+    "country": "IL",
+    "category": "nation",
+    "url": "https://www.timesofisrael.com/feed/"
+  },
+  {
+    "name": "Latest News and News Headlines | Daily Telegraph",
+    "country": "AU",
+    "category": "general",
+    "url": "https://www.dailytelegraph.com.au/news/breaking-news/rss"
+  },
+  {
+    "name": "Sydney Morning Herald - Latest News",
+    "country": "AU",
+    "category": "general",
+    "url": "https://www.smh.com.au/rss/feed.xml"
+  },
+  {
+    "name": "Latest News and News Headlines | Herald Sun",
+    "country": "AU",
+    "category": "general",
+    "url": "https://www.heraldsun.com.au/news/breaking-news/rss"
+  },
+  {
+    "name": "ABC News",
+    "country": "AU",
+    "category": "general",
+    "url": "https://www.abc.net.au/news/feed/1948/rss.xml"
+  },
+  {
+    "name": "The Age - Latest News",
+    "country": "AU",
+    "category": "general",
+    "url": "https://www.theage.com.au/rss/feed.xml"
+  },
+  {
+    "name": "The Courier Mail",
+    "country": "AU",
+    "category": "general",
+    "url": "https://www.couriermail.com.au/rss"
+  },
+  {
+    "name": "PerthNow",
+    "country": "AU",
+    "category": "general",
+    "url": "https://www.perthnow.com.au/news/feed"
+  },
+  {
+    "name": "The Canberra Times - Local News",
+    "country": "AU",
+    "category": "general",
+    "url": "https://www.canberratimes.com.au/rss.xml"
+  },
+  {
+    "name": "The Daily Star",
+    "country": "BD",
+    "category": "general",
+    "url": "https://www.thedailystar.net/frontpage/rss.xml"
+  },
+  {
+    "name": "BD24Live.com",
+    "country": "BD",
+    "category": "general",
+    "url": "https://www.bd24live.com/feed"
+  },
+  {
+    "name": "bdnews24.com - Home",
+    "country": "BD",
+    "category": "general",
+    "url": "https://bdnews24.com/?widgetName=rssfeed&widgetId=1150&getXmlFeed=true"
+  },
+  {
+    "name": "Bangla News",
+    "country": "BD",
+    "category": "general",
+    "url": "https://www.banglanews24.com/rss/rss.xml"
+  },
+  {
+    "name": "JUGANTOR",
+    "country": "BD",
+    "category": "general",
+    "url": "https://www.jugantor.com/feed/rss.xml"
+  },
+  {
+    "name": "jagonews24.com | rss Feed",
+    "country": "BD",
+    "category": "general",
+    "url": "https://www.jagonews24.com/rss/rss.xml"
+  },
+  {
+    "name": "kalerkantho Kantho",
+    "country": "BD",
+    "category": "general",
+    "url": "https://www.kalerkantho.com/rss.xml"
+  },
+  {
+    "name": "প্রথম আলো",
+    "country": "BD",
+    "category": "general",
+    "url": "https://www.prothomalo.com/feed/"
+  },
+  {
+    "name": "Folha de S.Paulo - Em cima da hora - Principal",
+    "country": "BR",
+    "category": "general",
+    "url": "https://feeds.folha.uol.com.br/emcimadahora/rss091.xml"
+  },
+  {
+    "name": "Portal EBC - RSS",
+    "country": "BR",
+    "category": "general",
+    "url": "http://www.ebc.com.br/rss/feed.xml"
+  },
+  {
+    "name": "R7 - Notícias",
+    "country": "BR",
+    "category": "general",
+    "url": "https://noticias.r7.com/feed.xml"
+  },
+  {
+    "name": "UOL",
+    "country": "BR",
+    "category": "general",
+    "url": "http://rss.home.uol.com.br/index.xml"
+  },
+  {
+    "name": "The Rio Times",
+    "country": "BR",
+    "category": "general",
+    "url": "https://riotimesonline.com/feed/"
+  },
+  {
+    "name": "Brasil Wire",
+    "country": "BR",
+    "category": "general",
+    "url": "http://www.brasilwire.com/feed/"
+  },
+  {
+    "name": "Jornal de Brasília",
+    "country": "BR",
+    "category": "general",
+    "url": "https://jornaldebrasilia.com.br/feed/"
+  },
+  {
+    "name": "CBC | Top Stories News",
+    "country": "CA",
+    "category": "general",
+    "url": "https://www.cbc.ca/cmlink/rss-topstories"
+  },
+  {
+    "name": "CTVNews.ca - Top Stories - Public RSS",
+    "country": "CA",
+    "category": "general",
+    "url": "https://www.ctvnews.ca/rss/ctvnews-ca-top-stories-public-rss-1.822009"
+  },
+  {
+    "name": "Financial Post",
+    "country": "CA",
+    "category": "general",
+    "url": "https://business.financialpost.com/feed/"
+  },
+  {
+    "name": "National Post",
+    "country": "CA",
+    "category": "general",
+    "url": "https://nationalpost.com/feed/"
+  },
+  {
+    "name": "Ottawa Citizen",
+    "country": "CA",
+    "category": "general",
+    "url": "https://ottawacitizen.com/feed/"
+  },
+  {
+    "name": "The Province",
+    "country": "CA",
+    "category": "general",
+    "url": "https://theprovince.com/feed/"
+  },
+  {
+    "name": "LaPresse.ca - Actualités",
+    "country": "CA",
+    "category": "general",
+    "url": "https://www.lapresse.ca/actualites/rss"
+  },
+  {
+    "name": "Toronto Star",
+    "country": "CA",
+    "category": "general",
+    "url": "https://www.thestar.com/content/thestar/feed.RSSManagerServlet.articles.topstories.rss"
+  },
+  {
+    "name": "Mediapart",
+    "country": "FR",
+    "category": "general",
+    "url": "https://www.mediapart.fr/articles/feed"
+  },
+  {
+    "name": "Paris Star",
+    "country": "FR",
+    "category": "general",
+    "url": "https://www.parisstaronline.com/feed"
+  },
+  {
+    "name": "Le Monde.fr - Actualités et Infos en France et dans le monde",
+    "country": "FR",
+    "category": "general",
+    "url": "https://www.lemonde.fr/rss/une.xml"
+  },
+  {
+    "name": "L'Obs - A la une",
+    "country": "FR",
+    "category": "general",
+    "url": "https://www.nouvelobs.com/a-la-une/rss.xml"
+  },
+  {
+    "name": "Franceinfo - Les Titres",
+    "country": "FR",
+    "category": "general",
+    "url": "https://www.francetvinfo.fr/titres.rss"
+  },
+  {
+    "name": "Le Huffington Post",
+    "country": "FR",
+    "category": "general",
+    "url": "https://www.huffingtonpost.fr/feeds/index.xml"
+  },
+  {
+    "name": "La Dépêche du Midi : actualités et info en direct de la région Occitanie et des environs - ladepeche.fr",
+    "country": "FR",
+    "category": "general",
+    "url": "https://www.ladepeche.fr/rss.xml"
+  },
+  {
+    "name": "ZEIT ONLINE | Nachrichten, Hintergründe und Debatten",
+    "country": "DE",
+    "category": "general",
+    "url": "http://newsfeed.zeit.de/index"
+  },
+  {
+    "name": "FOCUS Online",
+    "country": "DE",
+    "category": "general",
+    "url": "https://rss.focus.de/fol/XML/rss_folnews.xml"
+  },
+  {
+    "name": "Aktuell - FAZ.NET",
+    "country": "DE",
+    "category": "general",
+    "url": "https://www.faz.net/rss/aktuell/"
+  },
+  {
+    "name": "tagesschau.de - Die Nachrichten der ARD",
+    "country": "DE",
+    "category": "general",
+    "url": "http://www.tagesschau.de/xml/rss2"
+  },
+  {
+    "name": "Deutsche Welle",
+    "country": "DE",
+    "category": "general",
+    "url": "https://rss.dw.com/rdf/rss-en-all"
+  },
+  {
+    "name": "Hong Kong Free Press HKFP",
+    "country": "HK",
+    "category": "general",
+    "url": "https://www.hongkongfp.com/feed/"
+  },
+  {
+    "name": "The Standard - Latest News",
+    "country": "HK",
+    "category": "general",
+    "url": "https://www.thestandard.com.hk/newsfeed/latest/news.xml"
+  },
+  {
+    "name": "頭條日報 Headline Daily - 頭條網",
+    "country": "HK",
+    "category": "general",
+    "url": "https://hd.stheadline.com/rss/news/daily/"
+  },
+  {
+    "name": "香港新聞RSS - 香港經濟日報 hket.com",
+    "country": "HK",
+    "category": "general",
+    "url": "https://www.hket.com/rss/hongkong"
+  },
+  {
+    "name": "hongkongnews.net latest rss headlines",
+    "country": "HK",
+    "category": "general",
+    "url": "http://feeds.hongkongnews.net/rss/b82693edf38ebff8"
+  },
+  {
+    "name": "BBC News - India",
+    "country": "IN",
+    "category": "general",
+    "url": "http://feeds.bbci.co.uk/news/world/asia/india/rss.xml"
+  },
+  {
+    "name": "India | The Guardian",
+    "country": "IN",
+    "category": "general",
+    "url": "https://www.theguardian.com/world/india/rss"
+  },
+  {
+    "name": "Republika Online RSS Feed",
+    "country": "ID",
+    "category": "general",
+    "url": "https://www.republika.co.id/rss/"
+  },
+  {
+    "name": "Tribunnews.com",
+    "country": "ID",
+    "category": "general",
+    "url": "https://www.tribunnews.com/rss"
+  },
+  {
+    "name": "Merdeka.com",
+    "country": "ID",
+    "category": "general",
+    "url": "https://www.merdeka.com/feed/"
+  },
+  {
+    "name": "Suara.com",
+    "country": "ID",
+    "category": "general",
+    "url": "https://www.suara.com/rss"
+  },
+  {
+    "name": "خبرگزاری باشگاه خبرنگاران | آخرین اخبار ایران و جهان | YJC",
+    "country": "IR",
+    "category": "general",
+    "url": "https://www.yjc.ir/fa/rss/allnews"
+  },
+  {
+    "name": "تابناک | TABNAK",
+    "country": "IR",
+    "category": "general",
+    "url": "https://www.tabnak.ir/fa/rss/allnews"
+  },
+  {
+    "name": "خبرگزاری ایسنا | صفحه اصلی |  ISNA News Agency",
+    "country": "IR",
+    "category": "general",
+    "url": "https://www.isna.ir/rss"
+  },
+  {
+    "name": "خبرگزاری مهر | اخبار ایران و جهان | Mehr News Agency",
+    "country": "IR",
+    "category": "general",
+    "url": "https://www.mehrnews.com/rss"
+  },
+  {
+    "name": "خبرگزاری خبرآنلاین - آخرین اخبار ایران و جهان | Khabaronline",
+    "country": "IR",
+    "category": "general",
+    "url": "https://www.khabaronline.ir/rss"
+  },
+  {
+    "name": "اخبار ایران و جهان",
+    "country": "IR",
+    "category": "general",
+    "url": "https://www.tasnimnews.com/fa/rss/feed/0/8/0/%D9%85%D9%87%D9%85%D8%AA%D8%B1%DB%8C%D9%86-%D8%A7%D8%AE%D8%A8%D8%A7%D8%B1-%D8%AA%D8%B3%D9%86%DB%8C%D9%85"
+  },
+  {
+    "name": "عصر ايران",
+    "country": "IR",
+    "category": "general",
+    "url": "https://www.asriran.com/fa/rss/allnews"
+  },
+  {
+    "name": "TheJournal.ie",
+    "country": "IE",
+    "category": "general",
+    "url": "https://www.thejournal.ie/feed/"
+  },
+  {
+    "name": "All: BreakingNews.ie",
+    "country": "IE",
+    "category": "general",
+    "url": "https://feeds.breakingnews.ie/bntopstories"
+  },
+  {
+    "name": "The42",
+    "country": "IE",
+    "category": "general",
+    "url": "https://www.the42.ie/feed/"
+  },
+  {
+    "name": "IrishExaminer.com",
+    "country": "IE",
+    "category": "general",
+    "url": "https://feeds.feedburner.com/ietopstories"
+  },
+  {
+    "name": "IrishCentral.com - Top Stories",
+    "country": "IE",
+    "category": "general",
+    "url": "https://feeds.feedburner.com/IrishCentral"
+  },
+  {
+    "name": "Irish Mirror - Home",
+    "country": "IE",
+    "category": "general",
+    "url": "https://www.irishmirror.ie/?service=rss"
+  },
+  {
+    "name": "RSS di   - ANSA.it",
+    "country": "IT",
+    "category": "general",
+    "url": "https://www.ansa.it/sito/ansait_rss.xml"
+  },
+  {
+    "name": "The Local",
+    "country": "IT",
+    "category": "general",
+    "url": "https://feeds.thelocal.com/rss/it"
+  },
+  {
+    "name": "RSS DiariodelWeb.it",
+    "country": "IT",
+    "category": "general",
+    "url": "https://www.diariodelweb.it/rss/home/"
+  },
+  {
+    "name": "Fanpage",
+    "country": "IT",
+    "category": "general",
+    "url": "https://www.fanpage.it/feed/"
+  },
+  {
+    "name": "Libero Quotidiano",
+    "country": "IT",
+    "category": "general",
+    "url": "https://www.liberoquotidiano.it/rss.xml"
+  },
+  {
+    "name": "Il Mattino Web",
+    "country": "IT",
+    "category": "general",
+    "url": "https://www.ilmattino.it/?sez=XML&args&p=search&args[box]=Home&limit=20&layout=rss"
+  },
+  {
+    "name": "Adnkronos - ultimoratop",
+    "country": "IT",
+    "category": "general",
+    "url": "http://rss.adnkronos.com/RSS_PrimaPagina.xml"
+  },
+  {
+    "name": "Milan News",
+    "country": "IT",
+    "category": "general",
+    "url": "https://www.milannews.it/rss/"
+  },
+  {
+    "name": "Japan Times latest articles",
+    "country": "JP",
+    "category": "general",
+    "url": "https://www.japantimes.co.jp/feed/topstories/"
+  },
+  {
+    "name": "Japan Today",
+    "country": "JP",
+    "category": "general",
+    "url": "https://japantoday.com/feed"
+  },
+  {
+    "name": "News On Japan",
+    "country": "JP",
+    "category": "general",
+    "url": "http://www.newsonjapan.com/rss/top.xml"
+  },
+  {
+    "name": "All - Kyodo News+",
+    "country": "JP",
+    "category": "general",
+    "url": "https://english.kyodonews.net/rss/all.xml"
+  },
+  {
+    "name": "BRIDGE（ブリッジ）テクノロジー＆スタートアップ情報",
+    "country": "JP",
+    "category": "general",
+    "url": "http://feeds.feedburner.com/SdJapan"
+  },
+  {
+    "name": "NYT > Japan",
+    "country": "JP",
+    "category": "general",
+    "url": "https://www.nytimes.com/svc/collections/v1/publish/http://www.nytimes.com/topic/destination/japan/rss.xml"
+  },
+  {
+    "name": "ライブドアニュース - 主要トピックス",
+    "country": "JP",
+    "category": "general",
+    "url": "https://news.livedoor.com/topics/rss/top.xml"
+  },
+  {
+    "name": "朝日新聞デジタル",
+    "country": "JP",
+    "category": "general",
+    "url": "http://rss.asahi.com/rss/asahi/newsheadlines.rdf"
+  },
+  {
+    "name": "Mexico | The Guardian",
+    "country": "MX",
+    "category": "general",
+    "url": "https://www.theguardian.com/world/mexico/rss"
+  },
+  {
+    "name": "Excélsior - RSS",
+    "country": "MX",
+    "category": "general",
+    "url": "https://www.excelsior.com.mx/rss.xml"
+  },
+  {
+    "name": "Reforma",
+    "country": "MX",
+    "category": "general",
+    "url": "https://www.reforma.com/rss/portada.xml"
+  },
+  {
+    "name": "Lo último en Vanguardia MX",
+    "country": "MX",
+    "category": "general",
+    "url": "https://vanguardia.com.mx/rss.xml"
+  },
+  {
+    "name": "Portada, El Siglo de Torreón",
+    "country": "MX",
+    "category": "general",
+    "url": "https://www.elsiglodetorreon.com.mx/index.xml"
+  },
+  {
+    "name": "El Financiero",
+    "country": "MX",
+    "category": "general",
+    "url": "https://www.elfinanciero.com.mx/arc/outboundfeeds/rss/?outputType=xml"
+  },
+  {
+    "name": "ElNorte",
+    "country": "MX",
+    "category": "general",
+    "url": "https://www.elnorte.com/rss/portada.xml"
+  },
+  {
+    "name": "El Informador :: Noticias de Jalisco, México, Deportes & Entretenimiento",
+    "country": "MX",
+    "category": "general",
+    "url": "https://www.informador.mx/rss/ultimas-noticias.xml"
+  },
+  {
+    "name": "Myanmar Gazette News Media Forum Network",
+    "country": "MM",
+    "category": "general",
+    "url": "http://myanmargazette.net/feed"
+  },
+  {
+    "name": "DVB Multimedia Group",
+    "country": "MM",
+    "category": "general",
+    "url": "http://www.dvb.no/feed"
+  },
+  {
+    "name": "THIT HTOO LWIN (Daily News)",
+    "country": "MM",
+    "category": "general",
+    "url": "http://www.thithtoolwin.com/feeds/posts/default"
+  },
+  {
+    "name": "All Content",
+    "country": "NG",
+    "category": "general",
+    "url": "http://saharareporters.com/feeds/latest/feed"
+  },
+  {
+    "name": "Nigeria News Links | Today's Updates - Nigerian Bulletin",
+    "country": "NG",
+    "category": "general",
+    "url": "https://www.nigerianbulletin.com/forums/-/index.rss"
+  },
+  {
+    "name": "Nigerian News. Latest Nigeria News. Your online Nigerian Newspaper.",
+    "country": "NG",
+    "category": "general",
+    "url": "http://feeds.feedburner.com/Nigerianeye"
+  },
+  {
+    "name": "Legit.ng",
+    "country": "NG",
+    "category": "general",
+    "url": "https://www.legit.ng/rss/all.rss"
+  },
+  {
+    "name": "Latest Nigeria News, Nigerian Newspapers, Politics",
+    "country": "NG",
+    "category": "general",
+    "url": "https://thenationonlineng.net/feed/"
+  },
+  {
+    "name": "Daily Post Nigeria",
+    "country": "NG",
+    "category": "general",
+    "url": "https://dailypost.ng/feed"
+  },
+  {
+    "name": "Premium Times Nigeria",
+    "country": "NG",
+    "category": "general",
+    "url": "https://www.premiumtimesng.com/feed"
+  },
+  {
+    "name": "Information Nigeria",
+    "country": "NG",
+    "category": "general",
+    "url": "https://www.informationng.com/feed"
+  },
+  {
+    "name": "The Express Tribune",
+    "country": "PK",
+    "category": "general",
+    "url": "https://tribune.com.pk/feed/home"
+  },
+  {
+    "name": "The Nation - Top Stories",
+    "country": "PK",
+    "category": "general",
+    "url": "https://nation.com.pk/rss/top-stories"
+  },
+  {
+    "name": "قومی خبریں",
+    "country": "PK",
+    "category": "general",
+    "url": "https://jang.com.pk/rss/1/1"
+  },
+  {
+    "name": "The News International - Pakistan",
+    "country": "PK",
+    "category": "general",
+    "url": "https://www.thenews.com.pk/rss/1/1"
+  },
+  {
+    "name": "News Blog",
+    "country": "PK",
+    "category": "general",
+    "url": "https://newsnblogs.com/feed/"
+  },
+  {
+    "name": "UrduPoint.com All Urdu News",
+    "country": "PK",
+    "category": "general",
+    "url": "https://www.urdupoint.com/rss/urdupoint.rss"
+  },
+  {
+    "name": "ایکسپریس اردو",
+    "country": "PK",
+    "category": "general",
+    "url": "https://www.express.pk/feed/"
+  },
+  {
+    "name": "INQUIRER.net",
+    "country": "PH",
+    "category": "general",
+    "url": "https://www.inquirer.net/fullfeed"
+  },
+  {
+    "name": "Latest News | Philippine Information Agency",
+    "country": "PH",
+    "category": "general",
+    "url": "https://pia.gov.ph/news/feed.rss"
+  },
+  {
+    "name": "Interaksyon",
+    "country": "PH",
+    "category": "general",
+    "url": "https://www.interaksyon.com/feed/"
+  },
+  {
+    "name": "- The Manila Times",
+    "country": "PH",
+    "category": "general",
+    "url": "https://www.manilatimes.net/rssfeed/"
+  },
+  {
+    "name": "philstar.com - RSS Headlines",
+    "country": "PH",
+    "category": "general",
+    "url": "https://www.philstar.com/rss/headlines"
+  },
+  {
+    "name": "BusinessWorld",
+    "country": "PH",
+    "category": "general",
+    "url": "https://www.bworldonline.com/feed/"
+  },
+  {
+    "name": "https://www.sunstar.com.ph/",
+    "country": "PH",
+    "category": "general",
+    "url": "https://www.sunstar.com.ph/rssFeed/selected"
+  },
+  {
+    "name": "PhilNews.XYZ",
+    "country": "PH",
+    "category": "general",
+    "url": "https://www.philnews.xyz/feeds/posts/default?alt=rss"
+  },
+  {
+    "name": "Najnowsze",
+    "country": "PL",
+    "category": "general",
+    "url": "http://feeds.feedburner.com/wPolitycepl"
+  },
+  {
+    "name": "Newsweek Polska",
+    "country": "PL",
+    "category": "general",
+    "url": "https://www.newsweek.pl/rss.xml"
+  },
+  {
+    "name": "Dziennik.pl Dziennik - dziennik.pl",
+    "country": "PL",
+    "category": "general",
+    "url": "http://rss.dziennik.pl/Dziennik-PL/"
+  },
+  {
+    "name": "www.wirtualnemedia.pl",
+    "country": "PL",
+    "category": "general",
+    "url": "https://www.wirtualnemedia.pl/rss/wirtualnemedia_rss.xml"
+  },
+  {
+    "name": "GazetaPrawna.pl - biznes, podatki, prawo, finanse, wiadomości, praca",
+    "country": "PL",
+    "category": "general",
+    "url": "http://rss.gazetaprawna.pl/GazetaPrawna"
+  },
+  {
+    "name": "https://www.rp.pl",
+    "country": "PL",
+    "category": "general",
+    "url": "https://www.rp.pl/rss/1019"
+  },
+  {
+    "name": "Polska Agencja Prasowa SA",
+    "country": "PL",
+    "category": "general",
+    "url": "https://www.pap.pl/rss.xml"
+  },
+  {
+    "name": "RMF24.pl",
+    "country": "PL",
+    "category": "general",
+    "url": "https://www.rmf24.pl/feed"
+  },
+  {
+    "name": "Lenta.ru : Новости",
+    "country": "RU",
+    "category": "general",
+    "url": "https://lenta.ru/rss"
+  },
+  {
+    "name": "Вести.Ru",
+    "country": "RU",
+    "category": "general",
+    "url": "https://www.vesti.ru/vesti.rss"
+  },
+  {
+    "name": "Газета.Ru - Первая полоса",
+    "country": "RU",
+    "category": "general",
+    "url": "https://www.gazeta.ru/export/rss/first.xml"
+  },
+  {
+    "name": "Все материалы - Московский Комсомолец",
+    "country": "RU",
+    "category": "general",
+    "url": "https://www.mk.ru/rss/index.xml"
+  },
+  {
+    "name": "Российская Газета",
+    "country": "RU",
+    "category": "general",
+    "url": "https://rg.ru/xml/index.xml"
+  },
+  {
+    "name": "NEWSru.com :: Главные новости",
+    "country": "RU",
+    "category": "general",
+    "url": "https://rss.newsru.com/top/big/"
+  },
+  {
+    "name": "RT - Daily news",
+    "country": "RU",
+    "category": "general",
+    "url": "https://www.rt.com/rss/"
+  },
+  {
+    "name": "Meduza.io",
+    "country": "RU",
+    "category": "general",
+    "url": "https://meduza.io/rss/all"
+  },
+  {
+    "name": "SowetanLIVE",
+    "country": "ZA",
+    "category": "general",
+    "url": "https://www.sowetanlive.co.za/rss/?publication=sowetan-live"
+  },
+  {
+    "name": "TechCentral",
+    "country": "ZA",
+    "category": "general",
+    "url": "https://techcentral.co.za/feed"
+  },
+  {
+    "name": "News24 Top Stories",
+    "country": "ZA",
+    "category": "general",
+    "url": "http://feeds.news24.com/articles/news24/TopStories/rss"
+  },
+  {
+    "name": "Eyewitness News | Latest News",
+    "country": "ZA",
+    "category": "general",
+    "url": "https://ewn.co.za/RSS%20Feeds/Latest%20News"
+  },
+  {
+    "name": "The Citizen",
+    "country": "ZA",
+    "category": "general",
+    "url": "https://citizen.co.za/feed/"
+  },
+  {
+    "name": "Daily Maverick",
+    "country": "ZA",
+    "category": "general",
+    "url": "https://www.dailymaverick.co.za/dmrss/"
+  },
+  {
+    "name": "Moneyweb",
+    "country": "ZA",
+    "category": "general",
+    "url": "https://www.moneyweb.co.za/feed/"
+  },
+  {
+    "name": "IOL section feed for News",
+    "country": "ZA",
+    "category": "general",
+    "url": "http://rss.iol.io/iol/news"
+  },
+  {
+    "name": "The Local",
+    "country": "ES",
+    "category": "general",
+    "url": "https://feeds.thelocal.com/rss/es"
+  },
+  {
+    "name": "EL PAÍS: el periódico global",
+    "country": "ES",
+    "category": "general",
+    "url": "https://feeds.elpais.com/mrss-s/pages/ep/site/elpais.com/portada"
+  },
+  {
+    "name": "España",
+    "country": "ES",
+    "category": "general",
+    "url": "https://rss.elconfidencial.com/espana/"
+  },
+  {
+    "name": "ElDiario.es - ElDiario.es",
+    "country": "ES",
+    "category": "general",
+    "url": "https://www.eldiario.es/rss/"
+  },
+  {
+    "name": "Portada // expansion",
+    "country": "ES",
+    "category": "general",
+    "url": "https://e00-expansion.uecdn.es/rss/portada.xml"
+  },
+  {
+    "name": "El Periódico - portada",
+    "country": "ES",
+    "category": "general",
+    "url": "https://www.elperiodico.com/es/rss/rss_portada.xml"
+  },
+  {
+    "name": "huffingtonpost.es",
+    "country": "ES",
+    "category": "general",
+    "url": "https://www.huffingtonpost.es/feeds/index.xml"
+  },
+  {
+    "name": "Euro Weekly News Spain",
+    "country": "ES",
+    "category": "general",
+    "url": "https://www.euroweeklynews.com/feed/"
+  },
+  {
+    "name": "News Agency UNIAN",
+    "country": "UA",
+    "category": "general",
+    "url": "https://rss.unian.net/site/news_eng.rss"
+  },
+  {
+    "name": "ТЕЛЕГРАФ - последние новости Украины и мира",
+    "country": "UA",
+    "category": "general",
+    "url": "https://telegraf.com.ua/yandex-feed/"
+  },
+  {
+    "name": "Последние новости на сайте korrespondent.net",
+    "country": "UA",
+    "category": "general",
+    "url": "http://k.img.com.ua/rss/ru/all_news2.0.xml"
+  },
+  {
+    "name": "Цензор.НЕТ - Новости",
+    "country": "UA",
+    "category": "general",
+    "url": "https://censor.net.ua/includes/news_ru.xml"
+  },
+  {
+    "name": "Новини на tsn.ua",
+    "country": "UA",
+    "category": "general",
+    "url": "https://tsn.ua/rss/full.rss"
+  },
+  {
+    "name": "Українська правда",
+    "country": "UA",
+    "category": "general",
+    "url": "https://www.pravda.com.ua/rss/"
+  },
+  {
+    "name": "Гордон - Самые популярные материалы",
+    "country": "UA",
+    "category": "general",
+    "url": "https://gordonua.com/xml/rss_category/top.html"
+  },
+  {
+    "name": "НВ",
+    "country": "UA",
+    "category": "general",
+    "url": "https://nv.ua/rss/all.xml"
+  },
+  {
+    "name": "BBC News - Home",
+    "country": "GB",
+    "category": "general",
+    "url": "http://feeds.bbci.co.uk/news/rss.xml"
+  },
+  {
+    "name": "Home | Mail Online",
+    "country": "GB",
+    "category": "general",
+    "url": "https://www.dailymail.co.uk/home/index.rss"
+  },
+  {
+    "name": "The Independent",
+    "country": "GB",
+    "category": "general",
+    "url": "http://www.independent.co.uk/news/uk/rss"
+  },
+  {
+    "name": "Daily Express :: News Feed",
+    "country": "GB",
+    "category": "general",
+    "url": "http://feeds.feedburner.com/daily-express-news-showbiz"
+  },
+  {
+    "name": "World News - Breaking News, Top Stories",
+    "country": "US",
+    "category": "general",
+    "url": "https://www.huffpost.com/section/world-news/feed"
+  },
+  {
+    "name": "FOX News",
+    "country": "US",
+    "category": "general",
+    "url": "http://feeds.foxnews.com/foxnews/latest"
+  },
+  {
+    "name": "World",
+    "country": "US",
+    "category": "general",
+    "url": "http://feeds.washingtonpost.com/rss/world"
+  },
+  {
+    "name": "WSJ.com: World News",
+    "country": "US",
+    "category": "general",
+    "url": "https://feeds.a.dj.com/rss/RSSWorldNews.xml"
+  },
+  {
+    "name": "World & Nation",
+    "country": "US",
+    "category": "general",
+    "url": "https://www.latimes.com/world-nation/rss2.0.xml"
+  },
+  {
+    "name": "CNN.com - RSS Channel - App International Edition",
+    "country": "US",
+    "category": "general",
+    "url": "http://rss.cnn.com/rss/edition.rss"
+  },
+  {
+    "name": "Yahoo News - Latest News & Headlines",
+    "country": "US",
+    "category": "general",
+    "url": "https://news.yahoo.com/rss/mostviewed"
+  }
+]

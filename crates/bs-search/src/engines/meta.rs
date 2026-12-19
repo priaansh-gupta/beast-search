@@ -7,13 +7,15 @@ use bs_core::{Fetcher, ImpersonateProfile, Result, traits::SearchInfobox, traits
 use tokio::{task::JoinSet, time::Instant};
 
 use super::{
-    ENGINE_SPECS, EngineKind, EngineMode, EngineOutput, EngineSpec, fetch_serp, run_html_engine,
+    ENGINE_SPECS, EngineKind, EngineMode, EngineOutput, EngineSpec, fetch_serp, fetch_serp_post,
+    run_html_engine,
 };
 use crate::{
     MetaSearchConfig,
     format::MAX_LIMIT,
     health::EngineHealth,
     rrf::{EngineBatch, fuse_rrf},
+    url_norm::{extract_site_filters, matches_any_site_filter},
 };
 
 #[derive(Debug)]
@@ -77,7 +79,7 @@ async fn query_ddg(
     deadline: Instant,
 ) -> std::result::Result<EngineOutput, String> {
     let html_url = super::ddg::ddg_html_url(query);
-    match run_html_engine(
+    if let Ok(out) = run_html_engine(
         fetcher,
         health,
         "duckduckgo",
@@ -88,28 +90,56 @@ async fn query_ddg(
     )
     .await
     {
-        Ok(out) => return Ok(out),
-        Err(err)
-            if err.contains("CAPTCHA")
-                || err.contains("429")
-                || err.contains("blocked")
-                || err.contains("cooldown") =>
-        {
-            return Err(err);
-        }
-        Err(_) => {}
+        return Ok(out);
     }
 
-    run_html_engine(
+    let form_body = super::ddg::ddg_lite_form_body(query).into_bytes();
+    let resp = fetch_serp_post(
         fetcher,
         health,
-        "duckduckgo",
-        super::ddg::ddg_lite_url(query),
+        "duckduckgo_lite",
+        super::ddg::DDG_LITE_POST_URL.to_string(),
+        form_body,
         ImpersonateProfile::Firefox,
         deadline,
-        super::ddg::parse_ddg_lite,
+    )
+    .await?;
+    let html = String::from_utf8_lossy(&resp.body);
+    let hits = super::ddg::parse_ddg_lite(&html, &resp.url);
+    if hits.is_empty() {
+        Err("no results".to_string())
+    } else {
+        Ok(EngineOutput {
+            hits,
+            ..EngineOutput::default()
+        })
+    }
+}
+
+async fn query_searxng(
+    base_url: String,
+    query: String,
+    fetcher: Arc<dyn Fetcher>,
+    health: Arc<EngineHealth>,
+    deadline: Instant,
+) -> EngineOutcome {
+    let url = super::searxng::searxng_search_url(&base_url, &query);
+    let result = fetch_serp(
+        &*fetcher,
+        &health,
+        "searxng",
+        url,
+        ImpersonateProfile::Safari,
+        deadline,
     )
     .await
+    .map(|resp| super::searxng::parse_searxng_json(&resp.body));
+    EngineOutcome {
+        engine: "searxng",
+        kind: EngineKind::Web,
+        weight: 1.3,
+        result,
+    }
 }
 
 /// Runs concurrent meta-search across all adapters with soft/hard timeouts and RRF fusion.
@@ -128,10 +158,13 @@ pub async fn run_meta_search(
     let started = Instant::now();
     let soft_deadline = started + config.soft_timeout;
     let hard_deadline = started + config.hard_timeout;
+    let site_filters = extract_site_filters(&query);
+    let searxng_url = super::searxng::configured_searxng_url();
     let web_engine_total = ENGINE_SPECS
         .iter()
         .filter(|s| s.kind == EngineKind::Web)
-        .count();
+        .count()
+        + usize::from(searxng_url.is_some());
 
     let mut set = JoinSet::new();
     for &spec in ENGINE_SPECS {
@@ -139,6 +172,12 @@ pub async fn run_meta_search(
         let f = Arc::clone(&fetcher);
         let h = Arc::clone(&health);
         set.spawn(async move { query_single_engine(spec, q, f, h, hard_deadline).await });
+    }
+    if let Some(base_url) = searxng_url {
+        let q = query.clone();
+        let f = Arc::clone(&fetcher);
+        let h = Arc::clone(&health);
+        set.spawn(async move { query_searxng(base_url, q, f, h, hard_deadline).await });
     }
 
     let mut batches: Vec<EngineBatch> = Vec::new();
@@ -167,7 +206,11 @@ pub async fn run_meta_search(
         match tokio::time::timeout_at(current_cutoff, set.join_next()).await {
             Ok(Some(Ok(outcome))) => {
                 match outcome.result {
-                    Ok(out) => {
+                    Ok(mut out) => {
+                        if !site_filters.is_empty() {
+                            out.hits
+                                .retain(|hit| matches_any_site_filter(&hit.url, &site_filters));
+                        }
                         if outcome.kind == EngineKind::Web && !out.hits.is_empty() {
                             web_successes += 1;
                             total_web_hits += out.hits.len();
@@ -222,6 +265,9 @@ pub async fn run_meta_search(
     set.abort_all();
 
     let mut fused = fuse_rrf(&batches, config.rrf_k);
+    if !site_filters.is_empty() {
+        fused.retain(|hit| matches_any_site_filter(&hit.url, &site_filters));
+    }
     fused.truncate(limit.clamp(1, MAX_LIMIT));
 
     Ok(SearchResult {
@@ -246,5 +292,156 @@ fn push_dedup_infobox(dest: &mut Vec<SearchInfobox>, candidate: SearchInfobox) {
     });
     if !duplicate && dest.len() < 2 {
         dest.push(candidate);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::Duration;
+
+    use async_trait::async_trait;
+    use bs_core::{BeastError, FetchRequest, FetchResponse, HttpMethod};
+    use tokio::sync::Mutex;
+
+    use super::*;
+
+    struct RecordingFetcher {
+        requests: Mutex<Vec<FetchRequest>>,
+        ddg_html_status: u16,
+    }
+
+    #[async_trait]
+    impl Fetcher for RecordingFetcher {
+        async fn fetch(&self, req: FetchRequest) -> Result<FetchResponse> {
+            self.requests.lock().await.push(req.clone());
+            if req.url.contains("html.duckduckgo.com") {
+                return Ok(FetchResponse {
+                    url: req.url,
+                    status: self.ddg_html_status,
+                    content_type: "text/html".to_string(),
+                    charset: Some("utf-8".to_string()),
+                    headers: Vec::new(),
+                    body: bytes::Bytes::from_static(b"<title>Captcha</title>"),
+                    title: None,
+                    text: None,
+                    elapsed_ms: 1,
+                });
+            }
+            if req.url == super::super::ddg::DDG_LITE_POST_URL {
+                let html = r#"<table>
+                  <tr><td><a class="result-link" href="https://www.linkedin.com/jobs/view/999">Rust Job</a></td></tr>
+                  <tr><td class="result-snippet">Senior Rust role.</td></tr>
+                  <tr><td><a class="result-link" href="https://www.geeksforgeeks.org/rust-tutorial/">Offsite Tutorial</a></td></tr>
+                  <tr><td class="result-snippet">Not on LinkedIn.</td></tr>
+                </table>"#;
+                return Ok(FetchResponse {
+                    url: req.url,
+                    status: 200,
+                    content_type: "text/html".to_string(),
+                    charset: Some("utf-8".to_string()),
+                    headers: Vec::new(),
+                    body: bytes::Bytes::from(html),
+                    title: None,
+                    text: None,
+                    elapsed_ms: 1,
+                });
+            }
+            if req.url.contains("en.wikipedia.org") {
+                let json = r#"{"query":{"pages":{"1":{"index":1,"title":"Geeks","fullurl":"https://www.geeksforgeeks.org/wiki/rust","extract":"Offsite wiki."}}}}"#;
+                return Ok(FetchResponse {
+                    url: req.url,
+                    status: 200,
+                    content_type: "application/json".to_string(),
+                    charset: Some("utf-8".to_string()),
+                    headers: Vec::new(),
+                    body: bytes::Bytes::from(json),
+                    title: None,
+                    text: None,
+                    elapsed_ms: 1,
+                });
+            }
+            if req.url.contains("www.bing.com") {
+                let html = r#"<li class="b_algo"><h2><a href="https://www.geeksforgeeks.org/rust/">GFG</a></h2><div class="b_caption"><p>Offsite Bing hit.</p></div></li>"#;
+                return Ok(FetchResponse {
+                    url: req.url,
+                    status: 200,
+                    content_type: "text/html".to_string(),
+                    charset: Some("utf-8".to_string()),
+                    headers: Vec::new(),
+                    body: bytes::Bytes::from(html),
+                    title: None,
+                    text: None,
+                    elapsed_ms: 1,
+                });
+            }
+            Err(BeastError::Transport("unmocked".to_string()))
+        }
+    }
+
+    #[tokio::test]
+    async fn ddg_falls_back_to_lite_post_when_primary_blocked_and_cooling() {
+        let fetcher = Arc::new(RecordingFetcher {
+            requests: Mutex::new(Vec::new()),
+            ddg_html_status: 429,
+        });
+        let health = Arc::new(EngineHealth::new(Duration::from_secs(60)));
+        let deadline = Instant::now() + Duration::from_secs(2);
+
+        let first = query_ddg(&*fetcher, &health, "rust site:linkedin.com/jobs", deadline)
+            .await
+            .expect("lite POST fallback should succeed after 429");
+        assert_eq!(first.hits.len(), 2);
+
+        // Second call sees primary duckduckgo in cooldown and still succeeds via lite POST.
+        let second = query_ddg(&*fetcher, &health, "rust site:linkedin.com/jobs", deadline)
+            .await
+            .expect("lite POST fallback should succeed while primary is cooling down");
+        assert_eq!(second.hits.len(), 2);
+
+        let reqs = fetcher.requests.lock().await;
+        let post_reqs: Vec<&FetchRequest> = reqs
+            .iter()
+            .filter(|r| r.url == super::super::ddg::DDG_LITE_POST_URL)
+            .collect();
+        assert_eq!(post_reqs.len(), 2);
+        for post in post_reqs {
+            assert_eq!(post.method, HttpMethod::Post);
+            assert_eq!(
+                post.content_type.as_deref(),
+                Some("application/x-www-form-urlencoded")
+            );
+            let body = std::str::from_utf8(post.body.as_deref().unwrap()).unwrap();
+            assert!(body.starts_with("q="));
+        }
+    }
+
+    #[tokio::test]
+    async fn meta_search_strictly_filters_offsite_hits_for_site_operator() {
+        let fetcher = Arc::new(RecordingFetcher {
+            requests: Mutex::new(Vec::new()),
+            ddg_html_status: 429,
+        });
+        let health = Arc::new(EngineHealth::new(Duration::from_secs(60)));
+        let cfg = MetaSearchConfig {
+            soft_timeout: Duration::from_millis(500),
+            hard_timeout: Duration::from_millis(1000),
+            quorum_grace: Some(Duration::from_millis(15)),
+            circuit_breaker_cooldown: Duration::from_secs(60),
+            rrf_k: 60.0,
+        };
+
+        let res = run_meta_search(
+            "rust site:linkedin.com/jobs".to_string(),
+            10,
+            fetcher,
+            health,
+            &cfg,
+        )
+        .await
+        .expect("meta search succeeds");
+
+        assert_eq!(res.hits.len(), 1);
+        assert_eq!(res.hits[0].url, "https://www.linkedin.com/jobs/view/999");
+        assert!(!res.hits.iter().any(|h| h.url.contains("geeksforgeeks.org")));
     }
 }

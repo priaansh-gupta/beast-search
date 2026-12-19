@@ -309,8 +309,8 @@ mod tests {
         let mock = Arc::new(
             MockFetcher::new()
                 .with_json(
-                    "reddit.com",
-                    r#"{"data":{"children":[{"data":{"id":"r1","title":"Best alternative to ElasticSearch?","subreddit":"devops","author":"u1","score":85,"num_comments":24,"permalink":"/r/devops/comments/r1/alt/","selftext":"Too heavy","created_utc":1.0}}]}}"#,
+                    "api.pullpush.io",
+                    r#"{"data":[{"id":"r1","title":"Best alternative to ElasticSearch?","subreddit":"devops","author":"u1","score":85,"num_comments":24,"permalink":"/r/devops/comments/r1/alt/","selftext":"Too heavy","created_utc":1.0}]}"#,
                 )
                 .with_json(
                     "hn.algolia.com",

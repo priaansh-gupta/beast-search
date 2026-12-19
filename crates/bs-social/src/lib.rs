@@ -10,10 +10,13 @@ pub mod intent;
 pub mod maps;
 pub mod media;
 pub mod news;
+pub mod news_feeds;
 pub mod papers;
+pub mod patents;
 pub mod platforms;
 pub mod reddit;
 mod reddit_fallback;
+pub mod session;
 pub mod startups;
 pub mod types;
 pub mod util;
@@ -30,13 +33,19 @@ pub use doomscroll::{DoomscrollPlatform, DoomscrollQuery, TrendItem, doomscroll}
 pub use intent::{IntentItem, IntentKind, IntentQuery, discover_intent};
 pub use maps::{MapBackend, MapPlace, MapsQuery, search_maps};
 pub use media::{MediaItem, MediaKind, MediaQuery, search_media};
-pub use news::{NewsItem, NewsQuery, NewsSource, search_news};
-pub use papers::{PaperItem, PaperQuery, PaperSource, search_papers};
+pub use news::{
+    NewsItem, NewsQuery, NewsSource, build_google_news_url, country_language, detect_country_code,
+    search_news,
+};
+pub use news_feeds::{NewsFeedEntry, news_feeds, select_news_feeds};
+pub use papers::{PaperItem, PaperQuery, PaperSource, dedup_and_rank_papers, search_papers};
+pub use patents::{PatentItem, PatentQuery, build_google_patents_xhr_url, search_patents};
 pub use platforms::{PlatformKind, PlatformPost, PlatformQuery, search_platform};
 pub use reddit::{
     RedditComment, RedditPost, RedditSearchQuery, RedditSort, RedditThread, RedditTime,
     fetch_reddit_thread, search_reddit,
 };
+pub use session::SocialSessionConfig;
 pub use startups::{StartupDirectory, StartupItem, StartupQuery, search_startups};
 pub use types::{
     AuthFallbackConfig, PlatformDiagnostic, SocialError, SocialResult, SocialSearchResponse,
@@ -152,6 +161,14 @@ impl SocialService {
     /// Executes `bs papers` across arXiv, OpenAlex, Semantic Scholar, and Europe PMC.
     pub async fn papers(&self, query: PaperQuery) -> SocialResult<SocialSearchResponse<PaperItem>> {
         search_papers(Arc::clone(&self.fetcher), query).await
+    }
+
+    /// Executes `bs patents` zero-key Google Patents search with dork fallback.
+    pub async fn patents(
+        &self,
+        query: PatentQuery,
+    ) -> SocialResult<SocialSearchResponse<PatentItem>> {
+        search_patents(Arc::clone(&self.fetcher), query).await
     }
 
     /// Executes `bs startups` across YC, Show HN, and Product Hunt.

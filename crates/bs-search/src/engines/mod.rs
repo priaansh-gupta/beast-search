@@ -5,13 +5,14 @@ pub mod bing;
 pub mod ddg;
 pub mod meta;
 pub mod mojeek_startpage;
+pub mod searxng;
 pub mod wikipedia;
 pub mod yahoo;
 
 pub use meta::run_meta_search;
 
 use bs_core::{
-    BeastError, FetchRequest, FetchResponse, Fetcher, ImpersonateProfile,
+    BeastError, FetchRequest, FetchResponse, Fetcher, HttpMethod, ImpersonateProfile,
     fallback::detect_bot_check,
     traits::{SearchHit, SearchInfobox},
 };
@@ -152,11 +153,11 @@ pub fn detect_engine_block(resp: &FetchResponse) -> Option<&'static str> {
     None
 }
 
-pub(super) async fn fetch_serp(
+async fn execute_serp_request(
     fetcher: &dyn Fetcher,
     health: &EngineHealth,
     engine: &'static str,
-    url: String,
+    mut req: FetchRequest,
     impersonate: ImpersonateProfile,
     deadline: Instant,
 ) -> std::result::Result<FetchResponse, String> {
@@ -172,7 +173,6 @@ pub(super) async fn fetch_serp(
         .as_millis()
         .max(1) as u64;
 
-    let mut req = FetchRequest::get(url);
     req.impersonate = impersonate;
     req.stealthy_headers = false;
     req.allow_fallbacks = false;
@@ -200,6 +200,42 @@ pub(super) async fn fetch_serp(
         Err(BeastError::Timeout) => Err("timeout".to_string()),
         Err(err) => Err(err.to_string()),
     }
+}
+
+pub(super) async fn fetch_serp(
+    fetcher: &dyn Fetcher,
+    health: &EngineHealth,
+    engine: &'static str,
+    url: String,
+    impersonate: ImpersonateProfile,
+    deadline: Instant,
+) -> std::result::Result<FetchResponse, String> {
+    let req = FetchRequest::get(url);
+    execute_serp_request(fetcher, health, engine, req, impersonate, deadline).await
+}
+
+pub(super) async fn fetch_serp_post(
+    fetcher: &dyn Fetcher,
+    health: &EngineHealth,
+    engine: &'static str,
+    url: String,
+    form_body: Vec<u8>,
+    impersonate: ImpersonateProfile,
+    deadline: Instant,
+) -> std::result::Result<FetchResponse, String> {
+    let mut req = FetchRequest::get(url);
+    req.method = HttpMethod::Post;
+    req.content_type = Some("application/x-www-form-urlencoded".to_string());
+    req.body = Some(form_body);
+    req.headers.push((
+        "Referer".to_string(),
+        "https://lite.duckduckgo.com/".to_string(),
+    ));
+    req.headers.push((
+        "Origin".to_string(),
+        "https://lite.duckduckgo.com".to_string(),
+    ));
+    execute_serp_request(fetcher, health, engine, req, impersonate, deadline).await
 }
 
 pub(super) async fn run_html_engine(

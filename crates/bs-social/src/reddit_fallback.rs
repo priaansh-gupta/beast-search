@@ -1,131 +1,168 @@
 #![forbid(unsafe_code)]
-//! Fallback probes for Reddit search when `.json` endpoints return HTTP 403/401:
-//! 1. `api.reddit.com` JSON endpoint (and optional OAuth bearer / cookie headers)
-//! 2. Reddit `.rss` Atom feed
-//! 3. Zero-auth `site:reddit.com` search dork via DuckDuckGo HTML
+//! Zero-key and authenticated fallback probes for Reddit search and thread fetching:
+//! 1. Optional user OAuth (`--oauth-token` / `BS_REDDIT_OAUTH`) or cookie -> live Reddit JSON API
+//! 2. Zero-key global keyword search -> PullPush (`api.pullpush.io`)
+//! 3. Zero-key subreddit / author / thread comments -> Arctic Shift (`arctic-shift.photon-reddit.com`)
+//! 4. Final fallback -> domain-validated `site:reddit.com` dork via DuckDuckGo HTML
+
+use std::collections::HashMap;
 
 use bs_core::traits::{FetchRequest, Fetcher};
 use bs_extract::Selector;
 use serde_json::Value;
 use url::Url;
 
-use crate::reddit::{RedditPost, RedditSearchQuery, extract_listing_posts};
+use crate::reddit::{RedditComment, RedditPost, RedditSearchQuery, parse_post_data};
+use crate::session::SocialSessionConfig;
 use crate::types::{AuthFallbackConfig, PlatformDiagnostic, SocialResult};
 use crate::util::{
-    api_get, encode_param, fetch_json, fetch_text, parse_feed_entries, public_html_get,
-    truncate_chars,
+    api_get, encode_param, fetch_json, public_html_get, truncate_chars, url_matches_domain,
 };
 
-/// Applies optional cookie and OAuth bearer credentials to a Reddit request.
-pub fn apply_reddit_auth(
+const PULLPUSH_BASE: &str = "https://api.pullpush.io/reddit/search/submission/";
+const ARCTIC_POSTS_BASE: &str = "https://arctic-shift.photon-reddit.com/api/posts/search";
+const ARCTIC_COMMENTS_BASE: &str = "https://arctic-shift.photon-reddit.com/api/comments/search";
+
+/// Applies explicit auth and env-loaded [`SocialSessionConfig`] credentials to a Reddit request.
+pub fn apply_reddit_session(
     req: &mut FetchRequest,
     auth: &AuthFallbackConfig,
     oauth_token: Option<&str>,
+    session: &SocialSessionConfig,
 ) {
-    if !auth.cookies.is_empty() {
-        req.cookies.extend(auth.cookies.clone());
-    }
-    if let Some(tok) = oauth_token.map(str::trim).filter(|s| !s.is_empty()) {
+    session.apply_to_request(req, "reddit", &auth.cookies);
+    if let Some(tok) = oauth_token
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .or_else(|| session.reddit_oauth_token())
+    {
         req.headers
             .push(("Authorization".to_string(), format!("Bearer {tok}")));
     }
 }
 
-/// Builds the `api.reddit.com` search URL mirroring `www.reddit.com` parameters.
+/// Builds the PullPush submission search URL for zero-key global keyword search.
 #[must_use]
-pub fn build_api_search_url(query: &RedditSearchQuery, trimmed: &str, limit: usize) -> String {
-    let host = if query
-        .oauth_token
-        .as_deref()
-        .is_some_and(|s| !s.trim().is_empty())
-    {
-        "https://oauth.reddit.com"
-    } else {
-        "https://api.reddit.com"
-    };
-    match clean_subreddit(query.subreddit.as_deref()) {
-        Some(sub) => format!(
-            "{host}/r/{}/search?q={}&restrict_sr=1&sort={}&t={}&limit={limit}&raw_json=1",
-            encode_param(sub),
-            encode_param(trimmed),
-            query.sort.as_str(),
-            query.time.as_str()
-        ),
-        None => format!(
-            "{host}/search?q={}&sort={}&t={}&limit={limit}&raw_json=1",
-            encode_param(trimmed),
-            query.sort.as_str(),
-            query.time.as_str()
-        ),
+pub fn build_pullpush_url(query: &RedditSearchQuery, trimmed: &str, limit: usize) -> String {
+    let mut url = format!("{PULLPUSH_BASE}?q={}&size={limit}", encode_param(trimmed));
+    if let Some(sub) = clean_subreddit(query.subreddit.as_deref()) {
+        url.push_str("&subreddit=");
+        url.push_str(&encode_param(sub));
     }
+    url
 }
 
-/// Builds the `.rss` search URL for Reddit Atom feed fallback.
+/// Builds the Arctic Shift post search URL when `subreddit` or `author` is provided.
+///
+/// Note: Arctic Shift requires `subreddit` or `author` when `query=` is passed.
 #[must_use]
-pub fn build_rss_search_url(query: &RedditSearchQuery, trimmed: &str, limit: usize) -> String {
-    match clean_subreddit(query.subreddit.as_deref()) {
-        Some(sub) => format!(
-            "https://www.reddit.com/r/{}/search.rss?q={}&restrict_sr=1&sort={}&t={}&limit={limit}",
-            encode_param(sub),
-            encode_param(trimmed),
-            query.sort.as_str(),
-            query.time.as_str()
-        ),
-        None => format!(
-            "https://www.reddit.com/search.rss?q={}&sort={}&t={}&limit={limit}",
-            encode_param(trimmed),
-            query.sort.as_str(),
-            query.time.as_str()
-        ),
+pub fn build_arctic_posts_url(
+    subreddit: Option<&str>,
+    author: Option<&str>,
+    keyword: Option<&str>,
+    limit: usize,
+) -> Option<String> {
+    let sub = clean_subreddit(subreddit);
+    let auth = author.map(str::trim).filter(|s| !s.is_empty());
+    if sub.is_none() && auth.is_none() {
+        return None;
     }
+    let mut params = Vec::new();
+    if let Some(s) = sub {
+        params.push(format!("subreddit={}", encode_param(s)));
+    }
+    if let Some(a) = auth {
+        params.push(format!("author={}", encode_param(a)));
+    }
+    if let Some(q) = keyword.map(str::trim).filter(|s| !s.is_empty()) {
+        params.push(format!("query={}", encode_param(q)));
+    }
+    params.push(format!("limit={limit}"));
+    Some(format!("{ARCTIC_POSTS_BASE}?{}", params.join("&")))
 }
 
-/// Runs the 3-step fallback sequence when primary `www.reddit.com/*.json` fails.
-pub async fn search_reddit_fallback(
+/// Builds the Arctic Shift comments search URL for a submission `link_id`.
+#[must_use]
+pub fn build_arctic_comments_url(link_id: &str, limit: usize) -> String {
+    let clean_id = link_id.strip_prefix("t3_").unwrap_or(link_id);
+    format!(
+        "{ARCTIC_COMMENTS_BASE}?link_id={}&limit={limit}",
+        encode_param(clean_id)
+    )
+}
+
+/// Parses an optional `author:<name>` or `u/<name>` filter from a query string.
+#[must_use]
+pub fn extract_author_filter(query: &str) -> (Option<String>, String) {
+    let mut author: Option<String> = None;
+    let mut rest = Vec::new();
+    for token in query.split_whitespace() {
+        if author.is_none()
+            && let Some(raw) = token
+                .strip_prefix("author:")
+                .or_else(|| token.strip_prefix("u/"))
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+        {
+            author = Some(raw.to_string());
+        } else {
+            rest.push(token);
+        }
+    }
+    (author, rest.join(" "))
+}
+
+/// Runs the zero-key search chain:
+/// - Scoped (`subreddit` or `author`) -> Arctic Shift -> PullPush -> domain-validated dork
+/// - Global keyword -> PullPush -> domain-validated dork
+pub async fn search_reddit_zero_key(
     fetcher: &dyn Fetcher,
     query: &RedditSearchQuery,
     trimmed: &str,
     limit: usize,
-    primary_err: &str,
+    initial_warning: Option<PlatformDiagnostic>,
 ) -> SocialResult<(Vec<RedditPost>, Vec<PlatformDiagnostic>)> {
-    let mut warnings = vec![PlatformDiagnostic::SourceError {
-        platform: "reddit".to_string(),
-        detail: format!("primary .json failed ({primary_err}); probing fallback endpoints"),
-    }];
+    let mut warnings = Vec::new();
+    if let Some(w) = initial_warning {
+        warnings.push(w);
+    }
 
-    // Step 1a: probe `api.reddit.com` (or `oauth.reddit.com` when OAuth token is provided).
-    let api_url = build_api_search_url(query, trimmed, limit);
-    let mut api_req = api_get(api_url);
-    apply_reddit_auth(&mut api_req, &query.auth, query.oauth_token.as_deref());
-    if let Ok(listing) = fetch_json::<Value>(fetcher, api_req, "reddit").await {
-        let posts = extract_listing_posts(&listing);
+    let (author, remaining_q) = extract_author_filter(trimmed);
+    let sub = clean_subreddit(query.subreddit.as_deref());
+    let has_scope = sub.is_some() || author.is_some();
+
+    if has_scope {
+        let keyword = (!remaining_q.is_empty()).then_some(remaining_q.as_str());
+        if let Some(arctic_url) = build_arctic_posts_url(sub, author.as_deref(), keyword, limit)
+            && let Ok(val) = fetch_json::<Value>(fetcher, api_get(arctic_url), "reddit").await
+        {
+            let posts = extract_archive_posts(&val);
+            if !posts.is_empty() {
+                warnings.push(PlatformDiagnostic::SourceError {
+                    platform: "reddit".to_string(),
+                    detail: "served via Arctic Shift zero-key index".to_string(),
+                });
+                return Ok((posts, warnings));
+            }
+        }
+    }
+
+    // Zero-key global keyword search (and fallback when scoped Arctic Shift is empty/down).
+    let pullpush_url = build_pullpush_url(query, trimmed, limit);
+    if let Ok(val) = fetch_json::<Value>(fetcher, api_get(pullpush_url), "reddit").await {
+        let posts = extract_archive_posts(&val);
         if !posts.is_empty() {
             warnings.push(PlatformDiagnostic::SourceError {
                 platform: "reddit".to_string(),
-                detail: "served via api.reddit.com fallback".to_string(),
+                detail: "served via PullPush zero-key index".to_string(),
             });
             return Ok((posts, warnings));
         }
     }
 
-    // Step 1b: probe `.rss` Atom feed.
-    let rss_url = build_rss_search_url(query, trimmed, limit);
-    let mut rss_req = api_get(rss_url);
-    apply_reddit_auth(&mut rss_req, &query.auth, query.oauth_token.as_deref());
-    if let Ok(xml) = fetch_text(fetcher, rss_req, "reddit").await {
-        let posts = posts_from_rss(&xml, limit);
-        if !posts.is_empty() {
-            warnings.push(PlatformDiagnostic::SourceError {
-                platform: "reddit".to_string(),
-                detail: "served via Reddit .rss Atom fallback".to_string(),
-            });
-            return Ok((posts, warnings));
-        }
-    }
-
-    // Step 2: zero-auth `site:reddit.com` search dork.
-    let dork_scope = match clean_subreddit(query.subreddit.as_deref()) {
-        Some(sub) => format!("site:reddit.com/r/{sub} {trimmed}"),
+    // Final fallback: domain-validated `site:reddit.com` search dork.
+    let dork_scope = match sub {
+        Some(s) => format!("site:reddit.com/r/{s} {trimmed}"),
         None => format!("site:reddit.com {trimmed}"),
     };
     let dork_url = format!(
@@ -145,42 +182,160 @@ pub async fn search_reddit_fallback(
         }
     }
 
-    // Step 3: all fallbacks exhausted — return empty list with explicit auth hint.
     warnings.push(PlatformDiagnostic::AuthRequired {
         platform: "reddit".to_string(),
-        hint: "Reddit blocked anonymous .json/.rss and dork returned no hits; supply session cookies or --oauth-token for full results".to_string(),
+        hint: "Zero-key archives and dork returned no hits; supply session cookies or --oauth-token / BS_REDDIT_OAUTH for live Reddit API".to_string(),
     });
     Ok((Vec::new(), warnings))
+}
+
+/// Fetches a Reddit post and its comment tree from Arctic Shift (with PullPush post fallback).
+pub async fn fetch_thread_archive(
+    fetcher: &dyn Fetcher,
+    link_id: &str,
+    max_depth: usize,
+    max_comments: usize,
+) -> Option<(RedditPost, Vec<RedditComment>)> {
+    let clean_id = link_id.strip_prefix("t3_").unwrap_or(link_id);
+    if clean_id.is_empty() {
+        return None;
+    }
+    let post_url = format!("{ARCTIC_POSTS_BASE}?ids={}", encode_param(clean_id));
+    let post = match fetch_json::<Value>(fetcher, api_get(post_url), "reddit").await {
+        Ok(v) => extract_archive_posts(&v).into_iter().next(),
+        Err(_) => None,
+    }
+    .or(None);
+
+    let post = match post {
+        Some(p) => p,
+        None => {
+            let pp_url = format!("{PULLPUSH_BASE}?ids={}", encode_param(clean_id));
+            let v = fetch_json::<Value>(fetcher, api_get(pp_url), "reddit")
+                .await
+                .ok()?;
+            extract_archive_posts(&v).into_iter().next()?
+        }
+    };
+
+    let comments_url = build_arctic_comments_url(clean_id, max_comments.max(1));
+    let comments = match fetch_json::<Value>(fetcher, api_get(comments_url), "reddit").await {
+        Ok(v) => build_comment_tree(&v, clean_id, max_depth, max_comments.max(1)),
+        Err(_) => Vec::new(),
+    };
+    Some((post, comments))
+}
+
+/// Extracts posts from a PullPush or Arctic Shift `{"data": [...]}` response,
+/// normalizing relative URLs and deduplicating by post ID or canonical URL.
+#[must_use]
+pub fn extract_archive_posts(val: &Value) -> Vec<RedditPost> {
+    let Some(items) = val.get("data").and_then(Value::as_array) else {
+        return Vec::new();
+    };
+    let mut seen = std::collections::HashSet::new();
+    let mut out = Vec::new();
+    for item in items {
+        let Some(post) = parse_post_data(item) else {
+            continue;
+        };
+        let key = if !post.id.is_empty() {
+            format!("id:{}", post.id.to_ascii_lowercase())
+        } else {
+            let norm = crate::util::canonicalize_url(&post.permalink)
+                .unwrap_or_else(|| post.permalink.to_ascii_lowercase());
+            format!("url:{norm}")
+        };
+        if seen.insert(key) {
+            out.push(post);
+        }
+    }
+    out
+}
+
+/// Reconstructs a nested [`RedditComment`] tree from a flat Arctic Shift `{"data": [...]}` list.
+#[must_use]
+pub fn build_comment_tree(
+    val: &Value,
+    link_id: &str,
+    max_depth: usize,
+    max_comments: usize,
+) -> Vec<RedditComment> {
+    let Some(rows) = val.get("data").and_then(Value::as_array) else {
+        return Vec::new();
+    };
+    let root_parent = format!("t3_{}", link_id.strip_prefix("t3_").unwrap_or(link_id));
+    let mut children_map: HashMap<String, Vec<&Value>> = HashMap::new();
+    for row in rows {
+        if row.get("body").and_then(Value::as_str).is_none() {
+            continue;
+        }
+        let parent = row
+            .get("parent_id")
+            .and_then(Value::as_str)
+            .unwrap_or(&root_parent)
+            .to_string();
+        children_map.entry(parent).or_default().push(row);
+    }
+
+    let mut remaining = max_comments;
+    collect_children(&root_parent, &children_map, 0, max_depth, &mut remaining)
+}
+
+fn collect_children(
+    parent_key: &str,
+    children_map: &HashMap<String, Vec<&Value>>,
+    depth: usize,
+    max_depth: usize,
+    remaining: &mut usize,
+) -> Vec<RedditComment> {
+    if depth > max_depth || *remaining == 0 {
+        return Vec::new();
+    }
+    let Some(rows) = children_map.get(parent_key) else {
+        return Vec::new();
+    };
+    let mut out = Vec::new();
+    for d in rows {
+        if *remaining == 0 {
+            break;
+        }
+        let Some(body) = d.get("body").and_then(Value::as_str) else {
+            continue;
+        };
+        let id = d
+            .get("id")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_string();
+        *remaining -= 1;
+        let next_parent = format!("t1_{id}");
+        let replies = if id.is_empty() {
+            Vec::new()
+        } else {
+            collect_children(&next_parent, children_map, depth + 1, max_depth, remaining)
+        };
+        out.push(RedditComment {
+            id,
+            author: d
+                .get("author")
+                .and_then(Value::as_str)
+                .unwrap_or("[deleted]")
+                .to_string(),
+            body: truncate_chars(body, 1200),
+            score: d.get("score").and_then(Value::as_i64).unwrap_or(0),
+            depth,
+            created_utc: d.get("created_utc").and_then(Value::as_f64).unwrap_or(0.0),
+            replies,
+        });
+    }
+    out
 }
 
 fn clean_subreddit(sub: Option<&str>) -> Option<&str> {
     sub.map(str::trim)
         .filter(|s| !s.is_empty())
         .map(|s| s.strip_prefix("r/").unwrap_or(s))
-}
-
-fn posts_from_rss(xml: &str, limit: usize) -> Vec<RedditPost> {
-    parse_feed_entries(xml, "reddit")
-        .into_iter()
-        .take(limit)
-        .map(|e| {
-            let subreddit = extract_subreddit_from_url(&e.url).unwrap_or_default();
-            let id = extract_post_id_from_url(&e.url).unwrap_or_default();
-            RedditPost {
-                id,
-                title: e.title,
-                subreddit,
-                author: e.author.unwrap_or_else(|| "unknown".to_string()),
-                score: 0,
-                upvote_ratio: None,
-                num_comments: 0,
-                permalink: e.url.clone(),
-                url: e.url,
-                selftext: truncate_chars(&e.summary, 800),
-                created_utc: 0.0,
-            }
-        })
-        .collect()
 }
 
 fn posts_from_dork(
@@ -201,10 +356,13 @@ fn posts_from_dork(
     links
         .into_iter()
         .enumerate()
-        .take(limit)
         .filter_map(|(idx, el)| {
             let raw_href = el.attr("href")?;
             let url = unwrap_ddg_redirect(raw_href);
+            // Strictly drop any hit outside reddit.com.
+            if !url_matches_domain(&url, &["reddit.com"]) {
+                return None;
+            }
             let title = el.text();
             if title.is_empty() || url.is_empty() {
                 return None;
@@ -229,6 +387,7 @@ fn posts_from_dork(
                 created_utc: 0.0,
             })
         })
+        .take(limit)
         .collect()
 }
 
@@ -254,22 +413,43 @@ pub fn unwrap_ddg_redirect(href: &str) -> String {
     full
 }
 
+/// Extracts a Reddit post base36 ID from a URL, permalink, or bare ID string.
+#[must_use]
+pub fn extract_post_id_from_url(url: &str) -> Option<String> {
+    let trimmed = url.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    if let Ok(parsed) = Url::parse(trimmed) {
+        let mut segs = parsed.path_segments()?;
+        while let Some(seg) = segs.next() {
+            if seg.eq_ignore_ascii_case("comments") {
+                return segs.next().filter(|s| !s.is_empty()).map(str::to_string);
+            }
+        }
+        return None;
+    }
+    if trimmed.starts_with('/') {
+        let mut segs = trimmed.split('/').filter(|s| !s.is_empty());
+        while let Some(seg) = segs.next() {
+            if seg.eq_ignore_ascii_case("comments") {
+                return segs.next().filter(|s| !s.is_empty()).map(str::to_string);
+            }
+        }
+        return None;
+    }
+    let clean = trimmed.strip_prefix("t3_").unwrap_or(trimmed);
+    clean
+        .chars()
+        .all(|c| c.is_ascii_alphanumeric())
+        .then(|| clean.to_string())
+}
+
 fn extract_subreddit_from_url(url: &str) -> Option<String> {
     let parsed = Url::parse(url).ok()?;
     let mut segs = parsed.path_segments()?;
     while let Some(seg) = segs.next() {
         if seg.eq_ignore_ascii_case("r") {
-            return segs.next().filter(|s| !s.is_empty()).map(str::to_string);
-        }
-    }
-    None
-}
-
-fn extract_post_id_from_url(url: &str) -> Option<String> {
-    let parsed = Url::parse(url).ok()?;
-    let mut segs = parsed.path_segments()?;
-    while let Some(seg) = segs.next() {
-        if seg.eq_ignore_ascii_case("comments") {
             return segs.next().filter(|s| !s.is_empty()).map(str::to_string);
         }
     }

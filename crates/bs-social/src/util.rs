@@ -392,6 +392,25 @@ pub fn truncate_chars(s: &str, max_chars: usize) -> String {
     }
 }
 
+/// Returns `true` if `raw_url` is HTTP(S) and its host equals or is a subdomain
+/// of one of `allowed_domains`.
+#[must_use]
+pub fn url_matches_domain(raw_url: &str, allowed_domains: &[&str]) -> bool {
+    let Ok(parsed) = Url::parse(raw_url.trim()) else {
+        return false;
+    };
+    if !matches!(parsed.scheme(), "http" | "https") {
+        return false;
+    }
+    let Some(host) = parsed.host_str().map(|h| h.to_ascii_lowercase()) else {
+        return false;
+    };
+    allowed_domains.iter().any(|dom| {
+        let d = dom.to_ascii_lowercase();
+        host == d || host.ends_with(&format!(".{d}"))
+    })
+}
+
 /// Computes elapsed milliseconds since `started`.
 #[must_use]
 pub fn elapsed_ms(started: Instant) -> u64 {

@@ -10,7 +10,7 @@ use serde_json::Value;
 use super::{
     DataGovRateState, DatasetEntry, DatasetSource,
     parsers::{
-        parse_data_gov, parse_huggingface, parse_openml, parse_owid_csv, parse_world_bank,
+        parse_data_gov_v4, parse_huggingface, parse_openml, parse_owid_search, parse_world_bank,
         parse_zenodo,
     },
 };
@@ -46,10 +46,31 @@ pub async fn fetch_source(
             Ok((parse_zenodo(&json, clamped), None))
         }
         DatasetSource::OpenMl => {
+            let token = query.split_whitespace().next().unwrap_or(query).trim();
+            let enc_tok =
+                url::form_urlencoded::byte_serialize(token.as_bytes()).collect::<String>();
             let url = format!(
-                "https://www.openml.org/api/v1/json/data/list/data_name/{encoded}/limit/{clamped}"
+                "https://www.openml.org/api/v1/json/data/list/data_name/{enc_tok}/limit/{clamped}"
             );
-            let resp = get_raw(fetcher, &url, "application/json").await?;
+            let req = FetchRequest {
+                url,
+                method: HttpMethod::Get,
+                allow_fallbacks: false,
+                solve_challenges: false,
+                headers: vec![
+                    ("Accept".to_string(), "application/json".to_string()),
+                    ("User-Agent".to_string(), "beast-search/0.1".to_string()),
+                ],
+                ..Default::default()
+            };
+            let resp = fetcher.fetch(req).await?;
+            // OpenML returns HTTP 412 when no datasets match the filter.
+            if resp.status == 412 {
+                return Ok((Vec::new(), None));
+            }
+            if resp.status >= 400 {
+                return Err(BeastError::HttpStatus(resp.status));
+            }
             let json = parse_json(&resp)?;
             Ok((parse_openml(&json, clamped), None))
         }
@@ -60,9 +81,12 @@ pub async fn fetch_source(
             Ok((parse_world_bank(&json, query, clamped), None))
         }
         DatasetSource::OurWorldInData => {
-            let resp = get_raw(fetcher, OWID_CATALOG_CSV_URL, "text/csv,text/plain").await?;
-            let csv = String::from_utf8_lossy(&resp.body);
-            Ok((parse_owid_csv(&csv, query, clamped), None))
+            let url = format!(
+                "https://ourworldindata.org/api/search?q={encoded}&type=charts&hitsPerPage={clamped}"
+            );
+            let resp = get_raw(fetcher, &url, "application/json").await?;
+            let json = parse_json(&resp)?;
+            Ok((parse_owid_search(&json, clamped), None))
         }
         DatasetSource::DataGov => {
             let key = data_gov_key
@@ -70,7 +94,7 @@ pub async fn fetch_source(
                 .filter(|k| !k.is_empty())
                 .unwrap_or("DEMO_KEY");
             let url = format!(
-                "https://catalog.data.gov/api/3/action/package_search?q={encoded}&rows={clamped}&api_key={key}"
+                "https://api.gsa.gov/technology/datagov/v4/search?q={encoded}&per_page={clamped}"
             );
             let req = FetchRequest {
                 url,
@@ -80,6 +104,7 @@ pub async fn fetch_source(
                 headers: vec![
                     ("Accept".to_string(), "application/json".to_string()),
                     ("User-Agent".to_string(), "beast-search/0.1".to_string()),
+                    ("X-Api-Key".to_string(), key.to_string()),
                 ],
                 ..Default::default()
             };
@@ -95,7 +120,7 @@ pub async fn fetch_source(
                 return Err(BeastError::HttpStatus(resp.status));
             }
             let json = parse_json(&resp)?;
-            Ok((parse_data_gov(&json, clamped), Some(rate)))
+            Ok((parse_data_gov_v4(&json, clamped), Some(rate)))
         }
     }
 }
