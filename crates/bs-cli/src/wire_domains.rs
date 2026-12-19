@@ -4,9 +4,10 @@
 use std::path::{Path, PathBuf};
 
 use bs_core::error::{BeastError, Result};
+use bs_core::traits::Fetcher;
 use bs_dev::{
     AuditRequest, DesignRequest, DevService, EcosystemKind, EcosystemSearchRequest,
-    RepoDiagramRequest, RepoIngestRequest, RepoWikiRequest,
+    RepoDiagramRequest, RepoIngestRequest, RepoWikiRequest, cro_checklist, evaluate_cro,
 };
 use bs_local::{
     LocalSearchConfig, LocalSearchEngine, LocalSearchMode, LocalWatcher, SecurityPolicy,
@@ -19,14 +20,16 @@ use bs_mcp::{
 };
 use bs_social::{
     AuthFallbackConfig, DoomscrollPlatform, DoomscrollQuery, IntentKind, IntentQuery, MapBackend,
-    MapsQuery, MediaKind, MediaQuery, NewsQuery, NewsSource, PaperQuery, PaperSource, PatentQuery,
-    PlatformDiagnostic, PlatformKind, PlatformQuery, RedditSearchQuery, RedditSort, RedditTime,
-    SocialService, StartupQuery, detect_country_code,
+    MapsQuery, MediaKind, MediaQuery, MediaSource, NewsQuery, NewsSource, PaperQuery, PaperSource,
+    PatentQuery, PlatformDiagnostic, PlatformKind, PlatformQuery, RedditSearchQuery, RedditSort,
+    RedditTime, SocialService, StartupQuery, detect_country_code,
 };
 use serde::Serialize;
 
 use crate::config::BsConfig;
-use crate::resolve::resolve_target_url;
+use crate::resolve::{
+    normalize_x_target, resolve_git_target, resolve_reddit_target, resolve_target_url,
+};
 use crate::wire::build_services;
 
 fn parse_cookie_file_contents(raw: &str) -> Vec<(String, String)> {
@@ -192,10 +195,13 @@ pub async fn run_news(
     limit: usize,
     as_json: bool,
 ) -> Result<()> {
-    run_news_with_options(query, sources, feed_urls, None, None, false, limit, as_json).await
+    run_news_with_options(
+        query, sources, feed_urls, None, None, None, None, false, limit, as_json,
+    )
+    .await
 }
 
-/// Executes `bs news` with optional Google News country, topic, and auto-detected local country.
+/// Executes `bs news` with optional Google News country/topic, Forex Factory currency/impact, and local country.
 #[allow(clippy::too_many_arguments)]
 pub async fn run_news_with_options(
     query: String,
@@ -203,6 +209,8 @@ pub async fn run_news_with_options(
     feed_urls: Vec<String>,
     country: Option<String>,
     topic: Option<String>,
+    currency: Option<String>,
+    impact: Option<String>,
     local: bool,
     limit: usize,
     as_json: bool,
@@ -225,6 +233,9 @@ pub async fn run_news_with_options(
             "devto" | "dev.to" => Some(NewsSource::DevTo),
             "hashnode" => Some(NewsSource::Hashnode),
             "google" | "googlenews" | "google_news" | "gnews" => Some(NewsSource::GoogleNews),
+            "forexfactory" | "forex_factory" | "ff" | "forex" | "fx" => {
+                Some(NewsSource::ForexFactory)
+            }
             _ => None,
         })
         .collect();
@@ -235,6 +246,8 @@ pub async fn run_news_with_options(
             feed_urls,
             country: effective_country,
             topic: topic.map(|t| t.trim().to_ascii_lowercase()),
+            currency: currency.map(|c| c.trim().to_ascii_uppercase()),
+            impact: impact.map(|i| i.trim().to_string()),
             limit,
         })
         .await
@@ -270,6 +283,10 @@ pub async fn run_reddit(
         query,
         subreddit,
         thread,
+        false,
+        false,
+        false,
+        false,
         sort,
         time,
         limit,
@@ -286,6 +303,10 @@ pub async fn run_reddit_with_auth(
     query: String,
     subreddit: Option<String>,
     thread: bool,
+    post: bool,
+    user_posts: bool,
+    user_comments: bool,
+    text_only: bool,
     sort: String,
     time: String,
     limit: usize,
@@ -293,13 +314,66 @@ pub async fn run_reddit_with_auth(
     auth: AuthFallbackConfig,
     as_json: bool,
 ) -> Result<()> {
-    let svc = build_services(false)?;
+    let svc = build_services(thread || post)?;
     let social = SocialService::new(svc.fetcher);
-    if thread {
-        let th = social
-            .reddit_thread(&query, 4, limit.max(20))
+    if user_posts {
+        let res = social
+            .reddit_user_posts(&query, limit, text_only)
             .await
             .map_err(social_err)?;
+        let lines: Vec<String> = res
+            .items
+            .iter()
+            .enumerate()
+            .map(|(i, p)| {
+                format!(
+                    "{}. [r/{}] {} (score: {}) {}",
+                    i + 1,
+                    p.subreddit,
+                    p.title,
+                    p.score,
+                    p.url
+                )
+            })
+            .collect();
+        print_social_response(&res, as_json, &lines, &res.warnings);
+        return Ok(());
+    }
+    if user_comments {
+        let res = social
+            .reddit_user_comments(&query, limit, text_only)
+            .await
+            .map_err(social_err)?;
+        let lines: Vec<String> = res
+            .items
+            .iter()
+            .enumerate()
+            .map(|(i, c)| {
+                format!(
+                    "{}. [u/{}] {} (score: {})",
+                    i + 1,
+                    c.author,
+                    c.body.replace('\n', " "),
+                    c.score
+                )
+            })
+            .collect();
+        print_social_response(&res, as_json, &lines, &res.warnings);
+        return Ok(());
+    }
+    if post || thread {
+        let resolved = resolve_reddit_target(&query, true, svc.search.as_ref()).await?;
+        let th = if post {
+            social
+                .reddit_post(&resolved, 4, limit.max(20), text_only)
+                .await
+                .map_err(social_err)?
+        } else {
+            social
+                .reddit_thread(&resolved, 4, limit.max(20))
+                .await
+                .map_err(social_err)?
+        };
         let summary = format!(
             "# {}\n{}\n\nComments: {}",
             th.post.title,
@@ -333,6 +407,7 @@ pub async fn run_reddit_with_auth(
             limit,
             auth,
             oauth_token,
+            text_only,
         })
         .await
         .map_err(social_err)?;
@@ -508,6 +583,7 @@ pub async fn run_intent(
 pub async fn run_media(
     query: String,
     kind: String,
+    sources: Vec<String>,
     license: Option<String>,
     category: Option<String>,
     limit: usize,
@@ -518,12 +594,25 @@ pub async fn run_media(
     let parsed_kind = match kind.trim().to_ascii_lowercase().as_str() {
         "image" | "images" => MediaKind::Image,
         "audio" | "sfx" => MediaKind::Audio,
+        "video" | "videos" => MediaKind::Video,
+        "icon" | "icons" | "svg" => MediaKind::Icon,
         _ => MediaKind::All,
     };
+    let parsed_sources: Vec<MediaSource> = sources
+        .iter()
+        .filter_map(|s| match s.trim().to_ascii_lowercase().as_str() {
+            "openverse" => Some(MediaSource::Openverse),
+            "wikimedia" | "commons" | "wikimedia_commons" => Some(MediaSource::WikimediaCommons),
+            "archive" | "ia" | "internet_archive" => Some(MediaSource::InternetArchive),
+            "iconify" | "icons" => Some(MediaSource::Iconify),
+            _ => None,
+        })
+        .collect();
     let res = social
         .media(MediaQuery {
             query,
             kind: parsed_kind,
+            sources: parsed_sources,
             license,
             category,
             limit,
@@ -714,7 +803,7 @@ pub async fn run_platform(
     as_json: bool,
 ) -> Result<()> {
     let auth = build_auth_fallback(None, None)?;
-    run_platform_with_auth(platform, query, limit, auth, as_json).await
+    run_platform_with_auth(platform, query, limit, false, auth, as_json).await
 }
 
 /// Executes `bs x`, `bs linkedin`, `bs insta`, or `bs tiktok` with explicit [`AuthFallbackConfig`].
@@ -722,17 +811,24 @@ pub async fn run_platform_with_auth(
     platform: PlatformKind,
     query: String,
     limit: usize,
+    text_only: bool,
     auth: AuthFallbackConfig,
     as_json: bool,
 ) -> Result<()> {
     let svc = build_services(false)?;
     let social = SocialService::new(svc.fetcher);
+    let effective_query = if platform == PlatformKind::X {
+        normalize_x_target(&query)
+    } else {
+        query
+    };
     let res = social
         .platform(PlatformQuery {
             platform,
-            query,
+            query: effective_query,
             limit,
             auth,
+            text_only,
         })
         .await
         .map_err(social_err)?;
@@ -761,7 +857,8 @@ pub async fn run_git(
     limit: usize,
     as_json: bool,
 ) -> Result<()> {
-    let svc = build_services(false)?;
+    let need_search = !awesome && search.is_none();
+    let svc = build_services(need_search)?;
     let dev = DevService::new(svc.fetcher);
 
     if awesome {
@@ -798,10 +895,12 @@ pub async fn run_git(
         return Ok(());
     }
 
+    let resolved_target = resolve_git_target(&target, svc.search.as_ref()).await?;
+
     if diagram {
         let res = dev
             .diagram_repo(&RepoDiagramRequest {
-                target,
+                target: resolved_target,
                 branch,
                 subpath,
             })
@@ -813,7 +912,7 @@ pub async fn run_git(
     if wiki {
         let res = dev
             .wiki_repo(&RepoWikiRequest {
-                target,
+                target: resolved_target,
                 branch,
                 subpath,
             })
@@ -823,7 +922,7 @@ pub async fn run_git(
     }
 
     let _ = ingest;
-    let mut req = RepoIngestRequest::new(target);
+    let mut req = RepoIngestRequest::new(resolved_target);
     req.branch = branch;
     req.subpath = subpath;
     req.compress = compress;
@@ -860,12 +959,53 @@ pub async fn run_design(
 pub async fn run_audit(
     url: String,
     keywords: bool,
+    cro: bool,
     max_graph_pages: usize,
     graph_db: Option<PathBuf>,
     as_json: bool,
 ) -> Result<()> {
+    if cro && url.eq_ignore_ascii_case("checklist") {
+        let list = cro_checklist(None);
+        let summary = list
+            .iter()
+            .map(|e| format!("- {} ({}): {}", e.framework, e.expert, e.core_principle))
+            .collect::<Vec<_>>()
+            .join("\n");
+        print_json_or_pretty(&list, as_json, &summary);
+        return Ok(());
+    }
     let svc = build_services(true)?;
     let resolved_url = resolve_target_url(&url, svc.search.as_ref()).await?;
+    if cro {
+        let fetch_req = bs_core::traits::FetchRequest {
+            url: resolved_url.clone(),
+            method: bs_core::traits::HttpMethod::Get,
+            ..Default::default()
+        };
+        let resp = svc.fetcher.fetch(fetch_req).await?;
+        let html = String::from_utf8_lossy(&resp.body);
+        let report = evaluate_cro(&html, &resolved_url);
+        let summary = format!(
+            "CRO Audit: {} ({}/{} frameworks with signals)\n{}",
+            report.url,
+            report.frameworks_with_signals,
+            report.total_frameworks,
+            report
+                .findings
+                .iter()
+                .map(|f| format!(
+                    "- [{}] {} ({}): {}",
+                    if f.signals_detected { "PASS" } else { "MISS" },
+                    f.framework,
+                    f.expert,
+                    f.recommendations.first().map(String::as_str).unwrap_or("")
+                ))
+                .collect::<Vec<_>>()
+                .join("\n")
+        );
+        print_json_or_pretty(&report, as_json, &summary);
+        return Ok(());
+    }
     let dev = DevService::new(svc.fetcher);
     let mut req = AuditRequest::new(resolved_url);
     req.max_graph_pages = max_graph_pages;

@@ -87,6 +87,9 @@ pub struct PlatformQuery {
     /// Optional cookie or CDP browser fallback configuration.
     #[serde(default)]
     pub auth: AuthFallbackConfig,
+    /// When `true`, trims redundant URL/mode fields from outputs to reduce LLM token usage.
+    #[serde(default)]
+    pub text_only: bool,
 }
 
 const fn default_limit() -> usize {
@@ -102,6 +105,7 @@ impl PlatformQuery {
             query: query.into(),
             limit: 15,
             auth: AuthFallbackConfig::default(),
+            text_only: false,
         }
     }
 }
@@ -157,9 +161,9 @@ pub async fn search_platform(
                     .get("author_name")
                     .and_then(Value::as_str)
                     .map(str::to_string);
-                return Ok(SocialSearchResponse {
-                    query: trimmed.to_string(),
-                    items: vec![PlatformPost {
+                return Ok(finish_platform_response(
+                    trimmed,
+                    vec![PlatformPost {
                         platform: "tiktok".to_string(),
                         title: title.clone(),
                         url: trimmed.to_string(),
@@ -168,8 +172,9 @@ pub async fn search_platform(
                         mode: "oembed".to_string(),
                     }],
                     warnings,
-                    elapsed_ms: elapsed_ms(started),
-                });
+                    started,
+                    query.text_only,
+                ));
             }
             Err(err) => {
                 warnings.push(crate::util::error_to_diagnostic("tiktok", err));
@@ -186,12 +191,13 @@ pub async fn search_platform(
         match fetch_json::<Value>(&*fetcher, fx_req, "x").await {
             Ok(v) => {
                 if let Some(post) = parse_fxtwitter_post(&v, trimmed) {
-                    return Ok(SocialSearchResponse {
-                        query: trimmed.to_string(),
-                        items: vec![post],
+                    return Ok(finish_platform_response(
+                        trimmed,
+                        vec![post],
                         warnings,
-                        elapsed_ms: elapsed_ms(started),
-                    });
+                        started,
+                        query.text_only,
+                    ));
                 }
             }
             Err(err) => {
@@ -208,12 +214,13 @@ pub async fn search_platform(
         match fetch_json::<Value>(&*fetcher, syn_req, "x").await {
             Ok(v) => {
                 if let Some(post) = parse_syndication_post(&v, trimmed) {
-                    return Ok(SocialSearchResponse {
-                        query: trimmed.to_string(),
-                        items: vec![post],
+                    return Ok(finish_platform_response(
+                        trimmed,
+                        vec![post],
                         warnings,
-                        elapsed_ms: elapsed_ms(started),
-                    });
+                        started,
+                        query.text_only,
+                    ));
                 }
             }
             Err(err) => {
@@ -240,12 +247,13 @@ pub async fn search_platform(
         match fetch_json::<Value>(&*fetcher, ig_req, "instagram").await {
             Ok(v) => {
                 if let Some(post) = parse_ig_profile_info(&v, &handle, trimmed) {
-                    return Ok(SocialSearchResponse {
-                        query: trimmed.to_string(),
-                        items: vec![post],
+                    return Ok(finish_platform_response(
+                        trimmed,
+                        vec![post],
                         warnings,
-                        elapsed_ms: elapsed_ms(started),
-                    });
+                        started,
+                        query.text_only,
+                    ));
                 }
             }
             Err(err) => {
@@ -289,23 +297,25 @@ pub async fn search_platform(
                 &session,
             )
             .await;
-            return Ok(SocialSearchResponse {
-                query: trimmed.to_string(),
+            return Ok(finish_platform_response(
+                trimmed,
                 items,
                 warnings,
-                elapsed_ms: elapsed_ms(started),
-            });
+                started,
+                query.text_only,
+            ));
         }
 
         if let Some(post) =
             extract_og_jsonld_post(&resp.body, trimmed, resp.charset.as_deref(), platform, mode)
         {
-            return Ok(SocialSearchResponse {
-                query: trimmed.to_string(),
-                items: vec![post],
+            return Ok(finish_platform_response(
+                trimmed,
+                vec![post],
                 warnings,
-                elapsed_ms: elapsed_ms(started),
-            });
+                started,
+                query.text_only,
+            ));
         }
 
         warnings.push(PlatformDiagnostic::SchemaChanged {
@@ -322,12 +332,13 @@ pub async fn search_platform(
             &session,
         )
         .await;
-        return Ok(SocialSearchResponse {
-            query: trimmed.to_string(),
+        return Ok(finish_platform_response(
+            trimmed,
             items,
             warnings,
-            elapsed_ms: elapsed_ms(started),
-        });
+            started,
+            query.text_only,
+        ));
     }
 
     // Default zero-auth domain-validated `site:` dork search via DuckDuckGo HTML.
@@ -341,22 +352,24 @@ pub async fn search_platform(
     let resp = fetcher.fetch(req).await?;
     if resp.status == 401 || resp.status == 403 {
         warnings.push(auth_hint(platform, &query.auth, &session));
-        return Ok(SocialSearchResponse {
-            query: trimmed.to_string(),
-            items: Vec::new(),
+        return Ok(finish_platform_response(
+            trimmed,
+            Vec::new(),
             warnings,
-            elapsed_ms: elapsed_ms(started),
-        });
+            started,
+            query.text_only,
+        ));
     }
     let body = String::from_utf8_lossy(&resp.body);
     if is_auth_wall(platform, &body) {
         warnings.push(auth_hint(platform, &query.auth, &session));
-        return Ok(SocialSearchResponse {
-            query: trimmed.to_string(),
-            items: Vec::new(),
+        return Ok(finish_platform_response(
+            trimmed,
+            Vec::new(),
             warnings,
-            elapsed_ms: elapsed_ms(started),
-        });
+            started,
+            query.text_only,
+        ));
     }
 
     let items = parse_dork_results(
@@ -373,12 +386,45 @@ pub async fn search_platform(
         });
     }
 
-    Ok(SocialSearchResponse {
-        query: trimmed.to_string(),
+    Ok(finish_platform_response(
+        trimmed,
+        items,
+        warnings,
+        started,
+        query.text_only,
+    ))
+}
+
+/// Trims redundant URL/mode metadata from a [`PlatformPost`] when `text_only` is requested.
+#[must_use]
+pub fn trim_platform_post_text_only(mut post: PlatformPost) -> PlatformPost {
+    post.url.clear();
+    post.mode.clear();
+    post
+}
+
+fn finish_platform_response(
+    query: &str,
+    items: Vec<PlatformPost>,
+    warnings: Vec<PlatformDiagnostic>,
+    started: Instant,
+    text_only: bool,
+) -> SocialSearchResponse<PlatformPost> {
+    let items = if text_only {
+        items
+            .into_iter()
+            .map(trim_platform_post_text_only)
+            .collect()
+    } else {
+        items
+    };
+    SocialSearchResponse {
+        query: query.to_string(),
         items,
         warnings,
         elapsed_ms: elapsed_ms(started),
-    })
+        demand: None,
+    }
 }
 
 async fn run_dork_search(

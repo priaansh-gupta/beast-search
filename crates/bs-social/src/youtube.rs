@@ -107,6 +107,7 @@ pub async fn search_youtube(
         items: videos,
         warnings: Vec::new(),
         elapsed_ms: elapsed_ms(started),
+        demand: None,
     })
 }
 

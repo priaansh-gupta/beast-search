@@ -22,6 +22,7 @@ use crate::wire_domains::{
     run_patents, run_platform_with_auth, run_reddit_with_auth, run_startups, run_youtube,
 };
 use crate::wire_ext::{run_dataset, run_docs, run_jobs, run_osint, run_pkg, run_research};
+use crate::wire_v019::{run_apis, run_books, run_colors, run_fonts, run_free, run_ui};
 
 fn rusty_clap_styles() -> Styles {
     let rust_primary = Color::Rgb(RgbColor(199, 77, 51));
@@ -114,74 +115,9 @@ pub enum Commands {
         json: bool,
     },
     /// Perform an HTTP request and write extracted output to a file.
-    Extract {
-        /// HTTP method (`get`, `post`, `put`, `delete`).
-        #[arg(value_enum)]
-        method: ExtractMethod,
-        /// Target `http://` or `https://` URL.
-        url: String,
-        /// Output file path (extension `.md`/`.txt`/`.html`/`.json` sets format).
-        out: PathBuf,
-        /// Optional CSS selector filter.
-        #[arg(short = 's', long = "css-selector")]
-        css_selector: Option<String>,
-        /// Keep only dominant main/article content.
-        #[arg(long, default_value_t = true, action = clap::ArgAction::Set)]
-        main_only: bool,
-        /// Additional request header in `"Key: Value"` format (repeatable).
-        #[arg(short = 'H', long = "header")]
-        headers: Vec<String>,
-        /// Request body data string for `post` / `put`.
-        #[arg(short = 'd', long)]
-        data: Option<String>,
-        /// JSON request body string for `post` / `put`.
-        #[arg(short = 'j', long)]
-        json: Option<String>,
-        /// Cookies string in `"name1=val1; name2=val2"` format.
-        #[arg(long)]
-        cookies: Option<String>,
-        /// Browser TLS impersonation profile.
-        #[arg(long, default_value = "safari")]
-        impersonate: String,
-        /// Timeout in seconds.
-        #[arg(long, default_value_t = 30)]
-        timeout: u64,
-    },
+    Extract(Box<ExtractArgs>),
     /// Crawl a site with bounded memory, AutoThrottle, and optional `redb` checkpointing.
-    Crawl {
-        /// Seed URL to start crawling from.
-        url: String,
-        /// Maximum link depth.
-        #[arg(long, default_value_t = 2)]
-        depth: usize,
-        /// Maximum total pages to fetch.
-        #[arg(long, default_value_t = 500)]
-        max_pages: usize,
-        /// Concurrent crawl workers.
-        #[arg(long, default_value_t = 4)]
-        concurrency: usize,
-        /// Output file path (`.jsonl`, `.csv`, or `.md`).
-        #[arg(long)]
-        out: Option<PathBuf>,
-        /// Explicit output format (`jsonl`, `csv`, `md`).
-        #[arg(long)]
-        format: Option<String>,
-        /// Checkpoint directory for `redb` pause/resume state.
-        #[arg(long)]
-        crawldir: Option<PathBuf>,
-        /// Obey `robots.txt` directives.
-        #[arg(long)]
-        robots: bool,
-        /// Restrict crawl to allowed domain(s) (repeatable).
-        #[arg(long = "allowed-domain")]
-        allowed_domains: Vec<String>,
-        /// Optional CSS selector scoping page extraction.
-        #[arg(short = 's', long = "css-selector")]
-        css_selector: Option<String>,
-        /// Emit crawl stats as JSON.
-        #[arg(long)]
-        json: bool,
-    },
+    Crawl(Box<CrawlArgs>),
     /// Discover site URLs from `/llms.txt`, `/robots.txt`, sitemaps, and 1-hop links.
     Map {
         /// Seed `http://` or `https://` URL.
@@ -197,41 +133,7 @@ pub enum Commands {
         json: bool,
     },
     /// Run the Beast Search MCP server (`stdio` by default or `--http`).
-    Mcp {
-        /// Serve over Streamable HTTP (`/mcp`) instead of `stdio`.
-        #[arg(long)]
-        http: bool,
-        /// Bind host for `--http`.
-        #[arg(long, default_value = "127.0.0.1")]
-        host: String,
-        /// Bind port for `--http`.
-        #[arg(long, default_value_t = 8080)]
-        port: u16,
-        /// Shared Bearer token for `--http` (or set `BEAST_MCP_AUTH_TOKEN`).
-        #[arg(long, env = "BEAST_MCP_AUTH_TOKEN")]
-        auth_token: Option<String>,
-        /// Allowed `Host` header values for DNS-rebinding protection (repeatable).
-        #[arg(long = "allowed-host")]
-        allowed_hosts: Vec<String>,
-        /// Allow unauthenticated `--http` on non-loopback interfaces.
-        #[arg(long)]
-        no_auth: bool,
-        /// Tool exposure profile (`lean` = 2 tools, `full` = all tools, `custom` = `--tools`).
-        #[arg(long, value_enum, default_value_t = McpModeArg::Lean)]
-        mode: McpModeArg,
-        /// Comma-separated list of enabled MCP tools (for `--mode custom`).
-        #[arg(long, value_delimiter = ',')]
-        tools: Vec<String>,
-        /// Expose `format` and `css_selector` on `fetch` in lean mode.
-        #[arg(long)]
-        extended_params: bool,
-        /// Disable link-preview fallback user agents when blocked.
-        #[arg(long)]
-        no_fallbacks: bool,
-        /// Optional external Chromium WebSocket CDP endpoint (`ws://...`).
-        #[arg(long)]
-        cdp_url: Option<String>,
-    },
+    Mcp(Box<McpArgs>),
     /// Register `bs mcp` in local MCP client configuration files.
     InstallMcp {
         /// Specific client to configure (auto-detects installed clients if omitted).
@@ -251,29 +153,7 @@ pub enum Commands {
         tools: Vec<String>,
     },
     /// View or update persistent Beast Search configuration (`config.toml`).
-    Config {
-        /// Optional action alias (`show`, `set`).
-        action: Option<String>,
-        /// Configuration key for `bs config set <key> <value>` (`mode`, `tools`, `allow_local_roots`).
-        key: Option<String>,
-        /// Configuration value for `bs config set <key> <value>`.
-        value: Option<String>,
-        /// MCP tool exposure mode (`lean`, `full`, or `custom`).
-        #[arg(long, value_enum)]
-        mode: Option<ConfigMcpModeArg>,
-        /// Comma-separated list of enabled MCP tools (for `custom` mode).
-        #[arg(long, value_delimiter = ',')]
-        tools: Option<Vec<String>>,
-        /// Allowed local root path(s) (repeatable).
-        #[arg(long = "allow-local-root")]
-        allow_local_roots: Option<Vec<PathBuf>>,
-        /// Print current configuration and file path.
-        #[arg(long)]
-        show: bool,
-        /// Reset configuration to defaults.
-        #[arg(long)]
-        reset: bool,
-    },
+    Config(Box<ConfigArgs>),
     /// Run live bot-detection and/or search quality benchmarks with Peak RSS reporting.
     Bench {
         /// Run the 64-site bot-detection benchmark (`fixtures/bots_sites.json`).
@@ -311,63 +191,9 @@ pub enum Commands {
     /// Start interactive Beast Search shell (`bs>`).
     Shell,
     /// Search tech & global/local news across Google News RSS, HN, Lobsters, Product Hunt, Dev.to, and RSS.
-    News {
-        /// Topic or keywords.
-        query: String,
-        /// Filter sources (`hn`, `lobsters`, `producthunt`, `devto`, `hashnode`, `google`).
-        #[arg(long = "source", value_delimiter = ',')]
-        sources: Vec<String>,
-        /// Additional RSS/Atom feed URLs.
-        #[arg(long = "feed")]
-        feed_urls: Vec<String>,
-        /// Optional ISO-2 country code for Google News RSS (e.g. `US`, `IN`, `GB`, `DE`).
-        #[arg(long)]
-        country: Option<String>,
-        /// Optional Google News topic (`world`, `nation`, `business`, `technology`, `entertainment`, `sports`, `science`, `health`).
-        #[arg(long)]
-        topic: Option<String>,
-        /// Auto-detect country for local Google News RSS headlines.
-        #[arg(long)]
-        local: bool,
-        /// Maximum items to return.
-        #[arg(long, default_value_t = 10)]
-        limit: usize,
-        /// Emit structured JSON.
-        #[arg(long)]
-        json: bool,
-    },
+    News(Box<NewsArgs>),
     /// Search Reddit or extract a Reddit thread and comment tree.
-    Reddit {
-        /// Search query or Reddit thread URL/permalink (with `--thread`).
-        query: String,
-        /// Optional subreddit filter (without `r/`).
-        #[arg(short = 'r', long)]
-        subreddit: Option<String>,
-        /// Fetch full thread + nested comment tree instead of searching.
-        #[arg(long)]
-        thread: bool,
-        /// Sort order (`relevance`, `hot`, `new`, `top`, `comments`).
-        #[arg(long, default_value = "relevance")]
-        sort: String,
-        /// Time window (`hour`, `day`, `week`, `month`, `year`, `all`).
-        #[arg(long, default_value = "all")]
-        time: String,
-        /// Maximum posts or comments.
-        #[arg(long, default_value_t = 10)]
-        limit: usize,
-        /// Optional Reddit OAuth bearer token for `oauth.reddit.com`.
-        #[arg(long)]
-        oauth_token: Option<String>,
-        /// Optional cookie file path (Netscape `cookies.txt`, JSON, or `name=value; ...`).
-        #[arg(long)]
-        cookie_file: Option<PathBuf>,
-        /// Optional external Chromium WebSocket/HTTP CDP endpoint.
-        #[arg(long)]
-        cdp_url: Option<String>,
-        /// Emit structured JSON.
-        #[arg(long)]
-        json: bool,
-    },
+    Reddit(Box<RedditArgs>),
     /// Search YouTube, watch channel RSS, or extract video transcripts.
     Youtube {
         /// Search query, channel ID (with `--rss`), or video URL/ID (with `--transcript`).
@@ -428,26 +254,8 @@ pub enum Commands {
         #[arg(long)]
         json: bool,
     },
-    /// Search Openverse Creative Commons images, audio, and SFX.
-    Media {
-        /// Search keywords.
-        query: String,
-        /// Media kind (`both`, `image`, `audio`).
-        #[arg(long, default_value = "both")]
-        kind: String,
-        /// Optional CC license filter (`cc0`, `by`, `by-sa`).
-        #[arg(long)]
-        license: Option<String>,
-        /// Optional category (`photograph`, `sound_effect`, `music`).
-        #[arg(long)]
-        category: Option<String>,
-        /// Maximum items.
-        #[arg(long, default_value_t = 10)]
-        limit: usize,
-        /// Emit structured JSON.
-        #[arg(long)]
-        json: bool,
-    },
+    /// Search Creative Commons and open-source media across Openverse, Wikimedia Commons, Internet Archive, and Iconify.
+    Media(Box<MediaArgs>),
     /// Search academic papers across arXiv, OpenAlex, Semantic Scholar, and Europe PMC.
     Papers {
         /// Research topic, title, or author query.
@@ -488,35 +296,14 @@ pub enum Commands {
         json: bool,
     },
     /// Search places via OpenStreetMap Nominatim/Overpass (`--osm` default) or Google Maps.
-    Maps {
-        /// Place name, address, or amenity keyword.
-        query: String,
-        /// Use OpenStreetMap Nominatim/Overpass (default).
-        #[arg(long, default_value_t = true)]
-        osm: bool,
-        /// Use Google Maps fallback instead of OSM.
-        #[arg(long)]
-        google: bool,
-        /// Optional raw Overpass QL query.
-        #[arg(long)]
-        overpass_ql: Option<String>,
-        /// Maximum results.
-        #[arg(long, default_value_t = 10)]
-        limit: usize,
-        /// Optional cookie file path (Netscape `cookies.txt`, JSON, or `name=value; ...`).
-        #[arg(long)]
-        cookie_file: Option<PathBuf>,
-        /// Optional external Chromium WebSocket/HTTP CDP endpoint.
-        #[arg(long)]
-        cdp_url: Option<String>,
-        /// Emit structured JSON.
-        #[arg(long)]
-        json: bool,
-    },
+    Maps(Box<MapsArgs>),
     /// Search public X / Twitter posts and profiles.
     X {
-        /// Search query or public URL.
+        /// Search query, `@handle`, or public URL.
         query: String,
+        /// Trim redundant URL/mode fields from output to reduce token usage.
+        #[arg(long)]
+        text_only: bool,
         /// Maximum results.
         #[arg(long, default_value_t = 10)]
         limit: usize,
@@ -599,42 +386,7 @@ pub enum Commands {
         json: bool,
     },
     /// Ingest repositories, generate Mermaid diagrams/wikis, or search code ecosystems.
-    Git {
-        /// Repo slug (`owner/repo`), URL, local path, or action alias (`search`, `ingest`, `diagram`, `wiki`).
-        target: String,
-        /// Target argument when using an action alias (`bs git search <query>`).
-        target_arg: Option<String>,
-        /// Ingest repository into LLM-ready digest (default).
-        #[arg(long)]
-        ingest: bool,
-        /// Compress digest by stripping comments/blank lines.
-        #[arg(long)]
-        compress: bool,
-        /// Generate Mermaid module/import architecture diagram.
-        #[arg(long)]
-        diagram: bool,
-        /// Generate module wiki and `llms.txt`.
-        #[arg(long)]
-        wiki: bool,
-        /// Search package registry (`github`, `crates`, `npm`, `pypi`).
-        #[arg(long)]
-        search: Option<String>,
-        /// Search curated `awesome-*` repositories.
-        #[arg(long)]
-        awesome: bool,
-        /// Optional branch or git ref.
-        #[arg(long)]
-        branch: Option<String>,
-        /// Optional subpath filter inside repo.
-        #[arg(long)]
-        subpath: Option<String>,
-        /// Maximum search results.
-        #[arg(long, default_value_t = 10)]
-        limit: usize,
-        /// Emit structured JSON.
-        #[arg(long)]
-        json: bool,
-    },
+    Git(Box<GitArgs>),
     /// Extract a `DESIGN.md` token and style specification from a URL.
     Design {
         /// Target `http://` or `https://` URL.
@@ -660,6 +412,9 @@ pub enum Commands {
         /// Print extracted AEO keywords only.
         #[arg(long)]
         keywords: bool,
+        /// Run CRO & behavioral psychology audit (or pass `checklist` as target).
+        #[arg(long)]
+        cro: bool,
         /// Maximum additional internal pages for link-graph PageRank.
         #[arg(long, default_value_t = 0)]
         max_graph_pages: usize,
@@ -717,9 +472,330 @@ pub enum Commands {
     Dataset(Box<DatasetArgs>),
     /// Look up package metadata across 12 registries or scan a manifest with OSV advisories.
     Pkg(Box<PkgArgs>),
-    /// Hunter: check username handles across 480+ sites, RDAP, CT subdomains, and tech stack.
+    /// Hunter: check username handles across 480+ sites, RDAP, CT subdomains, tech stack, and Threat-Intel IOC feed.
     #[command(name = "hunter", visible_alias = "osint")]
     Osint(Box<OsintArgs>),
+    /// Search legal open-access books (Open Library, Internet Archive, DOAB, OpenStax, Gutendex, Google Books).
+    Books(Box<BooksArgs>),
+    /// Search 150+ open-source UI libraries, 50 theme presets, and 23 CRO frameworks.
+    Ui(Box<UiArgs>),
+    /// Search 110+ open-source fonts and typography pairings.
+    Fonts(Box<FontsArgs>),
+    /// Color math: convert, WCAG contrast, Delta-E diff, harmony, mix, OKLCH shades, and palettes.
+    Colors(Box<ColorsArgs>),
+    /// Search 125+ curated free and public APIs.
+    Apis(Box<ApisArgs>),
+    /// Search 80+ curated free tiers and credit programs.
+    Free(Box<FreeArgs>),
+}
+
+/// Arguments for `bs jobs`.
+#[derive(Debug, clap::Args)]
+pub struct ExtractArgs {
+    /// HTTP method (`get`, `post`, `put`, `delete`).
+    #[arg(value_enum)]
+    pub method: ExtractMethod,
+    /// Target `http://` or `https://` URL.
+    pub url: String,
+    /// Output file path (extension `.md`/`.txt`/`.html`/`.json` sets format).
+    pub out: PathBuf,
+    /// Optional CSS selector filter.
+    #[arg(short = 's', long = "css-selector")]
+    pub css_selector: Option<String>,
+    /// Keep only dominant main/article content.
+    #[arg(long, default_value_t = true, action = clap::ArgAction::Set)]
+    pub main_only: bool,
+    /// Additional request header in `"Key: Value"` format (repeatable).
+    #[arg(short = 'H', long = "header")]
+    pub headers: Vec<String>,
+    /// Request body data string for `post` / `put`.
+    #[arg(short = 'd', long)]
+    pub data: Option<String>,
+    /// JSON request body string for `post` / `put`.
+    #[arg(short = 'j', long)]
+    pub json: Option<String>,
+    /// Cookies string in `"name1=val1; name2=val2"` format.
+    #[arg(long)]
+    pub cookies: Option<String>,
+    /// Browser TLS impersonation profile.
+    #[arg(long, default_value = "safari")]
+    pub impersonate: String,
+    /// Timeout in seconds.
+    #[arg(long, default_value_t = 30)]
+    pub timeout: u64,
+}
+
+/// Arguments for `bs crawl`.
+#[derive(Debug, clap::Args)]
+pub struct CrawlArgs {
+    /// Seed URL to start crawling from.
+    pub url: String,
+    /// Maximum link depth.
+    #[arg(long, default_value_t = 2)]
+    pub depth: usize,
+    /// Maximum total pages to fetch.
+    #[arg(long, default_value_t = 500)]
+    pub max_pages: usize,
+    /// Concurrent crawl workers.
+    #[arg(long, default_value_t = 4)]
+    pub concurrency: usize,
+    /// Output file path (`.jsonl`, `.csv`, or `.md`).
+    #[arg(long)]
+    pub out: Option<PathBuf>,
+    /// Explicit output format (`jsonl`, `csv`, `md`).
+    #[arg(long)]
+    pub format: Option<String>,
+    /// Checkpoint directory for `redb` pause/resume state.
+    #[arg(long)]
+    pub crawldir: Option<PathBuf>,
+    /// Obey `robots.txt` directives.
+    #[arg(long)]
+    pub robots: bool,
+    /// Restrict crawl to allowed domain(s) (repeatable).
+    #[arg(long = "allowed-domain")]
+    pub allowed_domains: Vec<String>,
+    /// Optional CSS selector scoping page extraction.
+    #[arg(short = 's', long = "css-selector")]
+    pub css_selector: Option<String>,
+    /// Emit crawl stats as JSON.
+    #[arg(long)]
+    pub json: bool,
+}
+
+/// Arguments for `bs mcp`.
+#[derive(Debug, clap::Args)]
+pub struct McpArgs {
+    /// Serve over Streamable HTTP (`/mcp`) instead of `stdio`.
+    #[arg(long)]
+    pub http: bool,
+    /// Bind host for `--http`.
+    #[arg(long, default_value = "127.0.0.1")]
+    pub host: String,
+    /// Bind port for `--http`.
+    #[arg(long, default_value_t = 8080)]
+    pub port: u16,
+    /// Shared Bearer token for `--http` (or set `BEAST_MCP_AUTH_TOKEN`).
+    #[arg(long, env = "BEAST_MCP_AUTH_TOKEN")]
+    pub auth_token: Option<String>,
+    /// Allowed `Host` header values for DNS-rebinding protection (repeatable).
+    #[arg(long = "allowed-host")]
+    pub allowed_hosts: Vec<String>,
+    /// Allow unauthenticated `--http` on non-loopback interfaces.
+    #[arg(long)]
+    pub no_auth: bool,
+    /// Tool exposure profile (`lean` = 2 tools, `full` = all tools, `custom` = `--tools`).
+    #[arg(long, value_enum, default_value_t = McpModeArg::Lean)]
+    pub mode: McpModeArg,
+    /// Comma-separated list of enabled MCP tools (for `--mode custom`).
+    #[arg(long, value_delimiter = ',')]
+    pub tools: Vec<String>,
+    /// Expose `format` and `css_selector` on `fetch` in lean mode.
+    #[arg(long)]
+    pub extended_params: bool,
+    /// Disable link-preview fallback user agents when blocked.
+    #[arg(long)]
+    pub no_fallbacks: bool,
+    /// Optional external Chromium WebSocket CDP endpoint (`ws://...`).
+    #[arg(long)]
+    pub cdp_url: Option<String>,
+}
+
+/// Arguments for `bs config`.
+#[derive(Debug, clap::Args)]
+pub struct ConfigArgs {
+    /// Optional action alias (`show`, `set`).
+    pub action: Option<String>,
+    /// Configuration key for `bs config set <key> <value>` (`mode`, `tools`, `allow_local_roots`).
+    pub key: Option<String>,
+    /// Configuration value for `bs config set <key> <value>`.
+    pub value: Option<String>,
+    /// MCP tool exposure mode (`lean`, `full`, or `custom`).
+    #[arg(long, value_enum)]
+    pub mode: Option<ConfigMcpModeArg>,
+    /// Comma-separated list of enabled MCP tools (for `custom` mode).
+    #[arg(long, value_delimiter = ',')]
+    pub tools: Option<Vec<String>>,
+    /// Allowed local root path(s) (repeatable).
+    #[arg(long = "allow-local-root")]
+    pub allow_local_roots: Option<Vec<PathBuf>>,
+    /// Print current configuration and file path.
+    #[arg(long)]
+    pub show: bool,
+    /// Reset configuration to defaults.
+    #[arg(long)]
+    pub reset: bool,
+}
+
+/// Arguments for `bs news`.
+#[derive(Debug, clap::Args)]
+pub struct NewsArgs {
+    /// Topic or keywords.
+    pub query: String,
+    /// Filter sources (`hn`, `lobsters`, `producthunt`, `devto`, `hashnode`, `google`, `forexfactory`).
+    #[arg(long = "source", value_delimiter = ',')]
+    pub sources: Vec<String>,
+    /// Additional RSS/Atom feed URLs.
+    #[arg(long = "feed")]
+    pub feed_urls: Vec<String>,
+    /// Optional ISO-2 country code for Google News RSS (e.g. `US`, `IN`, `GB`, `DE`).
+    #[arg(long)]
+    pub country: Option<String>,
+    /// Optional Google News topic (`world`, `nation`, `business`, `technology`, `entertainment`, `sports`, `science`, `health`, `finance`).
+    #[arg(long)]
+    pub topic: Option<String>,
+    /// Optional currency filter for Forex Factory economic calendar (e.g. `USD`, `EUR`).
+    #[arg(long)]
+    pub currency: Option<String>,
+    /// Optional impact filter for Forex Factory economic calendar (`High`, `Medium`, `Low`, `Holiday`).
+    #[arg(long)]
+    pub impact: Option<String>,
+    /// Auto-detect country for local Google News RSS headlines.
+    #[arg(long)]
+    pub local: bool,
+    /// Maximum items to return.
+    #[arg(long, default_value_t = 10)]
+    pub limit: usize,
+    /// Emit structured JSON.
+    #[arg(long)]
+    pub json: bool,
+}
+
+/// Arguments for `bs reddit`.
+#[derive(Debug, clap::Args)]
+pub struct RedditArgs {
+    /// Search query or Reddit thread URL/permalink (with `--thread`).
+    pub query: String,
+    /// Optional subreddit filter (without `r/`).
+    #[arg(short = 'r', long)]
+    pub subreddit: Option<String>,
+    /// Fetch full thread + nested comment tree instead of searching.
+    #[arg(long)]
+    pub thread: bool,
+    /// Fetch a single Reddit post and top comments (auto-resolves keyword to top thread).
+    #[arg(long)]
+    pub post: bool,
+    /// Fetch recent submissions by a Reddit username (via Arctic Shift).
+    #[arg(long)]
+    pub user_posts: bool,
+    /// Fetch recent comments by a Reddit username (via Arctic Shift).
+    #[arg(long)]
+    pub user_comments: bool,
+    /// Trim redundant URL/mode fields from output to reduce token usage.
+    #[arg(long)]
+    pub text_only: bool,
+    /// Sort order (`relevance`, `hot`, `new`, `top`, `comments`).
+    #[arg(long, default_value = "relevance")]
+    pub sort: String,
+    /// Time window (`hour`, `day`, `week`, `month`, `year`, `all`).
+    #[arg(long, default_value = "all")]
+    pub time: String,
+    /// Maximum posts or comments.
+    #[arg(long, default_value_t = 10)]
+    pub limit: usize,
+    /// Optional Reddit OAuth bearer token for `oauth.reddit.com`.
+    #[arg(long)]
+    pub oauth_token: Option<String>,
+    /// Optional cookie file path (Netscape `cookies.txt`, JSON, or `name=value; ...`).
+    #[arg(long)]
+    pub cookie_file: Option<PathBuf>,
+    /// Optional external Chromium WebSocket/HTTP CDP endpoint.
+    #[arg(long)]
+    pub cdp_url: Option<String>,
+    /// Emit structured JSON.
+    #[arg(long)]
+    pub json: bool,
+}
+
+/// Arguments for `bs media`.
+#[derive(Debug, clap::Args)]
+pub struct MediaArgs {
+    /// Search keywords.
+    pub query: String,
+    /// Media kind (`all`, `both`, `image`, `audio`, `video`, `icon`).
+    #[arg(long, default_value = "all")]
+    pub kind: String,
+    /// Filter sources (`openverse`, `wikimedia`, `archive`, `iconify`).
+    #[arg(long = "source", value_delimiter = ',')]
+    pub sources: Vec<String>,
+    /// Optional CC license filter (`cc0`, `by`, `by-sa`).
+    #[arg(long)]
+    pub license: Option<String>,
+    /// Optional category (`photograph`, `sound_effect`, `music`).
+    #[arg(long)]
+    pub category: Option<String>,
+    /// Maximum items.
+    #[arg(long, default_value_t = 10)]
+    pub limit: usize,
+    /// Emit structured JSON.
+    #[arg(long)]
+    pub json: bool,
+}
+
+/// Arguments for `bs maps`.
+#[derive(Debug, clap::Args)]
+pub struct MapsArgs {
+    /// Place name, address, or amenity keyword.
+    pub query: String,
+    /// Use OpenStreetMap Nominatim/Overpass (default).
+    #[arg(long, default_value_t = true)]
+    pub osm: bool,
+    /// Use Google Maps fallback instead of OSM.
+    #[arg(long)]
+    pub google: bool,
+    /// Optional raw Overpass QL query.
+    #[arg(long)]
+    pub overpass_ql: Option<String>,
+    /// Maximum results.
+    #[arg(long, default_value_t = 10)]
+    pub limit: usize,
+    /// Optional cookie file path (Netscape `cookies.txt`, JSON, or `name=value; ...`).
+    #[arg(long)]
+    pub cookie_file: Option<PathBuf>,
+    /// Optional external Chromium WebSocket/HTTP CDP endpoint.
+    #[arg(long)]
+    pub cdp_url: Option<String>,
+    /// Emit structured JSON.
+    #[arg(long)]
+    pub json: bool,
+}
+
+/// Arguments for `bs git`.
+#[derive(Debug, clap::Args)]
+pub struct GitArgs {
+    /// Repo slug (`owner/repo`), URL, local path, or action alias (`search`, `ingest`, `diagram`, `wiki`).
+    pub target: String,
+    /// Target argument when using an action alias (`bs git search <query>`).
+    pub target_arg: Option<String>,
+    /// Ingest repository into LLM-ready digest (default).
+    #[arg(long)]
+    pub ingest: bool,
+    /// Compress digest by stripping comments/blank lines.
+    #[arg(long)]
+    pub compress: bool,
+    /// Generate Mermaid module/import architecture diagram.
+    #[arg(long)]
+    pub diagram: bool,
+    /// Generate module wiki and `llms.txt`.
+    #[arg(long)]
+    pub wiki: bool,
+    /// Search package registry (`github`, `crates`, `npm`, `pypi`).
+    #[arg(long)]
+    pub search: Option<String>,
+    /// Search curated `awesome-*` repositories.
+    #[arg(long)]
+    pub awesome: bool,
+    /// Optional branch or git ref.
+    #[arg(long)]
+    pub branch: Option<String>,
+    /// Optional subpath filter inside repo.
+    #[arg(long)]
+    pub subpath: Option<String>,
+    /// Maximum search results.
+    #[arg(long, default_value_t = 10)]
+    pub limit: usize,
+    /// Emit structured JSON.
+    #[arg(long)]
+    pub json: bool,
 }
 
 /// Arguments for `bs jobs`.
@@ -849,9 +925,160 @@ pub struct OsintArgs {
     /// Fingerprint technology stack at `target` (no browser).
     #[arg(long)]
     pub tech: bool,
-    /// Maximum sites to probe for `--handle`.
+    /// Query the zero-key TweetFeed Threat-Intel IOC feed.
+    #[arg(long)]
+    pub ioc: bool,
+    /// Time window for `--ioc` (`today`, `week`, `month`, `year`).
+    #[arg(long)]
+    pub ioc_window: Option<String>,
+    /// Optional IOC type filter (`url`, `domain`, `ip`, `sha256`, `md5`).
+    #[arg(long)]
+    pub ioc_type: Option<String>,
+    /// Check a URL or domain against the IOC feed.
+    #[arg(long)]
+    pub check_url: Option<String>,
+    /// Check an IP address against the IOC feed.
+    #[arg(long)]
+    pub check_ip: Option<String>,
+    /// Check a file hash (MD5/SHA-1/SHA-256/SHA-512) against the IOC feed.
+    #[arg(long)]
+    pub check_hash: Option<String>,
+    /// Maximum sites to probe for `--handle` or rows for `--ioc`.
     #[arg(long)]
     pub limit: Option<usize>,
+    /// Emit structured JSON.
+    #[arg(long)]
+    pub json: bool,
+}
+
+/// Arguments for `bs books`.
+#[derive(Debug, clap::Args)]
+pub struct BooksArgs {
+    /// Book title, author, topic, or ISBN query.
+    pub query: String,
+    /// Filter sources (`openlibrary`, `archive`, `doab`, `openstax`, `gutendex`, `google`).
+    #[arg(long = "source", value_delimiter = ',')]
+    pub sources: Vec<String>,
+    /// Include non-open-access records when supported.
+    #[arg(long, default_value_t = true, action = clap::ArgAction::Set)]
+    pub open_access_only: bool,
+    /// Maximum results.
+    #[arg(long, default_value_t = 20)]
+    pub limit: usize,
+    /// Emit structured JSON.
+    #[arg(long)]
+    pub json: bool,
+}
+
+/// Arguments for `bs ui`.
+#[derive(Debug, clap::Args)]
+pub struct UiArgs {
+    /// Search query (library, component, pattern, or style).
+    pub query: Option<String>,
+    /// Framework filter (`react`, `vue`, `svelte`, `css`, etc.).
+    #[arg(long)]
+    pub framework: Option<String>,
+    /// Category filter.
+    #[arg(long)]
+    pub category: Option<String>,
+    /// Style tag filter.
+    #[arg(long)]
+    pub style: Option<String>,
+    /// Look up a named theme preset (or `list` to list all 50 presets).
+    #[arg(long)]
+    pub theme: Option<String>,
+    /// Print CRO & behavioral psychology prompt pack.
+    #[arg(long)]
+    pub cro: bool,
+    /// Maximum entries.
+    #[arg(long, default_value_t = 25)]
+    pub limit: usize,
+    /// Emit structured JSON.
+    #[arg(long)]
+    pub json: bool,
+}
+
+/// Arguments for `bs fonts`.
+#[derive(Debug, clap::Args)]
+pub struct FontsArgs {
+    /// Font name, designer, or style query.
+    pub query: Option<String>,
+    /// Category filter (`sans-serif`, `serif`, `display`, `mono`, `handwriting`).
+    #[arg(long)]
+    pub category: Option<String>,
+    /// Source filter (`google-fonts`, `fontshare`, `bunny-fonts`, `open-foundry`).
+    #[arg(long)]
+    pub source: Option<String>,
+    /// Suggest typography pairings for a style or font name.
+    #[arg(long)]
+    pub pairing: Option<String>,
+    /// Maximum results.
+    #[arg(long, default_value_t = 25)]
+    pub limit: usize,
+    /// Emit structured JSON.
+    #[arg(long)]
+    pub json: bool,
+}
+
+/// Arguments for `bs colors`.
+#[derive(Debug, clap::Args)]
+pub struct ColorsArgs {
+    /// Action (`convert`, `contrast`, `diff`, `harmony`, `mix`, `lightness`, `palette`).
+    pub action: String,
+    /// First color or palette id/filter.
+    pub a: Option<String>,
+    /// Second color (for `contrast`, `diff`, `mix`).
+    pub b: Option<String>,
+    /// Harmony scheme (`complementary`, `analogous`, `triadic`, `split-complementary`, `tetradic`, `monochromatic`).
+    #[arg(long)]
+    pub scheme: Option<String>,
+    /// Mix ratio `0.0..=1.0` (for `mix`).
+    #[arg(long)]
+    pub ratio: Option<f64>,
+    /// Emit structured JSON.
+    #[arg(long)]
+    pub json: bool,
+}
+
+/// Arguments for `bs apis`.
+#[derive(Debug, clap::Args)]
+pub struct ApisArgs {
+    /// Free-text search query.
+    pub query: Option<String>,
+    /// Category filter.
+    #[arg(long)]
+    pub category: Option<String>,
+    /// Filter to zero-auth APIs (`auth == "none"`).
+    #[arg(long)]
+    pub no_auth: bool,
+    /// Filter to HTTPS-only APIs.
+    #[arg(long)]
+    pub https: bool,
+    /// Filter by CORS support (`yes`, `no`, `unknown`).
+    #[arg(long)]
+    pub cors: Option<String>,
+    /// Maximum results.
+    #[arg(long, default_value_t = 25)]
+    pub limit: usize,
+    /// Emit structured JSON.
+    #[arg(long)]
+    pub json: bool,
+}
+
+/// Arguments for `bs free`.
+#[derive(Debug, clap::Args)]
+pub struct FreeArgs {
+    /// Free-text search query.
+    pub query: Option<String>,
+    /// Category filter (`dev`, `students`, `startups`, `opensource`, `designers`).
+    #[arg(long)]
+    pub category: Option<String>,
+    /// Optional subcategory filter.
+    #[arg(long)]
+    pub subcategory: Option<String>,
+    /// Maximum results.
+    #[arg(long, default_value_t = 25)]
+    pub limit: usize,
     /// Emit structured JSON.
     #[arg(long)]
     pub json: bool,
@@ -987,64 +1214,43 @@ pub async fn dispatch(cli: Cli) -> Result<()> {
             ))
             .await
         }
-        Commands::Extract {
-            method,
-            url,
-            out,
-            css_selector,
-            main_only,
-            headers,
-            data,
-            json,
-            cookies,
-            impersonate,
-            timeout,
-        } => {
+        Commands::Extract(args) => {
             Box::pin(run_extract(
-                method,
-                &url,
-                &out,
-                css_selector,
-                main_only,
-                &headers,
-                data,
-                json,
-                cookies,
-                &impersonate,
-                timeout,
+                args.method,
+                &args.url,
+                &args.out,
+                args.css_selector,
+                args.main_only,
+                &args.headers,
+                args.data,
+                args.json,
+                args.cookies,
+                &args.impersonate,
+                args.timeout,
             ))
             .await
         }
-        Commands::Crawl {
-            url,
-            depth,
-            max_pages,
-            concurrency,
-            out,
-            format,
-            crawldir,
-            robots,
-            allowed_domains,
-            css_selector,
-            json,
-        } => {
+        Commands::Crawl(args) => {
             status_line(
-                json,
+                args.json,
                 "crawl",
-                &format!("crawling {url} (depth={depth}, max_pages={max_pages})..."),
+                &format!(
+                    "crawling {} (depth={}, max_pages={})...",
+                    args.url, args.depth, args.max_pages
+                ),
             );
             Box::pin(run_crawl(
-                &url,
-                depth,
-                max_pages,
-                concurrency,
-                out,
-                format,
-                crawldir,
-                robots,
-                allowed_domains,
-                css_selector,
-                json,
+                &args.url,
+                args.depth,
+                args.max_pages,
+                args.concurrency,
+                args.out,
+                args.format,
+                args.crawldir,
+                args.robots,
+                args.allowed_domains,
+                args.css_selector,
+                args.json,
             ))
             .await
         }
@@ -1054,31 +1260,19 @@ pub async fn dispatch(cli: Cli) -> Result<()> {
             no_links,
             json,
         } => Box::pin(run_map(&url, max_urls, no_links, json)).await,
-        Commands::Mcp {
-            http,
-            host,
-            port,
-            auth_token,
-            allowed_hosts,
-            no_auth,
-            mode,
-            tools,
-            extended_params,
-            no_fallbacks,
-            cdp_url,
-        } => {
+        Commands::Mcp(args) => {
             Box::pin(run_mcp(
-                http,
-                host,
-                port,
-                auth_token,
-                allowed_hosts,
-                no_auth,
-                mode,
-                tools,
-                extended_params,
-                no_fallbacks,
-                cdp_url,
+                args.http,
+                args.host,
+                args.port,
+                args.auth_token,
+                args.allowed_hosts,
+                args.no_auth,
+                args.mode,
+                args.tools,
+                args.extended_params,
+                args.no_fallbacks,
+                args.cdp_url,
             ))
             .await
         }
@@ -1151,16 +1345,17 @@ pub async fn dispatch(cli: Cli) -> Result<()> {
             }
             Ok(())
         }
-        Commands::Config {
-            action,
-            key,
-            value,
-            mode,
-            tools,
-            allow_local_roots,
-            show,
-            reset,
-        } => {
+        Commands::Config(args) => {
+            let ConfigArgs {
+                action,
+                key,
+                value,
+                mode,
+                tools,
+                allow_local_roots,
+                show,
+                reset,
+            } = *args;
             let mut eff_show = show;
             let mut eff_mode = mode.map(Into::into);
             let mut eff_tools = tools;
@@ -1258,44 +1453,37 @@ pub async fn dispatch(cli: Cli) -> Result<()> {
         }
         Commands::Update { check, version } => run_update(check, version).await,
         Commands::Shell => Box::pin(run_repl()).await,
-        Commands::News {
-            query,
-            sources,
-            feed_urls,
-            country,
-            topic,
-            local,
-            limit,
-            json,
-        } => {
+        Commands::News(args) => {
             Box::pin(run_news_with_options(
-                query, sources, feed_urls, country, topic, local, limit, json,
+                args.query,
+                args.sources,
+                args.feed_urls,
+                args.country,
+                args.topic,
+                args.currency,
+                args.impact,
+                args.local,
+                args.limit,
+                args.json,
             ))
             .await
         }
-        Commands::Reddit {
-            query,
-            subreddit,
-            thread,
-            sort,
-            time,
-            limit,
-            oauth_token,
-            cookie_file,
-            cdp_url,
-            json,
-        } => {
-            let auth = build_auth_fallback(cookie_file.as_deref(), cdp_url)?;
+        Commands::Reddit(args) => {
+            let auth = build_auth_fallback(args.cookie_file.as_deref(), args.cdp_url)?;
             Box::pin(run_reddit_with_auth(
-                query,
-                subreddit,
-                thread,
-                sort,
-                time,
-                limit,
-                oauth_token,
+                args.query,
+                args.subreddit,
+                args.thread,
+                args.post,
+                args.user_posts,
+                args.user_comments,
+                args.text_only,
+                args.sort,
+                args.time,
+                args.limit,
+                args.oauth_token,
                 auth,
-                json,
+                args.json,
             ))
             .await
         }
@@ -1334,14 +1522,18 @@ pub async fn dispatch(cli: Cli) -> Result<()> {
             limit,
             json,
         } => Box::pin(run_intent(topic, kind, Some(days), limit, json)).await,
-        Commands::Media {
-            query,
-            kind,
-            license,
-            category,
-            limit,
-            json,
-        } => Box::pin(run_media(query, kind, license, category, limit, json)).await,
+        Commands::Media(args) => {
+            Box::pin(run_media(
+                args.query,
+                args.kind,
+                args.sources,
+                args.license,
+                args.category,
+                args.limit,
+                args.json,
+            ))
+            .await
+        }
         Commands::Papers {
             query,
             sources,
@@ -1355,30 +1547,22 @@ pub async fn dispatch(cli: Cli) -> Result<()> {
             limit,
             json,
         } => Box::pin(run_startups(query, batch, limit, json)).await,
-        Commands::Maps {
-            query,
-            osm,
-            google,
-            overpass_ql,
-            limit,
-            cookie_file,
-            cdp_url,
-            json,
-        } => {
-            let auth = build_auth_fallback(cookie_file.as_deref(), cdp_url)?;
+        Commands::Maps(args) => {
+            let auth = build_auth_fallback(args.cookie_file.as_deref(), args.cdp_url)?;
             Box::pin(run_maps_with_auth(
-                query,
-                osm,
-                google,
-                overpass_ql,
-                limit,
+                args.query,
+                args.osm,
+                args.google,
+                args.overpass_ql,
+                args.limit,
                 auth,
-                json,
+                args.json,
             ))
             .await
         }
         Commands::X {
             query,
+            text_only,
             limit,
             cookie_file,
             cdp_url,
@@ -1389,6 +1573,7 @@ pub async fn dispatch(cli: Cli) -> Result<()> {
                 bs_social::PlatformKind::X,
                 query,
                 limit,
+                text_only,
                 auth,
                 json,
             ))
@@ -1406,6 +1591,7 @@ pub async fn dispatch(cli: Cli) -> Result<()> {
                 bs_social::PlatformKind::LinkedIn,
                 query,
                 limit,
+                false,
                 auth,
                 json,
             ))
@@ -1423,6 +1609,7 @@ pub async fn dispatch(cli: Cli) -> Result<()> {
                 bs_social::PlatformKind::Instagram,
                 query,
                 limit,
+                false,
                 auth,
                 json,
             ))
@@ -1440,6 +1627,7 @@ pub async fn dispatch(cli: Cli) -> Result<()> {
                 bs_social::PlatformKind::TikTok,
                 query,
                 limit,
+                false,
                 auth,
                 json,
             ))
@@ -1457,25 +1645,27 @@ pub async fn dispatch(cli: Cli) -> Result<()> {
                 bs_social::PlatformKind::Facebook,
                 query,
                 limit,
+                false,
                 auth,
                 json,
             ))
             .await
         }
-        Commands::Git {
-            target,
-            target_arg,
-            ingest,
-            compress,
-            diagram,
-            wiki,
-            search,
-            awesome,
-            branch,
-            subpath,
-            limit,
-            json,
-        } => {
+        Commands::Git(args) => {
+            let GitArgs {
+                target,
+                target_arg,
+                ingest,
+                compress,
+                diagram,
+                wiki,
+                search,
+                awesome,
+                branch,
+                subpath,
+                limit,
+                json,
+            } = *args;
             let (eff_target, eff_ingest, eff_diagram, eff_wiki, eff_search) =
                 if let Some(arg) = target_arg {
                     match target.trim().to_ascii_lowercase().as_str() {
@@ -1513,10 +1703,21 @@ pub async fn dispatch(cli: Cli) -> Result<()> {
         Commands::Audit {
             url,
             keywords,
+            cro,
             max_graph_pages,
             graph_db,
             json,
-        } => Box::pin(run_audit(url, keywords, max_graph_pages, graph_db, json)).await,
+        } => {
+            Box::pin(run_audit(
+                url,
+                keywords,
+                cro,
+                max_graph_pages,
+                graph_db,
+                json,
+            ))
+            .await
+        }
         Commands::Local {
             query,
             sessions,
@@ -1599,10 +1800,68 @@ pub async fn dispatch(cli: Cli) -> Result<()> {
                 args.rdap,
                 args.subdomains,
                 args.tech,
+                args.ioc,
+                args.ioc_window,
+                args.ioc_type,
+                args.check_url,
+                args.check_ip,
+                args.check_hash,
                 args.limit,
                 args.json,
             ))
             .await
         }
+        Commands::Books(args) => {
+            Box::pin(run_books(
+                args.query,
+                args.sources,
+                args.limit,
+                args.open_access_only,
+                args.json,
+            ))
+            .await
+        }
+        Commands::Ui(args) => run_ui(
+            args.query,
+            args.framework,
+            args.category,
+            args.style,
+            args.theme,
+            args.cro,
+            args.limit,
+            args.json,
+        ),
+        Commands::Fonts(args) => run_fonts(
+            args.query,
+            args.category,
+            args.source,
+            args.pairing,
+            args.limit,
+            args.json,
+        ),
+        Commands::Colors(args) => run_colors(
+            args.action,
+            args.a,
+            args.b,
+            args.scheme,
+            args.ratio,
+            args.json,
+        ),
+        Commands::Apis(args) => run_apis(
+            args.query,
+            args.category,
+            args.no_auth,
+            args.https,
+            args.cors,
+            args.limit,
+            args.json,
+        ),
+        Commands::Free(args) => run_free(
+            args.query,
+            args.category,
+            args.subcategory,
+            args.limit,
+            args.json,
+        ),
     }
 }

@@ -1,0 +1,852 @@
+{
+  "version": "1.0.0",
+  "categories": [
+    "dev",
+    "students",
+    "startups",
+    "opensource",
+    "designers"
+  ],
+  "items": [
+    {
+      "id": "designers:blender",
+      "name": "Blender",
+      "category": "designers",
+      "subcategory": "3d",
+      "description": "Industry-grade open-source 3D modeling, animation, and rendering suite.",
+      "url": "https://www.blender.org/",
+      "limits": "100% free (GPL)",
+      "eligibility": "All creators"
+    },
+    {
+      "id": "designers:coolors",
+      "name": "Coolors",
+      "category": "designers",
+      "subcategory": "color",
+      "description": "Fast color palette generator and contrast checker.",
+      "url": "https://coolors.co/",
+      "limits": "Free generator & web app",
+      "eligibility": "All designers"
+    },
+    {
+      "id": "designers:excalidraw",
+      "name": "Excalidraw",
+      "category": "designers",
+      "subcategory": "diagramming",
+      "description": "Virtual hand-drawn whiteboard for diagrams and wireframes.",
+      "url": "https://excalidraw.com/",
+      "limits": "100% free open-source (MIT)",
+      "eligibility": "All designers"
+    },
+    {
+      "id": "designers:figma-starter",
+      "name": "Figma Starter",
+      "category": "designers",
+      "subcategory": "ui-design",
+      "description": "Collaborative interface design, prototyping, and vector editing.",
+      "url": "https://www.figma.com/pricing/",
+      "limits": "3 collaborative files, unlimited personal drafts",
+      "eligibility": "All designers"
+    },
+    {
+      "id": "designers:fontshare",
+      "name": "Fontshare",
+      "category": "designers",
+      "subcategory": "typography",
+      "description": "High-quality free professional typefaces for commercial use.",
+      "url": "https://www.fontshare.com/",
+      "limits": "100% free commercial license",
+      "eligibility": "All creators"
+    },
+    {
+      "id": "designers:gimp",
+      "name": "GIMP",
+      "category": "designers",
+      "subcategory": "raster",
+      "description": "Open-source image manipulation and photo retouching editor.",
+      "url": "https://www.gimp.org/",
+      "limits": "100% free (GPL)",
+      "eligibility": "All creators"
+    },
+    {
+      "id": "designers:google-fonts",
+      "name": "Google Fonts",
+      "category": "designers",
+      "subcategory": "typography",
+      "description": "1,600+ free open-source web and desktop font families.",
+      "url": "https://fonts.google.com/",
+      "limits": "Free SIL OFL / Apache-2.0",
+      "eligibility": "All creators"
+    },
+    {
+      "id": "designers:inkscape",
+      "name": "Inkscape",
+      "category": "designers",
+      "subcategory": "vector",
+      "description": "Open-source professional SVG vector graphics editor.",
+      "url": "https://inkscape.org/",
+      "limits": "100% free (GPL)",
+      "eligibility": "All creators"
+    },
+    {
+      "id": "designers:krita",
+      "name": "Krita",
+      "category": "designers",
+      "subcategory": "illustration",
+      "description": "Free open-source digital painting and concept art application.",
+      "url": "https://krita.org/",
+      "limits": "100% free (GPL)",
+      "eligibility": "All creators"
+    },
+    {
+      "id": "designers:penpot",
+      "name": "Penpot",
+      "category": "designers",
+      "subcategory": "ui-design",
+      "description": "Open-source web-based Figma alternative using SVG/CSS standards.",
+      "url": "https://penpot.app/",
+      "limits": "100% free & self-hostable (MPL-2.0)",
+      "eligibility": "All designers"
+    },
+    {
+      "id": "designers:pexels",
+      "name": "Pexels",
+      "category": "designers",
+      "subcategory": "photography",
+      "description": "Free stock photos and videos for commercial and personal projects.",
+      "url": "https://www.pexels.com/",
+      "limits": "Free Pexels License",
+      "eligibility": "All creators"
+    },
+    {
+      "id": "designers:photopea",
+      "name": "Photopea",
+      "category": "designers",
+      "subcategory": "raster",
+      "description": "Free browser-based PSD/XCF/Sketch/Figma raster editor.",
+      "url": "https://www.photopea.com/",
+      "limits": "Free ad-supported web app",
+      "eligibility": "All designers"
+    },
+    {
+      "id": "designers:realtime-colors",
+      "name": "Realtime Colors",
+      "category": "designers",
+      "subcategory": "color",
+      "description": "Preview color palettes and typography on a live website layout.",
+      "url": "https://www.realtimecolors.com/",
+      "limits": "100% free web tool",
+      "eligibility": "All designers"
+    },
+    {
+      "id": "designers:squoosh",
+      "name": "Squoosh",
+      "category": "designers",
+      "subcategory": "assets",
+      "description": "Local browser-based image compression (WebP, AVIF, MozJPEG).",
+      "url": "https://squoosh.app/",
+      "limits": "100% free open-source",
+      "eligibility": "All designers"
+    },
+    {
+      "id": "designers:svgomg",
+      "name": "SVGOMG",
+      "category": "designers",
+      "subcategory": "assets",
+      "description": "Browser-based SVGO optimizer for shrinking vector assets.",
+      "url": "https://svgomg.net/",
+      "limits": "100% free open-source",
+      "eligibility": "All designers"
+    },
+    {
+      "id": "designers:unsplash",
+      "name": "Unsplash",
+      "category": "designers",
+      "subcategory": "photography",
+      "description": "Millions of freely usable high-resolution photographs.",
+      "url": "https://unsplash.com/",
+      "limits": "Free Unsplash License",
+      "eligibility": "All creators"
+    },
+    {
+      "id": "dev:auth0-free",
+      "name": "Auth0 Free",
+      "category": "dev",
+      "subcategory": "auth",
+      "description": "Identity platform supporting social logins, OAuth, and MFA.",
+      "url": "https://auth0.com/pricing",
+      "limits": "25,000 MAU on free tier",
+      "eligibility": "All developers"
+    },
+    {
+      "id": "dev:better-stack-free",
+      "name": "Better Stack Free",
+      "category": "dev",
+      "subcategory": "monitoring",
+      "description": "Uptime monitoring, status pages, and incident alerts.",
+      "url": "https://betterstack.com/pricing",
+      "limits": "10 monitors, 3 min check interval",
+      "eligibility": "All developers"
+    },
+    {
+      "id": "dev:clerk-free",
+      "name": "Clerk Free",
+      "category": "dev",
+      "subcategory": "auth",
+      "description": "Drop-in authentication, user management, and prebuilt UI components.",
+      "url": "https://clerk.com/pricing",
+      "limits": "10,000 monthly active users",
+      "eligibility": "All developers"
+    },
+    {
+      "id": "dev:cloudflare-d1",
+      "name": "Cloudflare D1",
+      "category": "dev",
+      "subcategory": "database",
+      "description": "Serverless SQLite database at the edge for Workers.",
+      "url": "https://developers.cloudflare.com/d1/",
+      "limits": "5 GB storage, 5M reads/day",
+      "eligibility": "All developers"
+    },
+    {
+      "id": "dev:cloudflare-r2",
+      "name": "Cloudflare R2",
+      "category": "dev",
+      "subcategory": "storage",
+      "description": "S3-compatible object storage with zero egress fees.",
+      "url": "https://developers.cloudflare.com/r2/",
+      "limits": "10 GB storage, 1M Class A, 10M Class B ops/mo",
+      "eligibility": "All developers"
+    },
+    {
+      "id": "dev:cloudflare-workers-pages",
+      "name": "Cloudflare Workers & Pages",
+      "category": "dev",
+      "subcategory": "hosting",
+      "description": "Serverless edge functions, static/SSR hosting, DNS, and CDN with generous free tier.",
+      "url": "https://developers.cloudflare.com/workers/",
+      "limits": "100,000 req/day Workers; unlimited bandwidth on Pages",
+      "eligibility": "All developers"
+    },
+    {
+      "id": "dev:github-actions",
+      "name": "GitHub Actions",
+      "category": "dev",
+      "subcategory": "ci-cd",
+      "description": "Automated CI/CD workflows integrated with GitHub repositories.",
+      "url": "https://github.com/features/actions",
+      "limits": "2,000 min/mo private; unlimited public",
+      "eligibility": "All developers"
+    },
+    {
+      "id": "dev:github-pages",
+      "name": "GitHub Pages",
+      "category": "dev",
+      "subcategory": "hosting",
+      "description": "Free static site hosting directly from GitHub repositories.",
+      "url": "https://pages.github.com/",
+      "limits": "1 GB site size, 100 GB bandwidth/mo soft limit",
+      "eligibility": "GitHub accounts"
+    },
+    {
+      "id": "dev:grafana-cloud-free",
+      "name": "Grafana Cloud Free",
+      "category": "dev",
+      "subcategory": "monitoring",
+      "description": "Hosted Prometheus, Loki logs, Tempo traces, and dashboards.",
+      "url": "https://grafana.com/pricing/",
+      "limits": "10k metrics series, 50 GB logs/mo",
+      "eligibility": "All developers"
+    },
+    {
+      "id": "dev:let-s-encrypt",
+      "name": "Let's Encrypt",
+      "category": "dev",
+      "subcategory": "security",
+      "description": "Free, automated, open TLS/SSL certificates via ACME.",
+      "url": "https://letsencrypt.org/",
+      "limits": "Unlimited certificates",
+      "eligibility": "All developers"
+    },
+    {
+      "id": "dev:meilisearch-typesense-cloud",
+      "name": "Meilisearch / Typesense Cloud",
+      "category": "dev",
+      "subcategory": "search",
+      "description": "Self-hosted open-source instant search engines (free forever self-hosted).",
+      "url": "https://www.meilisearch.com/",
+      "limits": "Unlimited self-hosted (MIT)",
+      "eligibility": "All developers"
+    },
+    {
+      "id": "dev:mongodb-atlas-m0",
+      "name": "MongoDB Atlas M0",
+      "category": "dev",
+      "subcategory": "database",
+      "description": "Managed shared MongoDB cluster on AWS, GCP, or Azure.",
+      "url": "https://www.mongodb.com/pricing",
+      "limits": "512 MB storage, shared RAM",
+      "eligibility": "All developers"
+    },
+    {
+      "id": "dev:neon-serverless-postgres",
+      "name": "Neon Serverless Postgres",
+      "category": "dev",
+      "subcategory": "database",
+      "description": "Serverless PostgreSQL with database branching and scale-to-zero.",
+      "url": "https://neon.tech/pricing",
+      "limits": "0.5 GiB storage, 190 compute hrs/mo",
+      "eligibility": "All developers"
+    },
+    {
+      "id": "dev:netlify-starter",
+      "name": "Netlify Starter",
+      "category": "dev",
+      "subcategory": "hosting",
+      "description": "Git-based static and serverless deployment with CI/CD previews.",
+      "url": "https://www.netlify.com/pricing/",
+      "limits": "100 GB bandwidth, 300 build min/mo",
+      "eligibility": "All developers"
+    },
+    {
+      "id": "dev:oracle-cloud-always-free",
+      "name": "Oracle Cloud Always Free",
+      "category": "dev",
+      "subcategory": "cloud",
+      "description": "Always-free ARM Ampere VMs, block storage, and Autonomous DB.",
+      "url": "https://www.oracle.com/cloud/free/",
+      "limits": "Up to 4 OCPU / 24 GB RAM ARM A1 VM",
+      "eligibility": "All developers"
+    },
+    {
+      "id": "dev:posthog-free",
+      "name": "PostHog Free",
+      "category": "dev",
+      "subcategory": "analytics",
+      "description": "Product analytics, session replay, feature flags, and surveys.",
+      "url": "https://posthog.com/pricing",
+      "limits": "1M events/mo, 5k session replays",
+      "eligibility": "All developers"
+    },
+    {
+      "id": "dev:render-free",
+      "name": "Render Free",
+      "category": "dev",
+      "subcategory": "hosting",
+      "description": "Managed static sites, web services, and temporary Postgres/Redis.",
+      "url": "https://render.com/pricing",
+      "limits": "750 free instance hrs/mo (spins down on idle)",
+      "eligibility": "All developers"
+    },
+    {
+      "id": "dev:resend-free",
+      "name": "Resend Free",
+      "category": "dev",
+      "subcategory": "email",
+      "description": "Developer-first transactional email API with React Email support.",
+      "url": "https://resend.com/pricing",
+      "limits": "3,000 emails/mo (100/day)",
+      "eligibility": "All developers"
+    },
+    {
+      "id": "dev:sentry-developer",
+      "name": "Sentry Developer",
+      "category": "dev",
+      "subcategory": "monitoring",
+      "description": "Error tracking and performance monitoring across languages.",
+      "url": "https://sentry.io/pricing/",
+      "limits": "5,000 errors/mo, 1 user",
+      "eligibility": "All developers"
+    },
+    {
+      "id": "dev:supabase-free",
+      "name": "Supabase Free",
+      "category": "dev",
+      "subcategory": "database",
+      "description": "Hosted Postgres, Auth, Storage, Edge Functions, and Realtime.",
+      "url": "https://supabase.com/pricing",
+      "limits": "500 MB DB, 50k MAU auth, 1 GB storage",
+      "eligibility": "All developers"
+    },
+    {
+      "id": "dev:tailscale-personal",
+      "name": "Tailscale Personal",
+      "category": "dev",
+      "subcategory": "networking",
+      "description": "Zero-config WireGuard mesh VPN for servers and dev machines.",
+      "url": "https://tailscale.com/pricing",
+      "limits": "3 users, 100 devices free",
+      "eligibility": "Personal use"
+    },
+    {
+      "id": "dev:turso-starter",
+      "name": "Turso Starter",
+      "category": "dev",
+      "subcategory": "database",
+      "description": "Edge-replicated libSQL (SQLite) database platform.",
+      "url": "https://turso.tech/pricing",
+      "limits": "5 GB storage, 500M row reads/mo",
+      "eligibility": "All developers"
+    },
+    {
+      "id": "dev:upstash-redis",
+      "name": "Upstash Redis",
+      "category": "dev",
+      "subcategory": "database",
+      "description": "Serverless Redis and Kafka with HTTP REST API.",
+      "url": "https://upstash.com/pricing",
+      "limits": "10,000 commands/day free",
+      "eligibility": "All developers"
+    },
+    {
+      "id": "dev:vercel-hobby",
+      "name": "Vercel Hobby",
+      "category": "dev",
+      "subcategory": "hosting",
+      "description": "Zero-config frontend and Next.js deployment with preview environments.",
+      "url": "https://vercel.com/pricing",
+      "limits": "100 GB bandwidth/mo, serverless functions",
+      "eligibility": "Personal/non-commercial"
+    },
+    {
+      "id": "opensource:1password-for-open-source",
+      "name": "1Password for Open Source",
+      "category": "opensource",
+      "subcategory": "security",
+      "description": "Free 1Password Teams membership for OSS project maintainers.",
+      "url": "https://1password.com/for-open-source/",
+      "limits": "Free team vault",
+      "eligibility": "Active OSS teams"
+    },
+    {
+      "id": "opensource:algolia-docsearch",
+      "name": "Algolia DocSearch",
+      "category": "opensource",
+      "subcategory": "search",
+      "description": "Free fast full-text documentation search for technical OSS projects.",
+      "url": "https://docsearch.algolia.com/",
+      "limits": "Free managed crawl & UI",
+      "eligibility": "Open-source docs"
+    },
+    {
+      "id": "opensource:cloudflare-open-source",
+      "name": "Cloudflare Open Source",
+      "category": "opensource",
+      "subcategory": "infrastructure",
+      "description": "Free Pro/Business plans and security protection for open-source projects.",
+      "url": "https://www.cloudflare.com/lp/open-source/",
+      "limits": "Free CDN, WAF, DNS, SSL",
+      "eligibility": "Qualifying OSS projects"
+    },
+    {
+      "id": "opensource:codecov-for-open-source",
+      "name": "Codecov for Open Source",
+      "category": "opensource",
+      "subcategory": "testing",
+      "description": "Automated code coverage reporting and PR comments.",
+      "url": "https://about.codecov.io/pricing/",
+      "limits": "Unlimited public repos",
+      "eligibility": "Public OSS repos"
+    },
+    {
+      "id": "opensource:crowdin-open-source",
+      "name": "Crowdin Open Source",
+      "category": "opensource",
+      "subcategory": "i18n",
+      "description": "Free collaborative localization and translation management for OSS.",
+      "url": "https://crowdin.com/page/open-source-project-setup-request",
+      "limits": "Free Enterprise features",
+      "eligibility": "Approved OSS projects"
+    },
+    {
+      "id": "opensource:datadog-for-open-source",
+      "name": "Datadog for Open Source",
+      "category": "opensource",
+      "subcategory": "monitoring",
+      "description": "Free infrastructure and APM monitoring for OSS maintainers.",
+      "url": "https://www.datadoghq.com/open-source/",
+      "limits": "Free monitoring account",
+      "eligibility": "Qualifying OSS projects"
+    },
+    {
+      "id": "opensource:fossa-dependabot",
+      "name": "FOSSA / Dependabot",
+      "category": "opensource",
+      "subcategory": "security",
+      "description": "Automated dependency updates and license compliance scanning.",
+      "url": "https://github.com/dependabot",
+      "limits": "Free on public repos",
+      "eligibility": "Public OSS repos"
+    },
+    {
+      "id": "opensource:github-for-open-source",
+      "name": "GitHub for Open Source",
+      "category": "opensource",
+      "subcategory": "hosting",
+      "description": "Free unlimited Actions minutes, Pages, Codespaces, and Security alerts.",
+      "url": "https://github.com/open-source",
+      "limits": "Unlimited CI/CD on public repos",
+      "eligibility": "Public OSS repos"
+    },
+    {
+      "id": "opensource:jetbrains-open-source",
+      "name": "JetBrains Open Source",
+      "category": "opensource",
+      "subcategory": "ide",
+      "description": "Free All Products Pack licenses for active OSS core contributors.",
+      "url": "https://www.jetbrains.com/community/opensource/",
+      "limits": "Renewable annually",
+      "eligibility": "Core OSS maintainers"
+    },
+    {
+      "id": "opensource:netlify-open-source-plan",
+      "name": "Netlify Open Source Plan",
+      "category": "opensource",
+      "subcategory": "hosting",
+      "description": "Free team-level Netlify hosting and build credits for OSS docs/sites.",
+      "url": "https://www.netlify.com/legal/open-source-policy/",
+      "limits": "Free Pro-equivalent features",
+      "eligibility": "Non-commercial OSS"
+    },
+    {
+      "id": "opensource:open-collective",
+      "name": "Open Collective",
+      "category": "opensource",
+      "subcategory": "funding",
+      "description": "Transparent fiscal hosting, donations, and expense management.",
+      "url": "https://opencollective.com/opensource",
+      "limits": "Free platform (host fees vary)",
+      "eligibility": "Open-source collectives"
+    },
+    {
+      "id": "opensource:read-the-docs",
+      "name": "Read the Docs",
+      "category": "opensource",
+      "subcategory": "docs",
+      "description": "Automated documentation builds, versioning, and hosting for OSS.",
+      "url": "https://readthedocs.org/",
+      "limits": "Free hosting for public repos",
+      "eligibility": "Public OSS repos"
+    },
+    {
+      "id": "opensource:sentry-open-source",
+      "name": "Sentry Open Source",
+      "category": "opensource",
+      "subcategory": "monitoring",
+      "description": "Free Business-tier error monitoring for qualifying OSS projects.",
+      "url": "https://sentry.io/for/open-source/",
+      "limits": "Sponsored error/perf quotas",
+      "eligibility": "OSI-licensed OSS"
+    },
+    {
+      "id": "opensource:vercel-open-source-program",
+      "name": "Vercel Open Source Program",
+      "category": "opensource",
+      "subcategory": "hosting",
+      "description": "Sponsored Pro team hosting for high-impact open-source projects.",
+      "url": "https://vercel.com/open-source-program",
+      "limits": "Free Pro sponsorship",
+      "eligibility": "Approved OSS projects"
+    },
+    {
+      "id": "startups:aws-activate",
+      "name": "AWS Activate",
+      "category": "startups",
+      "subcategory": "cloud",
+      "description": "AWS cloud credits for self-funded and VC-backed startups.",
+      "url": "https://aws.amazon.com/activate/",
+      "limits": "$1,000 Founders up to $100,000+ Portfolio",
+      "eligibility": "Early-stage startups"
+    },
+    {
+      "id": "startups:cloudflare-for-startups",
+      "name": "Cloudflare for Startups",
+      "category": "startups",
+      "subcategory": "infrastructure",
+      "description": "Free Business/Enterprise Cloudflare plans plus Workers/R2 credits.",
+      "url": "https://www.cloudflare.com/forstartups/",
+      "limits": "Up to $250,000 in credits/year",
+      "eligibility": "VC/accelerator-backed"
+    },
+    {
+      "id": "startups:digitalocean-hatch",
+      "name": "DigitalOcean Hatch",
+      "category": "startups",
+      "subcategory": "cloud",
+      "description": "Cloud infrastructure credits and support for early startups.",
+      "url": "https://www.digitalocean.com/hatch",
+      "limits": "12 months infrastructure credits",
+      "eligibility": "Seed/accelerator startups"
+    },
+    {
+      "id": "startups:google-cloud-for-startups",
+      "name": "Google Cloud for Startups",
+      "category": "startups",
+      "subcategory": "cloud",
+      "description": "Cloud credits, AI/GPU support, and technical mentorship.",
+      "url": "https://cloud.google.com/startup",
+      "limits": "$2,000 Start up to $200,000-$350,000 AI tier",
+      "eligibility": "Eligible startups"
+    },
+    {
+      "id": "startups:hubspot-for-startups",
+      "name": "HubSpot for Startups",
+      "category": "startups",
+      "subcategory": "growth",
+      "description": "Up to 90% off HubSpot CRM, marketing, and sales suites.",
+      "url": "https://www.hubspot.com/startups",
+      "limits": "30-90% discount Year 1",
+      "eligibility": "Eligible startups"
+    },
+    {
+      "id": "startups:linear-for-startups",
+      "name": "Linear for Startups",
+      "category": "startups",
+      "subcategory": "productivity",
+      "description": "6 months free Linear Plus for eligible early-stage teams.",
+      "url": "https://linear.app/startups",
+      "limits": "6 months free Plus plan",
+      "eligibility": "Partner/early startups"
+    },
+    {
+      "id": "startups:microsoft-for-startups-founders-hub",
+      "name": "Microsoft for Startups Founders Hub",
+      "category": "startups",
+      "subcategory": "cloud",
+      "description": "Azure credits, OpenAI API credits, GitHub Enterprise, and mentors.",
+      "url": "https://www.microsoft.com/en-us/startups",
+      "limits": "Up to $150,000 Azure credits",
+      "eligibility": "B2B/SaaS startups"
+    },
+    {
+      "id": "startups:mongodb-for-startups",
+      "name": "MongoDB for Startups",
+      "category": "startups",
+      "subcategory": "database",
+      "description": "Atlas credits, technical advisory, and architecture reviews.",
+      "url": "https://www.mongodb.com/solutions/startups",
+      "limits": "Up to $5,000-$20,000 Atlas credits",
+      "eligibility": "Early-stage startups"
+    },
+    {
+      "id": "startups:notion-for-startups",
+      "name": "Notion for Startups",
+      "category": "startups",
+      "subcategory": "productivity",
+      "description": "3-6 months free Notion Plus with AI for startup workspaces.",
+      "url": "https://www.notion.so/startups",
+      "limits": "Up to 6 months free Plus",
+      "eligibility": "Partner-affiliated"
+    },
+    {
+      "id": "startups:posthog-for-startups",
+      "name": "PostHog for Startups",
+      "category": "startups",
+      "subcategory": "analytics",
+      "description": "$50,000 in PostHog credits for product analytics and session replay.",
+      "url": "https://posthog.com/startups",
+      "limits": "$50,000 credit for 12 months",
+      "eligibility": "<$5M raised, <2 yrs old"
+    },
+    {
+      "id": "startups:sentry-for-startups",
+      "name": "Sentry for Startups",
+      "category": "startups",
+      "subcategory": "monitoring",
+      "description": "Application error and performance monitoring credits.",
+      "url": "https://sentry.io/for/startups/",
+      "limits": "Up to $50,000 credits",
+      "eligibility": "<$5M funding"
+    },
+    {
+      "id": "startups:stripe-atlas-credits",
+      "name": "Stripe Atlas & Credits",
+      "category": "startups",
+      "subcategory": "payments",
+      "description": "Fast Delaware C-Corp incorporation with partner fee waivers.",
+      "url": "https://stripe.com/atlas",
+      "limits": "Partner payment processing waivers",
+      "eligibility": "New founders"
+    },
+    {
+      "id": "startups:supabase-for-startups",
+      "name": "Supabase for Startups",
+      "category": "startups",
+      "subcategory": "database",
+      "description": "Credits for scaling Postgres, Auth, and Storage on Supabase.",
+      "url": "https://supabase.com/partners",
+      "limits": "Up to $25,000 via partners",
+      "eligibility": "Partner-backed startups"
+    },
+    {
+      "id": "startups:vercel-for-startups",
+      "name": "Vercel for Startups",
+      "category": "startups",
+      "subcategory": "hosting",
+      "description": "Credits for Pro/Enterprise hosting through partner accelerators.",
+      "url": "https://vercel.com/startups",
+      "limits": "Varies by partner program",
+      "eligibility": "Backed startups"
+    },
+    {
+      "id": "students:aws-educate",
+      "name": "AWS Educate",
+      "category": "students",
+      "subcategory": "cloud",
+      "description": "Free cloud labs, training pathways, and hands-on AWS learning.",
+      "url": "https://aws.amazon.com/education/awseducate/",
+      "limits": "Free labs & learning badges",
+      "eligibility": "Students & learners"
+    },
+    {
+      "id": "students:azure-for-students",
+      "name": "Azure for Students",
+      "category": "students",
+      "subcategory": "cloud",
+      "description": "$100 Azure credit without a credit card plus free services.",
+      "url": "https://azure.microsoft.com/en-us/free/students/",
+      "limits": "$100/yr credit, no card required",
+      "eligibility": "University students (18+)"
+    },
+    {
+      "id": "students:datadog-student-pack",
+      "name": "Datadog Student Pack",
+      "category": "students",
+      "subcategory": "monitoring",
+      "description": "Free Datadog Pro account for 2 years with up to 10 servers.",
+      "url": "https://education.github.com/pack",
+      "limits": "2 years Pro (10 hosts)",
+      "eligibility": "GitHub Student Pack"
+    },
+    {
+      "id": "students:digitalocean-student-credit",
+      "name": "DigitalOcean Student Credit",
+      "category": "students",
+      "subcategory": "cloud",
+      "description": "$200 DigitalOcean platform credit for 1 year via GitHub Pack.",
+      "url": "https://education.github.com/pack",
+      "limits": "$200 for 12 months",
+      "eligibility": "GitHub Student Pack"
+    },
+    {
+      "id": "students:educative-student-access",
+      "name": "Educative Student Access",
+      "category": "students",
+      "subcategory": "learning",
+      "description": "6 months free access to interactive coding courses.",
+      "url": "https://education.github.com/pack",
+      "limits": "6 months selected tracks",
+      "eligibility": "GitHub Student Pack"
+    },
+    {
+      "id": "students:figma-for-education",
+      "name": "Figma for Education",
+      "category": "students",
+      "subcategory": "design",
+      "description": "Free Figma Professional plan with unlimited files and Dev Mode.",
+      "url": "https://www.figma.com/education/",
+      "limits": "Free Pro plan while enrolled",
+      "eligibility": "Students & educators"
+    },
+    {
+      "id": "students:frontend-masters-student",
+      "name": "Frontend Masters Student",
+      "category": "students",
+      "subcategory": "learning",
+      "description": "6 months free access to engineering courses via GitHub Pack.",
+      "url": "https://education.github.com/pack",
+      "limits": "6 months full catalog",
+      "eligibility": "GitHub Student Pack"
+    },
+    {
+      "id": "students:github-copilot-for-students",
+      "name": "GitHub Copilot for Students",
+      "category": "students",
+      "subcategory": "ai",
+      "description": "Free access to GitHub Copilot Pro for verified students.",
+      "url": "https://education.github.com/pack",
+      "limits": "Full Copilot Pro subscription",
+      "eligibility": "Verified students"
+    },
+    {
+      "id": "students:github-student-developer-pack",
+      "name": "GitHub Student Developer Pack",
+      "category": "students",
+      "subcategory": "bundle",
+      "description": "Flagship bundle with 80+ free developer tools, cloud credits, and domains.",
+      "url": "https://education.github.com/pack",
+      "limits": "GitHub Pro + partner offers while enrolled",
+      "eligibility": "Verified students (13+)"
+    },
+    {
+      "id": "students:google-cloud-education-credits",
+      "name": "Google Cloud Education Credits",
+      "category": "students",
+      "subcategory": "cloud",
+      "description": "Free cloud credits for classroom coursework and student research.",
+      "url": "https://edu.google.com/intl/ALL_us/programs/credits/",
+      "limits": "Varies by course/faculty grant",
+      "eligibility": "Educators & students"
+    },
+    {
+      "id": "students:heroku-student-credit",
+      "name": "Heroku Student Credit",
+      "category": "students",
+      "subcategory": "hosting",
+      "description": "$13/mo platform credit for up to 24 months via GitHub Pack.",
+      "url": "https://www.heroku.com/github-students",
+      "limits": "$312 total over 24 months",
+      "eligibility": "GitHub Student Pack"
+    },
+    {
+      "id": "students:jetbrains-all-products-pack",
+      "name": "JetBrains All Products Pack",
+      "category": "students",
+      "subcategory": "ide",
+      "description": "Free licenses for IntelliJ, PyCharm, RustRover, WebStorm, CLion, and more.",
+      "url": "https://www.jetbrains.com/community/education/",
+      "limits": "Renewed annually while enrolled",
+      "eligibility": "Students & educators"
+    },
+    {
+      "id": "students:mongodb-student-pack",
+      "name": "MongoDB Student Pack",
+      "category": "students",
+      "subcategory": "database",
+      "description": "$50 Atlas credits and free MongoDB certification exam.",
+      "url": "https://www.mongodb.com/students",
+      "limits": "$50 credit + free exam",
+      "eligibility": "Verified students"
+    },
+    {
+      "id": "students:name-com-student-domain",
+      "name": "Name.com Student Domain",
+      "category": "students",
+      "subcategory": "domains",
+      "description": "Free 1-year domain from curated TLDs including .dev and .live.",
+      "url": "https://education.github.com/pack",
+      "limits": "1 free domain + privacy",
+      "eligibility": "GitHub Student Pack"
+    },
+    {
+      "id": "students:namecheap-student-bundle",
+      "name": "Namecheap Student Bundle",
+      "category": "students",
+      "subcategory": "domains",
+      "description": "Free 1-year .me domain and SSL certificate.",
+      "url": "https://nc.me/",
+      "limits": "1 free .me domain/yr",
+      "eligibility": "Verified students"
+    },
+    {
+      "id": "students:notion-education-plus",
+      "name": "Notion Education Plus",
+      "category": "students",
+      "subcategory": "productivity",
+      "description": "Free Notion Plus plan for individual students and campus clubs.",
+      "url": "https://www.notion.so/product/notion-for-education",
+      "limits": "Unlimited blocks & file uploads",
+      "eligibility": "Verified .edu email"
+    }
+  ]
+}

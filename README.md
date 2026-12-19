@@ -19,7 +19,7 @@
 One install gives you web meta-search, stealth Markdown fetching, bounded-memory crawling, zero-LLM deep research dossiers, 3-tier job search, OSINT and domain pivoting, developer docs, dataset, and package lookup, news and social signals, Git repository analysis, design token extraction, SEO, GEO & AEO audits, cross-platform local file and AI session search, and multi-step batch DAGs.
 
 - **Zero API Keys by Default:** Works right after install across 6 web search engines + Wikipedia with Reciprocal Rank Fusion (`k=60`). No signups or key rotation.
-- **Built for AI Context Budgets:** Default `--mode lean` exposes `search` and `fetch` in **989 characters**. Switch to `--mode full` for all 26 remote tools (`27` with `local`) and `batch` DAG execution, or pick an exact subset with `--mode custom`.
+- **Built for AI Context Budgets:** Default `--mode lean` exposes `search` and `fetch` in **under 1,100 characters**. Switch to `--mode full` for all **32** remote tools (`33` with `local`) and `batch` DAG execution, or pick an exact subset with `--mode custom`.
 - **Browserless Stealth Fetching:** Uses BoringSSL TLS impersonation (`safari`, `chrome`, `firefox`, `edge`, `random`) plus an isolated **QuickJS-NG** sandbox (`16 MiB` heap / `5s` timeout, native `sha2` WebCrypto) to handle bot interstitials without launching Chromium.
 - **Memory-Safe & Fast:** Compiles all 13 crates with `#![forbid(unsafe_code)]`. Baseline `bs_5000` extraction runs in **0.6316 ms**, and Peak RSS measured **18.54 MiB** under 4-way concurrent MCP stress.
 
@@ -38,10 +38,10 @@ See **[`FEATURES.md`](FEATURES.md)** for the full catalog of every CLI command, 
 | **Web & Crawling** | `search`, `search-batch`, `fetch`, `extract`, `crawl`, `map` | 6 engines + Wikipedia (`k=60` RRF), BoringSSL TLS, QuickJS-NG sandbox, `redb` spill crawling |
 | **Deep Research** | `research` | Zero-LLM 5-angle decomposition, `per_domain = 2` cap, BM25 compression (`1,000`-char chunks), `[1]..[N]` citations, conflict & staleness detection |
 | **Job Search** | `jobs` | **533** employers / **10** ATS platforms, **7** live zero-key feeds, **109** regional/global job boards, LinkedIn dual-listed, salary & remote normalization |
-| **Domain & Handles** | `osint` | **50** handle site signatures, **60** Wappalyzer-compatible tech fingerprints, IANA RDAP, `crt.sh` CT subdomains |
-| **Docs, Datasets & Packages** | `docs`, `dataset`, `pkg` | **6** doc ecosystems (`llms.txt` `Base URL:`), **6** dataset sources, **12** package registries + **9** manifest families + OSV `v1/querybatch` |
-| **Social, News & Media** | `news`, `reddit`, `youtube`, `doomscroll`, `intent`, `media`, `papers`, `startups`, `maps`, `x`, `linkedin`, `insta`, `tiktok` | 3-step Reddit fallback + `--oauth-token`, FxTwitter status lookup, `site:` authwall fallbacks, `--days` recency weighting |
-| **Repo, Design & Audits** | `git`, `design`, `audit` (`seo`) | Repo ingest/Mermaid/wiki/awesome; two-tier `DESIGN.md` extractor; 125+ SEO, GEO & AEO rules + PageRank |
+| **Domain, Handles & IOCs** | `hunter` (`osint`) | **480** handle site signatures, **60** Wappalyzer-compatible tech fingerprints, IANA RDAP, CT subdomains, TweetFeed v1 IOC lookup & checks |
+| **Docs, Books, APIs & Packages** | `docs`, `dataset`, `pkg`, `books`, `apis`, `free` | **6** doc ecosystems, **6** dataset sources, **12** package registries + OSV, legal open-access books, **125** curated APIs, **84** free tiers |
+| **Social, News & Media** | `news`, `reddit`, `youtube`, `doomscroll`, `intent`, `media`, `papers`, `patents`, `startups`, `maps`, `x`, `linkedin`, `insta`, `facebook`, `tiktok` | Forex Factory economic calendar, PullPush/Arctic Shift + `--text-only`, TTL cache + demand scoring, Wikimedia/IA/Iconify media |
+| **Repo, UI, Fonts, Colors & Audits** | `git`, `design`, `ui`, `fonts`, `colors`, `audit` (`seo`) | Repo ingest/Mermaid/wiki; `DESIGN.md` tokens; **156** UI libs (**782** entries), **50** themes, **23** CRO frameworks; **113** fonts; OKLCH color math; SEO/GEO/AEO/CRO audit |
 | **File Search** | `local` | OS fast paths (`mdfind`, `plocate`, Windows NTFS probe), `ignore`/`nucleo`/`tantivy`/`notify`, **9** AI session providers |
 | **Automation & Ops** | `batch`, `config`, `install-mcp`, `mcp`, `update`, `bench`, `shell` | 32-step DAG runner, 3-tier MCP (`lean`/`full`/`custom`), 10-IDE TUI, `bs bench --smoke` |
 
@@ -192,10 +192,21 @@ bs extract get https://example.com/ article.md --css-selector "article"
 bs crawl https://example.com/ --depth 2 --max-pages 200 --robots --out corpus.jsonl
 bs map https://example.com/ --limit 100 --json
 
-# New in v0.1.8: deep research, jobs, OSINT, docs, datasets & packages
+# New in v0.1.9: Forex Factory, IOCs, open-access books, UI/fonts/colors, APIs & free tiers
+bs news --source forexfactory --currency USD --impact high --json
+bs hunter --ioc --ioc-window today --ioc-type url --json
+bs books "distributed systems" --json
+bs ui "table" --json
+bs fonts "inter" --json
+bs colors contrast "#111111" "#ffffff" --json
+bs apis "weather" --json
+bs free --category dev --json
+bs audit https://example.com/ --cro --json
+
+# Deep research, jobs, OSINT, docs, datasets & packages
 bs research "speculative decoding benchmarks" --json
 bs jobs "rust engineer" --json
-bs osint --domain example.com --json
+bs hunter --domain example.com --json
 bs docs tokio --json
 bs dataset "climate time series" --json
 bs pkg serde --json
@@ -262,9 +273,9 @@ bs update            # Verified self-update from GitHub Releases
 | [`crates/bs-crawl`](crates/bs-crawl) | Bounded frontier (`VecDeque` + `redb` spill), `AutoThrottle`, RFC 9309 `robots.txt`, `bs map` |
 | [`crates/bs-research`](crates/bs-research) | Zero-LLM deep research dossiers (5-angle decomposition, BM25 compression, `[1]..[N]` citations, conflict & staleness detection) |
 | [`crates/bs-jobs`](crates/bs-jobs) | 3-tier job search: 533 employers / 10 ATS platforms, 7 live feeds, 109 regional/global job boards |
-| [`crates/bs-osint`](crates/bs-osint) | 50 handle site signatures, 60 Wappalyzer-compatible tech fingerprints, IANA RDAP, `crt.sh` CT subdomains |
-| [`crates/bs-social`](crates/bs-social) | `news`, `reddit`, `youtube`, `doomscroll`, `intent`, `media`, `papers`, `startups`, `maps`, `x`, `linkedin`, `insta`, `tiktok` |
-| [`crates/bs-dev`](crates/bs-dev) | `git`, `design`, `audit` (SEO, GEO & AEO), `docs` (6 ecosystems), `dataset` (6 sources), `pkg` (12 registries + OSV) |
+| [`crates/bs-osint`](crates/bs-osint) | **480** handle site signatures, **60** Wappalyzer-compatible tech fingerprints, IANA RDAP, CT subdomains, TweetFeed v1 threat-intel IOC mode |
+| [`crates/bs-social`](crates/bs-social) | `news` (incl. Forex Factory), `reddit`, `youtube`, `doomscroll`, `intent` (TTL cache + demand scoring), `books`, `media` (incl. Wikimedia/IA/Iconify), `papers`, `patents`, `startups`, `maps`, `x`, `linkedin`, `insta`, `facebook`, `tiktok` |
+| [`crates/bs-dev`](crates/bs-dev) | `git`, `design`, `ui` (156 libs / 782 entries, 50 themes, 23 CRO frameworks), `fonts` (113), `colors` (20 palettes), `apis` (125), `free` (84), `audit` (SEO/GEO/AEO/CRO), `docs`, `dataset`, `pkg` |
 | [`crates/bs-local`](crates/bs-local) | Cross-platform `ignore`, `nucleo`, `tantivy`, `notify`, OS fast paths (`mdfind`, `plocate`, Windows NTFS probe), AI `--sessions` search |
 | [`crates/bs-mcp`](crates/bs-mcp) | JSON-RPC 2.0 MCP server (`stdio` + Streamable HTTP `/mcp`), `lean`/`full`/`custom`, `batch` DAG runner, byte-bounded TTL LRU cache |
 | [`crates/bs-cli`](crates/bs-cli) | Unified `bs` CLI, `bs config`, multi-select TUI, `bs install-mcp`, `bs update`, `bs bench` (`--smoke`), `bs shell` |
@@ -277,17 +288,17 @@ Embed Beast Search directly in Rust applications (add only the crates you need):
 
 ```toml
 [dependencies]
-bs-core = "0.1.8"
-bs-search = "0.1.8"
-bs-extract = "0.1.8"
-bs-crawl = "0.1.8"
+bs-core = "0.1.9"
+bs-search = "0.1.9"
+bs-extract = "0.1.9"
+bs-crawl = "0.1.9"
 # Optional vertical engines:
-# bs-research = "0.1.8"
-# bs-jobs = "0.1.8"
-# bs-osint = "0.1.8"
-# bs-social = "0.1.8"
-# bs-dev = "0.1.8"
-# bs-local = "0.1.8"
+# bs-research = "0.1.9"
+# bs-jobs = "0.1.9"
+# bs-osint = "0.1.9"
+# bs-social = "0.1.9"
+# bs-dev = "0.1.9"
+# bs-local = "0.1.9"
 ```
 
 All crates compile with `#![forbid(unsafe_code)]`, Rust Edition `2024`, MSRV `1.98`, and dual `MIT OR Apache-2.0` licensing.
@@ -330,7 +341,7 @@ It impersonates browser TLS and HTTP/2 fingerprints (`safari`, `chrome`, `firefo
 <details>
 <summary><strong>Which MCP tools are exposed in lean mode vs. full mode?</strong></summary>
 
-`--mode lean` (default) exposes only `search` and `fetch` in **989 characters** to preserve agent context windows. `--mode full` unlocks 26 remote tools (`batch`, `research`, `jobs`, `osint`, `docs`, `dataset`, `pkg`, `git`, `design`, `audit`, social, papers, maps, and more — `27` when `local` is enabled via `allow_local_roots`). `--mode custom` lets you pick an exact subset with `bs config` or `--tools`.
+`--mode lean` (default) exposes only `search` and `fetch` in **under 1,100 characters** to preserve agent context windows. `--mode full` unlocks **32** remote tools (`batch`, `research`, `jobs`, `hunter`/`osint`, `books`, `ui`, `fonts`, `colors`, `apis`, `free`, `docs`, `dataset`, `pkg`, `git`, `design`, `audit`, social, papers, patents, maps, and more — `33` when `local` is enabled via `allow_local_roots`). `--mode custom` lets you pick an exact subset with `bs config` or `--tools`.
 
 </details>
 
@@ -373,6 +384,7 @@ cargo test --workspace -j 2
 - [Contributing Guide](CONTRIBUTING.md)
 - [Code of Conduct](CODE_OF_CONDUCT.md)
 - [Security Policy](SECURITY.md)
+- [Accessibility Statement](ACCESSIBILITY.md)
 - [Changelog](CHANGELOG.md)
 - [LLM Index](llms.txt)
 

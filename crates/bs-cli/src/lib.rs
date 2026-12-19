@@ -17,6 +17,7 @@ pub mod update;
 pub mod wire;
 pub mod wire_domains;
 pub mod wire_ext;
+pub mod wire_v019;
 
 pub use cli::{Cli, Commands, ConfigMcpModeArg, ExtractMethod, McpClientArg, McpModeArg, dispatch};
 pub use config::{BsConfig, ConfigMcpMode};

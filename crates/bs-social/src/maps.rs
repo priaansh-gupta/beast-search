@@ -122,6 +122,7 @@ pub async fn search_maps(
         items,
         warnings,
         elapsed_ms: elapsed_ms(started),
+        demand: None,
     })
 }
 

@@ -8,13 +8,21 @@ use std::sync::Arc;
 use async_trait::async_trait;
 use bs_core::error::Result as CoreResult;
 use bs_core::traits::{FetchRequest, FetchResponse, Fetcher};
+use bs_dev::fonts::{FontCategory, FontSource};
 use bs_dev::{
-    DatasetSearchRequest, DatasetSource, DocEcosystem, DocsRequest, PkgEcosystem, lookup_docs,
-    lookup_package, scan_manifest, search_datasets,
+    ApiSearchRequest, DatasetSearchRequest, DatasetSource, DocEcosystem, DocsRequest,
+    FreeTierSearchRequest, HarmonyScheme, PkgEcosystem, UiSearchRequest, catalog as font_catalog,
+    contrast, convert, cro_prompt_pack, diff, get_palette, harmony, lightness, list_palettes,
+    list_themes, lookup_docs, lookup_package, lookup_theme, mix, scan_manifest, search_apis,
+    search_datasets, search_fonts, search_free_tiers, search_ui, suggest_pairings,
 };
 use bs_jobs::{JobQuery, JobService, JobSort, TierMask};
-use bs_osint::{HandleCheckOptions, OsintEngine};
+use bs_osint::{
+    HandleCheckOptions, IocType, IocWindow, OsintEngine, check_hash, check_ip, check_url,
+    fetch_iocs,
+};
 use bs_research::{ResearchConfig, ResearchEngine};
+use bs_social::{BookQuery, BookSource, SocialService};
 use serde::Serialize;
 use serde_json::{Map, Value, json};
 
@@ -169,17 +177,110 @@ pub(crate) fn ext_domain_tool_definitions() -> Vec<Value> {
         }),
         json!({
             "name": "osint",
-            "description": "Check handles across 50 sites or pivot domains via RDAP, crt.sh subdomains, and tech fingerprinting.",
+            "description": "Check handles across 50 sites, pivot domains via RDAP/crt.sh/tech fingerprinting, or query TweetFeed IOC feed.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
-                    "action": {"type": "string", "description": "handle, rdap, subdomains, tech, or pivot (default pivot)"},
-                    "target": {"type": "string", "description": "Handle, domain, or URL"},
-                    "limit": {"type": "number", "description": "Max sites to probe for handle checks"}
+                    "action": {"type": "string", "description": "handle, rdap, subdomains, tech, pivot (default), ioc, check_url, check_ip, or check_hash"},
+                    "target": {"type": "string", "description": "Handle, domain, URL, IP, hash, or window (today/week/month/year)"},
+                    "ioc_window": {"type": "string", "description": "IOC window: today (default), week, month, or year"},
+                    "ioc_type": {"type": "string", "description": "Optional IOC type filter (url, domain, ip, sha256, md5)"},
+                    "limit": {"type": "number", "description": "Max sites to probe for handle checks or rows for ioc"}
                 },
                 "required": ["target"]
             },
             "annotations": {"readOnlyHint": true, "openWorldHint": true}
+        }),
+        json!({
+            "name": "books",
+            "description": "Search legal open-access books across Open Library, Internet Archive, DOAB, OpenStax, Gutendex, and Google Books.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "query": {"type": "string", "description": "Book title, author, topic, or ISBN"},
+                    "sources": {"type": "array", "items": {"type": "string"}, "description": "Optional sources (openlibrary, archive, doab, openstax, gutendex, google)"},
+                    "limit": {"type": "number", "description": "Maximum results (default 15, max 50)"}
+                },
+                "required": ["query"]
+            },
+            "annotations": {"readOnlyHint": true, "openWorldHint": true}
+        }),
+        json!({
+            "name": "ui",
+            "description": "Search 150+ open-source UI libraries, 50 theme presets, and 23 CRO/psychology frameworks.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "query": {"type": "string", "description": "Library, component, pattern, or style query"},
+                    "framework": {"type": "string", "description": "Framework filter (react, vue, svelte, css)"},
+                    "category": {"type": "string", "description": "Category filter"},
+                    "theme": {"type": "string", "description": "Named theme preset or 'list'"},
+                    "cro": {"type": "boolean", "description": "Return CRO & psychology prompt pack"},
+                    "limit": {"type": "number", "description": "Max entries (default 25)"}
+                }
+            },
+            "annotations": {"readOnlyHint": true, "openWorldHint": false}
+        }),
+        json!({
+            "name": "fonts",
+            "description": "Search 110+ open-source fonts and typography pairings.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "query": {"type": "string", "description": "Font name, designer, or style"},
+                    "category": {"type": "string", "description": "sans-serif, serif, display, mono, or handwriting"},
+                    "source": {"type": "string", "description": "google-fonts, fontshare, bunny-fonts, or open-foundry"},
+                    "pairing": {"type": "string", "description": "Style or font name for pairing suggestions"},
+                    "limit": {"type": "number", "description": "Max results (default 25)"}
+                }
+            },
+            "annotations": {"readOnlyHint": true, "openWorldHint": false}
+        }),
+        json!({
+            "name": "colors",
+            "description": "Color math: convert, WCAG contrast, Delta-E diff, harmony, mix, OKLCH shades, and palettes.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "action": {"type": "string", "description": "convert, contrast, diff, harmony, mix, lightness, or palette"},
+                    "a": {"type": "string", "description": "First color or palette id/filter"},
+                    "b": {"type": "string", "description": "Second color (for contrast, diff, mix)"},
+                    "scheme": {"type": "string", "description": "Harmony scheme (complementary, analogous, triadic, etc.)"},
+                    "ratio": {"type": "number", "description": "Mix ratio 0.0..=1.0 (default 0.5)"}
+                },
+                "required": ["action"]
+            },
+            "annotations": {"readOnlyHint": true, "openWorldHint": false}
+        }),
+        json!({
+            "name": "apis",
+            "description": "Search 125+ curated free and public APIs.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "query": {"type": "string", "description": "Search query"},
+                    "category": {"type": "string", "description": "Category filter"},
+                    "no_auth": {"type": "boolean", "description": "Filter to zero-auth APIs"},
+                    "https": {"type": "boolean", "description": "Filter to HTTPS-only APIs"},
+                    "cors": {"type": "string", "description": "CORS filter (yes, no, unknown)"},
+                    "limit": {"type": "number", "description": "Max results (default 25)"}
+                }
+            },
+            "annotations": {"readOnlyHint": true, "openWorldHint": false}
+        }),
+        json!({
+            "name": "free",
+            "description": "Search 80+ curated free tiers and credit programs (dev, students, startups, opensource, designers).",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "query": {"type": "string", "description": "Search query"},
+                    "category": {"type": "string", "description": "dev, students, startups, opensource, or designers"},
+                    "subcategory": {"type": "string", "description": "Optional subcategory filter"},
+                    "limit": {"type": "number", "description": "Max results (default 25)"}
+                }
+            },
+            "annotations": {"readOnlyHint": true, "openWorldHint": false}
         }),
     ]
 }
@@ -242,11 +343,27 @@ pub(crate) async fn run_docs(
     args: &Map<String, Value>,
     services: &McpServices,
 ) -> Result<String, String> {
-    let target = req_str(args, "target")?;
+    let raw_target = req_str(args, "target")?;
+    let eco = opt_str(args, "ecosystem").and_then(parse_doc_ecosystem);
+    let target = if eco.is_none()
+        && !raw_target.starts_with("http://")
+        && !raw_target.starts_with("https://")
+        && raw_target.chars().any(char::is_whitespace)
+    {
+        services
+            .search
+            .search(&format!("{raw_target} documentation"), 1)
+            .await
+            .ok()
+            .and_then(|r| r.hits.first().map(|h| h.url.clone()))
+            .unwrap_or_else(|| raw_target.to_string())
+    } else {
+        raw_target.to_string()
+    };
     let query = opt_str(args, "query").unwrap_or("");
     let mut req = DocsRequest::new(target, query);
     req.version = opt_str(args, "version").map(str::to_string);
-    req.ecosystem = opt_str(args, "ecosystem").and_then(parse_doc_ecosystem);
+    req.ecosystem = eco;
     let res = lookup_docs(services.fetcher.as_ref(), &req)
         .await
         .map_err(|e| e.to_string())?;
@@ -355,8 +472,192 @@ pub(crate) async fn run_osint(
                 .map_err(|e| e.to_string())?;
             to_json(&res)
         }
+        "ioc" => {
+            let window = opt_str(args, "ioc_window")
+                .unwrap_or(target)
+                .parse::<IocWindow>()
+                .unwrap_or(IocWindow::Today);
+            let ioc_type = opt_str(args, "ioc_type")
+                .map(|t| t.parse::<IocType>())
+                .transpose()
+                .map_err(|e| e.to_string())?;
+            let limit = args
+                .get("limit")
+                .map(|_| parse_number(args.get("limit"), 50).clamp(1, 500));
+            let res = fetch_iocs(fetcher.as_ref(), window, ioc_type, limit)
+                .await
+                .map_err(|e| e.to_string())?;
+            to_json(&res)
+        }
+        "check_url" => {
+            let window = opt_str(args, "ioc_window")
+                .unwrap_or("today")
+                .parse::<IocWindow>()
+                .map_err(|e| e.to_string())?;
+            let res = check_url(fetcher.as_ref(), target, window)
+                .await
+                .map_err(|e| e.to_string())?;
+            to_json(&res)
+        }
+        "check_ip" => {
+            let window = opt_str(args, "ioc_window")
+                .unwrap_or("today")
+                .parse::<IocWindow>()
+                .map_err(|e| e.to_string())?;
+            let res = check_ip(fetcher.as_ref(), target, window)
+                .await
+                .map_err(|e| e.to_string())?;
+            to_json(&res)
+        }
+        "check_hash" => {
+            let window = opt_str(args, "ioc_window")
+                .unwrap_or("today")
+                .parse::<IocWindow>()
+                .map_err(|e| e.to_string())?;
+            let res = check_hash(fetcher.as_ref(), target, window)
+                .await
+                .map_err(|e| e.to_string())?;
+            to_json(&res)
+        }
         other => Err(format!(
-            "unsupported osint action '{other}': expected handle, rdap, subdomains, tech, or pivot"
+            "unsupported osint action '{other}': expected handle, rdap, subdomains, tech, pivot, ioc, check_url, check_ip, or check_hash"
         )),
     }
+}
+
+pub(crate) async fn run_books(
+    args: &Map<String, Value>,
+    services: &McpServices,
+) -> Result<String, String> {
+    let query = req_str(args, "query")?;
+    let mut bq = BookQuery::new(query);
+    if let Some(arr) = args.get("sources").and_then(Value::as_array) {
+        bq.sources = arr
+            .iter()
+            .filter_map(Value::as_str)
+            .filter_map(|s| match s.trim().to_ascii_lowercase().as_str() {
+                "openlibrary" | "ol" => Some(BookSource::OpenLibrary),
+                "archive" | "internet_archive" | "ia" => Some(BookSource::InternetArchive),
+                "doab" => Some(BookSource::Doab),
+                "openstax" => Some(BookSource::OpenStax),
+                "gutendex" | "gutenberg" => Some(BookSource::Gutendex),
+                "google" | "google_books" | "googlebooks" => Some(BookSource::GoogleBooks),
+                _ => None,
+            })
+            .collect();
+    }
+    bq.limit = parse_number(args.get("limit"), 15).clamp(1, 50);
+    let svc = SocialService::new(Arc::clone(&services.fetcher));
+    let res = svc.books(bq).await.map_err(|e| e.to_string())?;
+    to_json(&res)
+}
+
+pub(crate) async fn run_ui(args: &Map<String, Value>) -> Result<String, String> {
+    if args.get("cro").and_then(Value::as_bool).unwrap_or(false) {
+        let domain = opt_str(args, "category").or_else(|| opt_str(args, "query"));
+        let pack = cro_prompt_pack(domain);
+        return to_json(&json!({ "domain": domain, "prompt_pack": pack }));
+    }
+    if let Some(theme_name) = opt_str(args, "theme") {
+        if theme_name.eq_ignore_ascii_case("list") {
+            return to_json(&list_themes(opt_str(args, "category")));
+        }
+        if let Some(preset) = lookup_theme(theme_name) {
+            return to_json(&preset);
+        }
+    }
+    let req = UiSearchRequest {
+        query: opt_str(args, "query").map(str::to_string),
+        framework: opt_str(args, "framework").map(str::to_string),
+        category: opt_str(args, "category").map(str::to_string),
+        style: opt_str(args, "style").map(str::to_string),
+        kind: None,
+        theme: opt_str(args, "theme").map(str::to_string),
+        limit: parse_number(args.get("limit"), 25).clamp(1, 100),
+    };
+    to_json(&search_ui(&req))
+}
+
+pub(crate) async fn run_fonts(args: &Map<String, Value>) -> Result<String, String> {
+    if let Some(p) = opt_str(args, "pairing") {
+        return to_json(&suggest_pairings(p));
+    }
+    let cat = opt_str(args, "category").and_then(FontCategory::parse_loose);
+    let src = opt_str(args, "source").and_then(FontSource::parse_loose);
+    let limit = parse_number(args.get("limit"), 25).clamp(1, font_catalog().len().max(1));
+    to_json(&search_fonts(opt_str(args, "query"), cat, src, limit))
+}
+
+pub(crate) async fn run_colors(args: &Map<String, Value>) -> Result<String, String> {
+    let action = req_str(args, "action")?.to_ascii_lowercase();
+    match action.as_str() {
+        "convert" => {
+            let a = req_str(args, "a")?;
+            to_json(&convert(a).map_err(|e| e.to_string())?)
+        }
+        "contrast" => {
+            let a = req_str(args, "a")?;
+            let b = req_str(args, "b")?;
+            to_json(&contrast(a, b).map_err(|e| e.to_string())?)
+        }
+        "diff" => {
+            let a = req_str(args, "a")?;
+            let b = req_str(args, "b")?;
+            to_json(&diff(a, b).map_err(|e| e.to_string())?)
+        }
+        "harmony" => {
+            let a = req_str(args, "a")?;
+            let raw_scheme = opt_str(args, "scheme").unwrap_or("complementary");
+            let scheme = HarmonyScheme::parse_loose(raw_scheme)
+                .ok_or_else(|| format!("unknown harmony scheme '{raw_scheme}'"))?;
+            to_json(&harmony(a, scheme).map_err(|e| e.to_string())?)
+        }
+        "mix" => {
+            let a = req_str(args, "a")?;
+            let b = req_str(args, "b")?;
+            let ratio = args.get("ratio").and_then(Value::as_f64).unwrap_or(0.5);
+            to_json(&mix(a, b, ratio).map_err(|e| e.to_string())?)
+        }
+        "lightness" | "scale" | "shades" => {
+            let a = req_str(args, "a")?;
+            to_json(&lightness(a).map_err(|e| e.to_string())?)
+        }
+        "palette" | "palettes" => {
+            if let Some(id_or_name) = opt_str(args, "a")
+                && let Some(p) = get_palette(id_or_name)
+            {
+                return to_json(&p);
+            }
+            to_json(&list_palettes(opt_str(args, "a")))
+        }
+        other => Err(format!(
+            "unsupported colors action '{other}': expected convert, contrast, diff, harmony, mix, lightness, or palette"
+        )),
+    }
+}
+
+pub(crate) async fn run_apis(args: &Map<String, Value>) -> Result<String, String> {
+    let req = ApiSearchRequest {
+        query: opt_str(args, "query").map(str::to_string),
+        category: opt_str(args, "category").map(str::to_string),
+        auth: args
+            .get("no_auth")
+            .and_then(Value::as_bool)
+            .unwrap_or(false)
+            .then(|| "none".to_string()),
+        https: args.get("https").and_then(Value::as_bool),
+        cors: opt_str(args, "cors").map(str::to_string),
+        limit: parse_number(args.get("limit"), 25).clamp(1, 125),
+    };
+    to_json(&search_apis(&req))
+}
+
+pub(crate) async fn run_free(args: &Map<String, Value>) -> Result<String, String> {
+    let req = FreeTierSearchRequest {
+        query: opt_str(args, "query").map(str::to_string),
+        category: opt_str(args, "category").map(str::to_string),
+        subcategory: opt_str(args, "subcategory").map(str::to_string),
+        limit: parse_number(args.get("limit"), 25).clamp(1, 100),
+    };
+    to_json(&search_free_tiers(&req))
 }

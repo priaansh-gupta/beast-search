@@ -147,6 +147,7 @@ pub async fn search_startups(
         items,
         warnings,
         elapsed_ms: elapsed_ms(started),
+        demand: None,
     })
 }
 

@@ -31,6 +31,8 @@ pub enum NewsSource {
     Hashnode,
     /// Google News zero-key RSS (global, country, and topic editions).
     GoogleNews,
+    /// Forex Factory weekly economic calendar JSON feed (`nfs.faireconomy.media`).
+    ForexFactory,
     /// Custom RSS or Atom feed URL.
     Rss,
 }
@@ -66,9 +68,15 @@ pub struct NewsQuery {
     #[serde(default)]
     pub country: Option<String>,
     /// Optional Google News topic (`"world"`, `"nation"`, `"business"`, `"technology"`,
-    /// `"entertainment"`, `"sports"`, `"science"`, `"health"`).
+    /// `"entertainment"`, `"sports"`, `"science"`, `"health"`, `"finance"`).
     #[serde(default)]
     pub topic: Option<String>,
+    /// Optional currency filter for Forex Factory economic calendar events (e.g., `"USD"`, `"EUR"`).
+    #[serde(default)]
+    pub currency: Option<String>,
+    /// Optional impact filter for Forex Factory economic calendar events (`"High"`, `"Medium"`, `"Low"`, `"Holiday"`).
+    #[serde(default)]
+    pub impact: Option<String>,
 }
 
 const fn default_limit() -> usize {
@@ -86,6 +94,8 @@ impl NewsQuery {
             limit: 20,
             country: None,
             topic: None,
+            currency: None,
+            impact: None,
         }
     }
 }
@@ -133,10 +143,21 @@ pub async fn search_news(
     let trimmed = query.query.trim();
     let country = normalize_country_code(query.country.as_deref());
     let topic = normalize_topic(query.topic.as_deref());
+    let is_finance_topic = matches!(topic.as_deref(), Some("FINANCE"));
+    let ff_requested = query.sources.contains(&NewsSource::ForexFactory)
+        || is_finance_topic
+        || query
+            .currency
+            .as_deref()
+            .is_some_and(|s| !s.trim().is_empty())
+        || query
+            .impact
+            .as_deref()
+            .is_some_and(|s| !s.trim().is_empty());
     let is_headline_mode = (trimmed.is_empty()
         || trimmed.eq_ignore_ascii_case("top")
         || trimmed.eq_ignore_ascii_case("headlines"))
-        && (country.is_some() || topic.is_some());
+        && (country.is_some() || topic.is_some() || ff_requested);
 
     if trimmed.is_empty() && !is_headline_mode {
         return Err(SocialError::EmptyQuery);
@@ -146,25 +167,54 @@ pub async fn search_news(
     let mut set: JoinSet<(&'static str, f64, SocialResult<Vec<NewsItem>>)> = JoinSet::new();
 
     if is_headline_mode {
-        let f = Arc::clone(&fetcher);
-        let q = trimmed.to_string();
-        let cc = country.clone();
-        let tp = topic.clone();
-        set.spawn(async move {
-            (
-                "google_news",
-                1.2,
-                fetch_google_news(&*f, &q, cc.as_deref(), tp.as_deref(), per_source).await,
-            )
-        });
-        // Also fan out to curated direct country/global RSS channels.
-        for feed in crate::news_feeds::select_news_feeds(country.as_deref(), topic.as_deref(), 6) {
+        if country.is_some() || topic.as_deref().is_some_and(|t| t != "FINANCE") {
             let f = Arc::clone(&fetcher);
-            let url = feed.url.clone();
-            let q = String::new();
-            set.spawn(
-                async move { ("rss", 1.05, fetch_rss_feed(&*f, &url, &q, per_source).await) },
-            );
+            let q = trimmed.to_string();
+            let cc = country.clone();
+            let tp = topic.clone().filter(|t| t != "FINANCE");
+            let tp_task = tp.clone();
+            set.spawn(async move {
+                (
+                    "google_news",
+                    1.2,
+                    fetch_google_news(&*f, &q, cc.as_deref(), tp_task.as_deref(), per_source).await,
+                )
+            });
+            // Also fan out to curated direct country/global RSS channels.
+            for feed in crate::news_feeds::select_news_feeds(country.as_deref(), tp.as_deref(), 6) {
+                let f = Arc::clone(&fetcher);
+                let url = feed.url.clone();
+                let q = String::new();
+                set.spawn(
+                    async move { ("rss", 1.05, fetch_rss_feed(&*f, &url, &q, per_source).await) },
+                );
+            }
+        }
+        if ff_requested {
+            let f = Arc::clone(&fetcher);
+            let cur = query.currency.clone();
+            let imp = query.impact.clone();
+            let q = if trimmed.eq_ignore_ascii_case("top")
+                || trimmed.eq_ignore_ascii_case("headlines")
+            {
+                String::new()
+            } else {
+                trimmed.to_string()
+            };
+            set.spawn(async move {
+                (
+                    "forex_factory",
+                    1.25,
+                    fetch_forex_factory_calendar(
+                        &*f,
+                        cur.as_deref(),
+                        imp.as_deref(),
+                        &q,
+                        per_source,
+                    )
+                    .await,
+                )
+            });
         }
     } else {
         let sources = if query.sources.is_empty() {
@@ -173,6 +223,7 @@ pub async fn search_news(
             query.sources.clone()
         };
         let mut included_gnews = false;
+        let mut included_ff = false;
 
         for src in sources {
             let f = Arc::clone(&fetcher);
@@ -210,7 +261,7 @@ pub async fn search_news(
                 NewsSource::GoogleNews => {
                     included_gnews = true;
                     let cc = country.clone();
-                    let tp = topic.clone();
+                    let tp = topic.clone().filter(|t| t != "FINANCE");
                     set.spawn(async move {
                         (
                             "google_news",
@@ -220,25 +271,66 @@ pub async fn search_news(
                         )
                     });
                 }
+                NewsSource::ForexFactory => {
+                    included_ff = true;
+                    let cur = query.currency.clone();
+                    let imp = query.impact.clone();
+                    set.spawn(async move {
+                        (
+                            "forex_factory",
+                            1.2,
+                            fetch_forex_factory_calendar(
+                                &*f,
+                                cur.as_deref(),
+                                imp.as_deref(),
+                                &q,
+                                per_source,
+                            )
+                            .await,
+                        )
+                    });
+                }
                 NewsSource::Rss => {}
             }
         }
 
-        if !included_gnews && (country.is_some() || topic.is_some()) {
+        if !included_ff && ff_requested {
+            let f = Arc::clone(&fetcher);
+            let cur = query.currency.clone();
+            let imp = query.impact.clone();
+            let q = trimmed.to_string();
+            set.spawn(async move {
+                (
+                    "forex_factory",
+                    1.2,
+                    fetch_forex_factory_calendar(
+                        &*f,
+                        cur.as_deref(),
+                        imp.as_deref(),
+                        &q,
+                        per_source,
+                    )
+                    .await,
+                )
+            });
+        }
+
+        if !included_gnews
+            && (country.is_some() || topic.as_deref().is_some_and(|t| t != "FINANCE"))
+        {
             let f = Arc::clone(&fetcher);
             let q = trimmed.to_string();
             let cc = country.clone();
-            let tp = topic.clone();
+            let tp = topic.clone().filter(|t| t != "FINANCE");
+            let tp_task = tp.clone();
             set.spawn(async move {
                 (
                     "google_news",
                     1.1,
-                    fetch_google_news(&*f, &q, cc.as_deref(), tp.as_deref(), per_source).await,
+                    fetch_google_news(&*f, &q, cc.as_deref(), tp_task.as_deref(), per_source).await,
                 )
             });
-            for feed in
-                crate::news_feeds::select_news_feeds(country.as_deref(), topic.as_deref(), 4)
-            {
+            for feed in crate::news_feeds::select_news_feeds(country.as_deref(), tp.as_deref(), 4) {
                 let f = Arc::clone(&fetcher);
                 let url = feed.url.clone();
                 let q = trimmed.to_string();
@@ -284,6 +376,7 @@ pub async fn search_news(
         items,
         warnings,
         elapsed_ms: elapsed_ms(started),
+        demand: None,
     })
 }
 
@@ -304,8 +397,9 @@ pub fn normalize_topic(raw: Option<&str>) -> Option<String> {
     let upper = raw?.trim().to_ascii_uppercase();
     match upper.as_str() {
         "WORLD" | "NATION" | "BUSINESS" | "TECHNOLOGY" | "ENTERTAINMENT" | "SPORTS" | "SCIENCE"
-        | "HEALTH" => Some(upper),
+        | "HEALTH" | "FINANCE" => Some(upper),
         "TECH" => Some("TECHNOLOGY".to_string()),
+        "ECONOMY" | "MACRO" | "FOREX" | "FX" => Some("FINANCE".to_string()),
         _ => None,
     }
 }
@@ -400,6 +494,139 @@ fn detect_country_from_env() -> Option<String> {
         }
     }
     None
+}
+
+/// Public endpoint for the weekly Forex Factory economic calendar JSON feed.
+pub const FOREX_FACTORY_CALENDAR_URL: &str =
+    "https://nfs.faireconomy.media/ff_calendar_thisweek.json";
+
+/// Structured economic calendar event returned by Forex Factory.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ForexFactoryEvent {
+    /// Event title (e.g., `"CPI m/m"`, `"Non-Farm Employment Change"`).
+    pub title: String,
+    /// ISO currency code (e.g., `"USD"`, `"EUR"`, `"JPY"`).
+    pub country: String,
+    /// ISO-8601 timestamp with timezone offset.
+    pub date: String,
+    /// Impact severity (`"High"`, `"Medium"`, `"Low"`, `"Holiday"`).
+    pub impact: String,
+    /// Consensus forecast string if present.
+    #[serde(default)]
+    pub forecast: String,
+    /// Prior release string if present.
+    #[serde(default)]
+    pub previous: String,
+    /// Actual released figure if present.
+    #[serde(default)]
+    pub actual: Option<String>,
+}
+
+/// Parses raw Forex Factory JSON calendar output into typed events.
+pub fn parse_forex_factory_events(raw_json: &str) -> SocialResult<Vec<ForexFactoryEvent>> {
+    serde_json::from_str(raw_json).map_err(|e| SocialError::Parse {
+        source_name: "forex_factory".to_string(),
+        detail: e.to_string(),
+    })
+}
+
+/// Fetches and filters weekly Forex Factory economic calendar events as [`NewsItem`] entries.
+pub async fn fetch_forex_factory_calendar(
+    fetcher: &dyn Fetcher,
+    currency: Option<&str>,
+    impact: Option<&str>,
+    query: &str,
+    limit: usize,
+) -> SocialResult<Vec<NewsItem>> {
+    let raw = fetch_text(
+        fetcher,
+        api_get(FOREX_FACTORY_CALENDAR_URL),
+        "forex_factory",
+    )
+    .await?;
+    let events = parse_forex_factory_events(&raw)?;
+    Ok(filter_forex_factory_events(
+        events, currency, impact, query, limit,
+    ))
+}
+
+/// Filters parsed Forex Factory events by currency, impact, and keyword query.
+#[must_use]
+pub fn filter_forex_factory_events(
+    events: Vec<ForexFactoryEvent>,
+    currency: Option<&str>,
+    impact: Option<&str>,
+    query: &str,
+    limit: usize,
+) -> Vec<NewsItem> {
+    let cur_filter = currency
+        .map(|c| c.trim().to_ascii_uppercase())
+        .filter(|c| !c.is_empty());
+    let imp_filter = impact
+        .map(|i| i.trim().to_ascii_lowercase())
+        .filter(|i| !i.is_empty());
+    let terms: Vec<String> = query
+        .split_whitespace()
+        .map(|t| t.to_ascii_lowercase())
+        .filter(|t| !t.is_empty())
+        .collect();
+
+    events
+        .into_iter()
+        .filter(|e| {
+            cur_filter
+                .as_deref()
+                .is_none_or(|c| e.country.eq_ignore_ascii_case(c))
+        })
+        .filter(|e| {
+            imp_filter
+                .as_deref()
+                .is_none_or(|i| e.impact.eq_ignore_ascii_case(i))
+        })
+        .filter(|e| {
+            if terms.is_empty() {
+                return true;
+            }
+            let hay = format!("{} {} {}", e.title, e.country, e.impact).to_ascii_lowercase();
+            terms.iter().any(|t| hay.contains(t))
+        })
+        .take(limit)
+        .map(|e| {
+            let mut details = vec![format!("Impact: {}", e.impact)];
+            if !e.forecast.is_empty() {
+                details.push(format!("Forecast: {}", e.forecast));
+            }
+            if !e.previous.is_empty() {
+                details.push(format!("Previous: {}", e.previous));
+            }
+            if let Some(ref actual) = e.actual
+                && !actual.is_empty()
+            {
+                details.push(format!("Actual: {actual}"));
+            }
+            let url_anchor = format!(
+                "{}-{}-{}",
+                e.country.to_ascii_lowercase(),
+                e.date,
+                e.title
+                    .chars()
+                    .filter(char::is_ascii_alphanumeric)
+                    .collect::<String>()
+                    .to_ascii_lowercase()
+            );
+            NewsItem {
+                title: format!("[{}] {}", e.country, e.title),
+                url: format!("https://www.forexfactory.com/calendar#{url_anchor}"),
+                source: format!("forex_factory:{}", e.country.to_ascii_uppercase()),
+                author: Some("Forex Factory".to_string()),
+                points: None,
+                comments: None,
+                snippet: details.join(" | "),
+                published_at: Some(e.date),
+                score: 0.0,
+            }
+        })
+        .collect()
 }
 
 async fn fetch_google_news(
@@ -837,5 +1064,28 @@ mod tests {
         assert_eq!(country_language("JP"), "ja");
         assert_eq!(country_language("BR"), "pt-BR");
         assert_eq!(country_language("ZZ"), "en");
+    }
+
+    #[tokio::test]
+    async fn forex_factory_filters_by_currency_impact_and_finance_topic() {
+        let sample = r#"[
+            {"title":"CPI m/m","country":"USD","date":"2026-12-15T08:30:00-05:00","impact":"High","forecast":"0.3%","previous":"0.2%"},
+            {"title":"Retail Sales m/m","country":"USD","date":"2026-12-16T08:30:00-05:00","impact":"Medium","forecast":"0.4%","previous":"0.1%"},
+            {"title":"Tankan Manufacturing Index","country":"JPY","date":"2026-12-13T18:50:00-05:00","impact":"Low","forecast":"26","previous":"24"}
+        ]"#;
+        let mock = Arc::new(MockFetcher::new().with_json("nfs.faireconomy.media", sample));
+
+        let mut q = NewsQuery::new("top");
+        q.topic = Some("finance".to_string());
+        q.currency = Some("usd".to_string());
+        q.impact = Some("high".to_string());
+
+        let res = search_news(mock.clone(), q).await.expect("forex factory");
+        mock.assert_no_fallbacks();
+        assert_eq!(res.items.len(), 1);
+        assert_eq!(res.items[0].title, "[USD] CPI m/m");
+        assert_eq!(res.items[0].source, "forex_factory:USD");
+        assert!(res.items[0].snippet.contains("Impact: High"));
+        assert!(res.items[0].snippet.contains("Forecast: 0.3%"));
     }
 }
