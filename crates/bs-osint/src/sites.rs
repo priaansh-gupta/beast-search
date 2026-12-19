@@ -251,3 +251,14 @@ impl SiteRegistry {
         Ok(results)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn builtin_sites_all_compile() {
+        let reg = SiteRegistry::builtin().expect("all builtin site signatures must compile");
+        assert!(reg.len() >= 450, "expected >= 450 sites, got {}", reg.len());
+    }
+}

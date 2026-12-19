@@ -71,6 +71,8 @@ ICONS = {
     "pin": '<path d="M12 21s-6-5.2-6-10a6 6 0 1 1 12 0c0 4.8-6 10-6 10z"/><circle cx="12" cy="11" r="2.2"/>',
     "briefcase": '<rect x="3.5" y="7" width="17" height="12" rx="2"/><path d="M9 7V5.5A1.5 1.5 0 0 1 10.5 4h3A1.5 1.5 0 0 1 15 5.5V7M3.5 12h17"/>',
     "at": '<circle cx="12" cy="12" r="3.5"/><path d="M15.5 12v1.2a2.3 2.3 0 0 0 4.6 0V12a8.1 8.1 0 1 0-3.2 6.5"/>',
+    "xlogo": '<path d="M4.5 4.5l5.9 7.8L4.5 19.5h2.2l4.8-5.7 4.2 5.7h4l-6.2-8.2 5.6-6.8h-2.2l-4.5 5.4-4-5.4H4.5z" fill="currentColor" stroke="none"/>',
+    "image": '<rect x="3.5" y="5" width="17" height="14" rx="2.5"/><circle cx="8.8" cy="9.6" r="1.6"/><path d="M4.5 17l4.6-4.6 3.5 3.4 2.7-2.6 4.2 3.8"/>',
     "camera": '<rect x="4" y="4" width="16" height="16" rx="4.5"/><circle cx="12" cy="12" r="3.6"/><circle cx="17" cy="7" r="0.9" fill="currentColor" stroke="none"/>',
     "compass": '<circle cx="12" cy="12" r="8"/><path d="M15.5 8.5l-2 5-5 2 2-5 5-2z"/>',
     "database": '<ellipse cx="12" cy="6" rx="7" ry="2.8"/><path d="M5 6v6c0 1.55 3.13 2.8 7 2.8s7-1.25 7-2.8V6M5 12v6c0 1.55 3.13 2.8 7 2.8s7-1.25 7-2.8v-6"/>',
