@@ -59,10 +59,7 @@ fn cli_parses_all_subcommands() {
     .unwrap();
     assert!(matches!(
         c3.command,
-        Commands::Extract {
-            method: ExtractMethod::Post,
-            ..
-        }
+        Commands::Extract(ref a) if a.method == ExtractMethod::Post
     ));
 
     let c4 = Cli::try_parse_from([
@@ -78,12 +75,7 @@ fn cli_parses_all_subcommands() {
     .unwrap();
     assert!(matches!(
         c4.command,
-        Commands::Crawl {
-            depth: 3,
-            max_pages: 100,
-            robots: true,
-            ..
-        }
+        Commands::Crawl(ref a) if a.depth == 3 && a.max_pages == 100 && a.robots
     ));
 
     let c5 = Cli::try_parse_from([
@@ -100,12 +92,7 @@ fn cli_parses_all_subcommands() {
     .unwrap();
     assert!(matches!(
         c5.command,
-        Commands::Mcp {
-            http: true,
-            port: 9090,
-            mode: McpModeArg::Full,
-            ..
-        }
+        Commands::Mcp(ref a) if a.http && a.port == 9090 && a.mode == McpModeArg::Full
     ));
 
     let c6 = Cli::try_parse_from(["bs", "install-mcp", "--client", "claude", "--dry-run"]).unwrap();
@@ -392,31 +379,27 @@ fn cli_parses_config_and_extended_install_mcp_flags() {
     .unwrap();
     assert!(matches!(
         cfg.command,
-        Commands::Config {
-            mode: Some(ConfigMcpModeArg::Custom),
-            tools: Some(_),
-            allow_local_roots: Some(_),
-            show: false,
-            reset: false,
-            ..
-        }
+        Commands::Config(ref a)
+            if a.mode == Some(ConfigMcpModeArg::Custom)
+                && a.tools.is_some()
+                && a.allow_local_roots.is_some()
+                && !a.show
+                && !a.reset
     ));
 
     let cfg_show_alias = Cli::try_parse_from(["bs", "config", "show"]).unwrap();
     assert!(matches!(
         cfg_show_alias.command,
-        Commands::Config { action: Some(ref a), .. } if a == "show"
+        Commands::Config(ref a) if a.action.as_deref() == Some("show")
     ));
 
     let cfg_set_alias = Cli::try_parse_from(["bs", "config", "set", "mode", "full"]).unwrap();
     assert!(matches!(
         cfg_set_alias.command,
-        Commands::Config {
-            action: Some(ref a),
-            key: Some(ref k),
-            value: Some(ref v),
-            ..
-        } if a == "set" && k == "mode" && v == "full"
+        Commands::Config(ref a)
+            if a.action.as_deref() == Some("set")
+                && a.key.as_deref() == Some("mode")
+                && a.value.as_deref() == Some("full")
     ));
 
     let map_limit =
@@ -441,7 +424,7 @@ fn cli_parses_config_and_extended_install_mcp_flags() {
     let git_search = Cli::try_parse_from(["bs", "git", "search", "ripgrep"]).unwrap();
     assert!(matches!(
         git_search.command,
-        Commands::Git { target: ref t, target_arg: Some(ref a), .. } if t == "search" && a == "ripgrep"
+        Commands::Git(ref a) if a.target == "search" && a.target_arg.as_deref() == Some("ripgrep")
     ));
 
     let ag_client = Cli::try_parse_from(["bs", "install-mcp", "--client", "antigravity"]).unwrap();
@@ -466,13 +449,13 @@ fn cli_parses_config_and_extended_install_mcp_flags() {
     let cfg_show = Cli::try_parse_from(["bs", "config", "--show"]).unwrap();
     assert!(matches!(
         cfg_show.command,
-        Commands::Config { show: true, .. }
+        Commands::Config(ref a) if a.show
     ));
 
     let cfg_reset = Cli::try_parse_from(["bs", "config", "--reset"]).unwrap();
     assert!(matches!(
         cfg_reset.command,
-        Commands::Config { reset: true, .. }
+        Commands::Config(ref a) if a.reset
     ));
 
     for (arg, expected) in [
@@ -560,13 +543,13 @@ fn cli_parses_all_social_dev_and_local_subcommands() {
         Cli::try_parse_from(["bs", "news", "rust", "--source", "hn,lobsters", "--json"])
             .unwrap()
             .command,
-        Commands::News { json: true, .. }
+        Commands::News(ref a) if a.json
     ));
     assert!(matches!(
         Cli::try_parse_from(["bs", "reddit", "tokio", "-r", "rust", "--sort", "top"])
             .unwrap()
             .command,
-        Commands::Reddit { .. }
+        Commands::Reddit(_)
     ));
     assert!(matches!(
         Cli::try_parse_from([
@@ -606,7 +589,7 @@ fn cli_parses_all_social_dev_and_local_subcommands() {
         Cli::try_parse_from(["bs", "media", "cyberpunk", "--kind", "audio"])
             .unwrap()
             .command,
-        Commands::Media { .. }
+        Commands::Media(_)
     ));
     assert!(matches!(
         Cli::try_parse_from(["bs", "papers", "transformers", "--source", "arxiv"])
@@ -624,7 +607,7 @@ fn cli_parses_all_social_dev_and_local_subcommands() {
         Cli::try_parse_from(["bs", "maps", "coffee", "--osm"])
             .unwrap()
             .command,
-        Commands::Maps { osm: true, .. }
+        Commands::Maps(ref a) if a.osm
     ));
     assert!(matches!(
         Cli::try_parse_from(["bs", "x", "rustlang"])
@@ -654,17 +637,13 @@ fn cli_parses_all_social_dev_and_local_subcommands() {
         Cli::try_parse_from(["bs", "git", "tokio-rs/tokio", "--diagram", "--compress"])
             .unwrap()
             .command,
-        Commands::Git {
-            diagram: true,
-            compress: true,
-            ..
-        }
+        Commands::Git(ref a) if a.diagram && a.compress
     ));
     assert!(matches!(
         Cli::try_parse_from(["bs", "git", "ratatui", "--search", "crates", "--awesome"])
             .unwrap()
             .command,
-        Commands::Git { awesome: true, .. }
+        Commands::Git(ref a) if a.awesome
     ));
     assert!(matches!(
         Cli::try_parse_from([

@@ -10,7 +10,9 @@ use tokio::task::JoinSet;
 
 use crate::news::{NewsQuery, NewsSource, search_news};
 use crate::reddit::{RedditSearchQuery, RedditSort, RedditTime, search_reddit};
-use crate::types::{PlatformDiagnostic, SocialError, SocialResult, SocialSearchResponse};
+use crate::types::{
+    DemandSummary, PlatformDiagnostic, SocialError, SocialResult, SocialSearchResponse,
+};
 use crate::util::{canonicalize_url, elapsed_ms, error_to_diagnostic};
 
 /// Category of user intent discovered by `bs intent`.
@@ -218,11 +220,16 @@ pub async fn discover_intent(
         items.truncate(query.limit.max(1));
     }
 
+    let engagements: Vec<u64> = items.iter().map(|i| i.engagement.max(0) as u64).collect();
+    let comments: Vec<u64> = items.iter().map(|i| i.comments.max(0) as u64).collect();
+    let demand = Some(DemandSummary::from_metrics(&engagements, &comments));
+
     Ok(SocialSearchResponse {
         query: trimmed.to_string(),
         items,
         warnings,
         elapsed_ms: elapsed_ms(started),
+        demand,
     })
 }
 
@@ -325,5 +332,8 @@ mod tests {
         assert_eq!(res.items.len(), 2);
         assert!(res.items.iter().any(|i| i.kind == IntentKind::Alternative));
         assert!(res.items.iter().any(|i| i.kind == IntentKind::HowTo));
+        let demand = res.demand.expect("demand summary");
+        assert_eq!(demand.stories_count, 2);
+        assert_eq!(demand.top5_points_sum, 205);
     }
 }

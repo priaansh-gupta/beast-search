@@ -416,7 +416,13 @@ fn tool_definitions_lean_unchanged_and_full_has_new_tools() {
             "docs",
             "dataset",
             "pkg",
-            "osint"
+            "osint",
+            "books",
+            "ui",
+            "fonts",
+            "colors",
+            "apis",
+            "free"
         ]
     );
     let fetch_props = &full[1]["inputSchema"]["properties"];

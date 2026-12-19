@@ -19,7 +19,8 @@ use crate::domain_exec::{
     run_news, run_papers, run_reddit, run_social, run_startups, run_youtube,
 };
 use crate::domain_ext_exec::{
-    ext_domain_tool_definitions, run_dataset, run_docs, run_jobs, run_osint, run_pkg, run_research,
+    ext_domain_tool_definitions, run_apis, run_books, run_colors, run_dataset, run_docs, run_fonts,
+    run_free, run_jobs, run_osint, run_pkg, run_research, run_ui,
 };
 use crate::tools_exec::{
     run_batch_tool, run_extract, run_fetch, run_fetch_batch, run_map, run_search, run_search_batch,
@@ -553,7 +554,13 @@ pub(crate) async fn execute_leaf_tool(
         "docs" if allow_extended_tools => run_docs(args, services).await,
         "dataset" if allow_extended_tools => run_dataset(args, services).await,
         "pkg" if allow_extended_tools => run_pkg(args, services).await,
-        "osint" if allow_extended_tools => run_osint(args, services).await,
+        "osint" | "hunter" if allow_extended_tools => run_osint(args, services).await,
+        "books" if allow_extended_tools => run_books(args, services).await,
+        "ui" if allow_extended_tools => run_ui(args).await,
+        "fonts" if allow_extended_tools => run_fonts(args).await,
+        "colors" if allow_extended_tools => run_colors(args).await,
+        "apis" if allow_extended_tools => run_apis(args).await,
+        "free" if allow_extended_tools => run_free(args).await,
         "local" if allow_extended_tools && !allow_local_roots.is_empty() => {
             run_local(args, allow_local_roots).await
         }
@@ -565,11 +572,15 @@ fn domain_tool_definitions(allow_local_roots: &[PathBuf]) -> Vec<Value> {
     let mut defs = vec![
         json!({
             "name": "news",
-            "description": "Search tech news across HN, Lobsters, Product Hunt, Dev.to, Hashnode, and RSS feeds.",
+            "description": "Search tech/global news (HN, Lobsters, Product Hunt, Dev.to, Hashnode, Google News RSS) and Forex Factory economic calendar.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
                     "query": {"type": "string", "description": "Search query"},
+                    "sources": {"type": "array", "items": {"type": "string"}, "description": "Optional sources (hn, lobsters, producthunt, devto, hashnode, google, forexfactory)"},
+                    "topic": {"type": "string", "description": "Optional topic (e.g. technology, business, finance)"},
+                    "currency": {"type": "string", "description": "Optional Forex Factory currency filter (e.g. USD, EUR)"},
+                    "impact": {"type": "string", "description": "Optional Forex Factory impact filter (High, Medium, Low, Holiday)"},
                     "limit": {"type": "number", "description": "Maximum results (default 8, max 50)"}
                 },
                 "required": ["query"]
@@ -578,13 +589,15 @@ fn domain_tool_definitions(allow_local_roots: &[PathBuf]) -> Vec<Value> {
         }),
         json!({
             "name": "reddit",
-            "description": "Search Reddit posts or extract a thread and comment tree by URL.",
+            "description": "Search Reddit posts, fetch user posts/comments, or extract a thread/post and comment tree.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
-                    "query": {"type": "string", "description": "Search query (when url is not set)"},
+                    "action": {"type": "string", "description": "search (default), thread, post, user_posts, or user_comments"},
+                    "query": {"type": "string", "description": "Search query, username, or keyword (auto-resolves for thread/post)"},
                     "url": {"type": "string", "description": "Reddit thread URL or permalink to extract"},
                     "subreddit": {"type": "string", "description": "Optional subreddit filter"},
+                    "text_only": {"type": "boolean", "description": "Trim redundant URL/mode fields to save tokens"},
                     "limit": {"type": "number", "description": "Maximum results (default 8, max 50)"}
                 }
             },
@@ -633,11 +646,13 @@ fn domain_tool_definitions(allow_local_roots: &[PathBuf]) -> Vec<Value> {
         }),
         json!({
             "name": "media",
-            "description": "Search Creative Commons images and audio via Openverse.",
+            "description": "Search Creative Commons and open-source media across Openverse, Wikimedia Commons, Internet Archive, and Iconify.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
                     "query": {"type": "string", "description": "Media search query"},
+                    "kind": {"type": "string", "description": "all (default), image, audio, video, or icon"},
+                    "sources": {"type": "array", "items": {"type": "string"}, "description": "Optional sources (openverse, wikimedia, archive, iconify)"},
                     "limit": {"type": "number", "description": "Maximum results (default 8, max 50)"}
                 },
                 "required": ["query"]
@@ -690,7 +705,8 @@ fn domain_tool_definitions(allow_local_roots: &[PathBuf]) -> Vec<Value> {
                 "type": "object",
                 "properties": {
                     "platform": {"type": "string", "description": "Platform: x, linkedin, insta, or tiktok (default x)"},
-                    "query": {"type": "string", "description": "Search query"},
+                    "query": {"type": "string", "description": "Search query, @handle, or URL"},
+                    "text_only": {"type": "boolean", "description": "Trim redundant URL/mode fields to save tokens"},
                     "limit": {"type": "number", "description": "Maximum results (default 8, max 50)"}
                 },
                 "required": ["query"]
@@ -728,11 +744,12 @@ fn domain_tool_definitions(allow_local_roots: &[PathBuf]) -> Vec<Value> {
         }),
         json!({
             "name": "audit",
-            "description": "Run a unified SEO, GEO, and AEO technical visibility audit on a URL.",
+            "description": "Run a unified SEO, GEO, AEO, or CRO/psychology audit on a URL.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
-                    "url": {"type": "string", "description": "Target http or https URL"},
+                    "url": {"type": "string", "description": "Target http/https URL (or 'checklist' with cro=true)"},
+                    "cro": {"type": "boolean", "description": "Run CRO & behavioral psychology audit instead of SEO/GEO/AEO"},
                     "max_graph_pages": {"type": "number", "description": "Additional internal pages for PageRank graph (default 0, max 50)"}
                 },
                 "required": ["url"]

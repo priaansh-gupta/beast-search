@@ -6,6 +6,28 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [0.1.9] - 2026-12-19
+
+### Added
+- **Forex Factory Economic Calendar (`bs news` / `bs-social`):** Added `NewsSource::ForexFactory` (`--source forexfactory`, `--topic finance`, `--currency`, `--impact`) fetching live weekly macro events from `nfs.faireconomy.media` with zero API keys required.
+- **Threat-Intel IOC Mode (`bs hunter` / `bs-osint`):** Added zero-key TweetFeed v1 IOC lookup and checking (`--ioc`, `--ioc-window today|week|month|year`, `--ioc-type`, `--check-url`, `--check-ip`, `--check-hash`) with JSON/CSV parsing, HTML `&amp;` unescaping, defanged indicator normalization, domain host matching, and transient `5xx` retry.
+- **TTL File Cache & Demand Scoring (`bs doomscroll`, `bs intent` / `bs-social`):** Added atomic local TTL file caching (`DEFAULT_CACHE_TTL = 900s`) with graceful degradation and attached `DemandSummary` engagement metrics (`stories_count`, `top5_points_sum`, `total_engagement`, `total_comments`, `avg_engagement`).
+- **Reddit & X Polish (`bs reddit`, `bs x` / `bs-social`):** Added PullPush canonical normalized URL crosspost deduplication, Arctic Shift `post` / `user-posts` / `user-comments` lookups, and `--text-only` payload trimming on `reddit` and `x`.
+- **Legal Open-Access Books (`bs books` / `bs-social`):** Added zero-key search across Open Library, Internet Archive, DOAB, OpenStax/LibreTexts, Gutendex, and Google Books (`filter=free-ebooks`) with ISBN/title/URL RRF deduplication.
+- **Expanded Media Search (`bs media` / `bs-social`):** Added Wikimedia Commons, Internet Archive, and Iconify (200k+ SVG icons via direct `api.iconify.design` URLs) alongside Openverse, with `--source` and `--kind video|icon|all` filters.
+- **UI Library, Theme & CRO Catalog (`bs ui`, `bs audit --cro` / `bs-dev`):** Added **156** UI libraries (**782** sorted entries), **50** theme presets (`retro`, `paper`, `brutalist`, `scifi-dark`, `clean-modern`), and **23** CRO/psychology frameworks plus HTML CRO evaluation and checklist lookup via `bs audit --cro`.
+- **Open-Source Font Catalog (`bs fonts` / `bs-dev`):** Added **113** curated open-source fonts across Google Fonts (71), Fontshare (16), Bunny Fonts (14), and Open Foundry (12) with metadata, CDN/CSS/Tailwind snippets, and style/partner pairings.
+- **Pure-Rust Color Engine (`bs colors` / `bs-dev`):** Added `convert`, `contrast` (WCAG 2.1 AA/AAA), `diff` (OKLab Delta-E + CIE76), `harmony`, `mix`, `lightness` (11-step OKLCH `50`..`950`), and `palette` (**20** built-in palettes).
+- **Curated Public APIs (`bs apis` / `bs-dev`):** Added **125** curated public APIs across **30** categories (filterable by query, category, auth, HTTPS, CORS) plus an online APIs.guru helper with offline fallback.
+- **Developer Free Tiers (`bs free` / `bs-dev`):** Added **84** free-tier items across `dev` (24), `students` (16), `startups` (14), `opensource` (14), and `designers` (16).
+- **21 Focused `/` Command Skills (`skills/`):** Added 21 standalone slash-command skill directories for Claude Code Desktop and Antigravity (`search`, `fetch`, `research`, `jobs`, `hunter`, `news`, `media`, `books`, `papers`, `patents`, `ui`, `audit`, `design`, `git`, `docs`, `pkg`, `dataset`, `apis`, `fonts`, `colors`, `free`).
+- **Accessibility Statement (`ACCESSIBILITY.md`):** Added a community accessibility statement covering current support, supported environments, known limitations, and barrier reporting.
+
+### Changed
+- **Smart Input Auto-Resolution (`bs-cli`, `bs-mcp`):** Extended `resolve.rs` to auto-resolve slugs, URLs, and handles for `git`, `docs`, `reddit`, and `x`.
+- **Interactive Banner (`bs-cli`):** Replaced the slanted ASCII banner in `bs shell` with a flat block-letter `BEAST SEARCH` banner.
+- **MCP Tool Expansion (`bs-mcp`):** Added `books`, `ui`, `fonts`, `colors`, `apis`, and `free` (plus `hunter` alias to `osint`) to `--mode full` (**32** remote tools total) while keeping `--mode lean` (`search` & `fetch`) unchanged under the `1,100`-char cap.
+
 ## [0.1.8] - 2026-12-19
 
 ### Added

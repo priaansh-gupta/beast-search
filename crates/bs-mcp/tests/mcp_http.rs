@@ -265,7 +265,13 @@ async fn full_mode_extract_fetch_batch_and_cdp_validation() {
             "docs",
             "dataset",
             "pkg",
-            "osint"
+            "osint",
+            "books",
+            "ui",
+            "fonts",
+            "colors",
+            "apis",
+            "free"
         ]
     );
 

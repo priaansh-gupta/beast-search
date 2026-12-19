@@ -91,6 +91,73 @@ pub fn build_arctic_comments_url(link_id: &str, limit: usize) -> String {
     )
 }
 
+/// Builds the Arctic Shift comments search URL for a user's comment history.
+#[must_use]
+pub fn build_arctic_user_comments_url(username: &str, limit: usize) -> String {
+    let clean = username
+        .trim()
+        .strip_prefix("u/")
+        .unwrap_or(username.trim());
+    format!(
+        "{ARCTIC_COMMENTS_BASE}?author={}&limit={limit}",
+        encode_param(clean)
+    )
+}
+
+/// Fetches a Reddit user's recent submissions via Arctic Shift zero-key archive.
+pub async fn fetch_user_posts_archive(
+    fetcher: &dyn Fetcher,
+    username: &str,
+    limit: usize,
+) -> SocialResult<Vec<RedditPost>> {
+    let clean = username
+        .trim()
+        .strip_prefix("u/")
+        .unwrap_or(username.trim());
+    let Some(url) = build_arctic_posts_url(None, Some(clean), None, limit) else {
+        return Ok(Vec::new());
+    };
+    let val: Value = fetch_json(fetcher, api_get(url), "reddit").await?;
+    Ok(extract_archive_posts(&val))
+}
+
+/// Fetches a Reddit user's recent comments via Arctic Shift zero-key archive.
+pub async fn fetch_user_comments_archive(
+    fetcher: &dyn Fetcher,
+    username: &str,
+    limit: usize,
+) -> SocialResult<Vec<RedditComment>> {
+    let url = build_arctic_user_comments_url(username, limit);
+    let val: Value = fetch_json(fetcher, api_get(url), "reddit").await?;
+    let Some(rows) = val.get("data").and_then(Value::as_array) else {
+        return Ok(Vec::new());
+    };
+    Ok(rows
+        .iter()
+        .filter_map(|d| {
+            let body = d.get("body").and_then(Value::as_str)?;
+            Some(RedditComment {
+                id: d
+                    .get("id")
+                    .and_then(Value::as_str)
+                    .unwrap_or("")
+                    .to_string(),
+                author: d
+                    .get("author")
+                    .and_then(Value::as_str)
+                    .unwrap_or("[deleted]")
+                    .to_string(),
+                body: truncate_chars(body, 1200),
+                score: d.get("score").and_then(Value::as_i64).unwrap_or(0),
+                depth: 0,
+                created_utc: d.get("created_utc").and_then(Value::as_f64).unwrap_or(0.0),
+                replies: Vec::new(),
+            })
+        })
+        .take(limit)
+        .collect())
+}
+
 /// Parses an optional `author:<name>` or `u/<name>` filter from a query string.
 #[must_use]
 pub fn extract_author_filter(query: &str) -> (Option<String>, String) {
@@ -227,28 +294,43 @@ pub async fn fetch_thread_archive(
 }
 
 /// Extracts posts from a PullPush or Arctic Shift `{"data": [...]}` response,
-/// normalizing relative URLs and deduplicating by post ID or canonical URL.
+/// normalizing relative URLs and deduplicating crossposts by **both** post ID
+/// and canonical normalized URL.
 #[must_use]
 pub fn extract_archive_posts(val: &Value) -> Vec<RedditPost> {
     let Some(items) = val.get("data").and_then(Value::as_array) else {
         return Vec::new();
     };
-    let mut seen = std::collections::HashSet::new();
+    let mut seen_ids = std::collections::HashSet::new();
+    let mut seen_urls = std::collections::HashSet::new();
     let mut out = Vec::new();
     for item in items {
         let Some(post) = parse_post_data(item) else {
             continue;
         };
-        let key = if !post.id.is_empty() {
-            format!("id:{}", post.id.to_ascii_lowercase())
+        let norm_id = (!post.id.is_empty()).then(|| post.id.to_ascii_lowercase());
+        let raw_target = if !post.url.is_empty() {
+            post.url.as_str()
         } else {
-            let norm = crate::util::canonicalize_url(&post.permalink)
-                .unwrap_or_else(|| post.permalink.to_ascii_lowercase());
-            format!("url:{norm}")
+            post.permalink.as_str()
         };
-        if seen.insert(key) {
-            out.push(post);
+        let norm_url = (!raw_target.is_empty()).then(|| {
+            crate::util::canonicalize_url(raw_target)
+                .unwrap_or_else(|| raw_target.trim().to_ascii_lowercase())
+        });
+
+        let id_dup = norm_id.as_ref().is_some_and(|id| seen_ids.contains(id));
+        let url_dup = norm_url.as_ref().is_some_and(|u| seen_urls.contains(u));
+        if id_dup || url_dup {
+            continue;
         }
+        if let Some(id) = norm_id {
+            seen_ids.insert(id);
+        }
+        if let Some(url) = norm_url {
+            seen_urls.insert(url);
+        }
+        out.push(post);
     }
     out
 }

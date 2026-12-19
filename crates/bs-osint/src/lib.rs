@@ -1,14 +1,16 @@
 #![forbid(unsafe_code)]
 //! Entity, handle, and domain pivot OSINT engine for Beast Search.
 //!
-//! Provides four zero-API-key modules:
+//! Provides five zero-API-key modules:
 //! 1. **Declarative handle/site-signature checker** ([`sites`])
 //! 2. **IANA RDAP bootstrap & domain lookup** ([`rdap`])
 //! 3. **Passive certificate transparency subdomains via `crt.sh`** ([`ct`])
 //! 4. **Wappalyzer-compatible technology stack fingerprinting** ([`tech`])
+//! 5. **Public Threat-Intel IOC feed & lookup** ([`ioc`])
 
 pub mod ct;
 pub mod error;
+pub mod ioc;
 pub mod rdap;
 pub mod sites;
 mod sites_types;
@@ -25,6 +27,12 @@ pub use ct::{
     parse_crt_sh_response, parse_hackertarget_response,
 };
 pub use error::{OsintError, Result};
+pub use ioc::{
+    IocCheckResult, IocEntry, IocFeedReport, IocType, IocWindow, TWEETFEED_BASE_URL, check_hash,
+    check_ip, check_url, fetch_iocs, filter_iocs, match_hash, match_ip, match_url,
+    normalize_ioc_hash, normalize_ioc_ip, normalize_ioc_url, parse_tweetfeed_body,
+    parse_tweetfeed_csv, parse_tweetfeed_json, tweetfeed_url,
+};
 pub use rdap::{
     IANA_RDAP_BOOTSTRAP_URL, RdapBootstrap, RdapRecord, fetch_bootstrap, lookup_domain,
     lookup_domain_with_bootstrap, normalize_domain, parse_rdap_domain,

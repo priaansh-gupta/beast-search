@@ -1,6 +1,7 @@
 //! Unified SEO + GEO + AEO visibility engine (`bs audit <url>` / `bs seo`).
 
 pub mod aeo;
+pub mod cro;
 pub mod graph;
 pub mod robots;
 pub mod rules;
@@ -16,6 +17,7 @@ use serde::{Deserialize, Serialize};
 use url::Url;
 
 pub use aeo::{AeoReport, SchemaOrgReport, analyze_aeo};
+pub use cro::{CroAuditFinding, CroAuditReport, CroFrameworkEntry, cro_checklist, evaluate_cro};
 pub use graph::{AimdPacer, compute_redb_pagerank, power_iteration_pagerank};
 pub use robots::{
     AI_BOTS, BotAccessStatus, GeoEndpointStatus, GeoEndpointsReport, RobotsAudit, RobotsRules,

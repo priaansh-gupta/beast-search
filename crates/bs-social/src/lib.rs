@@ -5,6 +5,8 @@
 //! modular sub-modules for news, Reddit, YouTube, trend radar, intent discovery,
 //! Openverse media, academic papers, startup directories, maps, and social platforms.
 
+pub mod books;
+pub mod cache;
 pub mod doomscroll;
 pub mod intent;
 pub mod maps;
@@ -29,26 +31,33 @@ use std::sync::Arc;
 
 use bs_core::traits::Fetcher;
 
+pub use books::{BookItem, BookQuery, BookSource, dedup_and_rank_books, search_books};
+pub use cache::{DEFAULT_CACHE_TTL, FileCache};
 pub use doomscroll::{DoomscrollPlatform, DoomscrollQuery, TrendItem, doomscroll};
 pub use intent::{IntentItem, IntentKind, IntentQuery, discover_intent};
 pub use maps::{MapBackend, MapPlace, MapsQuery, search_maps};
-pub use media::{MediaItem, MediaKind, MediaQuery, search_media};
+pub use media::{MediaItem, MediaKind, MediaQuery, MediaSource, search_media};
 pub use news::{
-    NewsItem, NewsQuery, NewsSource, build_google_news_url, country_language, detect_country_code,
-    search_news,
+    FOREX_FACTORY_CALENDAR_URL, ForexFactoryEvent, NewsItem, NewsQuery, NewsSource,
+    build_google_news_url, country_language, detect_country_code, fetch_forex_factory_calendar,
+    filter_forex_factory_events, parse_forex_factory_events, search_news,
 };
 pub use news_feeds::{NewsFeedEntry, news_feeds, select_news_feeds};
 pub use papers::{PaperItem, PaperQuery, PaperSource, dedup_and_rank_papers, search_papers};
 pub use patents::{PatentItem, PatentQuery, build_google_patents_xhr_url, search_patents};
-pub use platforms::{PlatformKind, PlatformPost, PlatformQuery, search_platform};
+pub use platforms::{
+    PlatformKind, PlatformPost, PlatformQuery, search_platform, trim_platform_post_text_only,
+};
 pub use reddit::{
     RedditComment, RedditPost, RedditSearchQuery, RedditSort, RedditThread, RedditTime,
-    fetch_reddit_thread, search_reddit,
+    fetch_reddit_thread, get_post, search_reddit, trim_comment_text_only, trim_post_text_only,
+    user_comments, user_posts,
 };
 pub use session::SocialSessionConfig;
 pub use startups::{StartupDirectory, StartupItem, StartupQuery, search_startups};
 pub use types::{
-    AuthFallbackConfig, PlatformDiagnostic, SocialError, SocialResult, SocialSearchResponse,
+    AuthFallbackConfig, DemandSummary, PlatformDiagnostic, SocialError, SocialResult,
+    SocialSearchResponse,
 };
 pub use youtube::{
     TimestampQuote, TranscriptSegment, YouTubeTranscript, YouTubeVideo, fetch_transcript,
@@ -87,7 +96,7 @@ impl SocialService {
         search_reddit(Arc::clone(&self.fetcher), query).await
     }
 
-    /// Extracts a Reddit thread and nested comment tree via `.json`.
+    /// Extracts a Reddit thread and nested comment tree via `.json` or Arctic Shift.
     pub async fn reddit_thread(
         &self,
         url_or_permalink: &str,
@@ -101,6 +110,44 @@ impl SocialService {
             max_comments,
         )
         .await
+    }
+
+    /// Fetches a Reddit post and its top comments with optional `text_only` trimming.
+    pub async fn reddit_post(
+        &self,
+        url_or_permalink: &str,
+        max_depth: usize,
+        max_comments: usize,
+        text_only: bool,
+    ) -> SocialResult<RedditThread> {
+        get_post(
+            Arc::clone(&self.fetcher),
+            url_or_permalink,
+            max_depth,
+            max_comments,
+            text_only,
+        )
+        .await
+    }
+
+    /// Fetches a Reddit user's recent submissions via Arctic Shift.
+    pub async fn reddit_user_posts(
+        &self,
+        username: &str,
+        limit: usize,
+        text_only: bool,
+    ) -> SocialResult<SocialSearchResponse<RedditPost>> {
+        user_posts(Arc::clone(&self.fetcher), username, limit, text_only).await
+    }
+
+    /// Fetches a Reddit user's recent comments via Arctic Shift.
+    pub async fn reddit_user_comments(
+        &self,
+        username: &str,
+        limit: usize,
+        text_only: bool,
+    ) -> SocialResult<SocialSearchResponse<RedditComment>> {
+        user_comments(Arc::clone(&self.fetcher), username, limit, text_only).await
     }
 
     /// Executes zero-API-key `bs youtube` search via `ytInitialData`.
@@ -153,7 +200,12 @@ impl SocialService {
         discover_intent(Arc::clone(&self.fetcher), query).await
     }
 
-    /// Executes `bs media` Openverse Creative Commons search.
+    /// Executes `bs books` across legal open-access book indexes (Open Library, Internet Archive, DOAB, OpenStax, Gutendex, Google Books).
+    pub async fn books(&self, query: BookQuery) -> SocialResult<SocialSearchResponse<BookItem>> {
+        search_books(Arc::clone(&self.fetcher), query).await
+    }
+
+    /// Executes `bs media` across Openverse, Wikimedia Commons, Internet Archive, and Iconify.
     pub async fn media(&self, query: MediaQuery) -> SocialResult<SocialSearchResponse<MediaItem>> {
         search_media(Arc::clone(&self.fetcher), query).await
     }

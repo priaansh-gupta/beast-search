@@ -12,7 +12,8 @@ use crate::news::{NewsQuery, NewsSource, search_news};
 use crate::platforms::{PlatformKind, PlatformQuery, search_platform};
 use crate::reddit::{RedditSearchQuery, RedditSort, RedditTime, search_reddit};
 use crate::types::{
-    AuthFallbackConfig, PlatformDiagnostic, SocialError, SocialResult, SocialSearchResponse,
+    AuthFallbackConfig, DemandSummary, PlatformDiagnostic, SocialError, SocialResult,
+    SocialSearchResponse,
 };
 use crate::util::{
     api_get, canonicalize_url, elapsed_ms, encode_param, error_to_diagnostic, fetch_json,
@@ -306,11 +307,19 @@ pub async fn doomscroll(
         all_items.truncate(query.limit.max(1));
     }
 
+    let engagements: Vec<u64> = all_items.iter().map(|i| i.engagement).collect();
+    let comments: Vec<u64> = all_items
+        .iter()
+        .map(|i| i.secondary_engagement.unwrap_or(0))
+        .collect();
+    let demand = Some(DemandSummary::from_metrics(&engagements, &comments));
+
     Ok(SocialSearchResponse {
         query: trimmed.to_string(),
         items: all_items,
         warnings,
         elapsed_ms: elapsed_ms(started),
+        demand,
     })
 }
 
@@ -398,5 +407,8 @@ mod tests {
         assert!(res.items.iter().any(|i| i.platform == "reddit"));
         // YouTube 429 + X 403 produced non-fatal warnings
         assert!(res.warnings.len() >= 2);
+        let demand = res.demand.expect("demand summary");
+        assert_eq!(demand.stories_count, res.items.len());
+        assert!(demand.top5_points_sum >= 95_000);
     }
 }

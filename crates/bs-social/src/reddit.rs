@@ -9,7 +9,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::reddit_fallback::{
-    apply_reddit_session, extract_post_id_from_url, fetch_thread_archive, search_reddit_zero_key,
+    apply_reddit_session, extract_post_id_from_url, fetch_thread_archive,
+    fetch_user_comments_archive, fetch_user_posts_archive, search_reddit_zero_key,
 };
 use crate::session::SocialSessionConfig;
 use crate::types::{
@@ -104,6 +105,9 @@ pub struct RedditSearchQuery {
     /// Optional Reddit OAuth bearer token for `oauth.reddit.com`.
     #[serde(default)]
     pub oauth_token: Option<String>,
+    /// When `true`, trims redundant URL/metadata fields from list outputs to reduce LLM token usage.
+    #[serde(default)]
+    pub text_only: bool,
 }
 
 const fn default_limit() -> usize {
@@ -122,6 +126,7 @@ impl RedditSearchQuery {
             limit: 25,
             auth: AuthFallbackConfig::default(),
             oauth_token: None,
+            text_only: false,
         }
     }
 }
@@ -218,11 +223,17 @@ pub async fn search_reddit(
             Ok(listing) => {
                 let posts = extract_listing_posts(&listing);
                 if !posts.is_empty() {
+                    let items = if query.text_only {
+                        posts.into_iter().map(trim_post_text_only).collect()
+                    } else {
+                        posts
+                    };
                     return Ok(SocialSearchResponse {
                         query: trimmed.to_string(),
-                        items: posts,
+                        items,
                         warnings: Vec::new(),
                         elapsed_ms: elapsed_ms(started),
+                        demand: None,
                     });
                 }
                 initial_warning = Some(PlatformDiagnostic::SourceError {
@@ -241,13 +252,17 @@ pub async fn search_reddit(
     }
 
     // (b)-(d) Zero-key PullPush / Arctic Shift -> domain-validated `site:reddit.com` dork.
-    let (items, warnings) =
+    let (mut items, warnings) =
         search_reddit_zero_key(&*fetcher, &query, trimmed, limit, initial_warning).await?;
+    if query.text_only {
+        items = items.into_iter().map(trim_post_text_only).collect();
+    }
     Ok(SocialSearchResponse {
         query: trimmed.to_string(),
         items,
         warnings,
         elapsed_ms: elapsed_ms(started),
+        demand: None,
     })
 }
 
@@ -298,34 +313,143 @@ pub async fn fetch_reddit_thread(
     max_depth: usize,
     max_comments: usize,
 ) -> SocialResult<RedditThread> {
+    get_post(fetcher, url_or_permalink, max_depth, max_comments, false).await
+}
+
+/// Fetches a Reddit post and its top comments (with optional `text_only` trimming).
+pub async fn get_post(
+    fetcher: Arc<dyn Fetcher>,
+    url_or_permalink: &str,
+    max_depth: usize,
+    max_comments: usize,
+    text_only: bool,
+) -> SocialResult<RedditThread> {
     let session = SocialSessionConfig::from_env();
     let has_auth = session.has_auth_for("reddit");
 
+    let mut thread = None;
     if has_auth {
         let json_url =
             normalize_thread_json_url(url_or_permalink, session.reddit_oauth_token().is_some())?;
         let mut req = api_get(json_url);
         apply_reddit_session(&mut req, &AuthFallbackConfig::default(), None, &session);
-        if let Ok(listings) = fetch_json::<Vec<Value>>(&*fetcher, req, "reddit").await
-            && let Some(thread) = parse_thread_listings(&listings, max_depth, max_comments)
-        {
-            return Ok(thread);
+        if let Ok(listings) = fetch_json::<Vec<Value>>(&*fetcher, req, "reddit").await {
+            thread = parse_thread_listings(&listings, max_depth, max_comments);
         }
     }
 
-    if let Some(link_id) = extract_post_id_from_url(url_or_permalink)
+    if thread.is_none()
+        && let Some(link_id) = extract_post_id_from_url(url_or_permalink)
         && let Some((post, comments)) =
             fetch_thread_archive(&*fetcher, &link_id, max_depth, max_comments).await
     {
-        return Ok(RedditThread { post, comments });
+        thread = Some(RedditThread { post, comments });
     }
 
-    let json_url = normalize_thread_json_url(url_or_permalink, false)?;
-    let listings: Vec<Value> = fetch_json(&*fetcher, api_get(json_url), "reddit").await?;
-    parse_thread_listings(&listings, max_depth, max_comments).ok_or_else(|| SocialError::Parse {
-        source_name: "reddit".to_string(),
-        detail: "no post found in thread listing".to_string(),
+    let mut thread = match thread {
+        Some(t) => t,
+        None => {
+            let json_url = normalize_thread_json_url(url_or_permalink, false)?;
+            let listings: Vec<Value> = fetch_json(&*fetcher, api_get(json_url), "reddit").await?;
+            parse_thread_listings(&listings, max_depth, max_comments).ok_or_else(|| {
+                SocialError::Parse {
+                    source_name: "reddit".to_string(),
+                    detail: "no post found in thread listing".to_string(),
+                }
+            })?
+        }
+    };
+
+    if text_only {
+        thread.post = trim_post_text_only(thread.post);
+        thread.comments = thread
+            .comments
+            .into_iter()
+            .map(trim_comment_text_only)
+            .collect();
+    }
+    Ok(thread)
+}
+
+/// Fetches a Reddit user's recent submissions via Arctic Shift zero-key archive.
+pub async fn user_posts(
+    fetcher: Arc<dyn Fetcher>,
+    username: &str,
+    limit: usize,
+    text_only: bool,
+) -> SocialResult<SocialSearchResponse<RedditPost>> {
+    let trimmed = username
+        .trim()
+        .strip_prefix("u/")
+        .unwrap_or(username.trim());
+    if trimmed.is_empty() {
+        return Err(SocialError::EmptyQuery);
+    }
+    let started = Instant::now();
+    let posts = fetch_user_posts_archive(&*fetcher, trimmed, limit.clamp(1, 100)).await?;
+    let items = if text_only {
+        posts.into_iter().map(trim_post_text_only).collect()
+    } else {
+        posts
+    };
+    Ok(SocialSearchResponse {
+        query: trimmed.to_string(),
+        items,
+        warnings: Vec::new(),
+        elapsed_ms: elapsed_ms(started),
+        demand: None,
     })
+}
+
+/// Fetches a Reddit user's recent comments via Arctic Shift zero-key archive.
+pub async fn user_comments(
+    fetcher: Arc<dyn Fetcher>,
+    username: &str,
+    limit: usize,
+    text_only: bool,
+) -> SocialResult<SocialSearchResponse<RedditComment>> {
+    let trimmed = username
+        .trim()
+        .strip_prefix("u/")
+        .unwrap_or(username.trim());
+    if trimmed.is_empty() {
+        return Err(SocialError::EmptyQuery);
+    }
+    let started = Instant::now();
+    let comments = fetch_user_comments_archive(&*fetcher, trimmed, limit.clamp(1, 100)).await?;
+    let items = if text_only {
+        comments.into_iter().map(trim_comment_text_only).collect()
+    } else {
+        comments
+    };
+    Ok(SocialSearchResponse {
+        query: trimmed.to_string(),
+        items,
+        warnings: Vec::new(),
+        elapsed_ms: elapsed_ms(started),
+        demand: None,
+    })
+}
+
+/// Trims redundant URL and metadata fields from a [`RedditPost`] for compact LLM consumption.
+#[must_use]
+pub fn trim_post_text_only(mut post: RedditPost) -> RedditPost {
+    post.upvote_ratio = None;
+    post.permalink.clear();
+    post.url.clear();
+    post
+}
+
+/// Trims timestamp metadata recursively from a [`RedditComment`] for compact LLM consumption.
+#[must_use]
+pub fn trim_comment_text_only(mut comment: RedditComment) -> RedditComment {
+    comment.created_utc = 0.0;
+    comment.replies = comment
+        .replies
+        .into_iter()
+        .map(trim_comment_text_only)
+        .collect();
+    comment
 }
 
 fn parse_thread_listings(
@@ -640,5 +764,55 @@ mod tests {
                 .starts_with("https://www.reddit.com/r/rust/")
         );
         assert!(!res.warnings.is_empty());
+    }
+
+    #[tokio::test]
+    async fn reddit_pullpush_dedups_crossposts_by_canonical_url() {
+        let mock = Arc::new(MockFetcher::new().with_json(
+            "api.pullpush.io/reddit/search/submission/",
+            r#"{"data":[
+              {"id":"p1","title":"Rust 1.90 Released","subreddit":"rust","author":"a","score":100,"num_comments":20,"permalink":"/r/rust/comments/p1/x/","url":"https://blog.rust-lang.org/2026/release/?utm_source=reddit","selftext":"first","created_utc":1700000000},
+              {"id":"p2","title":"Rust 1.90 Released (crosspost)","subreddit":"programming","author":"b","score":50,"num_comments":5,"permalink":"/r/programming/comments/p2/x/","url":"https://blog.rust-lang.org/2026/release","selftext":"dup","created_utc":1700000010}
+            ]}"#,
+        ));
+
+        let mut q = RedditSearchQuery::new("rust 1.90");
+        q.text_only = true;
+        let res = search_reddit(mock.clone(), q).await.expect("dedup");
+        mock.assert_no_fallbacks();
+        assert_eq!(res.items.len(), 1);
+        assert_eq!(res.items[0].id, "p1");
+        assert!(res.items[0].url.is_empty());
+        assert!(res.items[0].permalink.is_empty());
+    }
+
+    #[tokio::test]
+    async fn reddit_user_posts_and_comments_use_arctic_shift() {
+        let mock = Arc::new(
+            MockFetcher::new()
+                .with_json(
+                    "arctic-shift.photon-reddit.com/api/posts/search",
+                    r#"{"data":[{"id":"up1","title":"User Post","subreddit":"rust","author":"ferris","score":15,"num_comments":2,"permalink":"/r/rust/comments/up1/p/","selftext":"hello","created_utc":1700000000}]}"#,
+                )
+                .with_json(
+                    "arctic-shift.photon-reddit.com/api/comments/search",
+                    r#"{"data":[{"id":"uc1","author":"ferris","body":"User comment body","score":8,"created_utc":1700000020}]}"#,
+                ),
+        );
+
+        let posts = user_posts(mock.clone(), "u/ferris", 10, true)
+            .await
+            .expect("user_posts");
+        assert_eq!(posts.items.len(), 1);
+        assert_eq!(posts.items[0].id, "up1");
+        assert!(posts.items[0].url.is_empty());
+
+        let comments = user_comments(mock.clone(), "ferris", 10, true)
+            .await
+            .expect("user_comments");
+        assert_eq!(comments.items.len(), 1);
+        assert_eq!(comments.items[0].body, "User comment body");
+        assert_eq!(comments.items[0].created_utc, 0.0);
+        mock.assert_no_fallbacks();
     }
 }

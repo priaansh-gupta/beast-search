@@ -76,7 +76,22 @@ pub const AVAILABLE_TOOLS: &[(&str, &str)] = &[
     ),
     (
         "osint",
-        "Handle check (50 sites), RDAP, crt.sh, tech fingerprinting",
+        "Handle check (50 sites), RDAP, crt.sh, tech fingerprinting, IOC feed",
+    ),
+    (
+        "books",
+        "Legal open-access books (Open Library, IA, DOAB, OpenStax, Gutendex, Google Books)",
+    ),
+    ("ui", "UI libraries, components, themes, and CRO frameworks"),
+    ("fonts", "Open-source font catalog and typography pairings"),
+    (
+        "colors",
+        "Color conversion, WCAG contrast, Delta-E diff, harmony, mix, shades, palettes",
+    ),
+    ("apis", "Curated free/public API directory"),
+    (
+        "free",
+        "Free tiers and credit programs (dev, students, startups, opensource, designers)",
     ),
 ];
 

@@ -6,14 +6,15 @@ use std::sync::Arc;
 
 use bs_dev::{
     AuditRequest, DesignRequest, DevService, EcosystemKind, EcosystemSearchRequest,
-    RepoDiagramRequest, RepoIngestRequest, RepoWikiRequest,
+    RepoDiagramRequest, RepoIngestRequest, RepoWikiRequest, cro_checklist, evaluate_cro,
 };
 use bs_local::{
     LocalSearchConfig, LocalSearchEngine, LocalSearchMode, SessionSearchConfig, search_sessions,
 };
 use bs_social::{
-    DoomscrollQuery, IntentQuery, MapsQuery, MediaQuery, NewsQuery, PaperQuery, PlatformKind,
-    PlatformQuery, RedditSearchQuery, SocialService, StartupQuery,
+    DoomscrollQuery, IntentQuery, MapsQuery, MediaKind, MediaQuery, MediaSource, NewsQuery,
+    NewsSource, PaperQuery, PlatformKind, PlatformQuery, RedditSearchQuery, SocialService,
+    StartupQuery,
 };
 use serde::Serialize;
 use serde_json::{Map, Value};
@@ -45,6 +46,27 @@ pub(crate) async fn run_news(
 ) -> Result<String, String> {
     let query = req_str(args, "query")?;
     let mut q = NewsQuery::new(query);
+    if let Some(arr) = args.get("sources").and_then(Value::as_array) {
+        q.sources = arr
+            .iter()
+            .filter_map(Value::as_str)
+            .filter_map(|s| match s.trim().to_ascii_lowercase().as_str() {
+                "hn" | "hackernews" | "hacker_news" => Some(NewsSource::HackerNews),
+                "lobsters" => Some(NewsSource::Lobsters),
+                "producthunt" | "product_hunt" | "ph" => Some(NewsSource::ProductHunt),
+                "devto" | "dev.to" => Some(NewsSource::DevTo),
+                "hashnode" => Some(NewsSource::Hashnode),
+                "google" | "googlenews" | "google_news" | "gnews" => Some(NewsSource::GoogleNews),
+                "forexfactory" | "forex_factory" | "ff" | "forex" | "fx" => {
+                    Some(NewsSource::ForexFactory)
+                }
+                _ => None,
+            })
+            .collect();
+    }
+    q.topic = opt_str(args, "topic").map(|s| s.to_ascii_lowercase());
+    q.currency = opt_str(args, "currency").map(|s| s.to_ascii_uppercase());
+    q.impact = opt_str(args, "impact").map(str::to_string);
     q.limit = parse_number(args.get("limit"), DEFAULT_LIMIT).clamp(1, 50);
     let svc = SocialService::new(Arc::clone(&services.fetcher));
     let res = svc.news(q).await.map_err(|e| e.to_string())?;
@@ -56,19 +78,72 @@ pub(crate) async fn run_reddit(
     services: &McpServices,
 ) -> Result<String, String> {
     let svc = SocialService::new(Arc::clone(&services.fetcher));
-    if let Some(thread_url) = opt_str(args, "url") {
-        let max_depth = parse_number(args.get("max_depth"), 4).clamp(1, 10);
-        let max_comments = parse_number(args.get("max_comments"), 50).clamp(1, 200);
-        let thread = svc
-            .reddit_thread(thread_url, max_depth, max_comments)
+    let text_only = args
+        .get("text_only")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
+    let action = opt_str(args, "action").unwrap_or("").to_ascii_lowercase();
+    if action == "user_posts" {
+        let user = req_str(args, "query")?;
+        let limit = parse_number(args.get("limit"), DEFAULT_LIMIT).clamp(1, 50);
+        let res = svc
+            .reddit_user_posts(user, limit, text_only)
             .await
             .map_err(|e| e.to_string())?;
+        return to_json(&res);
+    }
+    if action == "user_comments" {
+        let user = req_str(args, "query")?;
+        let limit = parse_number(args.get("limit"), DEFAULT_LIMIT).clamp(1, 50);
+        let res = svc
+            .reddit_user_comments(user, limit, text_only)
+            .await
+            .map_err(|e| e.to_string())?;
+        return to_json(&res);
+    }
+    if action == "post" || action == "thread" || opt_str(args, "url").is_some() {
+        let raw_target = opt_str(args, "url")
+            .or_else(|| opt_str(args, "query"))
+            .ok_or_else(|| "url or query must be a non-empty string".to_string())?;
+        let resolved = if raw_target.starts_with("http://")
+            || raw_target.starts_with("https://")
+            || raw_target.starts_with("/r/")
+        {
+            raw_target.to_string()
+        } else {
+            let sq = format!("site:reddit.com {raw_target} comments");
+            services
+                .search
+                .search(&sq, 5)
+                .await
+                .ok()
+                .and_then(|r| {
+                    r.hits
+                        .iter()
+                        .find(|h| h.url.contains("reddit.com/r/") && h.url.contains("/comments/"))
+                        .or_else(|| r.hits.first())
+                        .map(|h| h.url.clone())
+                })
+                .unwrap_or_else(|| raw_target.to_string())
+        };
+        let max_depth = parse_number(args.get("max_depth"), 4).clamp(1, 10);
+        let max_comments = parse_number(args.get("max_comments"), 50).clamp(1, 200);
+        let thread = if action == "post" {
+            svc.reddit_post(&resolved, max_depth, max_comments, text_only)
+                .await
+                .map_err(|e| e.to_string())?
+        } else {
+            svc.reddit_thread(&resolved, max_depth, max_comments)
+                .await
+                .map_err(|e| e.to_string())?
+        };
         return to_json(&thread);
     }
 
     let query = req_str(args, "query")?;
     let mut q = RedditSearchQuery::new(query);
     q.subreddit = opt_str(args, "subreddit").map(str::to_string);
+    q.text_only = text_only;
     q.limit = parse_number(args.get("limit"), DEFAULT_LIMIT).clamp(1, 50);
     let res = svc.reddit(q).await.map_err(|e| e.to_string())?;
     to_json(&res)
@@ -136,6 +211,30 @@ pub(crate) async fn run_media(
 ) -> Result<String, String> {
     let query = req_str(args, "query")?;
     let mut q = MediaQuery::new(query);
+    if let Some(k) = opt_str(args, "kind") {
+        q.kind = match k.to_ascii_lowercase().as_str() {
+            "image" | "images" => MediaKind::Image,
+            "audio" | "sfx" => MediaKind::Audio,
+            "video" | "videos" => MediaKind::Video,
+            "icon" | "icons" | "svg" => MediaKind::Icon,
+            _ => MediaKind::All,
+        };
+    }
+    if let Some(arr) = args.get("sources").and_then(Value::as_array) {
+        q.sources = arr
+            .iter()
+            .filter_map(Value::as_str)
+            .filter_map(|s| match s.trim().to_ascii_lowercase().as_str() {
+                "openverse" => Some(MediaSource::Openverse),
+                "wikimedia" | "commons" | "wikimedia_commons" => {
+                    Some(MediaSource::WikimediaCommons)
+                }
+                "archive" | "ia" | "internet_archive" => Some(MediaSource::InternetArchive),
+                "iconify" | "icons" => Some(MediaSource::Iconify),
+                _ => None,
+            })
+            .collect();
+    }
     q.limit = parse_number(args.get("limit"), DEFAULT_LIMIT).clamp(1, 50);
     let svc = SocialService::new(Arc::clone(&services.fetcher));
     let res = svc.media(q).await.map_err(|e| e.to_string())?;
@@ -198,11 +297,56 @@ pub(crate) async fn run_social(
         }
     };
     let query = req_str(args, "query")?;
-    let mut q = PlatformQuery::new(platform, query);
+    let normalized = if platform == PlatformKind::X {
+        if let Some(handle) = query.strip_prefix('@')
+            && !handle.is_empty()
+            && !handle.chars().any(char::is_whitespace)
+        {
+            format!("from:{handle}")
+        } else if query.starts_with("x.com/") || query.starts_with("twitter.com/") {
+            format!("https://{query}")
+        } else {
+            query.to_string()
+        }
+    } else {
+        query.to_string()
+    };
+    let mut q = PlatformQuery::new(platform, normalized);
+    q.text_only = args
+        .get("text_only")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
     q.limit = parse_number(args.get("limit"), DEFAULT_LIMIT).clamp(1, 50);
     let svc = SocialService::new(Arc::clone(&services.fetcher));
     let res = svc.platform(q).await.map_err(|e| e.to_string())?;
     to_json(&res)
+}
+
+async fn resolve_mcp_git_target(raw: &str, services: &McpServices) -> String {
+    let trimmed = raw.trim();
+    if trimmed.starts_with("http://")
+        || trimmed.starts_with("https://")
+        || std::path::Path::new(trimmed).exists()
+        || (trimmed.split('/').count() == 2 && !trimmed.chars().any(char::is_whitespace))
+    {
+        return trimmed.to_string();
+    }
+    let query = format!("site:github.com {trimmed}");
+    if let Ok(res) = services.search.search(&query, 5).await {
+        for hit in &res.hits {
+            if let Some(rest) = hit
+                .url
+                .strip_prefix("https://github.com/")
+                .or_else(|| hit.url.strip_prefix("http://github.com/"))
+            {
+                let mut parts = rest.split(['/', '?', '#']).filter(|p| !p.is_empty());
+                if let (Some(owner), Some(repo)) = (parts.next(), parts.next()) {
+                    return format!("{owner}/{}", repo.trim_end_matches(".git"));
+                }
+            }
+        }
+    }
+    trimmed.to_string()
 }
 
 pub(crate) async fn run_git(
@@ -216,9 +360,11 @@ pub(crate) async fn run_git(
 
     match action.as_str() {
         "ingest" => {
-            let target = opt_str(args, "target")
+            let raw_target = opt_str(args, "target")
                 .or_else(|| opt_str(args, "url"))
+                .or_else(|| opt_str(args, "query"))
                 .ok_or_else(|| "target or url must be a non-empty string".to_string())?;
+            let target = resolve_mcp_git_target(raw_target, services).await;
             let mut req = RepoIngestRequest::new(target);
             req.branch = opt_str(args, "branch").map(str::to_string);
             req.subpath = opt_str(args, "subpath").map(str::to_string);
@@ -230,11 +376,13 @@ pub(crate) async fn run_git(
             to_json(&res)
         }
         "diagram" => {
-            let target = opt_str(args, "target")
+            let raw_target = opt_str(args, "target")
                 .or_else(|| opt_str(args, "url"))
+                .or_else(|| opt_str(args, "query"))
                 .ok_or_else(|| "target or url must be a non-empty string".to_string())?;
+            let target = resolve_mcp_git_target(raw_target, services).await;
             let req = RepoDiagramRequest {
-                target: target.to_string(),
+                target,
                 branch: opt_str(args, "branch").map(str::to_string),
                 subpath: opt_str(args, "subpath").map(str::to_string),
             };
@@ -242,11 +390,13 @@ pub(crate) async fn run_git(
             to_json(&res)
         }
         "wiki" => {
-            let target = opt_str(args, "target")
+            let raw_target = opt_str(args, "target")
                 .or_else(|| opt_str(args, "url"))
+                .or_else(|| opt_str(args, "query"))
                 .ok_or_else(|| "target or url must be a non-empty string".to_string())?;
+            let target = resolve_mcp_git_target(raw_target, services).await;
             let req = RepoWikiRequest {
-                target: target.to_string(),
+                target,
                 branch: opt_str(args, "branch").map(str::to_string),
                 subpath: opt_str(args, "subpath").map(str::to_string),
             };
@@ -310,6 +460,26 @@ pub(crate) async fn run_audit(
     services: &McpServices,
 ) -> Result<String, String> {
     let url = req_str(args, "url")?;
+    let cro = args.get("cro").and_then(Value::as_bool).unwrap_or(false);
+    if cro {
+        if url.eq_ignore_ascii_case("checklist") {
+            let list = cro_checklist(opt_str(args, "domain"));
+            return to_json(&list);
+        }
+        let fetch_req = bs_core::traits::FetchRequest {
+            url: url.to_string(),
+            method: bs_core::traits::HttpMethod::Get,
+            ..Default::default()
+        };
+        let resp = services
+            .fetcher
+            .fetch(fetch_req)
+            .await
+            .map_err(|e| e.to_string())?;
+        let html = String::from_utf8_lossy(&resp.body);
+        let report = evaluate_cro(&html, url);
+        return to_json(&report);
+    }
     let mut req = AuditRequest::new(url);
     req.max_graph_pages = parse_number(args.get("max_graph_pages"), 0).min(50);
     let svc = DevService::new(Arc::clone(&services.fetcher));

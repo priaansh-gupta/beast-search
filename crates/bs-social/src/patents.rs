@@ -104,6 +104,7 @@ pub async fn search_patents(
                     items,
                     warnings,
                     elapsed_ms: elapsed_ms(started),
+                    demand: None,
                 });
             }
             warnings.push(PlatformDiagnostic::SourceError {
@@ -138,6 +139,7 @@ pub async fn search_patents(
                 items,
                 warnings,
                 elapsed_ms: elapsed_ms(started),
+                demand: None,
             });
         }
     }
@@ -147,6 +149,7 @@ pub async fn search_patents(
         items: Vec::new(),
         warnings,
         elapsed_ms: elapsed_ms(started),
+        demand: None,
     })
 }
 

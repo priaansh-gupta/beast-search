@@ -12,10 +12,14 @@ use bs_dev::{
     lookup_package, scan_manifest, search_datasets,
 };
 use bs_jobs::{JobQuery, JobService, JobSort, TierMask};
-use bs_osint::{HandleCheckOptions, HandleStatus, OsintEngine};
+use bs_osint::{
+    HandleCheckOptions, HandleStatus, IocType, IocWindow, OsintEngine, check_hash, check_ip,
+    check_url, fetch_iocs,
+};
 use bs_research::{ResearchConfig, ResearchEngine};
 use serde::Serialize;
 
+use crate::resolve::resolve_docs_target;
 use crate::wire::build_services;
 
 struct ArcFetcher(Arc<dyn Fetcher>);
@@ -163,8 +167,13 @@ pub async fn run_docs(
     max_chunks: usize,
     as_json: bool,
 ) -> Result<()> {
-    let svc = build_services(false)?;
-    let mut req = DocsRequest::new(target, query.unwrap_or_default());
+    let svc = build_services(ecosystem.is_none())?;
+    let resolved_target = if ecosystem.is_none() {
+        resolve_docs_target(&target, svc.search.as_ref()).await?
+    } else {
+        target
+    };
+    let mut req = DocsRequest::new(resolved_target, query.unwrap_or_default());
     req.version = version;
     req.ecosystem = ecosystem.as_deref().and_then(parse_doc_ecosystem);
     req.max_chunks = max_chunks.clamp(1, 20);
@@ -274,19 +283,100 @@ pub async fn run_pkg(
     Ok(())
 }
 
-/// Executes `bs osint`.
+/// Executes `bs osint` / `bs hunter`.
+#[allow(clippy::too_many_arguments)]
 pub async fn run_osint(
     target: String,
     handle: bool,
     rdap: bool,
     subdomains: bool,
     tech: bool,
+    ioc: bool,
+    ioc_window: Option<String>,
+    ioc_type: Option<String>,
+    check_url_flag: Option<String>,
+    check_ip_flag: Option<String>,
+    check_hash_flag: Option<String>,
     limit: Option<usize>,
     as_json: bool,
 ) -> Result<()> {
     let svc = build_services(false)?;
     let engine = OsintEngine::builtin().map_err(ext_err)?;
     let fetcher = Arc::new(ArcFetcher(svc.fetcher));
+
+    if ioc || check_url_flag.is_some() || check_ip_flag.is_some() || check_hash_flag.is_some() {
+        let window = ioc_window
+            .as_deref()
+            .unwrap_or("today")
+            .parse::<IocWindow>()
+            .map_err(ext_err)?;
+        if let Some(u) = check_url_flag {
+            let res = check_url(fetcher.as_ref(), &u, window)
+                .await
+                .map_err(ext_err)?;
+            let summary = format!(
+                "IOC URL check ({}): {} — matched={} ({} hits)",
+                res.window,
+                res.normalized_query,
+                res.matched,
+                res.matches.len()
+            );
+            print_json_or_pretty(&res, as_json, &summary);
+            return Ok(());
+        }
+        if let Some(ip) = check_ip_flag {
+            let res = check_ip(fetcher.as_ref(), &ip, window)
+                .await
+                .map_err(ext_err)?;
+            let summary = format!(
+                "IOC IP check ({}): {} — matched={} ({} hits)",
+                res.window,
+                res.normalized_query,
+                res.matched,
+                res.matches.len()
+            );
+            print_json_or_pretty(&res, as_json, &summary);
+            return Ok(());
+        }
+        if let Some(h) = check_hash_flag {
+            let res = check_hash(fetcher.as_ref(), &h, window)
+                .await
+                .map_err(ext_err)?;
+            let summary = format!(
+                "IOC Hash check ({}): {} — matched={} ({} hits)",
+                res.window,
+                res.normalized_query,
+                res.matched,
+                res.matches.len()
+            );
+            print_json_or_pretty(&res, as_json, &summary);
+            return Ok(());
+        }
+        let parsed_type = ioc_type
+            .as_deref()
+            .map(|t| t.parse::<IocType>())
+            .transpose()
+            .map_err(ext_err)?;
+        let report = fetch_iocs(fetcher.as_ref(), window, parsed_type, limit)
+            .await
+            .map_err(ext_err)?;
+        let lines: Vec<String> = report
+            .entries
+            .iter()
+            .enumerate()
+            .map(|(i, e)| format!("{}. [{}] {} ({})", i + 1, e.ioc_type, e.value, e.date))
+            .collect();
+        let summary = if lines.is_empty() {
+            format!(
+                "warn [hunter:ioc] no IOCs found for window '{}'",
+                report.window
+            )
+        } else {
+            lines.join("\n")
+        };
+        print_json_or_pretty(&report, as_json, &summary);
+        return Ok(());
+    }
 
     if handle {
         let mut opts = HandleCheckOptions::default();

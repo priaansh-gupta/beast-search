@@ -91,6 +91,46 @@ pub enum PlatformDiagnostic {
     },
 }
 
+/// Summary demand/traction metrics aggregated over a list of trend or intent items.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct DemandSummary {
+    /// Total number of stories/threads returned.
+    pub stories_count: usize,
+    /// Sum of engagement/points across the top 5 items by engagement.
+    pub top5_points_sum: u64,
+    /// Sum of engagement/points across all returned items.
+    pub total_engagement: u64,
+    /// Sum of comments across all returned items.
+    pub total_comments: u64,
+    /// Mean engagement per returned item (`0.0` when empty).
+    pub avg_engagement: f64,
+}
+
+impl DemandSummary {
+    /// Computes demand metrics from parallel engagement and comment slices.
+    #[must_use]
+    pub fn from_metrics(engagements: &[u64], comments: &[u64]) -> Self {
+        let stories_count = engagements.len();
+        let mut sorted = engagements.to_vec();
+        sorted.sort_unstable_by(|a, b| b.cmp(a));
+        let top5_points_sum = sorted.iter().take(5).copied().sum();
+        let total_engagement = engagements.iter().copied().sum();
+        let total_comments = comments.iter().copied().sum();
+        let avg_engagement = if stories_count == 0 {
+            0.0
+        } else {
+            total_engagement as f64 / stories_count as f64
+        };
+        Self {
+            stories_count,
+            top5_points_sum,
+            total_engagement,
+            total_comments,
+            avg_engagement,
+        }
+    }
+}
+
 /// Generic search response envelope with graceful partial results and diagnostics.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct SocialSearchResponse<T> {
@@ -102,6 +142,9 @@ pub struct SocialSearchResponse<T> {
     pub warnings: Vec<PlatformDiagnostic>,
     /// Total elapsed wall-clock milliseconds.
     pub elapsed_ms: u64,
+    /// Optional aggregated demand/traction metrics (populated by `doomscroll` and `intent`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub demand: Option<DemandSummary>,
 }
 
 impl<T> SocialSearchResponse<T> {
@@ -113,6 +156,7 @@ impl<T> SocialSearchResponse<T> {
             items: Vec::new(),
             warnings: Vec::new(),
             elapsed_ms: 0,
+            demand: None,
         }
     }
 }

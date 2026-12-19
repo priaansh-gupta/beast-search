@@ -17,7 +17,7 @@ Use **Beast Search** (`bs`) for live web search, bot-resistant Markdown fetching
 - Crawling or mapping sites with `robots.txt` and `/llms.txt` (`crawl`, `map`)
 - Running deterministic multi-hop deep research dossiers with citations and conflict checks (`research`)
 - Searching jobs across 10 ATS platforms, 7 live feeds, and 109 regional/global boards (`jobs`)
-- Checking username handles (50 site rules), RDAP, `crt.sh` subdomains, and tech stacks (`osint`)
+- Checking username handles (480 site rules), RDAP, `crt.sh` subdomains, and tech stacks (`hunter` / alias `osint`)
 - Looking up live docs (`docs`), open datasets (`dataset`), or packages + OSV advisories (`pkg`)
 - Pulling news, Reddit threads, YouTube captions, papers, media, maps, Git digests, `DESIGN.md` tokens, SEO, GEO & AEO audits, or local files/sessions
 
@@ -47,7 +47,7 @@ bs extract get https://example.com/ page.md --css-selector "article"
 bs crawl https://example.com/docs --depth 2 --max-pages 100 --robots --out docs.jsonl
 bs map https://example.com/ --limit 100 --json
 
-# Deep research, jobs, domain/handle lookup, docs, datasets & packages (v0.1.8)
+# Deep research, jobs, domain/handle lookup, docs, datasets & packages (v0.1.9)
 bs research "speculative decoding benchmarks" --depth 2 --budget-tokens 6000 --json
 bs jobs "rust engineer" --remote --limit 10 --json
 bs osint --domain example.com --json
@@ -84,3 +84,12 @@ bs audit https://example.com/ --keywords --json
 bs local "Cargo.toml" --root . --json
 bs local "mcp" --sessions --json
 ```
+
+## Focused Slash-Command Skills
+
+For targeted workflows in Claude Code Desktop & Antigravity, invoke any focused skill directly:
+
+- **Core Web:** `/search`, `/fetch`, `/research`
+- **Intelligence & Discovery:** `/jobs`, `/hunter` (`osint` alias), `/news` (includes Forex Factory), `/media`, `/books`, `/papers`, `/patents`
+- **Developer & Ecosystem:** `/git`, `/docs`, `/pkg`, `/dataset`, `/apis`, `/free`
+- **Design & Growth:** `/ui`, `/audit`, `/design`, `/fonts`, `/colors`

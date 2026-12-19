@@ -84,6 +84,171 @@ pub async fn resolve_target_url(
     )))
 }
 
+/// Returns `true` when `input` looks like a GitHub `owner/repo` slug.
+#[must_use]
+pub fn is_github_slug(input: &str) -> bool {
+    let trimmed = input.trim().trim_matches('/');
+    if trimmed.is_empty()
+        || trimmed.contains("://")
+        || trimmed.contains('\\')
+        || trimmed.chars().any(char::is_whitespace)
+    {
+        return false;
+    }
+    let parts: Vec<&str> = trimmed.split('/').collect();
+    if parts.len() != 2 {
+        return false;
+    }
+    parts.iter().all(|p| {
+        !p.is_empty()
+            && !p.starts_with('.')
+            && !p.ends_with('.')
+            && p.chars()
+                .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.'))
+    })
+}
+
+/// Extracts `owner/repo` from a GitHub URL, or returns `None`.
+#[must_use]
+pub fn extract_github_slug(url: &str) -> Option<String> {
+    let trimmed = url.trim();
+    let rest = trimmed
+        .strip_prefix("https://github.com/")
+        .or_else(|| trimmed.strip_prefix("http://github.com/"))
+        .or_else(|| trimmed.strip_prefix("https://www.github.com/"))
+        .or_else(|| trimmed.strip_prefix("http://www.github.com/"))?;
+    let mut parts = rest.split(['/', '?', '#']).filter(|p| !p.is_empty());
+    let owner = parts.next()?;
+    let repo = parts.next()?.trim_end_matches(".git");
+    let candidate = format!("{owner}/{repo}");
+    is_github_slug(&candidate).then_some(candidate)
+}
+
+/// Resolves a `git` target (`owner/repo`, GitHub URL, local path, or plain keyword).
+///
+/// Plain keywords trigger `search_provider.search("site:github.com <keyword>", 5)` and pick
+/// the first valid GitHub repository URL/slug, logging `[resolved]` to `stderr`.
+pub async fn resolve_git_target(
+    input: &str,
+    search_provider: &dyn SearchProvider,
+) -> Result<String> {
+    let trimmed = input.trim();
+    if trimmed.is_empty() {
+        return Err(BeastError::Config(
+            "git target must not be empty".to_string(),
+        ));
+    }
+    if trimmed.starts_with("http://")
+        || trimmed.starts_with("https://")
+        || std::path::Path::new(trimmed).exists()
+        || is_github_slug(trimmed)
+    {
+        return Ok(trimmed.to_string());
+    }
+    if trimmed == "." || trimmed == ".." || trimmed.starts_with("./") || trimmed.starts_with(".\\")
+    {
+        return Ok(trimmed.to_string());
+    }
+
+    let query = format!("site:github.com {trimmed}");
+    let result = search_provider.search(&query, 5).await?;
+    for hit in &result.hits {
+        if let Some(slug) = extract_github_slug(&hit.url) {
+            eprintln!("[resolved] \"{trimmed}\" -> {slug}");
+            return Ok(slug);
+        }
+    }
+    Err(BeastError::Config(format!(
+        "could not resolve git keyword \"{trimmed}\" to a GitHub repository (0 matching hits)"
+    )))
+}
+
+/// Resolves a `docs` target (URL, RFC id, single library token, or multi-word keyword).
+///
+/// Multi-word keywords with no explicit ecosystem trigger a search for the top documentation URL.
+pub async fn resolve_docs_target(
+    input: &str,
+    search_provider: &dyn SearchProvider,
+) -> Result<String> {
+    let trimmed = input.trim();
+    if trimmed.is_empty() {
+        return Err(BeastError::Config(
+            "docs target must not be empty".to_string(),
+        ));
+    }
+    if trimmed.starts_with("http://")
+        || trimmed.starts_with("https://")
+        || is_bare_domain(trimmed)
+        || !trimmed.chars().any(char::is_whitespace)
+    {
+        return Ok(trimmed.to_string());
+    }
+    let query = format!("{trimmed} documentation");
+    let result = search_provider.search(&query, 1).await?;
+    if let Some(top) = result.hits.first() {
+        eprintln!("[resolved] \"{trimmed}\" -> {}", top.url);
+        return Ok(top.url.clone());
+    }
+    Ok(trimmed.to_string())
+}
+
+/// Resolves a `reddit` target (URL, permalink, `r/sub`, or plain keyword).
+///
+/// When `thread_or_post` is true and `input` is a plain keyword (not a URL/permalink),
+/// searches `site:reddit.com/r/ <keyword>` and returns the top matching thread URL.
+pub async fn resolve_reddit_target(
+    input: &str,
+    thread_or_post: bool,
+    search_provider: &dyn SearchProvider,
+) -> Result<String> {
+    let trimmed = input.trim();
+    if trimmed.is_empty() {
+        return Err(BeastError::Config(
+            "reddit target must not be empty".to_string(),
+        ));
+    }
+    if !thread_or_post
+        || trimmed.starts_with("http://")
+        || trimmed.starts_with("https://")
+        || trimmed.starts_with("/r/")
+        || trimmed.starts_with("r/")
+    {
+        return Ok(trimmed.to_string());
+    }
+    let query = format!("site:reddit.com {trimmed} comments");
+    let result = search_provider.search(&query, 5).await?;
+    for hit in &result.hits {
+        if hit.url.contains("reddit.com/r/") && hit.url.contains("/comments/") {
+            eprintln!("[resolved] \"{trimmed}\" -> {}", hit.url);
+            return Ok(hit.url.clone());
+        }
+    }
+    if let Some(top) = result.hits.first() {
+        eprintln!("[resolved] \"{trimmed}\" -> {}", top.url);
+        return Ok(top.url.clone());
+    }
+    Ok(trimmed.to_string())
+}
+
+/// Normalizes an `x` target (URL, bare `x.com/...`, `@handle`, or plain keyword).
+#[must_use]
+pub fn normalize_x_target(input: &str) -> String {
+    let trimmed = input.trim();
+    if trimmed.starts_with("http://") || trimmed.starts_with("https://") {
+        return trimmed.to_string();
+    }
+    if trimmed.starts_with("x.com/") || trimmed.starts_with("twitter.com/") {
+        return format!("https://{trimmed}");
+    }
+    if let Some(handle) = trimmed.strip_prefix('@')
+        && !handle.is_empty()
+        && !handle.chars().any(char::is_whitespace)
+    {
+        return format!("from:{handle}");
+    }
+    trimmed.to_string()
+}
+
 #[cfg(test)]
 mod tests {
     use async_trait::async_trait;
