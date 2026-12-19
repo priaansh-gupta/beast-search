@@ -16,6 +16,9 @@
     { "label": "Design Systems", "icon": "palette", "accent": "gold" },
     { "label": "SEO, GEO & AEO", "icon": "gauge", "accent": "rust" },
     { "label": "File Search", "icon": "folder", "accent": "teal" },
+    { "label": "UI & Themes", "icon": "layout", "accent": "gold" },
+    { "label": "Fonts", "icon": "type", "accent": "rust" },
+    { "label": "Colors", "icon": "droplet", "accent": "teal" },
 
     { "label": "Jobs", "icon": "briefcase", "accent": "teal" },
     { "label": "Hunter", "icon": "eye", "accent": "rust" },
@@ -23,6 +26,7 @@
     { "label": "Trend Radar", "icon": "radar", "accent": "teal" },
     { "label": "Community Insights", "icon": "target", "accent": "rust" },
     { "label": "Papers & Patents", "icon": "book", "accent": "gold" },
+    { "label": "Books", "icon": "library", "accent": "rust" },
     { "label": "Media", "icon": "image", "accent": "teal" },
     { "label": "Reddit", "icon": "message", "accent": "rust" },
     { "label": "YouTube", "icon": "video", "accent": "gold" },
@@ -30,6 +34,8 @@
     { "label": "Instagram", "icon": "camera", "accent": "rust" },
     { "label": "Facebook", "icon": "users", "accent": "gold" },
     { "label": "Maps", "icon": "pin", "accent": "teal" },
-    { "label": "Startups", "icon": "compass", "accent": "rust" }
+    { "label": "Startups", "icon": "compass", "accent": "rust" },
+    { "label": "Public APIs", "icon": "plug", "accent": "gold" },
+    { "label": "Free Tiers", "icon": "gift", "accent": "teal" }
   ]
 }
