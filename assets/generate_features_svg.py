@@ -78,6 +78,12 @@ ICONS = {
     "database": '<ellipse cx="12" cy="6" rx="7" ry="2.8"/><path d="M5 6v6c0 1.55 3.13 2.8 7 2.8s7-1.25 7-2.8V6M5 12v6c0 1.55 3.13 2.8 7 2.8s7-1.25 7-2.8v-6"/>',
     "package": '<path d="M12 3.5l7.5 4.2v8.6L12 20.5l-7.5-4.2V7.7L12 3.5z"/><path d="M4.5 7.7L12 12l7.5-4.3M12 12v8.5"/>',
     "eye": '<path d="M2.8 12s3.4-6 9.2-6 9.2 6 9.2 6-3.4 6-9.2 6-9.2-6-9.2-6z"/><circle cx="12" cy="12" r="2.6"/>',
+    "layout": '<rect x="3.5" y="4" width="17" height="16" rx="2"/><path d="M3.5 9.5h17M9.5 9.5V20"/>',
+    "type": '<path d="M5 7V5h14v2M12 5v14M9 19h6"/>',
+    "droplet": '<path d="M12 3.5c3.5 4.2 6 7.4 6 10.5a6 6 0 1 1-12 0c0-3.1 2.5-6.3 6-10.5z"/>',
+    "library": '<path d="M5 19V5.5M9.5 19V5.5M14 19l1-13M19 19l-2-12.5M3.5 19h17"/>',
+    "plug": '<path d="M9 3.5v4M15 3.5v4M6.5 7.5h11v3.5a5.5 5.5 0 0 1-11 0V7.5zM12 16.5V21"/>',
+    "gift": '<rect x="4" y="9" width="16" height="4" rx="1"/><path d="M5.5 13v6.5a1 1 0 0 0 1 1h11a1 1 0 0 0 1-1V13M12 9v11.5M12 9H9a2.5 2.5 0 1 1 2.5-2.5L12 9zm0 0h3a2.5 2.5 0 1 0-2.5-2.5L12 9z"/>',
 }
 
 
@@ -243,7 +249,7 @@ def generate() -> str:
     left, right, bottom = partition_features(features, bottom_pref)
     side_rows = max(len(left), len(right), 1)
 
-    width = 1400.0
+    width = 1520.0 if side_rows >= 15 else 1400.0
     cx = width / 2.0
     pill_h = 38.0 if side_rows >= 9 else 44.0
     row_gap = 7.0 if side_rows >= 9 else 8.0
@@ -296,7 +302,7 @@ def generate() -> str:
             x = start_x + j * (bw + gap)
             bottom_svg.append(render_bottom_pill(x, y, bw, pill_h, item))
 
-    logo_uri = load_high_res_logo_data_uri(640)
+    logo_uri = load_high_res_logo_data_uri(768)
     logo_el = (
         f'<image x="{cx - logo_r:.1f}" y="{hub_cy - logo_r:.1f}" '
         f'width="{logo_size:.1f}" height="{logo_size:.1f}" '
