@@ -61,6 +61,83 @@ impl MapsQuery {
     }
 }
 
+/// Built-in OpenStreetMap Overpass POI presets.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum MapPreset {
+    /// Event venues (conference centres, halls, theatres, convention venues).
+    EventsVenues,
+    /// Event vendors (caterers, florists, photographers, rental services, AV).
+    EventsVendors,
+    /// Public transit stops, stations, and terminals.
+    Transit,
+}
+
+impl MapPreset {
+    /// Parses a preset slug (`"events-venues"`, `"events-vendors"`, `"transit"`).
+    #[must_use]
+    pub fn parse(raw: &str) -> Option<Self> {
+        match raw.trim().to_ascii_lowercase().as_str() {
+            "events-venues" | "events_venues" => Some(Self::EventsVenues),
+            "events-vendors" | "events_vendors" => Some(Self::EventsVendors),
+            "transit" => Some(Self::Transit),
+            _ => None,
+        }
+    }
+
+    /// Canonical kebab-case preset name.
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::EventsVenues => "events-venues",
+            Self::EventsVendors => "events-vendors",
+            Self::Transit => "transit",
+        }
+    }
+}
+
+/// Builds an Overpass QL query around `(lat, lon)` within `radius_m` meters for a [`MapPreset`].
+#[must_use]
+pub fn build_preset_overpass_ql(preset: MapPreset, lat: f64, lon: f64, radius_m: u32) -> String {
+    let r = radius_m.clamp(50, 50_000);
+    let body = match preset {
+        MapPreset::EventsVenues => format!(
+            "nwr[\"amenity\"~\"^(events_venue|conference_centre|community_centre|theatre|arts_centre|cinema)$\"](around:{r},{lat:.6},{lon:.6});\
+             nwr[\"tourism\"~\"^(hotel|gallery|museum)$\"][\"conference\"](around:{r},{lat:.6},{lon:.6});"
+        ),
+        MapPreset::EventsVendors => format!(
+            "nwr[\"craft\"~\"^(caterer|photographer|florist|signmaker|printer)$\"](around:{r},{lat:.6},{lon:.6});\
+             nwr[\"shop\"~\"^(florist|party|rental|music|photo)$\"](around:{r},{lat:.6},{lon:.6});\
+             nwr[\"amenity\"=\"events_centre\"](around:{r},{lat:.6},{lon:.6});"
+        ),
+        MapPreset::Transit => format!(
+            "nwr[\"public_transport\"~\"^(station|stop_position|platform)$\"](around:{r},{lat:.6},{lon:.6});\
+             nwr[\"railway\"~\"^(station|halt|tram_stop|subway_entrance)$\"](around:{r},{lat:.6},{lon:.6});\
+             node[\"highway\"=\"bus_stop\"](around:{r},{lat:.6},{lon:.6});\
+             nwr[\"amenity\"~\"^(bus_station|ferry_terminal)$\"](around:{r},{lat:.6},{lon:.6});"
+        ),
+    };
+    format!("[out:json][timeout:25];({body});out center tags;")
+}
+
+/// Builds a [`MapsQuery`] preconfigured for a [`MapPreset`] around `(lat, lon)`.
+#[must_use]
+pub fn maps_query_for_preset(
+    preset: MapPreset,
+    lat: f64,
+    lon: f64,
+    radius_m: u32,
+    limit: usize,
+) -> MapsQuery {
+    MapsQuery {
+        query: preset.as_str().to_string(),
+        backend: MapBackend::Osm,
+        overpass_ql: Some(build_preset_overpass_ql(preset, lat, lon, radius_m)),
+        limit: limit.clamp(1, 50),
+        auth: AuthFallbackConfig::default(),
+    }
+}
+
 /// Normalized geographic location or POI result.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct MapPlace {
@@ -74,6 +151,12 @@ pub struct MapPlace {
     pub category: Option<String>,
     /// Formatted address or display label.
     pub address: Option<String>,
+    /// Public website URL from OSM `website` / `contact:website` tag if present.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub website: Option<String>,
+    /// Public phone number from OSM `phone` / `contact:phone` tag if present.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub phone: Option<String>,
     /// Originating provider (`"osm_nominatim"`, `"osm_overpass"`, `"google_maps"`).
     pub source: String,
     /// Map link URL.
@@ -170,6 +253,8 @@ async fn query_nominatim(
                     .get("display_name")
                     .and_then(Value::as_str)
                     .map(str::to_string),
+                website: None,
+                phone: None,
                 source: "osm_nominatim".to_string(),
                 url: format!("https://www.openstreetmap.org/{osm_type}/{osm_id}"),
             })
@@ -213,8 +298,21 @@ async fn query_overpass(
                 .and_then(Value::as_str)
                 .unwrap_or("Unnamed POI")
                 .to_string();
+            let non_empty_tag = |primary: &str, fallback: &str| -> Option<String> {
+                tags.and_then(|t| t.get(primary).or_else(|| t.get(fallback)))
+                    .and_then(Value::as_str)
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .map(str::to_string)
+            };
             let category = tags
-                .and_then(|t| t.get("amenity").or_else(|| t.get("shop")))
+                .and_then(|t| {
+                    t.get("amenity")
+                        .or_else(|| t.get("shop"))
+                        .or_else(|| t.get("craft"))
+                        .or_else(|| t.get("public_transport"))
+                        .or_else(|| t.get("railway"))
+                })
                 .and_then(Value::as_str)
                 .map(str::to_string);
             MapPlace {
@@ -226,6 +324,8 @@ async fn query_overpass(
                     .and_then(|t| t.get("addr:street"))
                     .and_then(Value::as_str)
                     .map(str::to_string),
+                website: non_empty_tag("website", "contact:website"),
+                phone: non_empty_tag("phone", "contact:phone"),
                 source: "osm_overpass".to_string(),
                 url: format!("https://www.openstreetmap.org/{osm_type}/{id}"),
             }
@@ -282,6 +382,8 @@ async fn query_google_maps_fallback(
             lon: None,
             category: None,
             address: None,
+            website: None,
+            phone: None,
             source: "google_maps".to_string(),
             url,
         }],
@@ -337,5 +439,56 @@ mod tests {
             res.warnings.first(),
             Some(PlatformDiagnostic::CdpRequired { platform, .. }) if platform == "google_maps"
         ));
+    }
+
+    #[tokio::test]
+    async fn overpass_extracts_website_and_phone_tags_and_presets_work() {
+        let mock = Arc::new(MockFetcher::new().with_json(
+            "overpass-api.de",
+            r#"{"elements":[
+                {"type":"node","id":1,"lat":37.77,"lon":-122.41,"tags":{"name":"Hall A","amenity":"events_venue","website":"https://halla.example","phone":"+1-415-555-0100"}},
+                {"type":"way","id":2,"center":{"lat":37.78,"lon":-122.40},"tags":{"name":"Florist B","craft":"florist","contact:website":"https://florist.example","contact:phone":"+1-415-555-0200"}}
+            ]}"#,
+        ));
+
+        assert_eq!(
+            MapPreset::parse("events-venues"),
+            Some(MapPreset::EventsVenues)
+        );
+        assert_eq!(
+            MapPreset::parse("events-vendors"),
+            Some(MapPreset::EventsVendors)
+        );
+        assert_eq!(MapPreset::parse("transit"), Some(MapPreset::Transit));
+        assert_eq!(MapPreset::parse("unknown"), None);
+
+        let transit_ql = build_preset_overpass_ql(MapPreset::Transit, 37.77, -122.41, 1000);
+        assert!(transit_ql.contains("public_transport"));
+        assert!(transit_ql.contains("bus_stop"));
+
+        let q = maps_query_for_preset(MapPreset::EventsVenues, 37.77, -122.41, 1500, 10);
+        assert!(
+            q.overpass_ql
+                .as_deref()
+                .unwrap_or("")
+                .contains("events_venue")
+        );
+
+        let res = search_maps(mock.clone(), q)
+            .await
+            .expect("overpass presets");
+        mock.assert_no_fallbacks();
+        assert_eq!(res.items.len(), 2);
+        assert_eq!(
+            res.items[0].website.as_deref(),
+            Some("https://halla.example")
+        );
+        assert_eq!(res.items[0].phone.as_deref(), Some("+1-415-555-0100"));
+        assert_eq!(
+            res.items[1].website.as_deref(),
+            Some("https://florist.example")
+        );
+        assert_eq!(res.items[1].phone.as_deref(), Some("+1-415-555-0200"));
+        assert_eq!(res.items[1].lat, Some(37.78));
     }
 }

@@ -1,8 +1,8 @@
 # Beast Search (`bs`) Features Reference
 
-Complete feature-by-feature reference for Beast Search (`bs`) `v0.1.9`. Every command and capability has its own row, grouped by category.
+**One static 26.65 MiB Rust binary that replaces a dozen paid APIs, fragile scrapers, and bloated MCP servers.**
 
-All features ship in one static Rust binary across **13 pure-Rust crates** (`#![forbid(unsafe_code)]`) with **zero API keys required by default** and zero Python, Node.js, Deno, or Docker runtime dependencies.
+Beast Search (`bs`) `v0.2.0` packs **41 MCP tools**, **56 documentation guides**, **31 focused agent skills**, and **14 pure-safe-Rust crates** (`#![forbid(unsafe_code)]`, `0` CVEs) into a single executable (`26.647 MiB` stripped Fat-LTO, `54.16 ms` median warm start). Core workflows run immediately with **zero mandatory API keys**, zero Python, Node.js, Deno, Docker, or Chromium dependencies, and **`AGPL-3.0-only`** licensing (commercial dual license available; see [`CLA.md`](CLA.md)).
 
 ---
 
@@ -10,51 +10,51 @@ All features ship in one static Rust binary across **13 pure-Rust crates** (`#![
 
 | Feature | Command | Crate | What It Does |
 | :--- | :--- | :--- | :--- |
-| **Web Search** | `bs search <query>` | `bs-search` | Concurrent meta-search across DuckDuckGo (+ Lite POST fallback), Bing, Yahoo, Startpage, Mojeek, Wikipedia, and optional `BS_SEARXNG_URL` with RRF (`k=60`) and strict `site:` post-filtering |
-| **Batch Web Search** | `bs search-batch <q1> ...` | `bs-search` | Runs 1–5 meta-search queries sequentially with per-query deduplicated results |
-| **Stealth Fetch** | `bs fetch <url\|keyword>` | `bs-core`, `bs-challenge` | BoringSSL TLS/HTTP2 impersonation, offline QuickJS-NG challenge solver, Markdown pruning, and keyword-to-URL auto-resolution |
-| **HTTP Extract** | `bs extract <method> <url> <out>` | `bs-extract` | Sends `get`/`post`/`put`/`delete` requests and writes `.md`, `.txt`, `.html`, or `.json` output |
+| **Web Search** | `bs search <query>` | `bs-search` | Concurrent meta-search across DuckDuckGo (+ Lite POST fallback), Bing, Yahoo, Startpage, Mojeek, Wikipedia, and optional `BS_SEARXNG_URL` with RRF (`k=60`), strict `site:`/wildcard filtering, tracker scrubbing, country helpers, and similar-page fan-out |
+| **Batch Web Search** | `bs search-batch <q1> ...` | `bs-search` | Runs 1–5 meta-search queries sequentially with per-query deduplicated results and overlap warnings |
+| **Stealth Fetch** | `bs fetch <url\|keyword>` | `bs-core`, `bs-challenge`, `bs-extract` | BoringSSL TLS/HTTP2 coherent persona engine, zero-proxy resilience (AIMD backoff, `BlockKind`, Wayback CDX), native SHA-256 Anubis PoW + offline QuickJS-NG solver, Soft-429/SPA detection, JS/form mining, Markdown negotiation, CSS pruning, `@eN` refs, `--preset`, diffing, and pure-Rust binary doc extraction |
+| **Smart Extract** | `bs extract <method> <url> <out>` | `bs-extract` | Sends `get`/`post`/`put`/`delete` requests and writes `.md`, `.txt`, `.html`, or `.json` output |
 | **Site Crawler** | `bs crawl <url\|keyword>` | `bs-crawl` | Bounded frontier with optional `redb` disk spill, per-host `AutoThrottle`, RFC 9309 `robots.txt`, and keyword-to-URL auto-resolution |
 | **Site Map** | `bs map <url\|keyword>` | `bs-crawl` | Discovers URLs from `/llms.txt`, `/llms-full.txt`, `/robots.txt`, `/sitemap.xml`, and 1-hop links with keyword-to-URL auto-resolution |
+| **Vision, OCR & Embeddings** | *(sidecar hooks)* | `bs-core` | Optional off-by-default sidecar hooks in `crates/bs-core/src/local_ai.rs` — zero bundled weights, zero C FFI, pure-Rust fallback |
 
 ---
 
-## Research, Papers, Patents & Datasets
+## Research, Academia, Books, Patents & Datasets
 
 | Feature | Command | Crate | What It Does |
 | :--- | :--- | :--- | :--- |
-| **Deep Research** | `bs research <query>` | `bs-research` | Zero-LLM 5-angle decomposition, `per_domain = 2` cap, Okapi BM25 compression, `[1]..[N]` citations, conflict & staleness detection |
-| **Academic Papers** | `bs papers <query>` | `bs-social` | Searches arXiv, OpenAlex, Semantic Scholar (with `429` retry), and Europe PMC with DOI/title deduplication and recency+citation ranking |
+| **Deep Research** | `bs research <query>` | `bs-research` | Dynamic 4-stage zero-LLM router (`ResearchIntent`, `FreshnessWindow` `24h..5y` recency decay, `score_with_confidence` RRF `k=60` + cross-backend corroboration + authority prior, `FallbackMeta` gaps/warnings/suggestions), BM25F + `q-log`, MinHash dedup, MMR reranking, 2-hop expansion, `[1]..[N]` citations, conflict checks |
+| **Papers, Books & Patents** | `bs papers <query>` | `bs-social` | Searches arXiv, OpenAlex, Semantic Scholar (with `429` retry), and Europe PMC with DOI/title deduplication, recency+citation ranking, and legal OA `--extract`/`--download` |
+| **Open-Access Books** | `bs books <query>` | `bs-social` | Legal open-access and public-domain book search across Open Library, Internet Archive, DOAB, OpenStax/LibreTexts, Gutendex, and Google Books (`free-ebooks`) with ISBN/title/URL RRF dedup and legal OA `--extract`/`--download` |
 | **Patents** | `bs patents <query>` | `bs-social` | Zero-key Google Patents search (`/xhr/query` JSON + domain-validated dork fallback) returning IDs, assignees, inventors, dates, and abstracts |
-| **Datasets** | `bs dataset <query>` | `bs-dev` | Searches 6 zero-key catalogs: Hugging Face, Zenodo, OpenML, World Bank v2, Our World in Data (`/api/search`), and Data.gov Catalog API v4 (`DEMO_KEY`) |
-| **Developer Docs** | `bs docs <query>` | `bs-dev` | Looks up `docs.rs`, MDN, PyPI, npm, Go, and RFC docs with smart input auto-resolution, `/llms.txt` (`Base URL:`), MDX/RST-to-Markdown, and fence-safe chunking |
-| **Packages & Security** | `bs pkg <name\|--manifest>` | `bs-dev` | Queries 12 registries, parses 9 manifest/lockfile families, and checks live OSV (Open Source Vulnerabilities) advisories |
-| **Books (Open Access)** | `bs books <query>` | `bs-social` | Legal open-access and public-domain book search across Open Library, Internet Archive, DOAB, OpenStax/LibreTexts, Gutendex, and Google Books (`free-ebooks`) with ISBN/title/URL RRF dedup |
-| **Public APIs** | `bs apis [query]` | `bs-dev` | **125** curated public APIs across **30** categories (filterable by auth, HTTPS, CORS) plus a live APIs.guru helper with offline fallback |
-| **Free Tiers** | `bs free [query]` | `bs-dev` | **84** curated free-tier items across `dev`, `students`, `startups`, `opensource`, and `designers` |
+| **Universities & Scholarships** | `bs academia <subcommand>` | `bs-social` | Global universities (`uni` + `--compare`, Wikidata public/private), scholarships (`.ics` export), entrance exams (`tests` + `--live-dates`), exchange programs & regional registries (`exchanges`), and **10** official student visa portals (`visa`, incl. GOV.UK Content API JSON) ([guide](docs/academia.md)) |
+| **Open Datasets** | `bs dataset <query>` | `bs-dev` | Searches 6 zero-key catalogs: Hugging Face, Zenodo, OpenML, World Bank v2, Our World in Data (`/api/search`), and Data.gov Catalog API v4 (`DEMO_KEY`) |
+| **Live Docs** | `bs docs <query>` | `bs-dev` | Looks up `docs.rs`, MDN, PyPI, npm, Go, and RFC docs with `--llms` (`/llms-full.txt` → `/llms.txt`), `--diff <pkg>@<v1>..<v2>`, `--stackoverflow`, real-time version verification, offline local docs, OpenAPI parsing, and fence-safe chunking |
+| **Packages & Security** | `bs pkg <name\|--manifest>` | `bs-dev` | Queries 12 registries, parses 9 manifest/lockfile families, checks live OSV advisories, `--latest`, `--check-manifest`, `--upgrade-plan`, SPDX license policy, typosquatting, SBOM generation, and GitHub Actions workflow linting |
+| **APIs & Free Tiers** | `bs apis [query]` / `bs free [query]` | `bs-dev` | **125** curated public APIs across **30** categories with live `--check` HTTP/TLS/latency probes (SSRF-guarded); curated free-tier & startup credit items across `dev`, `students`, `startups` (`CC BY 4.0` `curated startup credits catalog`), `opensource`, and `designers` plus `--stack` and `--compare` |
 
 ---
 
-## Jobs & Career Intelligence
+## Startups, Investors, Grants, Sponsors & Jobs
 
 | Feature | Command | Crate | What It Does |
 | :--- | :--- | :--- | :--- |
-| **Jobs** | `bs jobs <query>` | `bs-jobs` | 3-tier zero-key search: **533** verified employers across **10** ATS APIs, **8** live feeds (incl. stealth zero-cookie LinkedIn Guest Jobs), and **109** regional/global job boards with strict domain filtering |
+| **Startups, Investors & Grants** | `bs startups <query>` / `bs investors <query>` | `bs-social` | `startups --mode launches\|funding\|funded\|launch\|sponsors\|investors` (YC `16 MiB` JSON, Show HN, PH, funding/grants, `CC BY 4.0` launch directories); zero-key `investors` (SEC EDGAR `Form D`/`Form C`, `Form ADV` links, OpenVC, Colaeb, FindFunding.vc, FishTank, NFX Signal) ([guide](docs/investors.md)) |
+| **Events, Vendors & Sponsors** | `bs sponsors <query>` | `bs-social` | Public-signal sponsor discovery: OpenCollective GraphQL v2, GitHub Sponsors HTML, event JSON-LD, ProPublica Nonprofit Explorer v2 (Form 990), and press/CFP query builders ([guide](docs/sponsors.md)) |
+| **Shopping & Coupons** | `bs shop <query>` / `bs deals [query]` | `bs-social`, `bs-extract` | Open Food/Products/Beauty/Pet Food Facts, Open Prices, Wikidata `wdt:P3962`, optional `UPCITEMDB_KEY`, cached Frankfurter FX, deterministic flight/train comparison links, honest WAF/CAPTCHA diagnostics, pure-Rust fixed-point `Money` + JSON-LD/Shopify/WooCommerce extractors ([shop](docs/shop.md)); CheapShark, OzBargain/DealNews RSS, first-party `/deals`/`/offers`/`/student-discount`/`/sales` URLs, coupon-farm blocklist, `VerifiedStatus` provenance ([deals](docs/deals.md)) |
+| **Jobs** | `bs jobs <query>` | `bs-jobs` | 3-tier zero-key search: **533** verified employers across **10** ATS APIs, **8** live feeds (incl. stealth zero-cookie LinkedIn Guest Jobs), and **109** regional/global job boards with CV matching, authenticity scoring, and delta tracking |
 
 ---
 
-## News, Communities & Trend Discovery
+## News, Events, Communities, Media, Music & Travel
 
 | Feature | Command | Crate | What It Does |
 | :--- | :--- | :--- | :--- |
-| **News** | `bs news [query]` | `bs-social` | Global + local country news via **196** direct RSS channels across **32** countries + GLOBAL, Google News RSS (`--country`, `--topic`, `--local`), Forex Factory economic calendar (`--source forexfactory`, `--topic finance`, `--currency`, `--impact`), Hacker News, Lobsters (`newest.json`), Product Hunt, and Dev.to |
-| **Reddit** | `bs reddit <query>` | `bs-social` | Zero-key PullPush global search (canonical URL crosspost dedup) + Arctic Shift `post`, `user-posts`, `user-comments`, and comment trees + smart target resolution + `--text-only` + optional OAuth/cookies + `site:reddit.com` fallback |
-| **YouTube** | `bs youtube <query>` | `bs-social` | Zero-key `ytInitialData` video search, channel RSS watcher, caption/transcript extraction, and timestamp quote lookup |
-| **Trend Radar** | `bs doomscroll <query>` | `bs-social` | Concurrent trend discovery across GitHub, Reddit (PullPush/Arctic Shift), News, YouTube, and X with local TTL file cache and `DemandSummary` engagement velocity scoring |
-| **Community Insights** | `bs intent <query>` | `bs-social` | Searches communities for pain points, comparisons, alternatives, feedback, and how-to discussions with `--days` recency weighting, local TTL file cache, and `DemandSummary` scoring |
-| **Startups** | `bs startups <query>` | `bs-social` | Searches Y Combinator directory (`16 MiB` full JSON), Show HN, and Product Hunt launches |
-| **Media** | `bs media <query>` | `bs-social` | Searches Openverse, Wikimedia Commons, Internet Archive, and Iconify (200k+ SVG icons) with `--source` and `--kind video\|icon\|all` filters |
-| **Maps** | `bs maps <query>` | `bs-social` | OpenStreetMap (Nominatim/Overpass) place search with optional `--cdp-url` fallback |
+| **News & Trends** | `bs news [query]` / `bs doomscroll <query>` | `bs-social` | **258** live-verified RSS/Atom channels across **32** countries + GLOBAL, OPML 2.0 import, Google News RSS, Forex Factory economic calendar, HN, Lobsters, PH, Dev.to; concurrent trend discovery with TTL cache & `DemandSummary` |
+| **Events & Communities** | `bs communities <query>` / `bs intent <query>` | `bs-social` | Zero-key public community & event discovery across Discord, Threads, WhatsApp Channels, Reddit, Facebook Groups, X Communities/Lists, Lemmy, Matrix, Slack, and forums (no Turnstile bypass); buyer-intent pain points & comparisons with sentiment scoring ([guide](docs/communities.md)) |
+| **Media, Music & Sound** | `bs media <query>` / `bs music <query>` | `bs-social` | Zero-key Openverse, Wikimedia Commons (`gif`/`3d`), NASA, Internet Archive, Met Museum CC0, Art Institute of Chicago IIIF, Iconify (200k+ SVGs), Poly Haven CC0; MusicBrainz (`1.1s` governor), Cover Art Archive, ListenBrainz, LRCLIB, Radio Browser, Wikidata, **`--kind sfx`** (BBC RemArc warning, Mixkit/Pixabay, Open Audio Search) ([guide](docs/music.md)) |
+| **Travel, Visas & Maps** | `bs visas --country <ISO2>` / `bs maps <query>` | `bs-social` | **15** official government visa portals across 8 visa types (`tourist`, `business`, `digital-nomad`, `startup`, `investor`, `work`, `student`, `transit`) with anti-spoofing official-domain guard and GOV.UK live JSON ([guide](docs/visas.md)); OpenStreetMap (Nominatim/Overpass) `--preset` place search |
 
 ---
 
@@ -62,56 +62,44 @@ All features ship in one static Rust binary across **13 pure-Rust crates** (`#![
 
 | Feature | Command | Crate | What It Does |
 | :--- | :--- | :--- | :--- |
-| **X/Twitter** | `bs x <query>` | `bs-social` | `FxTwitter` + `cdn.syndication.twimg.com` embed fallback + smart target normalization + `--text-only` + stealth TLS + domain-validated `site:x.com` dork + optional `--cookie-file` / `--cdp-url` |
-| **LinkedIn** | `bs linkedin <query>` | `bs-social` | Public `/in/`, `/company/`, `/pulse/` OG/JSON-LD probe with stealth TLS + domain-validated `site:linkedin.com` dork + optional `--cookie-file` / `--cdp-url` (never touches personal browser sessions) |
-| **Instagram** | `bs insta <query>` | `bs-social` | Public `web_profile_info` probe (`X-IG-App-ID` + stealth TLS) + OG/JSON-LD + domain-validated `site:instagram.com` dork + optional `--cookie-file` / `--cdp-url` |
-| **Facebook** | `bs facebook <query>` | `bs-social` | Public OG/JSON-LD probe with stealth TLS + domain-validated `site:facebook.com` dork + optional `--cookie-file` / `--cdp-url` |
-| **TikTok** | `bs tiktok <query>` | `bs-social` | Follow-redirect `GET` oEmbed + domain-validated `site:tiktok.com` dork + optional `--cookie-file` / `--cdp-url` *(ISP-blocked in India; community PRs welcome)* |
+| **Reddit & Discord** | `bs reddit <query>` | `bs-social` | Zero-key PullPush global search (canonical crosspost dedup) + Arctic Shift `post`, `user-posts`, `user-comments`, and comment trees + `--text-only` + optional OAuth/cookies + `site:reddit.com` fallback; public Discord discovery via `bs communities` |
+| **X & Threads** | `bs x <query>` | `bs-social` | `FxTwitter` + `cdn.syndication.twimg.com` embed fallback + `--text-only` + stealth TLS + domain-validated `site:x.com` dork + optional `--cookie-file` / `--cdp-url`; public Threads discovery via `bs communities` |
+| **YouTube, IG & Facebook** | `bs youtube` / `bs insta` / `bs facebook` | `bs-social` | Zero-key `ytInitialData` search, channel RSS, `--list-tracks` captions, transcript extraction; public Instagram `web_profile_info` & Facebook OG/JSON-LD probes + domain-validated dorks + optional `--cookie-file` / `--cdp-url` |
+| **LinkedIn & TikTok** | `bs linkedin` / `bs tiktok` | `bs-social` | Public `/in/`, `/company/`, `/pulse/` OG/JSON-LD probes; TikTok follow-redirect oEmbed + dork fallback *(ISP-blocked in India; personal browser profiles never touched)* |
 
 ---
 
-## Domain, Repo, Design & Visibility Audits
+## Repo, Security, Design & Visibility Audits
 
 | Feature | Command | Crate | What It Does |
 | :--- | :--- | :--- | :--- |
-| **Hunter** | `bs hunter <target>` | `bs-osint` | Alias `bs osint`; **480** handle site signatures, **60** Wappalyzer-compatible tech fingerprints, IANA RDAP, CT subdomains (`crt.sh` → CertSpotter → HackerTarget), and TweetFeed v1 threat-intel IOC mode (`--ioc`, `--ioc-window`, `--ioc-type`, `--check-url`, `--check-ip`, `--check-hash`) |
-| **Git Intelligence** | `bs git <search\|ingest\|diagram\|wiki>` | `bs-dev` | Repo ingest (`.gitignore`-aware token counts), smart slug/URL resolution, Mermaid diagrams, wiki/module maps, ecosystem search, and `awesome-*` lookup |
-| **Design Systems** | `bs design <url\|keyword>` | `bs-dev` | Two-tier `DESIGN.md` token extractor (CSS/shorthands/linked sheets + optional `--cdp-url` computed styles) with keyword-to-URL auto-resolution |
-| **UI & CRO Catalog** | `bs ui <query\|theme\|cro>` | `bs-dev` | **156** UI libraries (**782** sorted entries), **50** theme presets, and **23** CRO & psychology frameworks |
-| **Fonts** | `bs fonts [query]` | `bs-dev` | **113** curated open-source fonts (Google Fonts, Fontshare, Bunny Fonts, Open Foundry) with CDN/CSS/Tailwind snippets and style pairings |
-| **Colors** | `bs colors <subcommand>` | `bs-dev` | Pure-Rust `convert`, `contrast` (WCAG 2.1), `diff` (OKLab Delta-E/CIE76), `harmony`, `mix`, `lightness` (OKLCH `50`..`950`), and `palette` (**20** built-in palettes) |
-| **SEO, GEO, AEO & CRO Audit** | `bs audit <url\|keyword>` | `bs-dev` | Alias `bs seo`; 125+ technical rules, `redb` PageRank, `/llms.txt` + AI bot `robots.txt` checks, Schema.org/JSON-LD, `--cro` HTML evaluation/checklist, and keyword-to-URL auto-resolution |
+| **Skill Security** | `bs skill-search <target>` | `bs-dev` | Alias `bs skill`; discovery (`skills.sh`, GitHub, MCP Registry) + 100% static prompt-injection, Unicode smuggling, exfil, exec, MCP-poisoning, typosquatting, and SPDX checks + SHA-256 rug-pull `--pin` / `--verify-pin` (`16 MiB` zip cap) |
+| **Identity Lookup** | `bs hunter <target>` | `bs-osint` | Alias `bs osint`; **480** handle site signatures, **60** Wappalyzer-compatible tech fingerprints, IANA RDAP, CT subdomains (`crt.sh` → CertSpotter → HackerTarget), confidence/pivot scoring, favicon hashing, soft-404 filtering, matchers, case helpers, and TweetFeed v1 IOC mode |
+| **Git Intelligence** | `bs git <search\|ingest\|diagram\|wiki>` | `bs-dev` | Multi-forge support (GitHub, GitLab, Codeberg, SourceHut), `--arch` 4-layer Personalized PageRank map, `--advise` ADR + capacity sizing + Mermaid flowchart, repo ingest, skeletonizer, secret redaction, diff blast radius, and `awesome-*` lookup |
+| **Design Systems** | `bs design <url\|keyword>` | `bs-dev` | Two-tier `DESIGN.md` extractor, `--lint`, multi-URL spec merger, `--export dtcg\|css\|tailwind`, `--patterns` UX lookup, and `--breakpoints` mobile-first table |
+| **UI & Themes** | `bs ui <query\|theme\|cro>` | `bs-dev` | **156** UI libraries (**782** sorted entries), **50** theme presets, and **23** CRO & psychology frameworks |
+| **Fonts & Colors** | `bs fonts [query]` / `bs colors <subcommand>` | `bs-dev` | **113** curated + **`1,700+`** Fontsource fonts (`--scale`, `--hygiene`); pure-Rust `convert`, `contrast` (WCAG 2.1 + APCA), `diff`, CVD, `harmony`, `mix`, `lightness`, `--from-image` PNG palette extract (`32 MiB` inflate guard), `--combos`, `--shadcn`, **20** built-in palettes |
+| **SEO, GEO & AEO** | `bs audit <url\|keyword>` | `bs-dev` | Alias `bs seo`; 125+ technical rules, `redb` PageRank, `/llms.txt` + AI bots, 4-signal zero-key `--keywords` discovery + heading gap report, `--a11y` static HTML checks, `hreflang`, SimHash, Schema.org/JSON-LD, and `--cro` |
 
 ---
 
-## Local Files & AI Sessions
+## File Search, Customizability & Automation
 
 | Feature | Command | Crate | What It Does |
 | :--- | :--- | :--- | :--- |
-| **File Search** | `bs local <query>` | `bs-local` | Cross-platform fast paths (`mdfind`, `plocate`, NTFS probe), `ignore` + `nucleo` + `tantivy` + `notify`, fail-closed `allow_local_roots` |
-| **AI Session Search** | `bs local --sessions <query>` | `bs-local` | Searches local session history across 9 AI coding tools |
-
----
-
-## Batch, MCP Server & CLI Operations
-
-| Feature | Command | Crate | What It Does |
-| :--- | :--- | :--- | :--- |
-| **Batch DAGs** | `bs batch <json>` | `bs-mcp` | Chains up to 32 tool calls with `$prev.<id>` substitution, cycle detection, and per-host concurrency limits |
-| **MCP Server** | `bs mcp [--mode lean\|full\|custom]` | `bs-mcp` | `stdio` or Streamable HTTP (`/mcp`); `lean` (`search`, `fetch`, `<= 1,100` chars), `full` (**32** remote tools incl. `books`, `ui`, `fonts`, `colors`, `apis`, `free`, and `hunter` alias), or `custom` allowlist |
-| **Slash-Command Skills** | `skills/*/SKILL.md` | — | **21** focused `/` command skills plus `beast-search` for Claude Code Desktop and Antigravity |
-| **MCP Installer** | `bs install-mcp` | `bs-cli` | Interactive multi-select TUI registering `bs mcp` in 12+ coding clients (`claude-desktop`, `antigravity`, `cursor`, `codex`, etc.) |
-| **Config** | `bs config <show\|set>` | `bs-cli` | Persists `mcp_mode`, `enabled_tools`, and `allow_local_roots` in `beast-search/config.toml` |
-| **Self-Update** | `bs update` | `bs-cli` | Alias `bs upgrade`; SHA-256 verified self-update from GitHub Releases (`--check`, `--version`) |
-| **Benchmarks & Smoke** | `bs bench <--search\|--bots\|--smoke>` | `bs-cli` | 30-query search benchmark, 61-site bot suite, and live PASS/WARN/FAIL smoke check |
-| **Interactive Shell** | `bs shell` | `bs-cli` | Interactive `bs>` REPL with flat block-letter `BEAST SEARCH` ASCII banner |
+| **File Search** | `bs local <query>` / `bs find` | `bs-local` | Cross-platform fast paths, read-only `intel` (`--props` SHA-256 + magic-byte MIME spoof detection, `--all-drives`, `--list-archive` zip/tar/tar.gz, `--duplicates`, `--scan` pure-Rust threat + YARA-like rules + git badge + local AV check), fail-closed `allow_local_roots`, and **9** AI coding tool `--sessions` search |
+| **Batch Workflows** | `bs batch <json>` | `bs-mcp` | Chains up to 32 tool calls with `$prev.<id>` substitution, dot-path `select` projection, cycle detection, and per-host concurrency limits |
+| **MCP Server** | `bs mcp [--mode lean\|discover\|full\|custom]` | `bs-mcp` | `stdio` or Streamable HTTP (`/mcp`); `lean` (`1,033` RPC chars), `discover` (`1,022` RPC chars, `-96.3%`), `full --compact-schemas` (`12,952` RPC chars), `full` (**41** tools, `25,680` RPC chars), spill-file truncation hint, and self-healing `ErrorEnvelope` |
+| **Customizability** | `sources/` + `config.toml` + `skills/` | `bs-core`, `bs-cli` | **14 fail-safe `sources/` overlay domains**, OPML 2.0 feed imports (`bs config sources`), persistent `config.toml`, and **31** focused `/` command skills (`description <= 16` words) ([guide](docs/sources.md)) |
+| **Operations** | `install`, `uninstall`, `update`, `bench`, `shell` | `bs-cli` | Dynamic IDE installer & surgical uninstaller, SHA-256 verified self-update, 30-query search & 61-site bot benchmarks + smoke check, interactive `bs>` REPL |
 
 ---
 
 ## Security & Safety Guarantees
 
-- **Zero `unsafe` Code:** `#![forbid(unsafe_code)]` across all 13 workspace crates.
-- **SSRF & DNS Pinning:** Rejects non-HTTP(S) schemes, credentials, `localhost`, private/loopback/link-local/CGNAT/ULA IPv4 & IPv6, IPv4-mapped IPv6, and NAT64; pins validated IPs and re-validates every redirect (`MAX_REDIRECTS = 5`).
-- **Offline QuickJS-NG Sandbox:** No filesystem, network, process, or env access (`16 MiB` heap / `256 KiB` stack / `5s` timeout).
-- **Local Account Safety:** Never reads, modifies, or automates personal browser profiles; optional session cookies are strictly opt-in via `--cookie-file` or env vars.
+- **Zero `unsafe` Code:** `#![forbid(unsafe_code)]` across all 14 workspace crates and `bs-cli/src/main.rs`.
+- **SSRF & DNS Pinning:** Rejects non-HTTP(S) schemes, credentials, `localhost`, private/loopback/link-local/CGNAT/ULA IPv4 & IPv6, IPv4-mapped IPv6, NAT64, and 6to4; pins validated IPs and re-validates every redirect (`MAX_REDIRECTS = 5`).
+- **Offline QuickJS-NG Sandbox:** Zero filesystem, network, process, or env access (`16 MiB` heap / `256 KiB` stack / `5s` timeout).
+- **Bounded Archives & Parsers:** `16 MiB` zip cap and traversal rejection in `skill-search`; `32 MiB` inflate guard and truncated `FDICT` check in `colors`; bounded PDF stream loops in `docs_bin`.
+- **Local Account Safety:** Never reads, modifies, or automates personal browser profiles; optional social/media BYOK tokens (`required: false`) use host-native masked fields or env vars and redact secrets in `Debug` logs.
 - **HTTP MCP Hardening:** `Origin` rejection (`403`), `Host` allowlists, Bearer auth on non-loopback binds (`401`), `1 MiB` request cap, rate limiting, and `2 MiB` streaming body cutoff.

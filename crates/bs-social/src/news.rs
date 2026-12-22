@@ -567,7 +567,7 @@ pub fn filter_forex_factory_events(
         .filter(|i| !i.is_empty());
     let terms: Vec<String> = query
         .split_whitespace()
-        .map(|t| t.to_ascii_lowercase())
+        .map(str::to_lowercase)
         .filter(|t| !t.is_empty())
         .collect();
 
@@ -587,7 +587,7 @@ pub fn filter_forex_factory_events(
             if terms.is_empty() {
                 return true;
             }
-            let hay = format!("{} {} {}", e.title, e.country, e.impact).to_ascii_lowercase();
+            let hay = format!("{} {} {}", e.title, e.country, e.impact).to_lowercase();
             terms.iter().any(|t| hay.contains(t))
         })
         .take(limit)
@@ -732,7 +732,7 @@ async fn fetch_lobsters(
         "lobsters",
     )
     .await?;
-    let needle = q.trim().to_ascii_lowercase();
+    let needle = q.trim().to_lowercase();
     let terms: Vec<&str> = needle
         .split_whitespace()
         .filter(|t| !t.is_empty())
@@ -743,8 +743,8 @@ async fn fetch_lobsters(
             if terms.is_empty() {
                 return true;
             }
-            let hay = format!("{} {}", s.title, s.description.as_deref().unwrap_or(""))
-                .to_ascii_lowercase();
+            let hay =
+                format!("{} {}", s.title, s.description.as_deref().unwrap_or("")).to_lowercase();
             terms.iter().any(|t| hay.contains(t))
         })
         .take(limit)
@@ -892,16 +892,16 @@ async fn fetch_hashnode(
         .and_then(|d| d.search.or(d.feed))
         .map(|c| c.edges)
         .unwrap_or_default();
-    let needle = q.to_ascii_lowercase();
+    let needle = q.to_lowercase();
     Ok(edges
         .into_iter()
         .map(|e| e.node)
         .filter(|p| {
-            p.title.to_ascii_lowercase().contains(&needle)
+            p.title.to_lowercase().contains(&needle)
                 || p.brief
                     .as_deref()
                     .unwrap_or("")
-                    .to_ascii_lowercase()
+                    .to_lowercase()
                     .contains(&needle)
         })
         .take(limit)
@@ -938,14 +938,11 @@ fn filter_feed_entries(
     q: &str,
     limit: usize,
 ) -> Vec<NewsItem> {
-    let terms: Vec<String> = q
-        .split_whitespace()
-        .map(|t| t.to_ascii_lowercase())
-        .collect();
+    let terms: Vec<String> = q.split_whitespace().map(str::to_lowercase).collect();
     let matched: Vec<NewsItem> = entries
         .into_iter()
         .filter(|e| {
-            let hay = format!("{} {}", e.title, e.summary).to_ascii_lowercase();
+            let hay = format!("{} {}", e.title, e.summary).to_lowercase();
             terms.is_empty() || terms.iter().any(|t| hay.contains(t))
         })
         .take(limit)

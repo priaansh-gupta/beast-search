@@ -1,7 +1,7 @@
 ---
 name: books
 description: "Search legal open-access, public-domain, and library metadata books with zero keys."
-license: "MIT OR Apache-2.0"
+license: "AGPL-3.0-only"
 compatibility: "Requires bs binary or npx -y @priaansh-gupta/beast-search"
 ---
 

@@ -1,19 +1,36 @@
 //! Package registry metadata lookup (`bs pkg`) across 12 zero-key ecosystems,
 //! batch manifest/lockfile scanning (`--manifest`), and OSV advisory checking (`--advisories`).
 
+pub mod actions_lint;
 pub mod manifest;
 pub mod osv;
+pub mod policy;
 pub mod registries;
 pub mod registry_parsers;
+pub mod sbom;
+pub mod upgrade;
 
 use std::path::Path;
 
 use bs_core::{Result, traits::Fetcher};
 use serde::{Deserialize, Serialize};
 
+pub use actions_lint::{LintSeverity, WorkflowFinding, lint_github_workflow};
 pub use manifest::{ManifestDep, parse_manifest_by_name, scan_manifest_file};
 pub use osv::{OSV_QUERYBATCH_URL, PkgAdvisory, check_advisories};
+pub use policy::{
+    LicenseCategory, LicenseDecision, LicenseEvaluation, LicensePolicy, TyposquatMatch,
+    check_typosquat, damerau_levenshtein, evaluate_license,
+};
 pub use registries::{fetch_package, registry_url};
+pub use sbom::{
+    SbomComponent, emit_cyclonedx_1_5, emit_cyclonedx_1_5_json, emit_spdx_2_3, emit_spdx_2_3_json,
+    package_purl,
+};
+pub use upgrade::{
+    LatestVersionCheck, UpdateKind, UpgradePlan, build_upgrade_plan, check_latest_packages,
+    check_manifest_updates, classify_semver_update, infer_changelog_url,
+};
 
 /// All 12 supported zero-key package ecosystems.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]

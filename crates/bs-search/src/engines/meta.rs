@@ -14,9 +14,17 @@ use crate::{
     MetaSearchConfig,
     format::MAX_LIMIT,
     health::EngineHealth,
-    rrf::{EngineBatch, fuse_rrf},
+    rrf::{EngineBatch, fuse_rrf, has_rrf_consensus},
     url_norm::{extract_site_filters, matches_any_site_filter},
 };
+
+/// Grace window applied when two web engines returned with zero URL overlap yet
+/// so fast responses wait briefly for corroboration without stalling until `soft_timeout`.
+const QUORUM_WAIT_GRACE: std::time::Duration = std::time::Duration::from_millis(250);
+
+/// Longer grace window applied when only a single web engine has returned while
+/// other web engines are still in flight (e.g., slower Yahoo corroborating Bing).
+const SINGLE_ENGINE_GRACE: std::time::Duration = std::time::Duration::from_millis(650);
 
 #[derive(Debug)]
 struct EngineOutcome {
@@ -40,18 +48,25 @@ async fn query_single_engine(
             url_fn,
             parse_fn,
             profile,
-        } => {
-            run_html_engine(
-                f,
-                &health,
-                spec.name,
-                url_fn(&query),
-                profile,
-                deadline,
-                parse_fn,
-            )
-            .await
-        }
+        } => run_html_engine(
+            f,
+            &health,
+            spec.name,
+            url_fn(&query),
+            profile,
+            deadline,
+            parse_fn,
+        )
+        .await
+        .and_then(|out| {
+            if matches!(spec.name, "bing" | "yahoo")
+                && super::bing::looks_like_poisoned_serp(&query, &out.hits)
+            {
+                Err("poisoned SERP".to_string())
+            } else {
+                Ok(out)
+            }
+        }),
         EngineMode::Json { url_fn, parse_fn } => fetch_serp(
             f,
             &health,
@@ -109,6 +124,7 @@ async fn query_ddg(
     if hits.is_empty() {
         Err("no results".to_string())
     } else {
+        health.record_success("duckduckgo_lite").await;
         Ok(EngineOutput {
             hits,
             ..EngineOutput::default()
@@ -217,6 +233,9 @@ pub async fn run_meta_search(
                         } else if outcome.kind == EngineKind::Web {
                             web_failures += 1;
                         }
+                        if !out.hits.is_empty() {
+                            health.record_success(outcome.engine).await;
+                        }
                         total_hits += out.hits.len();
                         for ans in out.answers {
                             if !answers.contains(&ans) {
@@ -244,14 +263,21 @@ pub async fn run_meta_search(
 
                 if let Some(grace) = config.quorum_grace {
                     let all_web_done = web_successes + web_failures >= web_engine_total;
+                    let has_consensus = has_rrf_consensus(&batches);
                     if web_successes >= 3 || (web_successes >= 1 && all_web_done) {
                         let tail = Instant::now() + grace.min(std::time::Duration::from_millis(15));
                         grace_deadline = Some(grace_deadline.map_or(tail, |prev| prev.min(tail)));
+                    } else if web_successes >= 2 && has_consensus {
+                        let tail = Instant::now() + grace;
+                        grace_deadline = Some(grace_deadline.map_or(tail, |prev| prev.min(tail)));
+                    } else if grace_deadline.is_none() && web_successes >= 2 {
+                        grace_deadline = Some(Instant::now() + grace.max(QUORUM_WAIT_GRACE));
                     } else if grace_deadline.is_none()
-                        && (web_successes >= 2
-                            || (web_successes >= 1 && total_web_hits >= 5 && web_failures >= 3))
+                        && web_successes >= 1
+                        && total_web_hits >= 5
+                        && web_failures >= 3
                     {
-                        grace_deadline = Some(Instant::now() + grace);
+                        grace_deadline = Some(Instant::now() + grace.max(SINGLE_ENGINE_GRACE));
                     }
                 }
             }
@@ -443,5 +469,82 @@ mod tests {
         assert_eq!(res.hits.len(), 1);
         assert_eq!(res.hits[0].url, "https://www.linkedin.com/jobs/view/999");
         assert!(!res.hits.iter().any(|h| h.url.contains("geeksforgeeks.org")));
+    }
+
+    struct DelayedSecondEngineFetcher;
+
+    #[async_trait]
+    impl Fetcher for DelayedSecondEngineFetcher {
+        async fn fetch(&self, req: FetchRequest) -> Result<FetchResponse> {
+            if req.url.contains("www.bing.com") {
+                let html = (1..=6)
+                    .map(|i| {
+                        format!(
+                            r#"<li class="b_algo"><h2><a href="https://noise.example/{i}">Noise {i}</a></h2><div class="b_caption"><p>n</p></div></li>"#
+                        )
+                    })
+                    .collect::<String>();
+                return Ok(FetchResponse {
+                    url: req.url,
+                    status: 200,
+                    content_type: "text/html".to_string(),
+                    charset: Some("utf-8".to_string()),
+                    headers: Vec::new(),
+                    body: bytes::Bytes::from(html),
+                    title: None,
+                    text: None,
+                    elapsed_ms: 1,
+                });
+            }
+            if req.url.contains("html.duckduckgo.com") {
+                tokio::time::sleep(Duration::from_millis(80)).await;
+                let html = r#"<div class="web-result">
+                    <a class="result__a" href="https://www.openssl.org/docs/">OpenSSL Docs</a>
+                    <a class="result__snippet">Official OpenSSL documentation.</a>
+                </div>"#;
+                return Ok(FetchResponse {
+                    url: req.url,
+                    status: 200,
+                    content_type: "text/html".to_string(),
+                    charset: Some("utf-8".to_string()),
+                    headers: Vec::new(),
+                    body: bytes::Bytes::from_static(html.as_bytes()),
+                    title: None,
+                    text: None,
+                    elapsed_ms: 80,
+                });
+            }
+            Err(BeastError::Transport("fast failure".to_string()))
+        }
+    }
+
+    #[tokio::test]
+    async fn single_engine_waits_quorum_grace_for_corroboration() {
+        let fetcher = Arc::new(DelayedSecondEngineFetcher);
+        let health = Arc::new(EngineHealth::new(Duration::from_secs(60)));
+        let cfg = MetaSearchConfig {
+            soft_timeout: Duration::from_millis(1_000),
+            hard_timeout: Duration::from_millis(1_500),
+            quorum_grace: Some(Duration::from_millis(15)),
+            circuit_breaker_cooldown: Duration::from_secs(60),
+            rrf_k: 60.0,
+        };
+
+        let res = run_meta_search(
+            "openssl documentation".to_string(),
+            5,
+            fetcher,
+            health,
+            &cfg,
+        )
+        .await
+        .expect("meta search succeeds");
+
+        assert!(
+            res.hits.iter().any(|h| h.url.contains("openssl.org")),
+            "expected slower duckduckgo result to join within quorum grace, got: {:?}",
+            res.hits
+        );
+        assert_eq!(res.hits[0].engine, "duckduckgo");
     }
 }

@@ -11,7 +11,73 @@ use crate::{format::clean_snippet, url_norm::unwrap_tracking_url};
 #[must_use]
 pub fn bing_search_url(query: &str) -> String {
     let encoded: String = utf8_percent_encode(query, NON_ALPHANUMERIC).collect();
-    format!("https://www.bing.com/search?q={encoded}&FORM=QBLH&setlang=en")
+    format!("https://www.bing.com/search?q={encoded}&cc=us&mkt=en-US&setlang=en-US")
+}
+
+/// Returns `true` when Bing returned a grossly off-topic cached/poisoned SERP
+/// (HTTP 200 with `li.b_algo` items sharing zero meaningful query tokens).
+#[must_use]
+pub fn looks_like_poisoned_serp(query: &str, hits: &[SearchHit]) -> bool {
+    const STOPWORDS: &[&str] = &[
+        "the",
+        "and",
+        "for",
+        "with",
+        "from",
+        "that",
+        "this",
+        "what",
+        "how",
+        "why",
+        "are",
+        "was",
+        "were",
+        "have",
+        "has",
+        "not",
+        "but",
+        "you",
+        "your",
+        "can",
+        "will",
+        "all",
+        "into",
+        "about",
+        "doc",
+        "docs",
+        "documentation",
+        "guide",
+        "tutorial",
+        "reference",
+        "official",
+        "site",
+    ];
+    let tokens: Vec<String> = query
+        .split(|c: char| !c.is_ascii_alphanumeric())
+        .map(str::to_ascii_lowercase)
+        .filter(|t| t.len() >= 3 && !STOPWORDS.contains(&t.as_str()))
+        .collect();
+    if tokens.is_empty() || (tokens.len() == 1 && tokens[0].len() < 4) || hits.is_empty() {
+        return false;
+    }
+
+    let any_match = hits.iter().take(5).any(|hit| {
+        let url_no_scheme = hit
+            .url
+            .strip_prefix("https://")
+            .or_else(|| hit.url.strip_prefix("http://"))
+            .unwrap_or(&hit.url);
+        let hay = format!("{} {} {}", hit.title, url_no_scheme, hit.snippet).to_ascii_lowercase();
+        hay.split(|c: char| !c.is_ascii_alphanumeric())
+            .filter(|w| !w.is_empty())
+            .any(|word| {
+                tokens.iter().any(|tok| {
+                    word == tok.as_str()
+                        || (tok.bytes().all(|b| b.is_ascii_digit()) && word.contains(tok.as_str()))
+                })
+            })
+    });
+    !any_match
 }
 
 /// Parses Bing SERP HTML (`li.b_algo`) into [`SearchHit`]s, unwrapping `u=a1...` redirects.
@@ -80,5 +146,75 @@ mod tests {
         assert_eq!(hits[0].title, "Docs.rs");
         assert_eq!(hits[0].url, "https://docs.rs/");
         assert_eq!(hits[0].snippet, "Rust crate documentation host.");
+    }
+
+    #[test]
+    fn bing_url_pins_us_english_locale() {
+        let url = bing_search_url("ietf json rfc 8259");
+        assert!(url.contains("cc=us"));
+        assert!(url.contains("mkt=en-US"));
+        assert!(url.contains("setlang=en-US"));
+    }
+
+    #[test]
+    fn detects_grossly_off_topic_poisoned_serp() {
+        let poisoned = vec![SearchHit {
+            title: "Market News".to_string(),
+            url: "https://economictimes.indiatimes.com/markets".to_string(),
+            snippet: "Stock market updates today.".to_string(),
+            engine: "bing".to_string(),
+            score: 0.0,
+        }];
+        assert!(looks_like_poisoned_serp("ietf json rfc 8259", &poisoned));
+
+        let relevant = vec![SearchHit {
+            title: "RFC 8259".to_string(),
+            url: "https://www.rfc-editor.org/info/rfc8259/".to_string(),
+            snippet: "The JavaScript Object Notation Data Interchange Format.".to_string(),
+            engine: "bing".to_string(),
+            score: 0.0,
+        }];
+        assert!(!looks_like_poisoned_serp("ietf json rfc 8259", &relevant));
+
+        // Single-token queries with length >= 4 (e.g. "nginx documentation") catch poisoned SERPs.
+        assert!(looks_like_poisoned_serp("nginx documentation", &poisoned));
+        // Very short single-token queries (< 4 chars) are never flagged as poisoned.
+        assert!(!looks_like_poisoned_serp("go docs", &poisoned));
+
+        // URL scheme "https://" must not match query token "http".
+        let wallpaper = vec![SearchHit {
+            title: "4K Live Wallpapers".to_string(),
+            url: "https://mylivewallpapers.com/category/4k-3840x2160".to_string(),
+            snippet: "Desktop backgrounds.".to_string(),
+            engine: "bing".to_string(),
+            score: 0.0,
+        }];
+        assert!(looks_like_poisoned_serp(
+            "rfc 9110 http semantics",
+            &wallpaper
+        ));
+
+        // Substring "mit" inside "commits" must not count as a word-boundary match.
+        let vscode_commits = vec![SearchHit {
+            title: "Compare non-consecutive commits in GitLens".to_string(),
+            url: "https://stackoverflow.com/questions/57087860/vscode-commits".to_string(),
+            snippet: "Use git commits in VS Code.".to_string(),
+            engine: "bing".to_string(),
+            score: 0.0,
+        }];
+        assert!(looks_like_poisoned_serp(
+            "mit license opensource",
+            &vscode_commits
+        ));
+
+        // Numeric RFC token "8259" still matches joined identifiers like "rfc8259".
+        let joined_rfc = vec![SearchHit {
+            title: "Memo".to_string(),
+            url: "https://example.org/info/rfc8259/".to_string(),
+            snippet: "Format spec.".to_string(),
+            engine: "bing".to_string(),
+            score: 0.0,
+        }];
+        assert!(!looks_like_poisoned_serp("ietf json rfc 8259", &joined_rfc));
     }
 }

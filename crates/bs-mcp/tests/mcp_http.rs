@@ -218,6 +218,38 @@ async fn http_security_auth_origin_host_limits_and_methods() {
         app.oneshot(req).await.unwrap().status(),
         StatusCode::TOO_MANY_REQUESTS
     );
+
+    // Loopback default (empty allowed_hosts) still blocks foreign Host header (DNS rebinding).
+    let loop_cfg = HttpConfig {
+        host: "127.0.0.1".to_string(),
+        port: 8080,
+        auth_token: None,
+        allowed_hosts: Vec::new(),
+        no_auth: false,
+        rate_limit_max: 10,
+        rate_limit_window_secs: 60,
+    };
+    let loop_app = build_router(HttpState::new(make_server(McpMode::Lean), &loop_cfg));
+    let evil_host = Request::builder()
+        .method("POST")
+        .uri("/mcp")
+        .header("host", "attacker.example:8080")
+        .body(Body::from(r#"{"jsonrpc":"2.0","id":0,"method":"ping"}"#))
+        .unwrap();
+    assert_eq!(
+        loop_app.clone().oneshot(evil_host).await.unwrap().status(),
+        StatusCode::FORBIDDEN
+    );
+    let ok_host = Request::builder()
+        .method("POST")
+        .uri("/mcp")
+        .header("host", "127.0.0.1:8080")
+        .body(Body::from(r#"{"jsonrpc":"2.0","id":0,"method":"ping"}"#))
+        .unwrap();
+    assert_eq!(
+        loop_app.oneshot(ok_host).await.unwrap().status(),
+        StatusCode::OK
+    );
 }
 
 #[tokio::test]
@@ -240,38 +272,47 @@ async fn full_mode_extract_fetch_batch_and_cdp_validation() {
     assert_eq!(
         names,
         vec![
-            "search",
-            "fetch",
-            "extract",
-            "fetch_batch",
-            "map",
-            "search_batch",
-            "batch",
-            "news",
-            "reddit",
-            "youtube",
-            "doomscroll",
-            "intent",
-            "media",
-            "papers",
-            "startups",
-            "maps",
-            "social",
-            "git",
-            "design",
-            "audit",
-            "jobs",
-            "research",
-            "docs",
-            "dataset",
-            "pkg",
-            "osint",
-            "books",
-            "ui",
-            "fonts",
-            "colors",
+            "academia",
             "apis",
-            "free"
+            "audit",
+            "batch",
+            "books",
+            "colors",
+            "communities",
+            "dataset",
+            "deals",
+            "design",
+            "docs",
+            "doomscroll",
+            "extract",
+            "fetch",
+            "fetch_batch",
+            "fonts",
+            "free",
+            "git",
+            "intent",
+            "investors",
+            "jobs",
+            "map",
+            "maps",
+            "media",
+            "music",
+            "news",
+            "osint",
+            "papers",
+            "pkg",
+            "reddit",
+            "research",
+            "search",
+            "search_batch",
+            "shop",
+            "skill_search",
+            "social",
+            "sponsors",
+            "startups",
+            "ui",
+            "visas",
+            "youtube"
         ]
     );
 
@@ -310,7 +351,7 @@ async fn full_mode_extract_fetch_batch_and_cdp_validation() {
 
 #[tokio::test]
 async fn search_formatting_and_errors_match_fixture() {
-    let raw = include_str!("../../../fixtures/search_cases.json");
+    let raw = include_str!("../../../testdata/search_cases.json");
     let cases: Value = serde_json::from_str(raw).unwrap();
 
     let res = SearchResult {
@@ -410,6 +451,15 @@ async fn search_formatting_and_errors_match_fixture() {
             .unwrap()
             .payload;
         assert_eq!(resp["result"]["isError"], true);
-        assert_eq!(resp["result"]["content"][0]["text"], expected_txt);
+        let msg = resp["result"]["content"][0]["text"]
+            .as_str()
+            .expect("error text");
+        assert!(
+            msg.contains(expected_txt),
+            "expected error detail '{expected_txt}' in self-healing message: {msg}"
+        );
+        assert!(msg.contains("Why:"), "missing Why: in {msg}");
+        assert!(msg.contains("Fix:"), "missing Fix: in {msg}");
+        assert!(msg.contains("Example:"), "missing Example: in {msg}");
     }
 }

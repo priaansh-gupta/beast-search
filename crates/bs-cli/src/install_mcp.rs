@@ -5,13 +5,20 @@ use std::fmt;
 use std::path::{Path, PathBuf};
 
 use bs_core::error::{BeastError, Result};
+pub(crate) use bs_core::fs_atomic::{atomic_write_utf8, atomic_write_with_backup};
 use serde_json::{Map, Value, json};
 
 use crate::cli::McpModeArg;
 
-/// Supported MCP host applications.
+const EMBEDDED_PLUGIN_JSON: &str = include_str!("../../../plugin.json");
+const EMBEDDED_RULES_MD: &str = include_str!("../../../rules/AGENTS.md");
+const EMBEDDED_HOOKS_JSON: &str = include_str!("../../../hooks.json");
+
+/// Supported MCP/plugin host applications.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum McpClient {
+    /// Antigravity full plugin bundle (`~/.gemini/config/plugins/beast-search/`).
+    Antigravity,
     /// Claude Desktop / Claude (`~/.claude.json`, `mcpServers`).
     Claude,
     /// Claude Code (`~/.claude/settings.json`, `mcpServers`).
@@ -22,9 +29,9 @@ pub enum McpClient {
     Cursor,
     /// OpenAI Codex CLI (`~/.codex/config.toml`).
     Codex,
-    /// Google Gemini / Antigravity CLI (`mcpServers`).
+    /// Google Gemini CLI (`~/.gemini/settings.json`, `mcpServers`).
     Gemini,
-    /// VS Code (`servers`).
+    /// VS Code Copilot (`servers`).
     Vscode,
     /// Windsurf IDE (`~/.codeium/windsurf/mcp_config.json`, `mcpServers`).
     Windsurf,
@@ -37,7 +44,9 @@ pub enum McpClient {
 }
 
 impl McpClient {
-    const ALL: [Self; 11] = [
+    /// All supported MCP/plugin clients in canonical display order.
+    pub const ALL: [Self; 12] = [
+        Self::Antigravity,
         Self::Claude,
         Self::ClaudeCode,
         Self::ClaudeDesktop,
@@ -51,24 +60,14 @@ impl McpClient {
         Self::Opencode,
     ];
 
-    /// The 10 coding IDEs/clients presented in the interactive `bs install-mcp` wizard.
-    pub const INTERACTIVE_CLIENTS: [Self; 10] = [
-        Self::Claude,
-        Self::ClaudeCode,
-        Self::Cursor,
-        Self::Codex,
-        Self::Gemini,
-        Self::Vscode,
-        Self::Windsurf,
-        Self::Cline,
-        Self::Zed,
-        Self::Opencode,
-    ];
+    /// The coding IDEs/clients presented in the interactive `bs install` wizard.
+    pub const INTERACTIVE_CLIENTS: [Self; 12] = Self::ALL;
 }
 
 impl fmt::Display for McpClient {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
+            Self::Antigravity => f.write_str("antigravity"),
             Self::Claude => f.write_str("claude"),
             Self::ClaudeCode => f.write_str("claude-code"),
             Self::ClaudeDesktop => f.write_str("claude-desktop"),
@@ -89,10 +88,69 @@ impl fmt::Display for McpClient {
 pub struct InstallReport {
     /// Target client name.
     pub client: McpClient,
-    /// Config file path targeted.
+    /// Config file or plugin directory targeted.
     pub path: PathBuf,
     /// `true` when the file was written (`false` on `--dry-run`).
     pub written: bool,
+}
+
+/// Resolves the preferred direct native `bs.exe` / `bs` binary path for MCP host configs.
+///
+/// Strips Windows verbatim prefixes (`\\?\`) and avoids `.cmd` / `.bat` / `.ps1` shims
+/// whenever a direct native binary exists nearby or in `~/.cache/beast-search/v<version>/`.
+pub fn resolve_native_binary_path() -> Result<PathBuf> {
+    let exe = std::env::current_exe()?;
+    Ok(normalize_native_binary_path(
+        &exe,
+        resolve_home_dir().as_deref(),
+    ))
+}
+
+/// Deterministic helper for [`resolve_native_binary_path`] supporting temp-dir testing.
+#[must_use]
+pub fn normalize_native_binary_path(exe: &Path, home: Option<&Path>) -> PathBuf {
+    let cleaned = strip_windows_verbatim_prefix(exe);
+    let is_shim = cleaned
+        .extension()
+        .and_then(|e| e.to_str())
+        .is_some_and(|e| {
+            e.eq_ignore_ascii_case("cmd")
+                || e.eq_ignore_ascii_case("bat")
+                || e.eq_ignore_ascii_case("ps1")
+        });
+    if !is_shim {
+        return cleaned;
+    }
+
+    let bin_name = if cfg!(windows) { "bs.exe" } else { "bs" };
+    if let Some(parent) = cleaned.parent() {
+        let sibling = parent.join(bin_name);
+        if sibling.is_file() {
+            return strip_windows_verbatim_prefix(&sibling);
+        }
+    }
+    if let Some(home_dir) = home {
+        let cached = home_dir
+            .join(".cache")
+            .join("beast-search")
+            .join(format!("v{}", env!("CARGO_PKG_VERSION")))
+            .join(bin_name);
+        if cached.is_file() {
+            return strip_windows_verbatim_prefix(&cached);
+        }
+    }
+    cleaned
+}
+
+fn strip_windows_verbatim_prefix(path: &Path) -> PathBuf {
+    let s = path.to_string_lossy();
+    if let Some(rest) = s.strip_prefix(r"\\?\UNC\") {
+        PathBuf::from(format!(r"\\{rest}"))
+    } else if let Some(rest) = s.strip_prefix(r"\\?\") {
+        PathBuf::from(rest)
+    } else {
+        path.to_path_buf()
+    }
 }
 
 /// Registers `bs mcp` for `target` (or all detected clients when `None`).
@@ -171,9 +229,11 @@ pub fn install_mcp_configs_for_clients(
         .or_else(resolve_appdata_dir)
         .unwrap_or_else(|| home.clone());
 
+    let clean_bin = normalize_native_binary_path(binary_path, Some(&home));
     let owned_tools = tools.join(",");
     let args: Vec<&str> = match mode {
         McpModeArg::Lean => vec!["mcp"],
+        McpModeArg::Discover => vec!["mcp", "--mode", "discover"],
         McpModeArg::Full => vec!["mcp", "--mode", "full"],
         McpModeArg::Custom => {
             if owned_tools.is_empty() {
@@ -189,11 +249,12 @@ pub fn install_mcp_configs_for_clients(
         let path = client_config_path(client, &home, &appdata);
         if !dry_run {
             match client {
-                McpClient::Codex => write_codex_toml(&path, binary_path, &args)?,
-                McpClient::Vscode => write_json_config(&path, "servers", binary_path, &args)?,
-                McpClient::Zed => write_json_config(&path, "context_servers", binary_path, &args)?,
-                McpClient::Opencode => write_opencode_json(&path, binary_path, &args)?,
-                _ => write_json_config(&path, "mcpServers", binary_path, &args)?,
+                McpClient::Antigravity => write_antigravity_plugin(&path, &clean_bin, &args)?,
+                McpClient::Codex => write_codex_toml(&path, &clean_bin, &args)?,
+                McpClient::Vscode => write_json_config(&path, "servers", &clean_bin, &args)?,
+                McpClient::Zed => write_json_config(&path, "context_servers", &clean_bin, &args)?,
+                McpClient::Opencode => write_opencode_json(&path, &clean_bin, &args)?,
+                _ => write_json_config(&path, "mcpServers", &clean_bin, &args)?,
             }
         }
         reports.push(InstallReport {
@@ -205,7 +266,10 @@ pub fn install_mcp_configs_for_clients(
     Ok(reports)
 }
 
-/// Inspects all 10 interactive clients, returning `(client, config_path, is_detected)`.
+/// Inspects all supported interactive clients, returning `(client, config_path, is_detected)`.
+///
+/// Uses strict installation checks so empty parent directories (or `~` itself) never cause
+/// false-positive detections.
 pub fn inspect_interactive_clients(
     home_override: Option<&Path>,
     appdata_override: Option<&Path>,
@@ -223,29 +287,99 @@ pub fn inspect_interactive_clients(
         .into_iter()
         .map(|client| {
             let path = client_config_path(client, &home, &appdata);
-            let detected = path.exists() || path.parent().is_some_and(Path::exists);
+            let detected = is_client_installed(client, &home, &appdata);
             (client, path, detected)
         })
         .collect())
 }
 
 fn detect_clients(home: &Path, appdata: &Path) -> Vec<McpClient> {
-    let detected: Vec<McpClient> = McpClient::ALL
+    McpClient::ALL
         .into_iter()
-        .filter(|&c| {
-            let p = client_config_path(c, home, appdata);
-            p.exists() || p.parent().is_some_and(Path::exists)
-        })
-        .collect();
-    if detected.is_empty() {
-        vec![McpClient::Claude, McpClient::Gemini]
-    } else {
-        detected
+        .filter(|&c| is_client_installed(c, home, appdata))
+        .collect()
+}
+
+/// Tightened per-client installation probe avoiding empty-parent and `~` false positives.
+#[must_use]
+pub fn is_client_installed(client: McpClient, home: &Path, appdata: &Path) -> bool {
+    let cfg_path = client_config_path(client, home, appdata);
+    match client {
+        McpClient::Antigravity => {
+            cfg_path.join("plugin.json").is_file()
+                || cfg_path.join("mcp_config.json").is_file()
+                || is_non_empty_dir(&home.join(".gemini").join("config").join("plugins"))
+                || is_non_empty_dir(&home.join(".gemini").join("antigravity"))
+                || home
+                    .join(".gemini")
+                    .join("config")
+                    .join("mcp_config.json")
+                    .is_file()
+        }
+        McpClient::Claude => cfg_path.is_file(),
+        McpClient::ClaudeCode => {
+            cfg_path.is_file() || cfg_path.parent().is_some_and(is_non_empty_dir)
+        }
+        McpClient::ClaudeDesktop => {
+            cfg_path.is_file() || cfg_path.parent().is_some_and(is_non_empty_dir)
+        }
+        McpClient::Cursor => cfg_path.is_file() || cfg_path.parent().is_some_and(is_non_empty_dir),
+        McpClient::Codex => cfg_path.is_file() || cfg_path.parent().is_some_and(is_non_empty_dir),
+        McpClient::Gemini => {
+            let gemini_dir = home.join(".gemini");
+            cfg_path.is_file()
+                || gemini_dir.join("GEMINI.md").is_file()
+                || gemini_dir.join("oauth_creds.json").is_file()
+                || gemini_dir.join("google_accounts.json").is_file()
+        }
+        McpClient::Vscode => {
+            cfg_path.is_file()
+                || cfg_path
+                    .parent()
+                    .is_some_and(|user_dir| user_dir.join("settings.json").is_file())
+        }
+        McpClient::Windsurf => {
+            cfg_path.is_file() || cfg_path.parent().is_some_and(is_non_empty_dir)
+        }
+        McpClient::Cline => {
+            cfg_path.is_file()
+                || cfg_path
+                    .parent()
+                    .and_then(Path::parent)
+                    .is_some_and(is_non_empty_dir)
+        }
+        McpClient::Zed => cfg_path.is_file() || cfg_path.parent().is_some_and(is_non_empty_dir),
+        McpClient::Opencode => {
+            cfg_path.is_file() || cfg_path.parent().is_some_and(is_non_empty_dir)
+        }
     }
 }
 
-fn client_config_path(client: McpClient, home: &Path, appdata: &Path) -> PathBuf {
+fn is_non_empty_dir(path: &Path) -> bool {
+    path.is_dir()
+        && std::fs::read_dir(path)
+            .ok()
+            .is_some_and(|mut it| it.next().is_some())
+}
+
+pub(crate) fn json_top_key(client: McpClient) -> Option<&'static str> {
     match client {
+        McpClient::Vscode => Some("servers"),
+        McpClient::Zed => Some("context_servers"),
+        McpClient::Opencode => Some("mcp"),
+        McpClient::Codex => None,
+        McpClient::Antigravity => Some("mcpServers"),
+        _ => Some("mcpServers"),
+    }
+}
+
+pub(crate) fn client_config_path(client: McpClient, home: &Path, appdata: &Path) -> PathBuf {
+    match client {
+        McpClient::Antigravity => home
+            .join(".gemini")
+            .join("config")
+            .join("plugins")
+            .join("beast-search"),
         McpClient::Claude => home.join(".claude.json"),
         McpClient::ClaudeCode => home.join(".claude").join("settings.json"),
         McpClient::ClaudeDesktop => {
@@ -264,17 +398,7 @@ fn client_config_path(client: McpClient, home: &Path, appdata: &Path) -> PathBuf
         }
         McpClient::Cursor => home.join(".cursor").join("mcp.json"),
         McpClient::Codex => home.join(".codex").join("config.toml"),
-        McpClient::Gemini => {
-            let antigravity = home
-                .join(".gemini")
-                .join("antigravity")
-                .join("mcp_config.json");
-            if antigravity.exists() || antigravity.parent().is_some_and(Path::exists) {
-                antigravity
-            } else {
-                home.join(".gemini").join("settings.json")
-            }
-        }
+        McpClient::Gemini => home.join(".gemini").join("settings.json"),
         McpClient::Vscode => {
             if cfg!(windows) {
                 appdata.join("Code").join("User").join("mcp.json")
@@ -323,20 +447,156 @@ fn client_config_path(client: McpClient, home: &Path, appdata: &Path) -> PathBuf
     }
 }
 
-fn write_json_config(path: &Path, top_key: &str, binary_path: &Path, args: &[&str]) -> Result<()> {
-    let mut root: Value = if path.exists() {
-        let raw = std::fs::read_to_string(path)?;
-        if raw.trim().is_empty() {
-            json!({})
-        } else {
-            serde_json::from_str(&raw).map_err(|e| {
-                BeastError::Config(format!("invalid JSON in {}: {e}", path.display()))
-            })?
-        }
-    } else {
-        json!({})
-    };
+/// Returns `true` when interactive terminal prompts are safe to run.
+///
+/// Always returns `false` when `--yes` / `--non-interactive` is passed or when either
+/// `stdin` or `stdout` is not a TTY (CI, pipes, or agent invocations).
+#[must_use]
+pub fn should_run_interactive(yes_flag: bool, non_interactive_flag: bool) -> bool {
+    use std::io::IsTerminal;
+    !yes_flag
+        && !non_interactive_flag
+        && std::io::stdin().is_terminal()
+        && std::io::stdout().is_terminal()
+}
 
+/// Returns a copy-paste JSON `mcpServers` config snippet for CLI-only / manual setups.
+#[must_use]
+pub fn cli_only_snippet(binary_path: &Path, mode: McpModeArg, tools: &[String]) -> String {
+    let clean_bin = normalize_native_binary_path(binary_path, resolve_home_dir().as_deref());
+    let owned_tools = tools.join(",");
+    let args: Vec<&str> = match mode {
+        McpModeArg::Lean => vec!["mcp"],
+        McpModeArg::Discover => vec!["mcp", "--mode", "discover"],
+        McpModeArg::Full => vec!["mcp", "--mode", "full"],
+        McpModeArg::Custom => {
+            if owned_tools.is_empty() {
+                vec!["mcp", "--mode", "custom"]
+            } else {
+                vec!["mcp", "--mode", "custom", "--tools", owned_tools.as_str()]
+            }
+        }
+    };
+    let snippet = json!({
+        "mcpServers": {
+            "beast-search": {
+                "command": clean_bin.to_string_lossy(),
+                "args": args
+            }
+        }
+    });
+    serde_json::to_string_pretty(&snippet).unwrap_or_default()
+}
+
+/// Friendly CLI-only guidance shown when zero supported IDEs are auto-detected.
+#[must_use]
+pub fn format_zero_ide_guidance(binary_path: &Path, mode: McpModeArg, tools: &[String]) -> String {
+    let snippet = cli_only_snippet(binary_path, mode, tools);
+    format!(
+        "No supported IDEs auto-detected — CLI-only mode works out of the box [0 MB].\n\
+         Why ON: you can still run `bs search`, `bs fetch`, `bs docs`, `bs research` directly.\n\
+         To wire MCP manually, paste this snippet into your client's MCP config:\n\n\
+         {snippet}\n\n\
+         Helpful jumps: `bs doctor` | `bs config` | `bs install-mcp --client <name>` | `bs uninstall`"
+    )
+}
+
+/// Builds a concise `"What I'll change"` preview before writing client configs.
+pub fn summarize_install_changes(
+    clients: &[McpClient],
+    binary_path: &Path,
+    mode: McpModeArg,
+    home_override: Option<&Path>,
+    appdata_override: Option<&Path>,
+) -> Result<Vec<String>> {
+    let home = home_override
+        .map(PathBuf::from)
+        .or_else(resolve_home_dir)
+        .ok_or_else(|| BeastError::Config("could not determine user home directory".to_string()))?;
+    let appdata = appdata_override
+        .map(PathBuf::from)
+        .or_else(resolve_appdata_dir)
+        .unwrap_or_else(|| home.clone());
+    let mode_tag = match mode {
+        McpModeArg::Lean => "lean [fewest tokens, 0 MB]",
+        McpModeArg::Discover => "discover [2-tool router, 0 MB]",
+        McpModeArg::Full => "full [all tools, higher context]",
+        McpModeArg::Custom => "custom [selected tools]",
+    };
+    let clean_bin = normalize_native_binary_path(binary_path, Some(&home));
+    let mut lines = Vec::with_capacity(clients.len() + 1);
+    lines.push(format!("Binary: {}", clean_bin.display()));
+    for &client in clients {
+        let path = client_config_path(client, &home, &appdata);
+        let action = if path.exists() {
+            "update (+ .bak)"
+        } else {
+            "create"
+        };
+        lines.push(format!(
+            "{action}: {client} -> {} ({mode_tag})",
+            path.display()
+        ));
+    }
+    Ok(lines)
+}
+
+/// Returns progressive-disclosure mode items for the guided installer (<= 4 rows).
+#[must_use]
+pub fn guided_install_mode_items(default_mode: McpModeArg) -> Vec<crate::tui::SelectItem> {
+    use crate::tui::SelectItem;
+    vec![
+        SelectItem::new(
+            "lean",
+            "Lean (default)",
+            "Why ON: fastest start (search + fetch). Why OFF: hides specialized tools. [fewest tokens] [0 MB]",
+            default_mode == McpModeArg::Lean,
+        ),
+        SelectItem::new(
+            "discover",
+            "Discover",
+            "Why ON: 2-tool router exposes all domains on demand. Why OFF: 1 extra lookup step. [fewest tokens] [0 MB]",
+            default_mode == McpModeArg::Discover,
+        ),
+        SelectItem::new(
+            "full",
+            "Full",
+            "Why ON: every tool directly visible to the AI. Why OFF: uses more context tokens. [0 MB]",
+            default_mode == McpModeArg::Full,
+        ),
+        SelectItem::new(
+            "custom",
+            "Custom",
+            "Why ON: pick only the exact tools you need. Why OFF: 1 extra setup step. [0 MB]",
+            default_mode == McpModeArg::Custom,
+        ),
+    ]
+}
+
+pub(crate) fn read_json_object_strict(path: &Path) -> Result<Value> {
+    let raw = match std::fs::read_to_string(path) {
+        Ok(content) => content,
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Ok(json!({})),
+        // Never treat EACCES / EBUSY / lock errors as "missing file".
+        Err(err) => return Err(err.into()),
+    };
+    let stripped = raw.trim_start_matches('\u{FEFF}');
+    if stripped.trim().is_empty() {
+        return Ok(json!({}));
+    }
+    let val: Value = serde_json::from_str(stripped)
+        .map_err(|e| BeastError::Config(format!("invalid JSON in {}: {e}", path.display())))?;
+    if !val.is_object() {
+        return Err(BeastError::Config(format!(
+            "{} must contain a JSON object",
+            path.display()
+        )));
+    }
+    Ok(val)
+}
+
+fn write_json_config(path: &Path, top_key: &str, binary_path: &Path, args: &[&str]) -> Result<()> {
+    let mut root = read_json_object_strict(path)?;
     let obj = root.as_object_mut().ok_or_else(|| {
         BeastError::Config(format!("{} must contain a JSON object", path.display()))
     })?;
@@ -355,28 +615,13 @@ fn write_json_config(path: &Path, top_key: &str, binary_path: &Path, args: &[&st
         }),
     );
 
-    if let Some(parent) = path.parent() {
-        std::fs::create_dir_all(parent)?;
-    }
-    let formatted = serde_json::to_string_pretty(&root).unwrap_or_else(|_| "{}".to_string());
-    std::fs::write(path, format!("{formatted}\n"))?;
-    Ok(())
+    let formatted = serde_json::to_string_pretty(&root)
+        .map_err(|e| BeastError::Config(format!("failed to serialize {}: {e}", path.display())))?;
+    atomic_write_with_backup(path, &format!("{formatted}\n"))
 }
 
 fn write_opencode_json(path: &Path, binary_path: &Path, args: &[&str]) -> Result<()> {
-    let mut root: Value = if path.exists() {
-        let raw = std::fs::read_to_string(path)?;
-        if raw.trim().is_empty() {
-            json!({})
-        } else {
-            serde_json::from_str(&raw).map_err(|e| {
-                BeastError::Config(format!("invalid JSON in {}: {e}", path.display()))
-            })?
-        }
-    } else {
-        json!({})
-    };
-
+    let mut root = read_json_object_strict(path)?;
     let obj = root.as_object_mut().ok_or_else(|| {
         BeastError::Config(format!("{} must contain a JSON object", path.display()))
     })?;
@@ -398,55 +643,205 @@ fn write_opencode_json(path: &Path, binary_path: &Path, args: &[&str]) -> Result
         }),
     );
 
-    if let Some(parent) = path.parent() {
-        std::fs::create_dir_all(parent)?;
+    let formatted = serde_json::to_string_pretty(&root)
+        .map_err(|e| BeastError::Config(format!("failed to serialize {}: {e}", path.display())))?;
+    atomic_write_with_backup(path, &format!("{formatted}\n"))
+}
+
+/// Finds the byte range `(start, end)` of an exact TOML table header line (e.g. `[mcp_servers.beast-search]`).
+pub(crate) fn find_toml_section_range(
+    content: &str,
+    section_header: &str,
+) -> Option<(usize, usize)> {
+    let mut offset = 0usize;
+    for chunk in content.split_inclusive('\n') {
+        let line = chunk.trim_end_matches(['\r', '\n']);
+        if line.trim() == section_header {
+            let start = offset;
+            let rest_start = offset + chunk.len();
+            let mut end = rest_start;
+            for next_chunk in content[rest_start..].split_inclusive('\n') {
+                let trimmed = next_chunk.trim_start();
+                if trimmed.starts_with('[') && !trimmed.starts_with("[[") {
+                    break;
+                }
+                if trimmed.starts_with("[[") {
+                    break;
+                }
+                end += next_chunk.len();
+            }
+            return Some((start, end));
+        }
+        offset += chunk.len();
     }
-    let formatted = serde_json::to_string_pretty(&root).unwrap_or_else(|_| "{}".to_string());
-    std::fs::write(path, format!("{formatted}\n"))?;
-    Ok(())
+    None
+}
+
+fn escape_toml_basic_string(raw: &str) -> String {
+    let mut out = String::with_capacity(raw.len());
+    for ch in raw.chars() {
+        match ch {
+            '\\' => out.push_str("\\\\"),
+            '"' => out.push_str("\\\""),
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            '\t' => out.push_str("\\t"),
+            c if c.is_control() => {
+                let code = u32::from(c);
+                out.push_str(&format!("\\u{code:04x}"));
+            }
+            c => out.push(c),
+        }
+    }
+    out
 }
 
 fn write_codex_toml(path: &Path, binary_path: &Path, args: &[&str]) -> Result<()> {
-    let existing = if path.exists() {
-        std::fs::read_to_string(path)?
-    } else {
-        String::new()
+    let existing = match std::fs::read_to_string(path) {
+        Ok(content) => content,
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => String::new(),
+        // Never treat permission/lock errors as missing file.
+        Err(err) => return Err(err.into()),
     };
+    let existing = existing.trim_start_matches('\u{FEFF}');
 
     let section_header = "[mcp_servers.beast-search]";
-    let cmd_escaped = binary_path.to_string_lossy().replace('\\', "\\\\");
+    let cmd_escaped = escape_toml_basic_string(&binary_path.to_string_lossy());
     let args_toml = args
         .iter()
-        .map(|a| format!("\"{a}\""))
+        .map(|a| format!("\"{}\"", escape_toml_basic_string(a)))
         .collect::<Vec<_>>()
         .join(", ");
     let new_block =
         format!("{section_header}\ncommand = \"{cmd_escaped}\"\nargs = [{args_toml}]\n");
 
-    let updated = if let Some(start) = existing.find(section_header) {
-        let after_header = start + section_header.len();
-        let rest = &existing[after_header..];
-        let end_rel = rest.find("\n[").map_or(rest.len(), |idx| idx + 1);
-        format!("{}{}{}", &existing[..start], new_block, &rest[end_rel..])
+    let updated = if let Some((start, end)) = find_toml_section_range(existing, section_header) {
+        let after = &existing[end..];
+        let sep = if after.is_empty() { "" } else { "\n" };
+        format!("{}{}{sep}{after}", &existing[..start], new_block)
     } else if existing.trim().is_empty() {
         new_block
     } else {
-        format!("{}\n\n{}", existing.trim_end(), new_block)
+        format!("{}\n\n{new_block}", existing.trim_end())
     };
 
-    if let Some(parent) = path.parent() {
-        std::fs::create_dir_all(parent)?;
+    atomic_write_with_backup(path, &updated)
+}
+
+fn write_antigravity_plugin(plugin_dir: &Path, binary_path: &Path, args: &[&str]) -> Result<()> {
+    std::fs::create_dir_all(plugin_dir.join("rules"))?;
+    atomic_write_utf8(&plugin_dir.join("plugin.json"), EMBEDDED_PLUGIN_JSON)?;
+    atomic_write_utf8(
+        &plugin_dir.join("rules").join("AGENTS.md"),
+        EMBEDDED_RULES_MD,
+    )?;
+    atomic_write_utf8(&plugin_dir.join("hooks.json"), EMBEDDED_HOOKS_JSON)?;
+    write_json_config(
+        &plugin_dir.join("mcp_config.json"),
+        "mcpServers",
+        binary_path,
+        args,
+    )?;
+
+    // Copy skills/ and assets/bs-logo.png when invoked from a repository checkout.
+    if let Ok(cwd) = std::env::current_dir() {
+        let src_skills = cwd.join("skills");
+        if src_skills.is_dir() {
+            copy_dir_recursive(&src_skills, &plugin_dir.join("skills"))?;
+        }
+        let src_logo = cwd.join("assets").join("bs-logo.png");
+        if src_logo.is_file() {
+            let dst_assets = plugin_dir.join("assets");
+            std::fs::create_dir_all(&dst_assets)?;
+            let _ = std::fs::copy(src_logo, dst_assets.join("bs-logo.png"));
+        }
     }
-    std::fs::write(path, updated)?;
     Ok(())
 }
 
-fn resolve_home_dir() -> Option<PathBuf> {
+fn copy_dir_recursive(src: &Path, dst: &Path) -> Result<()> {
+    std::fs::create_dir_all(dst)?;
+    for entry in std::fs::read_dir(src)? {
+        let entry = entry?;
+        let file_type = entry.file_type()?;
+        let dst_path = dst.join(entry.file_name());
+        if file_type.is_dir() {
+            copy_dir_recursive(&entry.path(), &dst_path)?;
+        } else if file_type.is_file() {
+            std::fs::copy(entry.path(), dst_path)?;
+        }
+    }
+    Ok(())
+}
+
+pub(crate) fn resolve_home_dir() -> Option<PathBuf> {
     std::env::var_os("USERPROFILE")
         .or_else(|| std::env::var_os("HOME"))
         .map(PathBuf::from)
 }
 
-fn resolve_appdata_dir() -> Option<PathBuf> {
+pub(crate) fn resolve_appdata_dir() -> Option<PathBuf> {
     std::env::var_os("APPDATA").map(PathBuf::from)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn cli_only_snippet_and_zero_ide_guidance_are_well_formed() {
+        let bin = Path::new("/usr/local/bin/bs");
+        let snippet = cli_only_snippet(bin, McpModeArg::Lean, &[]);
+        let parsed: Value = serde_json::from_str(&snippet).unwrap();
+        assert_eq!(parsed["mcpServers"]["beast-search"]["args"], json!(["mcp"]));
+
+        let guidance = format_zero_ide_guidance(bin, McpModeArg::Discover, &[]);
+        assert!(guidance.contains("CLI-only mode"));
+        assert!(guidance.contains("bs doctor"));
+        assert!(guidance.contains("mcpServers"));
+    }
+
+    #[test]
+    fn summarize_install_changes_and_backup_write() {
+        let tmp = tempfile::tempdir().unwrap();
+        let target = tmp.path().join(".cursor").join("mcp.json");
+        std::fs::create_dir_all(target.parent().unwrap()).unwrap();
+        std::fs::write(&target, "{\"mcpServers\":{}}\n").unwrap();
+
+        let summary = summarize_install_changes(
+            &[McpClient::Cursor],
+            Path::new("/usr/local/bin/bs"),
+            McpModeArg::Lean,
+            Some(tmp.path()),
+            Some(tmp.path()),
+        )
+        .unwrap();
+        assert!(summary.iter().any(|l| l.contains("update (+ .bak)")));
+        assert!(summary.iter().any(|l| l.contains("fewest tokens")));
+
+        atomic_write_with_backup(&target, "{\"mcpServers\":{\"ok\":true}}\n").unwrap();
+        let bak = target.with_file_name("mcp.json.bak");
+        assert!(bak.is_file());
+        assert_eq!(
+            std::fs::read_to_string(&bak).unwrap(),
+            "{\"mcpServers\":{}}\n"
+        );
+    }
+
+    #[test]
+    fn non_interactive_flags_disable_prompts() {
+        assert!(!should_run_interactive(true, false));
+        assert!(!should_run_interactive(false, true));
+    }
+
+    #[test]
+    fn guided_mode_items_stay_compact_with_impact_tags() {
+        let items = guided_install_mode_items(McpModeArg::Lean);
+        assert!(items.len() <= 5);
+        for item in items {
+            assert!(item.description.contains("Why ON:"));
+            assert!(item.description.contains("Why OFF:"));
+            assert!(item.description.contains("[0 MB]"));
+        }
+    }
 }

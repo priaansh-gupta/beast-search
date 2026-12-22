@@ -377,7 +377,7 @@ dependencies = [
 
 [[package]]
 name = "bs-challenge"
-version = "0.1.9"
+version = "0.2.0"
 dependencies = [
  "async-trait",
  "base64 0.22.1",
@@ -394,7 +394,7 @@ dependencies = [
 
 [[package]]
 name = "bs-cli"
-version = "0.1.9"
+version = "0.2.0"
 dependencies = [
  "async-trait",
  "bs-challenge",
@@ -424,17 +424,19 @@ dependencies = [
 
 [[package]]
 name = "bs-core"
-version = "0.1.9"
+version = "0.2.0"
 dependencies = [
  "async-trait",
  "bytes",
  "encoding_rs",
+ "flate2",
  "futures-util",
  "http",
  "serde",
  "serde_json",
  "thiserror 2.0.21",
  "tokio",
+ "toml",
  "url",
  "wreq",
  "wreq-util",
@@ -442,7 +444,7 @@ dependencies = [
 
 [[package]]
 name = "bs-crawl"
-version = "0.1.9"
+version = "0.2.0"
 dependencies = [
  "async-trait",
  "bs-core",
@@ -459,7 +461,7 @@ dependencies = [
 
 [[package]]
 name = "bs-dev"
-version = "0.1.9"
+version = "0.2.0"
 dependencies = [
  "async-trait",
  "bs-core",
@@ -479,7 +481,7 @@ dependencies = [
 
 [[package]]
 name = "bs-extract"
-version = "0.1.9"
+version = "0.2.0"
 dependencies = [
  "bs-core",
  "cssparser 0.38.0",
@@ -500,7 +502,7 @@ dependencies = [
 
 [[package]]
 name = "bs-jobs"
-version = "0.1.9"
+version = "0.2.0"
 dependencies = [
  "async-trait",
  "bs-core",
@@ -518,22 +520,26 @@ dependencies = [
 
 [[package]]
 name = "bs-local"
-version = "0.1.9"
+version = "0.2.0"
 dependencies = [
+ "flate2",
  "ignore",
  "notify",
  "nucleo",
  "serde",
  "serde_json",
+ "sha2",
  "tantivy",
+ "tar",
  "tempfile",
  "thiserror 2.0.21",
  "tokio",
+ "zip",
 ]
 
 [[package]]
 name = "bs-mcp"
-version = "0.1.9"
+version = "0.2.0"
 dependencies = [
  "async-trait",
  "axum",
@@ -557,7 +563,7 @@ dependencies = [
 
 [[package]]
 name = "bs-osint"
-version = "0.1.9"
+version = "0.2.0"
 dependencies = [
  "async-trait",
  "bs-core",
@@ -573,7 +579,7 @@ dependencies = [
 
 [[package]]
 name = "bs-research"
-version = "0.1.9"
+version = "0.2.0"
 dependencies = [
  "async-trait",
  "bs-core",
@@ -592,8 +598,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "bs-sdk"
+version = "0.2.0"
+dependencies = [
+ "bs-core",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "bs-search"
-version = "0.1.9"
+version = "0.2.0"
 dependencies = [
  "async-trait",
  "base64 0.22.1",
@@ -609,7 +625,7 @@ dependencies = [
 
 [[package]]
 name = "bs-social"
-version = "0.1.9"
+version = "0.2.0"
 dependencies = [
  "async-trait",
  "bs-core",

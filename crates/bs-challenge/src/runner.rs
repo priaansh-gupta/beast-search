@@ -18,9 +18,16 @@ use crate::sandbox::QuickJsChallengeSolver;
 /// Maximum challenge-solve replay rounds per fetch.
 pub const ROUNDS: usize = 2;
 
+const MAX_REPLAY_COOKIES: usize = 256;
+const MAX_REPLAY_COOKIE_BYTES: usize = 4096;
+
 #[async_trait]
 impl ChallengeSolver for QuickJsChallengeSolver {
     async fn solve(&self, request: ChallengeRequest) -> Result<Option<ChallengeOutcome>> {
+        if let Some(fast) = crate::pow_challenge::solve_pow_fast_path(&request) {
+            return Ok(Some(fast));
+        }
+
         let Some(raw) = self.run_sandbox(&request).await? else {
             return Ok(None);
         };
@@ -184,7 +191,7 @@ pub async fn replay_challenge_rounds(
             Some(t) => !t.trim().is_empty(),
             None => has_visible_text(&html),
         };
-        let scripted = html.to_ascii_lowercase().contains("<script");
+        let scripted = bs_core::fallback::contains_script_tag(&response.body);
 
         if has_text || round == ROUNDS || !scripted || !request.solve_challenges {
             if let Some(original) = shown_url {
@@ -217,7 +224,9 @@ pub async fn replay_challenge_rounds(
         request.cookies = cookie_jar.clone();
     }
 
-    unreachable!("loop always returns on round == ROUNDS")
+    Err(bs_core::error::BeastError::ChallengeFailed(
+        "challenge replay exhausted".to_string(),
+    ))
 }
 
 fn parse_http_method(raw: &str) -> HttpMethod {
@@ -307,9 +316,12 @@ fn merge_set_cookie_headers(headers: &[(String, String)], jar: &mut Vec<(String,
 
 fn merge_cookie_pairs(pairs: &[(String, String)], jar: &mut Vec<(String, String)>) {
     for (k, v) in pairs {
+        if k.is_empty() || k.len() > MAX_REPLAY_COOKIE_BYTES || v.len() > MAX_REPLAY_COOKIE_BYTES {
+            continue;
+        }
         if let Some(existing) = jar.iter_mut().find(|(ek, _)| ek == k) {
             existing.1 = v.clone();
-        } else {
+        } else if jar.len() < MAX_REPLAY_COOKIES {
             jar.push((k.clone(), v.clone()));
         }
     }

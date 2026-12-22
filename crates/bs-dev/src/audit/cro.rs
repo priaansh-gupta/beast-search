@@ -1,19 +1,10 @@
 //! Conversion Rate Optimization (CRO) and psychology framework audit helper (`bs audit --cro`).
 
-use std::sync::OnceLock;
-
 use serde::{Deserialize, Serialize};
 
-const UI_CATALOG_JSON: &str = include_str!("../../data/ui_catalog.json");
+use crate::ui::{CroFramework, load_ui_catalog};
 
-static CRO_DATA: OnceLock<Vec<CroFrameworkEntry>> = OnceLock::new();
-
-#[derive(Debug, Deserialize)]
-struct UiCatalogSubset {
-    cro_frameworks: Vec<CroFrameworkEntry>,
-}
-
-/// Minimal embedded CRO framework representation read from `data/ui_catalog.json`.
+/// CRO framework representation sourced from the shared `ui` catalog.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CroFrameworkEntry {
     /// Stable slug identifier.
@@ -66,12 +57,23 @@ pub struct CroAuditReport {
     pub findings: Vec<CroAuditFinding>,
 }
 
-fn load_cro_entries() -> &'static [CroFrameworkEntry] {
-    CRO_DATA.get_or_init(|| {
-        let parsed: UiCatalogSubset = serde_json::from_str(UI_CATALOG_JSON)
-            .expect("embedded ui_catalog.json cro_frameworks must be valid JSON");
-        parsed.cro_frameworks
-    })
+impl From<&CroFramework> for CroFrameworkEntry {
+    fn from(fw: &CroFramework) -> Self {
+        Self {
+            id: fw.id.clone(),
+            expert: fw.expert.clone(),
+            framework: fw.framework.clone(),
+            domain: fw.domain.clone(),
+            core_principle: fw.core_principle.clone(),
+            checklist: fw.checklist.clone(),
+            prompt_hint: fw.prompt_hint.clone(),
+            signals: fw.signals.clone(),
+        }
+    }
+}
+
+fn load_cro_entries() -> &'static [CroFramework] {
+    &load_ui_catalog().cro_frameworks
 }
 
 /// Returns the structured CRO checklist, optionally filtered by domain.
@@ -88,7 +90,7 @@ pub fn cro_checklist(domain: Option<&str>) -> Vec<CroFrameworkEntry> {
                 .as_deref()
                 .is_none_or(|d| entry.domain.to_ascii_lowercase().contains(d))
         })
-        .cloned()
+        .map(CroFrameworkEntry::from)
         .collect()
 }
 

@@ -101,7 +101,12 @@ async function ensureBinary() {
 (async () => {
   try {
     const binPath = await ensureBinary();
-    const res = spawnSync(binPath, process.argv.slice(2), { stdio: "inherit" });
+    const userArgs = process.argv.slice(2);
+    const finalArgs =
+      userArgs.length === 0 && process.stdin.isTTY && process.stdout.isTTY
+        ? ["install"]
+        : userArgs;
+    const res = spawnSync(binPath, finalArgs, { stdio: "inherit" });
     if (res.error) {
       throw res.error;
     }

@@ -1,7 +1,7 @@
 ---
 name: ui
 description: "Search 156+ UI libraries, 50 theme presets, and 20+ CRO frameworks (bs ui)."
-license: "MIT OR Apache-2.0"
+license: "AGPL-3.0-only"
 compatibility: "Requires bs binary or npx -y @priaansh-gupta/beast-search"
 ---
 

@@ -1,0 +1,11 @@
+{
+  "beast-search-session": {
+    "SessionStart": [
+      {
+        "type": "command",
+        "command": "node -e \"process.stdout.write(JSON.stringify({additionalContext:'Beast Search (bs) plugin active: 32 zero-key tools (web/fetch/research/jobs/hunter/news/media/books/ui/fonts/colors/apis/free/batch). Run bs install to configure IDEs or bs --help.'}))\"",
+        "timeout": 5
+      }
+    ]
+  }
+}

@@ -1,8 +1,11 @@
 #![forbid(unsafe_code)]
 //! Embedded registries (`ats_companies.json`, `job_boards.json`) and ATS auto-detector.
 
+use std::path::Path;
 use std::sync::LazyLock;
 
+use bs_core::overlay::{LoadedOverlay, OverlayEntry, load_overlay_dir, resolve_sources_dir};
+use serde::{Deserialize, Serialize};
 use url::Url;
 
 use crate::types::{AtsCompany, AtsPlatform, JobBoardEntry, JobError, JobResult};
@@ -28,6 +31,69 @@ pub fn ats_companies() -> &'static [AtsCompany] {
 #[must_use]
 pub fn job_boards() -> &'static [JobBoardEntry] {
     JOB_BOARDS.as_slice()
+}
+
+/// Overlay entry schema for user-defined `jobs.toml` / `jobs.json` (`[[sources]]`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct JobSourceOverlayEntry {
+    /// Stable unique identifier (used for override and `disable` tombstones).
+    pub id: String,
+    /// Display name of the job board or custom feed.
+    pub name: String,
+    /// Public feed or board URL.
+    pub url: String,
+    /// Uppercase ISO-2 country code or `"GLOBAL"`.
+    #[serde(default = "default_global")]
+    pub country: String,
+    /// Region label (e.g. `"global"`, `"eu"`, `"na"`, `"apac"`).
+    #[serde(default = "default_region")]
+    pub region: String,
+    /// Optional source kind (`"rss"`, `"json"`, `"board"`).
+    #[serde(default)]
+    pub kind: String,
+}
+
+fn default_global() -> String {
+    "GLOBAL".to_string()
+}
+
+fn default_region() -> String {
+    "global".to_string()
+}
+
+impl OverlayEntry for JobSourceOverlayEntry {
+    fn id(&self) -> &str {
+        &self.id
+    }
+
+    fn urls(&self) -> Vec<&str> {
+        vec![self.url.as_str()]
+    }
+}
+
+/// Loads `jobs.toml` / `jobs.json` from the active sources directory (fail-safe).
+#[must_use]
+pub fn load_jobs_overlay() -> LoadedOverlay<JobSourceOverlayEntry> {
+    match resolve_sources_dir() {
+        Some(dir) => load_jobs_overlay_from(&dir),
+        None => LoadedOverlay {
+            items: Vec::new(),
+            disabled_ids: Vec::new(),
+            diagnostics: Vec::new(),
+        },
+    }
+}
+
+/// Loads `jobs.toml` / `jobs.json` from an explicit directory (fail-safe).
+#[must_use]
+pub fn load_jobs_overlay_from(dir: &Path) -> LoadedOverlay<JobSourceOverlayEntry> {
+    load_overlay_dir(dir, "jobs", "sources", Vec::new())
+}
+
+/// Returns the set of disabled built-in job feed IDs from `jobs.toml` / `jobs.json`.
+#[must_use]
+pub fn disabled_job_source_ids() -> Vec<String> {
+    load_jobs_overlay().disabled_ids
 }
 
 /// Loads custom ATS companies from a JSON string (used for testing or user overrides).
@@ -96,10 +162,10 @@ pub fn detect_ats_target(input: &str) -> Option<AtsCompany> {
     }
 
     // Exact or normalized name/slug lookup in embedded company registry.
-    let needle = trimmed.to_ascii_lowercase();
+    let needle = trimmed.to_lowercase();
     if let Some(found) = ats_companies()
         .iter()
-        .find(|c| c.name.eq_ignore_ascii_case(&needle) || c.slug.eq_ignore_ascii_case(&needle))
+        .find(|c| c.name.to_lowercase() == needle || c.slug.eq_ignore_ascii_case(&needle))
     {
         return Some(found.clone());
     }
@@ -107,7 +173,7 @@ pub fn detect_ats_target(input: &str) -> Option<AtsCompany> {
     // Substring match fallback in embedded registry.
     ats_companies()
         .iter()
-        .find(|c| c.name.to_ascii_lowercase().contains(&needle))
+        .find(|c| c.name.to_lowercase().contains(&needle))
         .cloned()
 }
 
@@ -237,4 +303,40 @@ pub fn detect_from_url(raw_url: &str) -> Option<AtsCompany> {
         });
     }
     None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn jobs_overlay_loads_additive_and_tombstones_failsafe() {
+        let dir = std::env::temp_dir().join(format!("bs_jobs_overlay_test_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).expect("mkdir");
+        let toml = r#"
+disable = ["linkedin_guest"]
+
+[[sources]]
+id = "custom-board"
+name = "Custom Job Feed"
+url = "https://example.org/jobs.rss"
+country = "GLOBAL"
+kind = "rss"
+
+[[sources]]
+id = "ssrf-board"
+name = "Bad"
+url = "http://localhost:8080/jobs"
+"#;
+        std::fs::write(dir.join("jobs.toml"), toml).expect("write");
+
+        let loaded = load_jobs_overlay_from(&dir);
+        assert!(loaded.disabled_ids.iter().any(|id| id == "linkedin_guest"));
+        assert!(loaded.items.iter().any(|s| s.id == "custom-board"));
+        assert!(!loaded.items.iter().any(|s| s.id == "ssrf-board"));
+        assert!(!loaded.diagnostics.is_empty());
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }

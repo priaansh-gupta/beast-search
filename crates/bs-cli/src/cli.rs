@@ -4,24 +4,50 @@
 use std::io::IsTerminal;
 use std::path::PathBuf;
 
-use bs_core::error::Result;
+use bs_core::compact::CompactOptions;
+use bs_core::error::{BeastError, Result};
 use clap::builder::styling::{AnsiColor, Color, RgbColor, Style, Styles};
 use clap::{Parser, Subcommand, ValueEnum};
 
+use crate::academia_cli::{
+    run_academia_exchanges, run_academia_scholarships, run_academia_tests, run_academia_uni,
+    run_academia_visa,
+};
 use crate::bench::{BenchOptions, run_bench};
-use crate::config::{ConfigMcpMode, run_config, validate_tools};
-use crate::install_mcp::{McpClient, install_mcp_configs, install_mcp_configs_for_clients};
-use crate::interactive::{run_install_mcp_interactive, run_repl, status_line};
+use crate::config::{
+    ConfigMcpMode, config_get, config_list, config_reset, config_set, run_config, validate_tools,
+};
+use crate::install_mcp::{
+    McpClient, install_mcp_configs, install_mcp_configs_for_clients, resolve_native_binary_path,
+};
+use crate::interactive::{
+    run_install_mcp_interactive, run_repl, run_uninstall_interactive, status_line,
+};
+use crate::resolve::input_heal::{ErrorEnvelope, suggest_closest};
+use crate::sources_cli::{
+    run_sources_export_opml, run_sources_import_opml, run_sources_init, run_sources_list,
+    run_sources_validate,
+};
+use crate::uninstall::{
+    InstalledState, binary_uninstall_instructions, inspect_installed_beast_clients,
+    uninstall_mcp_configs_for_clients,
+};
 use crate::update::run_update;
 use crate::wire::{
-    run_crawl, run_extract, run_fetch, run_map, run_mcp, run_search, run_search_batch,
+    CLI_COMPACT, run_crawl, run_extract, run_fetch, run_map, run_mcp, run_search, run_search_batch,
 };
 use crate::wire_domains::{
     build_auth_fallback, run_audit, run_batch_cli, run_design, run_doomscroll_with_auth, run_git,
-    run_intent, run_local, run_maps_with_auth, run_media, run_news_with_options, run_papers,
-    run_patents, run_platform_with_auth, run_reddit_with_auth, run_startups, run_youtube,
+    run_intent, run_local, run_maps_with_auth, run_media, run_news_with_options,
+    run_papers_with_opts, run_patents, run_platform_with_auth, run_reddit_with_auth,
+    run_startups_with_opts, run_youtube,
 };
-use crate::wire_ext::{run_dataset, run_docs, run_jobs, run_osint, run_pkg, run_research};
+use crate::wire_e3::{
+    run_communities, run_deals, run_investors, run_music, run_shop, run_sponsors, run_visas,
+};
+use crate::wire_ext::{
+    run_dataset, run_docs, run_jobs, run_osint, run_pkg, run_research, run_skill_search,
+};
 use crate::wire_v019::{run_apis, run_books, run_colors, run_fonts, run_free, run_ui};
 
 fn rusty_clap_styles() -> Styles {
@@ -45,6 +71,15 @@ fn rusty_clap_styles() -> Styles {
 #[derive(Debug, Parser)]
 #[command(name = "bs", version, about, styles = rusty_clap_styles())]
 pub struct Cli {
+    /// Strip Markdown formatting/redundant fields to save tokens on text output.
+    #[arg(long, global = true)]
+    pub text_only: bool,
+    /// Maximum characters retained in text output (UTF-8 and fence-safe).
+    #[arg(long, global = true)]
+    pub max_chars: Option<usize>,
+    /// Approximate token budget (`~4 chars/token`) for text output compaction.
+    #[arg(long, global = true)]
+    pub budget_tokens: Option<usize>,
     /// Subcommand to execute.
     #[command(subcommand)]
     pub command: Commands,
@@ -77,43 +112,7 @@ pub enum Commands {
         json: bool,
     },
     /// Fetch a web page with stealth TLS impersonation and offline challenge solving.
-    Fetch {
-        /// Target `http://` or `https://` URL.
-        url: String,
-        /// Output format (`md`, `markdown`, `text`, `html`).
-        #[arg(long, default_value = "md")]
-        format: String,
-        /// Optional CSS selector to extract matching elements.
-        #[arg(short = 's', long)]
-        css: Option<String>,
-        /// Browser TLS impersonation (`safari`, `chrome`, `firefox`, `edge`, `random`, `none`).
-        #[arg(long, default_value = "safari")]
-        impersonate: String,
-        /// Disable link-preview fallback user agents when blocked.
-        #[arg(long)]
-        no_fallbacks: bool,
-        /// Disable offline QuickJS bot-challenge solving.
-        #[arg(long)]
-        no_challenges: bool,
-        /// Total fetch timeout in milliseconds.
-        #[arg(long, default_value_t = 30_000)]
-        timeout: u64,
-        /// Disable Markdown negotiation and content pruning (raw extraction).
-        #[arg(long)]
-        raw: bool,
-        /// Prepend an H1-H3 heading outline with character offsets.
-        #[arg(long)]
-        outline: bool,
-        /// Strip hyperlink targets, keeping only anchor text.
-        #[arg(long)]
-        no_links: bool,
-        /// Maximum character budget for fence-safe Markdown truncation.
-        #[arg(long)]
-        max_chars: Option<usize>,
-        /// Emit structured JSON instead of formatted text.
-        #[arg(long)]
-        json: bool,
-    },
+    Fetch(Box<FetchArgs>),
     /// Perform an HTTP request and write extracted output to a file.
     Extract(Box<ExtractArgs>),
     /// Crawl a site with bounded memory, AutoThrottle, and optional `redb` checkpointing.
@@ -134,7 +133,8 @@ pub enum Commands {
     },
     /// Run the Beast Search MCP server (`stdio` by default or `--http`).
     Mcp(Box<McpArgs>),
-    /// Register `bs mcp` in local MCP client configuration files.
+    /// Install the Beast Search plugin & MCP server into local IDEs/clients.
+    #[command(name = "install", visible_alias = "install-mcp")]
     InstallMcp {
         /// Specific client to configure (auto-detects installed clients if omitted).
         #[arg(long, value_enum)]
@@ -152,32 +152,26 @@ pub enum Commands {
         #[arg(long, value_delimiter = ',')]
         tools: Vec<String>,
     },
+    /// Surgically uninstall the Beast Search plugin & MCP entries from local IDEs/clients.
+    #[command(name = "uninstall", visible_alias = "uninstall-mcp")]
+    Uninstall {
+        /// Specific client(s) to uninstall (repeatable, comma-separated, or `all`).
+        #[arg(long = "client", value_delimiter = ',')]
+        clients: Vec<String>,
+        /// Uninstall from all clients where Beast Search is currently installed.
+        #[arg(long)]
+        all: bool,
+        /// Show what would be removed without modifying any files.
+        #[arg(long)]
+        dry_run: bool,
+        /// Skip interactive prompts and confirmation.
+        #[arg(short = 'y', long)]
+        yes: bool,
+    },
     /// View or update persistent Beast Search configuration (`config.toml`).
     Config(Box<ConfigArgs>),
     /// Run live bot-detection and/or search quality benchmarks with Peak RSS reporting.
-    Bench {
-        /// Run the 64-site bot-detection benchmark (`fixtures/bots_sites.json`).
-        #[arg(long)]
-        bots: bool,
-        /// Run the 30-query authoritative-domain search benchmark.
-        #[arg(long)]
-        search: bool,
-        /// Run the live-trial CLI smoke matrix across commands (PASS / WARN / FAIL).
-        #[arg(long)]
-        smoke: bool,
-        /// Custom path to `bots_sites.json`.
-        #[arg(long)]
-        bots_file: Option<PathBuf>,
-        /// Cap number of sites/queries executed.
-        #[arg(long)]
-        limit: Option<usize>,
-        /// Maximum concurrent benchmark tasks.
-        #[arg(long, default_value_t = 6)]
-        concurrency: usize,
-        /// Emit benchmark results as JSON.
-        #[arg(long)]
-        json: bool,
-    },
+    Bench(Box<BenchArgs>),
     /// Self-update `bs` from the latest verified GitHub Release.
     #[command(alias = "upgrade")]
     Update {
@@ -195,48 +189,9 @@ pub enum Commands {
     /// Search Reddit or extract a Reddit thread and comment tree.
     Reddit(Box<RedditArgs>),
     /// Search YouTube, watch channel RSS, or extract video transcripts.
-    Youtube {
-        /// Search query, channel ID (with `--rss`), or video URL/ID (with `--transcript`).
-        query: String,
-        /// Extract video captions/transcript.
-        #[arg(long)]
-        transcript: bool,
-        /// Watch a YouTube channel Atom RSS feed by channel ID.
-        #[arg(long)]
-        rss: bool,
-        /// Preferred transcript language code (e.g. `en`).
-        #[arg(long)]
-        lang: Option<String>,
-        /// Search for timestamped quotes inside the transcript.
-        #[arg(long)]
-        quote: Option<String>,
-        /// Maximum results.
-        #[arg(long, default_value_t = 10)]
-        limit: usize,
-        /// Emit structured JSON.
-        #[arg(long)]
-        json: bool,
-    },
+    Youtube(Box<YoutubeArgs>),
     /// Multi-platform trend radar across Reddit, News, YouTube, GitHub, and X.
-    Doomscroll {
-        /// Topic or trend keyword.
-        topic: String,
-        /// Platforms (`reddit`, `news`, `youtube`, `github`, `x`).
-        #[arg(long = "platform", value_delimiter = ',')]
-        platforms: Vec<String>,
-        /// Maximum ranked trend items.
-        #[arg(long, default_value_t = 20)]
-        limit: usize,
-        /// Optional cookie file path (Netscape `cookies.txt`, JSON, or `name=value; ...`).
-        #[arg(long)]
-        cookie_file: Option<PathBuf>,
-        /// Optional external Chromium WebSocket/HTTP CDP endpoint.
-        #[arg(long)]
-        cdp_url: Option<String>,
-        /// Emit structured JSON.
-        #[arg(long)]
-        json: bool,
-    },
+    Doomscroll(Box<DoomscrollArgs>),
     /// Discover pain points, alternatives, and how-to intent across communities.
     Intent {
         /// Product, technology, or problem domain.
@@ -257,19 +212,7 @@ pub enum Commands {
     /// Search Creative Commons and open-source media across Openverse, Wikimedia Commons, Internet Archive, and Iconify.
     Media(Box<MediaArgs>),
     /// Search academic papers across arXiv, OpenAlex, Semantic Scholar, and Europe PMC.
-    Papers {
-        /// Research topic, title, or author query.
-        query: String,
-        /// Sources (`arxiv`, `openalex`, `semanticscholar`, `europepmc`).
-        #[arg(long = "source", value_delimiter = ',')]
-        sources: Vec<String>,
-        /// Maximum results per source.
-        #[arg(long, default_value_t = 10)]
-        limit: usize,
-        /// Emit structured JSON.
-        #[arg(long)]
-        json: bool,
-    },
+    Papers(Box<PapersArgs>),
     /// Search zero-key Google Patents by keyword, assignee, or inventor.
     Patents {
         /// Patent search query.
@@ -281,29 +224,14 @@ pub enum Commands {
         #[arg(long)]
         json: bool,
     },
-    /// Search startup launch directories (YC, Show HN, Product Hunt).
-    Startups {
-        /// Startup name, sector, or keyword.
-        query: String,
-        /// Optional YC batch filter (e.g. `W24`).
-        #[arg(long)]
-        batch: Option<String>,
-        /// Maximum results per directory.
-        #[arg(long, default_value_t = 10)]
-        limit: usize,
-        /// Emit structured JSON.
-        #[arg(long)]
-        json: bool,
-    },
+    /// Search startup launch directories, live grants/funding, funded precedents, accelerators, and investors.
+    Startups(Box<StartupsArgs>),
     /// Search places via OpenStreetMap Nominatim/Overpass (`--osm` default) or Google Maps.
     Maps(Box<MapsArgs>),
     /// Search public X / Twitter posts and profiles.
     X {
         /// Search query, `@handle`, or public URL.
         query: String,
-        /// Trim redundant URL/mode fields from output to reduce token usage.
-        #[arg(long)]
-        text_only: bool,
         /// Maximum results.
         #[arg(long, default_value_t = 10)]
         limit: usize,
@@ -388,66 +316,12 @@ pub enum Commands {
     /// Ingest repositories, generate Mermaid diagrams/wikis, or search code ecosystems.
     Git(Box<GitArgs>),
     /// Extract a `DESIGN.md` token and style specification from a URL.
-    Design {
-        /// Target `http://` or `https://` URL.
-        url: String,
-        /// Optional Chrome DevTools Protocol HTTP endpoint.
-        #[arg(long)]
-        cdp_url: Option<String>,
-        /// Viewport width in pixels.
-        #[arg(long, default_value_t = 1920)]
-        width: u32,
-        /// Viewport height in pixels.
-        #[arg(long, default_value_t = 1080)]
-        height: u32,
-        /// Emit structured JSON.
-        #[arg(long)]
-        json: bool,
-    },
+    Design(Box<DesignArgs>),
     /// Run unified SEO + GEO + AEO visibility audit on a URL.
     #[command(alias = "seo")]
-    Audit {
-        /// Target `http://` or `https://` URL.
-        url: String,
-        /// Print extracted AEO keywords only.
-        #[arg(long)]
-        keywords: bool,
-        /// Run CRO & behavioral psychology audit (or pass `checklist` as target).
-        #[arg(long)]
-        cro: bool,
-        /// Maximum additional internal pages for link-graph PageRank.
-        #[arg(long, default_value_t = 0)]
-        max_graph_pages: usize,
-        /// Optional `redb` database path for PageRank persistence.
-        #[arg(long)]
-        graph_db: Option<PathBuf>,
-        /// Emit structured JSON.
-        #[arg(long)]
-        json: bool,
-    },
+    Audit(Box<AuditArgs>),
     /// Search local files, watch directories, or search AI session logs.
-    Local {
-        /// Search query (required unless `--watch` or `--sessions` with empty query).
-        query: Option<String>,
-        /// Search local AI coding session logs (`claude`, `cursor`, `codex`, `antigravity`).
-        #[arg(long)]
-        sessions: bool,
-        /// Allowed local root directory (repeatable; defaults to `config.toml`).
-        #[arg(long = "allow-local-root", alias = "root", alias = "path")]
-        allow_local_roots: Vec<PathBuf>,
-        /// Watch allowed local roots for live filesystem events.
-        #[arg(long)]
-        watch: bool,
-        /// Search mode (`fuzzy`, `bm25`, `hybrid`).
-        #[arg(long, default_value = "hybrid")]
-        mode: String,
-        /// Maximum results.
-        #[arg(long, default_value_t = 25)]
-        limit: usize,
-        /// Emit structured JSON.
-        #[arg(long)]
-        json: bool,
-    },
+    Local(Box<LocalArgs>),
     /// Execute a heterogeneous multi-step DAG batch (`bs_mcp::batch`).
     Batch {
         /// JSON batch object (`{"steps":[...]}`) or `@file.json` path.
@@ -487,6 +361,531 @@ pub enum Commands {
     Apis(Box<ApisArgs>),
     /// Search 80+ curated free tiers and credit programs.
     Free(Box<FreeArgs>),
+    /// Discover, statically audit, and SHA-256 pin agent skills and MCP packages.
+    #[command(name = "skill-search", visible_alias = "skill")]
+    SkillSearch(Box<SkillSearchArgs>),
+    /// Search universities, scholarships, standardized entrance exams, student visas, and exchanges.
+    Academia(Box<AcademiaArgs>),
+    /// Discover public communities across Discord, Threads, WhatsApp Channels, Reddit, forums, Lemmy, Matrix, and Slack.
+    Communities {
+        /// Topic, niche, or audience keyword query.
+        query: String,
+        /// Optional platform filter(s) (`discord`, `threads`, `whatsapp`, `reddit`, `facebook`, `x`, `forum`, `lemmy`, `matrix`, `slack`).
+        #[arg(long = "platform", value_delimiter = ',')]
+        platforms: Vec<String>,
+        /// Optional persona lens (`founder`, `developer`, `student`, `marketer`, `designer`, `researcher`, `creator`).
+        #[arg(long)]
+        persona: Option<String>,
+        /// Maximum results.
+        #[arg(long, default_value_t = 25)]
+        limit: usize,
+        /// Emit structured JSON.
+        #[arg(long)]
+        json: bool,
+    },
+    /// Search zero-key CC0/open music & SFX (MusicBrainz, Cover Art Archive, ListenBrainz, LRCLIB, Radio Browser, Wikidata, Openverse Audio, optional Freesound).
+    Music(Box<MusicArgs>),
+    /// Discover public sponsor signals (OpenCollective GraphQL v2, GitHub Sponsors HTML, Schema.org Event JSON-LD, ProPublica 990).
+    Sponsors {
+        /// Project, event, organization, or topic query.
+        query: String,
+        /// Optional GitHub Sponsors or OpenCollective handle/slug.
+        #[arg(long)]
+        handle: Option<String>,
+        /// Optional public event/podcast URL to inspect for JSON-LD sponsor metadata.
+        #[arg(long)]
+        url: Option<String>,
+        /// Maximum results.
+        #[arg(long, default_value_t = 25)]
+        limit: usize,
+        /// Emit structured JSON.
+        #[arg(long)]
+        json: bool,
+    },
+    /// Discover public investor signals (SEC EDGAR Form D/C, IARD Form ADV, open VC directories).
+    Investors {
+        /// Fund, sector, thesis, or keyword query.
+        query: String,
+        /// Optional stage filter (e.g. `pre-seed`, `seed`, `series-a`).
+        #[arg(long)]
+        stage: Option<String>,
+        /// Optional sector filter (e.g. `ai`, `climate`, `fintech`).
+        #[arg(long)]
+        sector: Option<String>,
+        /// Optional geography filter (e.g. `US`, `EU`, `IN`).
+        #[arg(long)]
+        geo: Option<String>,
+        /// Maximum results.
+        #[arg(long, default_value_t = 25)]
+        limit: usize,
+        /// Emit structured JSON.
+        #[arg(long)]
+        json: bool,
+    },
+    /// Look up official government visa portals across 15 jurisdictions (optional live GOV.UK JSON summary).
+    Visas {
+        /// ISO-2 country code or name (e.g. `US`, `GB`, `DE`, `CA`, `JP`).
+        #[arg(long)]
+        country: String,
+        /// Optional visa type (`tourist`, `business`, `digital-nomad`, `startup`, `investor`, `work`, `student`, `transit`).
+        #[arg(long = "type")]
+        visa_type: Option<String>,
+        /// Fetch live official portal JSON summaries when supported (e.g. GOV.UK Content API).
+        #[arg(long)]
+        live: bool,
+        /// Emit structured JSON.
+        #[arg(long)]
+        json: bool,
+    },
+    /// Zero-key open product/barcode lookup, crowdsourced prices, FX conversion, and travel deep links.
+    Shop(Box<ShopArgs>),
+    /// Zero-key deal discovery with strict SEO coupon-farm blocking and provenance disclaimers.
+    Deals(Box<DealsArgs>),
+}
+
+/// Arguments for `bs shop`.
+#[derive(Debug, clap::Args)]
+pub struct ShopArgs {
+    /// Search query, GTIN/EAN/UPC barcode, travel route (e.g. `SFO to LHR`), or marketplace URL.
+    pub query: String,
+    /// Lookup kind (`product`, `barcode`, `flights`, `trains`).
+    #[arg(long, default_value = "product")]
+    pub kind: String,
+    /// Optional ISO-3166 country code hint (e.g. `US`, `GB`, `IN`).
+    #[arg(long)]
+    pub country: Option<String>,
+    /// Optional ISO-4217 target currency code for FX conversion (e.g. `USD`, `EUR`).
+    #[arg(long)]
+    pub currency: Option<String>,
+    /// Maximum items returned per section (1..=50).
+    #[arg(long, default_value_t = 10)]
+    pub limit: usize,
+    /// Wrap external output in explicit untrusted-data boundary tags.
+    #[arg(long)]
+    pub wrap_untrusted: bool,
+    /// Emit structured JSON.
+    #[arg(long)]
+    pub json: bool,
+}
+
+/// Arguments for `bs deals`.
+#[derive(Debug, clap::Args)]
+pub struct DealsArgs {
+    /// Optional search query (omit to list latest deals in the category).
+    pub query: Option<String>,
+    /// Deal category (`general`, `tech`, `games`, `groceries`, `travel`, `student`, `tickets`).
+    #[arg(long, default_value = "general")]
+    pub category: String,
+    /// Optional region code (e.g. `AU`, `US`, `GB`, `IN`).
+    #[arg(long)]
+    pub region: Option<String>,
+    /// Maximum deal items returned (1..=50).
+    #[arg(long, default_value_t = 15)]
+    pub limit: usize,
+    /// Wrap external output in explicit untrusted-data boundary tags.
+    #[arg(long)]
+    pub wrap_untrusted: bool,
+    /// Emit structured JSON.
+    #[arg(long)]
+    pub json: bool,
+}
+
+/// Arguments for `bs fetch`.
+#[derive(Debug, clap::Args)]
+pub struct FetchArgs {
+    /// Target `http://` or `https://` URL.
+    pub url: String,
+    /// Output format (`md`, `markdown`, `text`, `html`).
+    #[arg(long, default_value = "md")]
+    pub format: String,
+    /// Optional CSS selector to extract matching elements.
+    #[arg(short = 's', long)]
+    pub css: Option<String>,
+    /// Zero-LLM extraction preset (`json_ld`, `pricing`, `tables`, `forms`, `og`, `links`, `headings`, `article`).
+    #[arg(long)]
+    pub preset: Option<String>,
+    /// Browser TLS impersonation (`safari`, `chrome`, `firefox`, `edge`, `random`, `none`).
+    #[arg(long, default_value = "safari")]
+    pub impersonate: String,
+    /// Disable link-preview fallback user agents when blocked.
+    #[arg(long)]
+    pub no_fallbacks: bool,
+    /// Disable offline QuickJS bot-challenge solving.
+    #[arg(long)]
+    pub no_challenges: bool,
+    /// Total fetch timeout in milliseconds.
+    #[arg(long, default_value_t = 30_000)]
+    pub timeout: u64,
+    /// Disable Markdown negotiation and content pruning (raw extraction).
+    #[arg(long)]
+    pub raw: bool,
+    /// Prepend an H1-H3 heading outline with character offsets.
+    #[arg(long)]
+    pub outline: bool,
+    /// Strip hyperlink targets, keeping only anchor text.
+    #[arg(long)]
+    pub no_links: bool,
+    /// Emit structured JSON instead of formatted text.
+    #[arg(long)]
+    pub json: bool,
+}
+
+/// Arguments for `bs bench`.
+#[derive(Debug, clap::Args)]
+pub struct BenchArgs {
+    /// Run the 64-site bot-detection benchmark (`fixtures/bots_sites.json`).
+    #[arg(long)]
+    pub bots: bool,
+    /// Run the 30-query authoritative-domain search benchmark.
+    #[arg(long)]
+    pub search: bool,
+    /// Run the live-trial CLI smoke matrix across commands (PASS / WARN / FAIL).
+    #[arg(long)]
+    pub smoke: bool,
+    /// Custom path to `bots_sites.json`.
+    #[arg(long)]
+    pub bots_file: Option<PathBuf>,
+    /// Cap number of sites/queries executed.
+    #[arg(long)]
+    pub limit: Option<usize>,
+    /// Maximum concurrent benchmark tasks.
+    #[arg(long, default_value_t = 6)]
+    pub concurrency: usize,
+    /// Emit benchmark results as JSON.
+    #[arg(long)]
+    pub json: bool,
+}
+
+/// Arguments for `bs youtube`.
+#[derive(Debug, clap::Args)]
+pub struct YoutubeArgs {
+    /// Search query, channel ID (with `--rss`), or video URL/ID (with `--transcript`).
+    pub query: String,
+    /// Extract video captions/transcript.
+    #[arg(long)]
+    pub transcript: bool,
+    /// Watch a YouTube channel Atom RSS feed by channel ID.
+    #[arg(long)]
+    pub rss: bool,
+    /// List available public caption/subtitle tracks (zero downloads).
+    #[arg(long)]
+    pub list_tracks: bool,
+    /// Opt-in metadata note for optional local `compact_stt` sidecar (zero bundled weights).
+    #[arg(long)]
+    pub stt_sidecar: bool,
+    /// Preferred transcript language code (e.g. `en`).
+    #[arg(long)]
+    pub lang: Option<String>,
+    /// Search for timestamped quotes inside the transcript.
+    #[arg(long)]
+    pub quote: Option<String>,
+    /// Maximum results.
+    #[arg(long, default_value_t = 10)]
+    pub limit: usize,
+    /// Emit structured JSON.
+    #[arg(long)]
+    pub json: bool,
+}
+
+/// Arguments for `bs doomscroll`.
+#[derive(Debug, clap::Args)]
+pub struct DoomscrollArgs {
+    /// Topic or trend keyword.
+    pub topic: String,
+    /// Platforms (`reddit`, `news`, `youtube`, `github`, `x`).
+    #[arg(long = "platform", value_delimiter = ',')]
+    pub platforms: Vec<String>,
+    /// Maximum ranked trend items.
+    #[arg(long, default_value_t = 20)]
+    pub limit: usize,
+    /// Optional cookie file path (Netscape `cookies.txt`, JSON, or `name=value; ...`).
+    #[arg(long)]
+    pub cookie_file: Option<PathBuf>,
+    /// Optional external Chromium WebSocket/HTTP CDP endpoint.
+    #[arg(long)]
+    pub cdp_url: Option<String>,
+    /// Emit structured JSON.
+    #[arg(long)]
+    pub json: bool,
+}
+
+/// Arguments for `bs papers`.
+#[derive(Debug, clap::Args)]
+pub struct PapersArgs {
+    /// Research topic, title, or author query.
+    pub query: String,
+    /// Sources (`arxiv`, `openalex`, `semanticscholar`, `europepmc`).
+    #[arg(long = "source", value_delimiter = ',')]
+    pub sources: Vec<String>,
+    /// Download & extract the first legal open-access PDF/EPUB to Markdown.
+    #[arg(long)]
+    pub extract: bool,
+    /// Download the first legal open-access PDF/EPUB into this directory.
+    #[arg(long)]
+    pub download: Option<PathBuf>,
+    /// Maximum results per source.
+    #[arg(long, default_value_t = 10)]
+    pub limit: usize,
+    /// Emit structured JSON.
+    #[arg(long)]
+    pub json: bool,
+}
+
+/// Arguments for `bs startups`.
+#[derive(Debug, clap::Args)]
+pub struct StartupsArgs {
+    /// Startup name, sector, or keyword.
+    pub query: String,
+    /// Search mode: `launches` (default), `funding`, `funded`, `launch`, `sponsors`, or `investors`.
+    #[arg(long, default_value = "launches")]
+    pub mode: String,
+    /// Optional YC batch filter (e.g. `W24`).
+    #[arg(long)]
+    pub batch: Option<String>,
+    /// Optional country filter (ISO-2 or name) for funding/accelerators.
+    #[arg(long)]
+    pub country: Option<String>,
+    /// Optional program type or category filter (e.g. `grant`, `accelerator`).
+    #[arg(long = "type")]
+    pub program_type: Option<String>,
+    /// Show only currently open funding opportunities.
+    #[arg(long)]
+    pub open_only: bool,
+    /// Show only equity-free funding opportunities or accelerators.
+    #[arg(long)]
+    pub equity_free: bool,
+    /// Optional RFC 5545 `.ics` calendar export path for funding deadlines.
+    #[arg(long)]
+    pub ics: Option<PathBuf>,
+    /// Maximum results per directory.
+    #[arg(long, default_value_t = 10)]
+    pub limit: usize,
+    /// Emit structured JSON.
+    #[arg(long)]
+    pub json: bool,
+}
+
+/// Arguments for `bs design`.
+#[derive(Debug, clap::Args)]
+pub struct DesignArgs {
+    /// Target `http://` or `https://` URL (optional when `--lint`, `--patterns`, or `--breakpoints` is used).
+    pub url: String,
+    /// Optional Chrome DevTools Protocol HTTP endpoint.
+    #[arg(long)]
+    pub cdp_url: Option<String>,
+    /// Viewport width in pixels.
+    #[arg(long, default_value_t = 1920)]
+    pub width: u32,
+    /// Viewport height in pixels.
+    #[arg(long, default_value_t = 1080)]
+    pub height: u32,
+    /// Lint a local `DESIGN.md` file.
+    #[arg(long)]
+    pub lint: Option<PathBuf>,
+    /// Export extracted tokens (`dtcg`, `css`, or `tailwind`).
+    #[arg(long)]
+    pub export: Option<String>,
+    /// Look up UX flow and interaction patterns by keyword.
+    #[arg(long)]
+    pub patterns: Option<String>,
+    /// Print mobile-first responsive breakpoint reference table.
+    #[arg(long)]
+    pub breakpoints: bool,
+    /// Emit structured JSON.
+    #[arg(long)]
+    pub json: bool,
+}
+
+/// Arguments for `bs audit`.
+#[derive(Debug, clap::Args)]
+pub struct AuditArgs {
+    /// Target `http://` or `https://` URL.
+    pub url: String,
+    /// Print extracted AEO keywords or run zero-key keyword discovery for a seed phrase.
+    #[arg(long)]
+    pub keywords: bool,
+    /// Run static HTML accessibility checks (no headless browser required).
+    #[arg(long)]
+    pub a11y: bool,
+    /// Run CRO & behavioral psychology audit (or pass `checklist` as target).
+    #[arg(long)]
+    pub cro: bool,
+    /// Maximum additional internal pages for link-graph PageRank.
+    #[arg(long, default_value_t = 0)]
+    pub max_graph_pages: usize,
+    /// Optional `redb` database path for PageRank persistence.
+    #[arg(long)]
+    pub graph_db: Option<PathBuf>,
+    /// Emit structured JSON.
+    #[arg(long)]
+    pub json: bool,
+}
+
+/// Arguments for `bs local`.
+#[derive(Debug, clap::Args)]
+pub struct LocalArgs {
+    /// Search query (required unless `--watch` or `--sessions` with empty query).
+    pub query: Option<String>,
+    /// Search local AI coding session logs (`claude`, `cursor`, `codex`, `antigravity`).
+    #[arg(long)]
+    pub sessions: bool,
+    /// Allowed local root directory (repeatable; defaults to `config.toml`).
+    #[arg(long = "allow-local-root", alias = "root", alias = "path")]
+    pub allow_local_roots: Vec<PathBuf>,
+    /// Watch allowed local roots for live filesystem events.
+    #[arg(long)]
+    pub watch: bool,
+    /// Inspect read-only file properties, SHA-256, magic MIME, and spoof checks.
+    #[arg(long)]
+    pub props: Option<PathBuf>,
+    /// List mounted drives/volumes (read-only).
+    #[arg(long)]
+    pub all_drives: bool,
+    /// List entries inside a `.zip`, `.tar`, or `.tar.gz` archive (read-only, zero extraction).
+    #[arg(long)]
+    pub list_archive: Option<PathBuf>,
+    /// Find exact duplicate files across allowed local roots (read-only, size-bucketed SHA-256).
+    #[arg(long)]
+    pub duplicates: bool,
+    /// Run read-only heuristic/signature threat scan on a file.
+    #[arg(long)]
+    pub scan: Option<PathBuf>,
+    /// Check which system AV scanners are present on disk (read-only, never executed).
+    #[arg(long)]
+    pub check_scanners: bool,
+    /// Show read-only git status badge for a file or directory.
+    #[arg(long)]
+    pub git_status: Option<PathBuf>,
+    /// Search mode (`fuzzy`, `bm25`, `hybrid`).
+    #[arg(long, default_value = "hybrid")]
+    pub mode: String,
+    /// Maximum results.
+    #[arg(long, default_value_t = 25)]
+    pub limit: usize,
+    /// Emit structured JSON.
+    #[arg(long)]
+    pub json: bool,
+}
+
+/// Arguments for `bs music`.
+#[derive(Debug, clap::Args)]
+pub struct MusicArgs {
+    /// Track, album, artist, lyrics, radio, cover, sfx, or release MBID query.
+    pub query: String,
+    /// Kind (`track`, `album`, `artist`, `lyrics`, `radio`, `cover`, `sfx`).
+    #[arg(long, default_value = "track")]
+    pub kind: String,
+    /// Optional explicit provider override (`freesound`, `bbc_sfx`, `openverse`, `itunes` opt-in; `deezer`/`fma` excluded).
+    #[arg(long)]
+    pub source: Option<String>,
+    /// Optional artist hint for exact lyrics lookup.
+    #[arg(long)]
+    pub artist: Option<String>,
+    /// Optional Openverse license_type filter (e.g. `commercial`, `modification`).
+    #[arg(long)]
+    pub license_type: Option<String>,
+    /// Optional Openverse audio source filter (`freesound`, `jamendo`, `wikimedia_audio`).
+    #[arg(long)]
+    pub audio_source: Option<String>,
+    /// Maximum results.
+    #[arg(long, default_value_t = 10)]
+    pub limit: usize,
+    /// Emit structured JSON.
+    #[arg(long)]
+    pub json: bool,
+}
+
+/// Arguments for `bs academia`.
+#[derive(Debug, clap::Args)]
+pub struct AcademiaArgs {
+    /// Higher-education subcommand (`uni`, `scholarships`, `tests`).
+    #[command(subcommand)]
+    pub action: AcademiaAction,
+}
+
+/// Subcommands for `bs academia`.
+#[derive(Debug, Subcommand)]
+pub enum AcademiaAction {
+    /// Search or compare universities across OpenAlex, ROR v2, IPEDS, and Hipolabs.
+    Uni {
+        /// University name/keyword (or comma-separated names with `--compare`).
+        query: String,
+        /// Optional ISO-2 country code filter (e.g. `US`, `DE`, `IN`).
+        #[arg(long)]
+        country: Option<String>,
+        /// Compare multiple comma-separated universities side by side.
+        #[arg(long)]
+        compare: bool,
+        /// Maximum results.
+        #[arg(long, default_value_t = 15)]
+        limit: usize,
+        /// Emit structured JSON.
+        #[arg(long)]
+        json: bool,
+    },
+    /// Search official scholarships with local 0–100 eligibility scoring.
+    Scholarships {
+        /// Optional keyword filter.
+        query: Option<String>,
+        /// Optional host/origin country code filter.
+        #[arg(long)]
+        country: Option<String>,
+        /// Optional target degree level (`ug`, `masters`, `phd`, `postdoc`).
+        #[arg(long)]
+        level: Option<String>,
+        /// Optional RFC 5545 `.ics` calendar export path.
+        #[arg(long)]
+        ics: Option<PathBuf>,
+        /// Maximum results.
+        #[arg(long, default_value_t = 12)]
+        limit: usize,
+        /// Emit structured JSON.
+        #[arg(long)]
+        json: bool,
+    },
+    /// Search 22 timeless entrance test specs with optional live official-page checks.
+    Tests {
+        /// Optional exam keyword or abbreviation (e.g. `GRE`, `IELTS`, `GATE`).
+        query: Option<String>,
+        /// Optional country code filter.
+        #[arg(long)]
+        country: Option<String>,
+        /// Fetch official exam pages for live date notices (clean CAPTCHA/WAF stop).
+        #[arg(long)]
+        live_dates: bool,
+        /// Maximum results.
+        #[arg(long, default_value_t = 22)]
+        limit: usize,
+        /// Emit structured JSON.
+        #[arg(long)]
+        json: bool,
+    },
+    /// Look up official government student visa portals (zero hardcoded fees/caps).
+    Visa {
+        /// Optional ISO-2 country code filter (e.g. `US`, `GB`, `DE`, `CA`).
+        #[arg(long)]
+        country: Option<String>,
+        /// Emit structured JSON.
+        #[arg(long)]
+        json: bool,
+    },
+    /// Search international exchange programs or list regional university registries.
+    Exchanges {
+        /// Optional keyword filter.
+        query: Option<String>,
+        /// Optional region filter (e.g. `EU`, `US`, `Global`, `Africa`).
+        #[arg(long)]
+        region: Option<String>,
+        /// Optional degree level filter (`ug`, `masters`, `phd`, `postdoc`).
+        #[arg(long)]
+        level: Option<String>,
+        /// Display regional university registries instead of exchange programs.
+        #[arg(long)]
+        registries: bool,
+        /// Emit structured JSON.
+        #[arg(long)]
+        json: bool,
+    },
 }
 
 /// Arguments for `bs jobs`.
@@ -583,15 +982,21 @@ pub struct McpArgs {
     /// Allow unauthenticated `--http` on non-loopback interfaces.
     #[arg(long)]
     pub no_auth: bool,
-    /// Tool exposure profile (`lean` = 2 tools, `full` = all tools, `custom` = `--tools`).
+    /// Tool exposure profile (`lean` = 2 tools, `discover` = 2-tool meta-router, `full` = all tools, `custom` = `--tools`).
     #[arg(long, value_enum, default_value_t = McpModeArg::Lean)]
     pub mode: McpModeArg,
+    /// Strip verbose prose and annotations from `tools/list` and lazy discovery schemas.
+    #[arg(long)]
+    pub compact_schemas: bool,
     /// Comma-separated list of enabled MCP tools (for `--mode custom`).
     #[arg(long, value_delimiter = ',')]
     pub tools: Vec<String>,
     /// Expose `format` and `css_selector` on `fetch` in lean mode.
     #[arg(long)]
     pub extended_params: bool,
+    /// Wrap external untrusted tool responses in explicit prompt-injection boundary tags.
+    #[arg(long)]
+    pub wrap_untrusted: bool,
     /// Disable link-preview fallback user agents when blocked.
     #[arg(long)]
     pub no_fallbacks: bool,
@@ -603,11 +1008,11 @@ pub struct McpArgs {
 /// Arguments for `bs config`.
 #[derive(Debug, clap::Args)]
 pub struct ConfigArgs {
-    /// Optional action alias (`show`, `set`).
+    /// Optional action alias (`show`, `get`, `set`, `list`, `reset`, `sources`).
     pub action: Option<String>,
-    /// Configuration key for `bs config set <key> <value>` (`mode`, `tools`, `allow_local_roots`).
+    /// Configuration key for `bs config set <key> <value>`, or sub-action for `bs config sources`.
     pub key: Option<String>,
-    /// Configuration value for `bs config set <key> <value>`.
+    /// Configuration value for `bs config set <key> <value>`, or name/file for `bs config sources`.
     pub value: Option<String>,
     /// MCP tool exposure mode (`lean`, `full`, or `custom`).
     #[arg(long, value_enum)]
@@ -629,8 +1034,8 @@ pub struct ConfigArgs {
 /// Arguments for `bs news`.
 #[derive(Debug, clap::Args)]
 pub struct NewsArgs {
-    /// Topic or keywords.
-    pub query: String,
+    /// Topic or keywords (optional for `--source forexfactory`, `--topic`, `--feed`, or `--local`).
+    pub query: Option<String>,
     /// Filter sources (`hn`, `lobsters`, `producthunt`, `devto`, `hashnode`, `google`, `forexfactory`).
     #[arg(long = "source", value_delimiter = ',')]
     pub sources: Vec<String>,
@@ -680,9 +1085,6 @@ pub struct RedditArgs {
     /// Fetch recent comments by a Reddit username (via Arctic Shift).
     #[arg(long)]
     pub user_comments: bool,
-    /// Trim redundant URL/mode fields from output to reduce token usage.
-    #[arg(long)]
-    pub text_only: bool,
     /// Sort order (`relevance`, `hot`, `new`, `top`, `comments`).
     #[arg(long, default_value = "relevance")]
     pub sort: String,
@@ -711,10 +1113,10 @@ pub struct RedditArgs {
 pub struct MediaArgs {
     /// Search keywords.
     pub query: String,
-    /// Media kind (`all`, `both`, `image`, `audio`, `video`, `icon`).
+    /// Media kind (`all`, `both`, `image`, `audio`, `video`, `icon`, `gif`, `3d`).
     #[arg(long, default_value = "all")]
     pub kind: String,
-    /// Filter sources (`openverse`, `wikimedia`, `archive`, `iconify`).
+    /// Filter sources (`openverse`, `wikimedia`, `archive`, `iconify`, `nasa`, `met`, `artinstitute`, `polyhaven`).
     #[arg(long = "source", value_delimiter = ',')]
     pub sources: Vec<String>,
     /// Optional CC license filter (`cc0`, `by`, `by-sa`).
@@ -742,6 +1144,9 @@ pub struct MapsArgs {
     /// Use Google Maps fallback instead of OSM.
     #[arg(long)]
     pub google: bool,
+    /// Optional Overpass preset (`events-venues`, `events-vendors`, `transit`).
+    #[arg(long)]
+    pub preset: Option<String>,
     /// Optional raw Overpass QL query.
     #[arg(long)]
     pub overpass_ql: Option<String>,
@@ -778,6 +1183,12 @@ pub struct GitArgs {
     /// Generate module wiki and `llms.txt`.
     #[arg(long)]
     pub wiki: bool,
+    /// Build a token-budgeted Personalized PageRank symbol/architecture map.
+    #[arg(long)]
+    pub arch: bool,
+    /// Generate a pure-Rust system design ADR and Mermaid `flowchart LR` from a short description.
+    #[arg(long)]
+    pub advise: bool,
     /// Search package registry (`github`, `crates`, `npm`, `pypi`).
     #[arg(long)]
     pub search: Option<String>,
@@ -837,9 +1248,6 @@ pub struct ResearchArgs {
     /// Recursive expansion depth (`1..=3`).
     #[arg(long, default_value_t = 1)]
     pub depth: u8,
-    /// Token budget for BM25 passage compression.
-    #[arg(long, default_value_t = 8_000)]
-    pub budget_tokens: usize,
     /// Maximum cited sources retained per domain.
     #[arg(long, default_value_t = 2)]
     pub per_domain: usize,
@@ -865,6 +1273,15 @@ pub struct DocsArgs {
     /// Explicit ecosystem (`docsrs`, `mdn`, `pypi`, `npm`, `go`, `rfc`).
     #[arg(long)]
     pub ecosystem: Option<String>,
+    /// Fetch `/llms-full.txt` or `/llms.txt` index directly.
+    #[arg(long)]
+    pub llms: bool,
+    /// Diff two versions of a package's documentation (`<pkg>@<v1>..<v2>`).
+    #[arg(long)]
+    pub diff: Option<String>,
+    /// Search Stack Overflow accepted answers via Stack Exchange API v2.3.
+    #[arg(long)]
+    pub stackoverflow: Option<String>,
     /// Maximum ranked chunks to return.
     #[arg(long, default_value_t = 8)]
     pub limit: usize,
@@ -900,6 +1317,15 @@ pub struct PkgArgs {
     /// Path to a dependency manifest or lockfile (`Cargo.toml`, `package.json`, etc.).
     #[arg(long)]
     pub manifest: Option<PathBuf>,
+    /// Look up the latest live versions for one or more package names.
+    #[arg(long, num_args = 1..)]
+    pub latest: Vec<String>,
+    /// Check a manifest file against live registries for available updates.
+    #[arg(long)]
+    pub check_manifest: Option<PathBuf>,
+    /// Generate an upgrade plan with semver classification and advisories for a manifest.
+    #[arg(long)]
+    pub upgrade_plan: Option<PathBuf>,
     /// Check OSV security advisories (enabled by default).
     #[arg(long, default_value_t = true, action = clap::ArgAction::Set)]
     pub advisories: bool,
@@ -908,11 +1334,11 @@ pub struct PkgArgs {
     pub json: bool,
 }
 
-/// Arguments for `bs osint`.
+/// Arguments for `bs osint` / `bs hunter`.
 #[derive(Debug, clap::Args)]
 pub struct OsintArgs {
-    /// Username handle, domain name, or URL.
-    pub target: String,
+    /// Username handle, domain name, or URL (optional for `--ioc` and `--check-*`).
+    pub target: Option<String>,
     /// Check username handle across 480 declarative site signatures.
     #[arg(long)]
     pub handle: bool,
@@ -962,6 +1388,12 @@ pub struct BooksArgs {
     /// Include non-open-access records when supported.
     #[arg(long, default_value_t = true, action = clap::ArgAction::Set)]
     pub open_access_only: bool,
+    /// Download & extract the first legal open-access book to Markdown.
+    #[arg(long)]
+    pub extract: bool,
+    /// Download the first legal open-access book into this directory.
+    #[arg(long)]
+    pub download: Option<PathBuf>,
     /// Maximum results.
     #[arg(long, default_value_t = 20)]
     pub limit: usize,
@@ -1012,6 +1444,15 @@ pub struct FontsArgs {
     /// Suggest typography pairings for a style or font name.
     #[arg(long)]
     pub pairing: Option<String>,
+    /// Search the extended zero-key Fontsource catalog.
+    #[arg(long)]
+    pub fontsource: bool,
+    /// Generate a fluid modular typography scale (`px`/`rem`/`clamp()`).
+    #[arg(long)]
+    pub scale: bool,
+    /// Run a quick typography hygiene audit.
+    #[arg(long)]
+    pub hygiene: bool,
     /// Maximum results.
     #[arg(long, default_value_t = 25)]
     pub limit: usize,
@@ -1035,6 +1476,15 @@ pub struct ColorsArgs {
     /// Mix ratio `0.0..=1.0` (for `mix`).
     #[arg(long)]
     pub ratio: Option<f64>,
+    /// Extract a palette from a local PNG image file.
+    #[arg(long)]
+    pub from_image: Option<PathBuf>,
+    /// Emit a `shadcn/ui`-compatible CSS theme (`:root` + `.dark`) for the given primary color.
+    #[arg(long)]
+    pub shadcn: bool,
+    /// Generate accessible WCAG + APCA palette combinations for the given base color.
+    #[arg(long)]
+    pub combos: bool,
     /// Emit structured JSON.
     #[arg(long)]
     pub json: bool,
@@ -1057,6 +1507,9 @@ pub struct ApisArgs {
     /// Filter by CORS support (`yes`, `no`, `unknown`).
     #[arg(long)]
     pub cors: Option<String>,
+    /// Run live HTTP/TLS/latency probes against matched API endpoints.
+    #[arg(long)]
+    pub check: bool,
     /// Maximum results.
     #[arg(long, default_value_t = 25)]
     pub limit: usize,
@@ -1076,8 +1529,33 @@ pub struct FreeArgs {
     /// Optional subcategory filter.
     #[arg(long)]
     pub subcategory: Option<String>,
+    /// Recommend a zero-cost starter stack for a use case (e.g. `saas`, `ai`, `static`).
+    #[arg(long)]
+    pub stack: bool,
+    /// Compare free tiers side-by-side (comma- or space-separated names in `<query>`).
+    #[arg(long)]
+    pub compare: bool,
     /// Maximum results.
     #[arg(long, default_value_t = 25)]
+    pub limit: usize,
+    /// Emit structured JSON.
+    #[arg(long)]
+    pub json: bool,
+}
+
+/// Arguments for `bs skill-search`.
+#[derive(Debug, clap::Args)]
+pub struct SkillSearchArgs {
+    /// Keywords, `owner/repo`, URL, local directory, `.zip`, or `mcp.json`.
+    pub target: String,
+    /// Save a deterministic SHA-256 rug-pull pin snapshot to this file.
+    #[arg(long)]
+    pub pin: Option<PathBuf>,
+    /// Verify a local skill/MCP target against a previously saved pin snapshot.
+    #[arg(long)]
+    pub verify_pin: Option<PathBuf>,
+    /// Maximum ranked discovery candidates.
+    #[arg(long, default_value_t = 10)]
     pub limit: usize,
     /// Emit structured JSON.
     #[arg(long)]
@@ -1102,7 +1580,9 @@ pub enum ExtractMethod {
 pub enum McpModeArg {
     /// Minimal 2-tool mode (`search` and `fetch`).
     Lean,
-    /// Full scraper mode (`search`, `fetch`, `extract`, `fetch_batch`, `map`, `search_batch`).
+    /// Progressive-discovery 2-tool meta-router (`search_tools` and `call_tool` -> all 32+ tools).
+    Discover,
+    /// Full scraper mode (all 32+ tools exposed directly).
     Full,
     /// Custom subset of tools configured via `--tools` or `config.toml`.
     Custom,
@@ -1129,9 +1609,11 @@ impl From<ConfigMcpModeArg> for ConfigMcpMode {
     }
 }
 
-/// Supported MCP host clients for `bs install-mcp`.
+/// Supported MCP/plugin host clients for `bs install`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
 pub enum McpClientArg {
+    /// Antigravity full plugin (`~/.gemini/config/plugins/beast-search/`).
+    Antigravity,
     /// Claude (`~/.claude.json`).
     Claude,
     /// Claude Code (`~/.claude/settings.json`).
@@ -1142,8 +1624,7 @@ pub enum McpClientArg {
     Cursor,
     /// OpenAI Codex CLI.
     Codex,
-    /// Google Gemini / Antigravity CLI.
-    #[value(alias = "antigravity")]
+    /// Google Gemini CLI.
     Gemini,
     /// Visual Studio Code.
     Vscode,
@@ -1160,6 +1641,7 @@ pub enum McpClientArg {
 impl From<McpClientArg> for McpClient {
     fn from(value: McpClientArg) -> Self {
         match value {
+            McpClientArg::Antigravity => Self::Antigravity,
             McpClientArg::Claude => Self::Claude,
             McpClientArg::ClaudeCode => Self::ClaudeCode,
             McpClientArg::ClaudeDesktop => Self::ClaudeDesktop,
@@ -1177,31 +1659,55 @@ impl From<McpClientArg> for McpClient {
 
 /// Dispatches a parsed [`Cli`] command.
 pub async fn dispatch(cli: Cli) -> Result<()> {
-    match cli.command {
+    let compact_opts = CompactOptions {
+        text_only: cli.text_only,
+        max_chars: cli.max_chars,
+        budget_tokens: cli.budget_tokens,
+        keep_urls: true,
+    };
+    let text_only = cli.text_only;
+    let max_chars = cli.max_chars;
+    let budget_tokens = cli.budget_tokens;
+    CLI_COMPACT
+        .scope(compact_opts, async move {
+            dispatch_inner(cli.command, text_only, max_chars, budget_tokens).await
+        })
+        .await
+}
+
+async fn dispatch_inner(
+    command: Commands,
+    global_text_only: bool,
+    global_max_chars: Option<usize>,
+    global_budget_tokens: Option<usize>,
+) -> Result<()> {
+    match command {
         Commands::Search { query, limit, json } => Box::pin(run_search(&query, limit, json)).await,
         Commands::SearchBatch {
             queries,
             limit,
             json,
         } => Box::pin(run_search_batch(&queries, limit, json)).await,
-        Commands::Fetch {
-            url,
-            format,
-            css,
-            impersonate,
-            no_fallbacks,
-            no_challenges,
-            timeout,
-            raw,
-            outline,
-            no_links,
-            max_chars,
-            json,
-        } => {
+        Commands::Fetch(args) => {
+            let FetchArgs {
+                url,
+                format,
+                css,
+                preset,
+                impersonate,
+                no_fallbacks,
+                no_challenges,
+                timeout,
+                raw,
+                outline,
+                no_links,
+                json,
+            } = *args;
             Box::pin(run_fetch(
                 &url,
                 &format,
                 css,
+                preset,
                 &impersonate,
                 no_fallbacks,
                 no_challenges,
@@ -1209,7 +1715,7 @@ pub async fn dispatch(cli: Cli) -> Result<()> {
                 raw,
                 outline,
                 no_links,
-                max_chars,
+                global_max_chars,
                 json,
             ))
             .await
@@ -1273,6 +1779,11 @@ pub async fn dispatch(cli: Cli) -> Result<()> {
                 args.extended_params,
                 args.no_fallbacks,
                 args.cdp_url,
+                args.compact_schemas,
+                args.wrap_untrusted,
+                global_text_only,
+                global_max_chars,
+                global_budget_tokens,
             ))
             .await
         }
@@ -1283,7 +1794,7 @@ pub async fn dispatch(cli: Cli) -> Result<()> {
             mode,
             tools,
         } => {
-            let exe = std::env::current_exe()?;
+            let exe = resolve_native_binary_path()?;
             if !tools.is_empty() {
                 validate_tools(&tools)?;
             }
@@ -1329,19 +1840,84 @@ pub async fn dispatch(cli: Cli) -> Result<()> {
                     install_mcp_configs(None, &exe, effective_mode, dry_run, None, None)?
                 }
             };
-            for report in reports {
+            if reports.is_empty() {
                 println!(
-                    "[{}] {} -> {}",
-                    if report.written {
-                        "updated"
-                    } else if dry_run {
+                    "No supported IDEs/clients auto-detected. Pass --client <name> to configure explicitly."
+                );
+            } else {
+                for report in reports {
+                    println!(
+                        "[{}] {} -> {}",
+                        if report.written {
+                            "updated"
+                        } else if dry_run {
+                            "dry-run"
+                        } else {
+                            "skipped"
+                        },
+                        report.client,
+                        report.path.display()
+                    );
+                }
+                if !dry_run {
+                    println!(
+                        "\nDone! Restart your IDE if needed to load the plugin.\nRun `bs --help` for all commands."
+                    );
+                }
+            }
+            Ok(())
+        }
+        Commands::Uninstall {
+            clients,
+            all,
+            dry_run,
+            yes,
+        } => {
+            let use_wizard = clients.is_empty()
+                && !all
+                && !yes
+                && !dry_run
+                && std::io::stdin().is_terminal()
+                && std::io::stdout().is_terminal();
+            let reports = if use_wizard {
+                run_uninstall_interactive(dry_run)?
+            } else {
+                let targets = if !clients.is_empty() {
+                    parse_uninstall_client_args(&clients)?
+                } else {
+                    inspect_installed_beast_clients(None, None)?
+                        .into_iter()
+                        .filter(|info| info.state != InstalledState::NotInstalled)
+                        .map(|info| info.client)
+                        .collect()
+                };
+                if targets.is_empty() {
+                    Vec::new()
+                } else {
+                    uninstall_mcp_configs_for_clients(&targets, dry_run, None, None)?
+                }
+            };
+            if reports.is_empty() {
+                println!("Beast Search is not currently installed in any detected IDE/client.");
+            } else {
+                for report in &reports {
+                    let tag = if report.modified {
+                        "removed"
+                    } else if report.removed && dry_run {
                         "dry-run"
                     } else {
                         "skipped"
-                    },
-                    report.client,
-                    report.path.display()
-                );
+                    };
+                    println!(
+                        "[{tag}] {} -> {} ({})",
+                        report.client,
+                        report.path.display(),
+                        report.detail
+                    );
+                }
+            }
+            if !dry_run {
+                println!("\n{}", binary_uninstall_instructions());
             }
             Ok(())
         }
@@ -1357,17 +1933,36 @@ pub async fn dispatch(cli: Cli) -> Result<()> {
                 reset,
             } = *args;
             let mut eff_show = show;
-            let mut eff_mode = mode.map(Into::into);
-            let mut eff_tools = tools;
-            let mut eff_roots = allow_local_roots;
+            let eff_mode = mode.map(Into::into);
+            let eff_tools = tools;
+            let eff_roots = allow_local_roots;
             if let Some(act) = action.as_deref() {
                 match act.trim().to_ascii_lowercase().as_str() {
-                    "show" | "get" | "list" => eff_show = true,
+                    "show" => eff_show = true,
+                    "get" => {
+                        let k = key.as_deref().ok_or_else(|| {
+                            bs_core::error::BeastError::Config(
+                                "usage: bs config get <key>".to_string(),
+                            )
+                        })?;
+                        println!("{}", config_get(k)?);
+                        return Ok(());
+                    }
+                    "list" => {
+                        for (k, v) in config_list()? {
+                            println!("{k} = {v}");
+                        }
+                        return Ok(());
+                    }
+                    "reset" => {
+                        let (p, _) = config_reset()?;
+                        println!("reset {}", p.display());
+                        return Ok(());
+                    }
                     "set" => {
                         let k = key.as_deref().ok_or_else(|| {
                             bs_core::error::BeastError::Config(
-                                "usage: bs config set <mode|tools|allow_local_roots> <value>"
-                                    .to_string(),
+                                "usage: bs config set <key> <value>".to_string(),
                             )
                         })?;
                         let v = value.as_deref().ok_or_else(|| {
@@ -1375,60 +1970,73 @@ pub async fn dispatch(cli: Cli) -> Result<()> {
                                 "missing value for config key '{k}'"
                             ))
                         })?;
-                        match k.trim().to_ascii_lowercase().as_str() {
-                            "mode" | "mcp_mode" => {
-                                eff_mode = Some(match v.trim().to_ascii_lowercase().as_str() {
-                                    "lean" => ConfigMcpMode::Lean,
-                                    "full" => ConfigMcpMode::Full,
-                                    "custom" => ConfigMcpMode::Custom,
-                                    other => {
-                                        return Err(bs_core::error::BeastError::Config(format!(
-                                            "unknown mcp mode '{other}' (expected lean, full, custom)"
-                                        )));
-                                    }
-                                });
+                        let p = config_set(k, v)?;
+                        println!("updated {k} in {}", p.display());
+                        return Ok(());
+                    }
+                    "sources" => {
+                        let sub = key.as_deref().unwrap_or("list").trim().to_ascii_lowercase();
+                        match sub.as_str() {
+                            "list" => return run_sources_list(),
+                            "init" => {
+                                let name = value.as_deref().ok_or_else(|| {
+                                    bs_core::error::BeastError::Config(
+                                        "usage: bs config sources init <name>".to_string(),
+                                    )
+                                })?;
+                                let _ = run_sources_init(name)?;
+                                return Ok(());
                             }
-                            "tools" | "enabled_tools" => {
-                                eff_tools = Some(
-                                    v.split(',')
-                                        .map(|s| s.trim().to_string())
-                                        .filter(|s| !s.is_empty())
-                                        .collect(),
-                                );
+                            "validate" => return run_sources_validate(value.as_deref()),
+                            "import-opml" | "import_opml" => {
+                                let f = value.as_deref().ok_or_else(|| {
+                                    bs_core::error::BeastError::Config(
+                                        "usage: bs config sources import-opml <file>".to_string(),
+                                    )
+                                })?;
+                                return run_sources_import_opml(std::path::Path::new(f));
                             }
-                            "allow_local_roots" | "allow-local-root" | "roots" => {
-                                eff_roots = Some(
-                                    v.split(',')
-                                        .map(|s| PathBuf::from(s.trim()))
-                                        .filter(|p| !p.as_os_str().is_empty())
-                                        .collect(),
-                                );
+                            "export-opml" | "export_opml" => {
+                                let f = value.as_deref().ok_or_else(|| {
+                                    bs_core::error::BeastError::Config(
+                                        "usage: bs config sources export-opml <file>".to_string(),
+                                    )
+                                })?;
+                                return run_sources_export_opml(std::path::Path::new(f));
                             }
                             other => {
                                 return Err(bs_core::error::BeastError::Config(format!(
-                                    "unknown config key '{other}' (expected mode, tools, allow_local_roots)"
+                                    "unknown sources action '{other}' (expected list, init, validate, import-opml, or export-opml)"
                                 )));
                             }
                         }
                     }
                     other => {
+                        let hint = suggest_closest(
+                            other,
+                            &["show", "get", "set", "list", "reset", "sources"],
+                            2,
+                        )
+                        .map(|s| format!("; did you mean '{s}'?"))
+                        .unwrap_or_default();
                         return Err(bs_core::error::BeastError::Config(format!(
-                            "unknown config action '{other}' (expected show or set)"
+                            "unknown config action '{other}' (expected show, get, set, list, reset, or sources){hint}"
                         )));
                     }
                 }
             }
             run_config(eff_mode, eff_tools, eff_roots, eff_show, reset)
         }
-        Commands::Bench {
-            bots,
-            search,
-            smoke,
-            bots_file,
-            limit,
-            concurrency,
-            json,
-        } => {
+        Commands::Bench(args) => {
+            let BenchArgs {
+                bots,
+                search,
+                smoke,
+                bots_file,
+                limit,
+                concurrency,
+                json,
+            } = *args;
             if smoke {
                 return crate::bench::run_smoke(limit, json).await;
             }
@@ -1477,7 +2085,7 @@ pub async fn dispatch(cli: Cli) -> Result<()> {
                 args.post,
                 args.user_posts,
                 args.user_comments,
-                args.text_only,
+                global_text_only,
                 args.sort,
                 args.time,
                 args.limit,
@@ -1487,28 +2095,40 @@ pub async fn dispatch(cli: Cli) -> Result<()> {
             ))
             .await
         }
-        Commands::Youtube {
-            query,
-            transcript,
-            rss,
-            lang,
-            quote,
-            limit,
-            json,
-        } => {
+        Commands::Youtube(args) => {
+            let YoutubeArgs {
+                query,
+                transcript,
+                rss,
+                list_tracks,
+                stt_sidecar,
+                lang,
+                quote,
+                limit,
+                json,
+            } = *args;
             Box::pin(run_youtube(
-                query, transcript, rss, lang, quote, limit, json,
+                query,
+                transcript,
+                rss,
+                list_tracks,
+                stt_sidecar,
+                lang,
+                quote,
+                limit,
+                json,
             ))
             .await
         }
-        Commands::Doomscroll {
-            topic,
-            platforms,
-            limit,
-            cookie_file,
-            cdp_url,
-            json,
-        } => {
+        Commands::Doomscroll(args) => {
+            let DoomscrollArgs {
+                topic,
+                platforms,
+                limit,
+                cookie_file,
+                cdp_url,
+                json,
+            } = *args;
             let auth = build_auth_fallback(cookie_file.as_deref(), cdp_url)?;
             Box::pin(run_doomscroll_with_auth(
                 topic, platforms, limit, auth, json,
@@ -1534,26 +2154,67 @@ pub async fn dispatch(cli: Cli) -> Result<()> {
             ))
             .await
         }
-        Commands::Papers {
-            query,
-            sources,
-            limit,
-            json,
-        } => Box::pin(run_papers(query, sources, limit, json)).await,
+        Commands::Papers(args) => {
+            let PapersArgs {
+                query,
+                sources,
+                extract,
+                download,
+                limit,
+                json,
+            } = *args;
+            Box::pin(run_papers_with_opts(
+                query, sources, limit, extract, download, json,
+            ))
+            .await
+        }
         Commands::Patents { query, limit, json } => Box::pin(run_patents(query, limit, json)).await,
-        Commands::Startups {
-            query,
-            batch,
-            limit,
-            json,
-        } => Box::pin(run_startups(query, batch, limit, json)).await,
+        Commands::Startups(args) => {
+            let StartupsArgs {
+                query,
+                mode,
+                batch,
+                country,
+                program_type,
+                open_only,
+                equity_free,
+                ics,
+                limit,
+                json,
+            } = *args;
+            Box::pin(run_startups_with_opts(
+                query,
+                mode,
+                batch,
+                country,
+                program_type,
+                open_only,
+                equity_free,
+                ics,
+                limit,
+                json,
+            ))
+            .await
+        }
         Commands::Maps(args) => {
             let auth = build_auth_fallback(args.cookie_file.as_deref(), args.cdp_url)?;
+            let overpass_ql = if args.overpass_ql.is_some() {
+                args.overpass_ql
+            } else if let Some(ref p) = args.preset {
+                let preset = bs_social::MapPreset::parse(p).ok_or_else(|| {
+                    bs_core::error::BeastError::Config(format!(
+                        "invalid --preset '{p}' for bs maps (expected events-venues, events-vendors, or transit)"
+                    ))
+                })?;
+                Some(format!("preset:{}", preset.as_str()))
+            } else {
+                None
+            };
             Box::pin(run_maps_with_auth(
                 args.query,
                 args.osm,
                 args.google,
-                args.overpass_ql,
+                overpass_ql,
                 args.limit,
                 auth,
                 args.json,
@@ -1562,7 +2223,6 @@ pub async fn dispatch(cli: Cli) -> Result<()> {
         }
         Commands::X {
             query,
-            text_only,
             limit,
             cookie_file,
             cdp_url,
@@ -1573,7 +2233,7 @@ pub async fn dispatch(cli: Cli) -> Result<()> {
                 bs_social::PlatformKind::X,
                 query,
                 limit,
-                text_only,
+                global_text_only,
                 auth,
                 json,
             ))
@@ -1659,6 +2319,8 @@ pub async fn dispatch(cli: Cli) -> Result<()> {
                 compress,
                 diagram,
                 wiki,
+                arch,
+                advise,
                 search,
                 awesome,
                 branch,
@@ -1684,6 +2346,9 @@ pub async fn dispatch(cli: Cli) -> Result<()> {
                 compress,
                 eff_diagram,
                 eff_wiki,
+                arch,
+                global_budget_tokens,
+                advise,
                 eff_search,
                 awesome,
                 branch,
@@ -1693,24 +2358,45 @@ pub async fn dispatch(cli: Cli) -> Result<()> {
             ))
             .await
         }
-        Commands::Design {
-            url,
-            cdp_url,
-            width,
-            height,
-            json,
-        } => Box::pin(run_design(url, cdp_url, width, height, json)).await,
-        Commands::Audit {
-            url,
-            keywords,
-            cro,
-            max_graph_pages,
-            graph_db,
-            json,
-        } => {
+        Commands::Design(args) => {
+            let DesignArgs {
+                url,
+                cdp_url,
+                width,
+                height,
+                lint,
+                export,
+                patterns,
+                breakpoints,
+                json,
+            } = *args;
+            Box::pin(run_design(
+                url,
+                cdp_url,
+                width,
+                height,
+                lint,
+                export,
+                patterns,
+                breakpoints,
+                json,
+            ))
+            .await
+        }
+        Commands::Audit(args) => {
+            let AuditArgs {
+                url,
+                keywords,
+                a11y,
+                cro,
+                max_graph_pages,
+                graph_db,
+                json,
+            } = *args;
             Box::pin(run_audit(
                 url,
                 keywords,
+                a11y,
                 cro,
                 max_graph_pages,
                 graph_db,
@@ -1718,15 +2404,23 @@ pub async fn dispatch(cli: Cli) -> Result<()> {
             ))
             .await
         }
-        Commands::Local {
-            query,
-            sessions,
-            allow_local_roots,
-            watch,
-            mode,
-            limit,
-            json,
-        } => {
+        Commands::Local(args) => {
+            let LocalArgs {
+                query,
+                sessions,
+                allow_local_roots,
+                watch,
+                props,
+                all_drives,
+                list_archive,
+                duplicates,
+                scan,
+                check_scanners,
+                git_status,
+                mode,
+                limit,
+                json,
+            } = *args;
             Box::pin(run_local(
                 query,
                 sessions,
@@ -1734,6 +2428,13 @@ pub async fn dispatch(cli: Cli) -> Result<()> {
                 watch,
                 mode,
                 limit,
+                props,
+                all_drives,
+                list_archive,
+                duplicates,
+                scan,
+                check_scanners,
+                git_status,
                 json,
             ))
             .await
@@ -1762,7 +2463,7 @@ pub async fn dispatch(cli: Cli) -> Result<()> {
             Box::pin(run_research(
                 args.query,
                 args.depth,
-                args.budget_tokens,
+                global_budget_tokens.unwrap_or(8_000),
                 args.per_domain,
                 args.no_academic,
                 args.json,
@@ -1775,6 +2476,9 @@ pub async fn dispatch(cli: Cli) -> Result<()> {
                 args.query,
                 args.version,
                 args.ecosystem,
+                args.llms,
+                args.diff,
+                args.stackoverflow,
                 args.limit,
                 args.json,
             ))
@@ -1788,6 +2492,9 @@ pub async fn dispatch(cli: Cli) -> Result<()> {
                 args.name,
                 args.ecosystem,
                 args.manifest,
+                args.latest,
+                args.check_manifest,
+                args.upgrade_plan,
                 args.advisories,
                 args.json,
             ))
@@ -1817,6 +2524,114 @@ pub async fn dispatch(cli: Cli) -> Result<()> {
                 args.sources,
                 args.limit,
                 args.open_access_only,
+                args.extract,
+                args.download,
+                args.json,
+            ))
+            .await
+        }
+        Commands::Academia(args) => match args.action {
+            AcademiaAction::Uni {
+                query,
+                country,
+                compare,
+                limit,
+                json,
+            } => Box::pin(run_academia_uni(query, country, compare, limit, json)).await,
+            AcademiaAction::Scholarships {
+                query,
+                country,
+                level,
+                ics,
+                limit,
+                json,
+            } => run_academia_scholarships(query, country, level, ics, limit, json),
+            AcademiaAction::Tests {
+                query,
+                country,
+                live_dates,
+                limit,
+                json,
+            } => Box::pin(run_academia_tests(query, country, live_dates, limit, json)).await,
+            AcademiaAction::Visa { country, json } => run_academia_visa(country, json),
+            AcademiaAction::Exchanges {
+                query,
+                region,
+                level,
+                registries,
+                json,
+            } => run_academia_exchanges(query, region, level, registries, json),
+        },
+        Commands::Communities {
+            query,
+            platforms,
+            persona,
+            limit,
+            json,
+        } => Box::pin(run_communities(query, platforms, persona, limit, json)).await,
+        Commands::Music(args) => {
+            let MusicArgs {
+                query,
+                kind,
+                source,
+                artist,
+                license_type,
+                audio_source,
+                limit,
+                json,
+            } = *args;
+            Box::pin(run_music(
+                query,
+                kind,
+                source,
+                artist,
+                license_type,
+                audio_source,
+                limit,
+                json,
+            ))
+            .await
+        }
+        Commands::Sponsors {
+            query,
+            handle,
+            url,
+            limit,
+            json,
+        } => Box::pin(run_sponsors(query, handle, url, limit, json)).await,
+        Commands::Investors {
+            query,
+            stage,
+            sector,
+            geo,
+            limit,
+            json,
+        } => Box::pin(run_investors(query, stage, sector, geo, limit, json)).await,
+        Commands::Visas {
+            country,
+            visa_type,
+            live,
+            json,
+        } => Box::pin(run_visas(country, visa_type, live, json)).await,
+        Commands::Shop(args) => {
+            Box::pin(run_shop(
+                args.query,
+                args.kind,
+                args.country,
+                args.currency,
+                args.limit,
+                args.wrap_untrusted,
+                args.json,
+            ))
+            .await
+        }
+        Commands::Deals(args) => {
+            Box::pin(run_deals(
+                args.query,
+                args.category,
+                args.region,
+                args.limit,
+                args.wrap_untrusted,
                 args.json,
             ))
             .await
@@ -1831,37 +2646,109 @@ pub async fn dispatch(cli: Cli) -> Result<()> {
             args.limit,
             args.json,
         ),
-        Commands::Fonts(args) => run_fonts(
-            args.query,
-            args.category,
-            args.source,
-            args.pairing,
-            args.limit,
-            args.json,
-        ),
+        Commands::Fonts(args) => {
+            Box::pin(run_fonts(
+                args.query,
+                args.category,
+                args.source,
+                args.pairing,
+                args.fontsource,
+                args.scale,
+                args.hygiene,
+                args.limit,
+                args.json,
+            ))
+            .await
+        }
         Commands::Colors(args) => run_colors(
             args.action,
             args.a,
             args.b,
             args.scheme,
             args.ratio,
+            args.from_image,
+            args.shadcn,
+            args.combos,
             args.json,
         ),
-        Commands::Apis(args) => run_apis(
-            args.query,
-            args.category,
-            args.no_auth,
-            args.https,
-            args.cors,
-            args.limit,
-            args.json,
-        ),
+        Commands::Apis(args) => {
+            Box::pin(run_apis(
+                args.query,
+                args.category,
+                args.no_auth,
+                args.https,
+                args.cors,
+                args.check,
+                args.limit,
+                args.json,
+            ))
+            .await
+        }
         Commands::Free(args) => run_free(
             args.query,
             args.category,
             args.subcategory,
+            args.stack,
+            args.compare,
             args.limit,
             args.json,
         ),
+        Commands::SkillSearch(args) => {
+            Box::pin(run_skill_search(
+                args.target,
+                args.pin,
+                args.verify_pin,
+                args.limit,
+                args.json,
+            ))
+            .await
+        }
     }
+}
+
+fn parse_uninstall_client_args(raw_clients: &[String]) -> Result<Vec<McpClient>> {
+    let mut out = Vec::new();
+    for raw in raw_clients {
+        let trimmed = raw.trim();
+        if trimmed.eq_ignore_ascii_case("all") {
+            return Ok(McpClient::ALL.to_vec());
+        }
+        let parsed = <McpClientArg as ValueEnum>::from_str(trimmed, true).map_err(|_| {
+            let hint = suggest_closest(
+                trimmed,
+                &[
+                    "antigravity",
+                    "claude",
+                    "claude-code",
+                    "claude-desktop",
+                    "cursor",
+                    "codex",
+                    "gemini",
+                    "vscode",
+                    "windsurf",
+                    "cline",
+                    "zed",
+                    "opencode",
+                    "all",
+                ],
+                3,
+            )
+            .map(|s| format!("; did you mean '{s}'?"))
+            .unwrap_or_default();
+            BeastError::Config(format!(
+                "unknown client '{trimmed}' (expected antigravity, claude, claude-code, claude-desktop, cursor, codex, gemini, vscode, windsurf, cline, zed, opencode, or all){hint}"
+            ))
+        })?;
+        let client: McpClient = parsed.into();
+        if !out.contains(&client) {
+            out.push(client);
+        }
+    }
+    Ok(out)
+}
+
+/// Formats a [`BeastError`] as a structured human or `--json` error envelope.
+#[must_use]
+pub fn format_cli_error(err: &BeastError, json: bool) -> String {
+    ErrorEnvelope::from_beast_error(err).format(json)
 }

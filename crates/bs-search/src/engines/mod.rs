@@ -6,6 +6,7 @@ pub mod ddg;
 pub mod meta;
 pub mod mojeek_startpage;
 pub mod searxng;
+pub mod wiby;
 pub mod wikipedia;
 pub mod yahoo;
 
@@ -116,6 +117,15 @@ pub(super) const ENGINE_SPECS: &[EngineSpec] = &[
         },
     },
     EngineSpec {
+        name: "wiby",
+        kind: EngineKind::Web,
+        weight: 0.55,
+        mode: EngineMode::Json {
+            url_fn: wiby::wiby_search_url,
+            parse_fn: wiby::parse_wiby_json,
+        },
+    },
+    EngineSpec {
         name: "wikipedia",
         kind: EngineKind::Knowledge,
         weight: 0.85,
@@ -132,8 +142,17 @@ pub fn detect_engine_block(resp: &FetchResponse) -> Option<&'static str> {
     if resp.status == 429 {
         return Some("HTTP 429");
     }
-    if matches!(resp.status, 202 | 401 | 403 | 503) {
-        return Some("blocked");
+    if resp.status == 202 {
+        return Some("HTTP 202");
+    }
+    if resp.status == 503 {
+        return Some("HTTP 503");
+    }
+    if resp.status == 401 {
+        return Some("HTTP 401");
+    }
+    if resp.status == 403 {
+        return Some("HTTP 403");
     }
     if let Some(marker) = detect_bot_check(&resp.body) {
         return Some(marker);
@@ -181,6 +200,10 @@ async fn execute_serp_request(
     req.timeout_ms = remaining_ms;
     req.headers
         .push(("Accept-Language".to_string(), "en-US,en;q=0.9".to_string()));
+    if engine == "wikipedia" {
+        req.headers
+            .push(("User-Agent".to_string(), "beast-search/0.2".to_string()));
+    }
 
     match fetcher.fetch(req).await {
         Ok(resp) => {

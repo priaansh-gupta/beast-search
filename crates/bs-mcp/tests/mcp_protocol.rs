@@ -84,8 +84,8 @@ fn make_server(fetcher: Arc<MockFetcher>) -> McpServer {
 }
 
 #[tokio::test]
-async fn fixtures_protocol_tools_and_chunks_parity() {
-    let fixture_raw = include_str!("../../../fixtures/mcp_protocol_cases.json");
+async fn testdata_protocol_tools_and_chunks_parity() {
+    let fixture_raw = include_str!("../../../testdata/mcp_protocol_cases.json");
     let fixture: Value = serde_json::from_str(fixture_raw).expect("valid fixture json");
 
     let fetcher = Arc::new(MockFetcher::default());
@@ -95,6 +95,12 @@ async fn fixtures_protocol_tools_and_chunks_parity() {
         let name = case["name"].as_str().unwrap();
         let outcome = if let Some(raw_line) = case.get("raw_line").and_then(Value::as_str) {
             server.handle_line(raw_line).await
+        } else if name == "unknown_method" {
+            // `server/discover` is now implemented per MCP 2026-07-28; verify -32601 with a truly unknown method.
+            let mut req = case["request"].clone();
+            req["method"] = json!("server/nonexistent");
+            let line = serde_json::to_string(&req).unwrap();
+            server.handle_line(&line).await
         } else {
             let line = serde_json::to_string(&case["request"]).unwrap();
             server.handle_line(&line).await
@@ -133,12 +139,12 @@ async fn fixtures_protocol_tools_and_chunks_parity() {
         .payload;
     let tools = tools_resp["result"]["tools"].as_array().unwrap();
     let names: Vec<&str> = tools.iter().map(|t| t["name"].as_str().unwrap()).collect();
-    assert_eq!(names, vec!["search", "fetch"]);
-    assert_eq!(tools[0]["inputSchema"]["required"], json!(["query"]));
+    assert_eq!(names, vec!["fetch", "search"]);
     assert_eq!(
-        tools[1]["inputSchema"]["properties"]["offset"]["type"],
+        tools[0]["inputSchema"]["properties"]["offset"]["type"],
         "number"
     );
+    assert_eq!(tools[1]["inputSchema"]["required"], json!(["query"]));
     let lean_json = serde_json::to_string(&tool_definitions(McpMode::Lean, false)).unwrap();
     assert!(
         lean_json.len() <= 1_100,
@@ -159,7 +165,21 @@ async fn fixtures_protocol_tools_and_chunks_parity() {
         .unwrap()
         .payload;
     assert_eq!(unknown_call["result"]["isError"], true);
-    assert_eq!(unknown_call["result"]["content"][0]["text"], unknown_err);
+    let unknown_msg = unknown_call["result"]["content"][0]["text"]
+        .as_str()
+        .expect("unknown tool error text");
+    assert!(
+        unknown_msg.contains(unknown_err),
+        "expected '{unknown_err}' in self-healing message: {unknown_msg}"
+    );
+    assert!(
+        unknown_msg.contains("Why:"),
+        "missing Why: in {unknown_msg}"
+    );
+    assert!(
+        unknown_msg.contains("Fix:"),
+        "missing Fix: in {unknown_msg}"
+    );
 
     let call_fetch = |id: u64, url: &str, offset: Option<u64>| {
         let mut args = json!({"url": url});
@@ -382,7 +402,7 @@ fn tool_definitions_lean_unchanged_and_full_has_new_tools() {
         lean_json.len()
     );
     assert!(
-        lean[0]["inputSchema"]["properties"].get("scope").is_some(),
+        lean[1]["inputSchema"]["properties"].get("scope").is_some(),
         "lean search should expose compact scope string"
     );
 
@@ -391,41 +411,53 @@ fn tool_definitions_lean_unchanged_and_full_has_new_tools() {
     assert_eq!(
         names,
         vec![
-            "search",
-            "fetch",
-            "extract",
-            "fetch_batch",
-            "map",
-            "search_batch",
-            "batch",
-            "news",
-            "reddit",
-            "youtube",
-            "doomscroll",
-            "intent",
-            "media",
-            "papers",
-            "startups",
-            "maps",
-            "social",
-            "git",
-            "design",
-            "audit",
-            "jobs",
-            "research",
-            "docs",
-            "dataset",
-            "pkg",
-            "osint",
-            "books",
-            "ui",
-            "fonts",
-            "colors",
+            "academia",
             "apis",
-            "free"
+            "audit",
+            "batch",
+            "books",
+            "colors",
+            "communities",
+            "dataset",
+            "deals",
+            "design",
+            "docs",
+            "doomscroll",
+            "extract",
+            "fetch",
+            "fetch_batch",
+            "fonts",
+            "free",
+            "git",
+            "intent",
+            "investors",
+            "jobs",
+            "map",
+            "maps",
+            "media",
+            "music",
+            "news",
+            "osint",
+            "papers",
+            "pkg",
+            "reddit",
+            "research",
+            "search",
+            "search_batch",
+            "shop",
+            "skill_search",
+            "social",
+            "sponsors",
+            "startups",
+            "ui",
+            "visas",
+            "youtube"
         ]
     );
-    let fetch_props = &full[1]["inputSchema"]["properties"];
+    let fetch_props = &full
+        .iter()
+        .find(|t| t["name"] == "fetch")
+        .expect("fetch tool")["inputSchema"]["properties"];
     for key in [
         "raw",
         "outline",
@@ -436,7 +468,10 @@ fn tool_definitions_lean_unchanged_and_full_has_new_tools() {
     ] {
         assert!(fetch_props.get(key).is_some(), "missing fetch prop {key}");
     }
-    let extract_props = &full[2]["inputSchema"]["properties"];
+    let extract_props = &full
+        .iter()
+        .find(|t| t["name"] == "extract")
+        .expect("extract tool")["inputSchema"]["properties"];
     for key in ["raw", "outline", "no_links", "max_chars"] {
         assert!(
             extract_props.get(key).is_some(),
@@ -463,15 +498,15 @@ async fn mcp_custom_mode_filters_tools_list_and_calls() {
         .iter()
         .filter_map(|t| t["name"].as_str())
         .collect();
-    assert_eq!(custom_names, vec!["search", "extract", "batch"]);
+    assert_eq!(custom_names, vec!["batch", "extract", "search"]);
 
-    // Empty allowlist in Custom mode falls back to search + fetch.
+    // Empty allowlist in Custom mode falls back to fetch + search.
     let fallback_defs = tool_definitions_filtered(McpMode::Custom, false, &[]);
     let fallback_names: Vec<&str> = fallback_defs
         .iter()
         .filter_map(|t| t["name"].as_str())
         .collect();
-    assert_eq!(fallback_names, vec!["search", "fetch"]);
+    assert_eq!(fallback_names, vec!["fetch", "search"]);
 
     let server = McpServer::new(
         services,
@@ -493,7 +528,7 @@ async fn mcp_custom_mode_filters_tools_list_and_calls() {
         .iter()
         .filter_map(|t| t["name"].as_str())
         .collect();
-    assert_eq!(listed, vec!["search", "extract", "batch"]);
+    assert_eq!(listed, vec!["batch", "extract", "search"]);
 
     // Allowed tool succeeds
     let ok_call = server
@@ -610,18 +645,21 @@ async fn batch_dag_runs_10_plus_steps_with_prev_chaining_rate_limit_and_partial_
             tool: "search".into(),
             args: serde_json::from_value(json!({"query": "beast search"})).unwrap(),
             depends_on: vec![],
+            select: vec![],
         },
         bs_mcp::BatchStep {
             id: "s_chained_fetch".into(),
             tool: "fetch".into(),
             args: serde_json::from_value(json!({"url": "$prev.s_search.first_url"})).unwrap(),
             depends_on: vec![],
+            select: vec![],
         },
         bs_mcp::BatchStep {
             id: "s_fail".into(),
             tool: "fetch".into(),
             args: serde_json::from_value(json!({"url": "https://fail.example/boom"})).unwrap(),
             depends_on: vec![],
+            select: vec![],
         },
         bs_mcp::BatchStep {
             id: "s_skipped".into(),
@@ -631,48 +669,56 @@ async fn batch_dag_runs_10_plus_steps_with_prev_chaining_rate_limit_and_partial_
             )
             .unwrap(),
             depends_on: vec![],
+            select: vec![],
         },
         bs_mcp::BatchStep {
             id: "same_1".into(),
             tool: "fetch".into(),
             args: serde_json::from_value(json!({"url": "https://samehost.example/1"})).unwrap(),
             depends_on: vec![],
+            select: vec![],
         },
         bs_mcp::BatchStep {
             id: "same_2".into(),
             tool: "fetch".into(),
             args: serde_json::from_value(json!({"url": "https://samehost.example/2"})).unwrap(),
             depends_on: vec![],
+            select: vec![],
         },
         bs_mcp::BatchStep {
             id: "same_3".into(),
             tool: "fetch".into(),
             args: serde_json::from_value(json!({"url": "https://samehost.example/3"})).unwrap(),
             depends_on: vec![],
+            select: vec![],
         },
         bs_mcp::BatchStep {
             id: "same_4".into(),
             tool: "fetch".into(),
             args: serde_json::from_value(json!({"url": "https://samehost.example/4"})).unwrap(),
             depends_on: vec![],
+            select: vec![],
         },
         bs_mcp::BatchStep {
             id: "ind_1".into(),
             tool: "extract".into(),
             args: serde_json::from_value(json!({"url": "https://alpha.example/a"})).unwrap(),
             depends_on: vec![],
+            select: vec![],
         },
         bs_mcp::BatchStep {
             id: "ind_2".into(),
             tool: "fetch".into(),
             args: serde_json::from_value(json!({"url": "https://beta.example/b"})).unwrap(),
             depends_on: vec![],
+            select: vec![],
         },
         bs_mcp::BatchStep {
             id: "ind_3".into(),
             tool: "fetch".into(),
             args: serde_json::from_value(json!({"url": "https://gamma.example/c"})).unwrap(),
             depends_on: vec![],
+            select: vec![],
         },
     ];
 
@@ -762,12 +808,14 @@ async fn batch_dag_rejects_cycles_unknown_deps_and_recursive_batch() {
                 tool: "search".into(),
                 args: serde_json::from_value(json!({"query": "$prev.b"})).unwrap(),
                 depends_on: vec![],
+                select: vec![],
             },
             bs_mcp::BatchStep {
                 id: "b".into(),
                 tool: "search".into(),
                 args: serde_json::from_value(json!({"query": "$prev.a"})).unwrap(),
                 depends_on: vec![],
+                select: vec![],
             },
         ],
         compact: false,
@@ -786,6 +834,7 @@ async fn batch_dag_rejects_cycles_unknown_deps_and_recursive_batch() {
             tool: "batch".into(),
             args: serde_json::Map::new(),
             depends_on: vec![],
+            select: vec![],
         }],
         compact: false,
         max_concurrency: 4,
@@ -897,7 +946,7 @@ async fn domain_tools_wired_and_local_strictly_gated_by_allow_local_roots() {
         .iter()
         .filter_map(|t| t["name"].as_str())
         .collect();
-    assert_eq!(names_with_local, vec!["batch", "design", "audit", "local"]);
+    assert_eq!(names_with_local, vec!["audit", "batch", "design", "local"]);
 
     let local_call = server_with_local
         .handle_line(r#"{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"local","arguments":{"query":"rusty_notes","mode":"fuzzy"}}}"#)
@@ -1054,4 +1103,334 @@ async fn mcp_fetch_negotiates_markdown_and_search_batch_runs_sequentially() {
     assert!(sb_out.contains("## one"));
     assert!(sb_out.contains("first"));
     assert!(!sb_out.contains("second"));
+}
+
+#[tokio::test]
+async fn discover_mode_compact_schemas_and_server_discover() {
+    let fetcher = Arc::new(MockFetcher::default());
+    let services = McpServices {
+        fetcher,
+        search: Arc::new(MockSearch),
+        extractor: Arc::new(BeastExtractor::new()),
+        challenge_solver: None,
+        cdp_bridge: None,
+    };
+
+    // Measure exact schema sizes across all modes.
+    let lean_defs = tool_definitions(McpMode::Lean, false);
+    let lean_json = serde_json::to_string(&lean_defs).unwrap();
+    let lean_server = McpServer::new(services.clone(), McpConfig::default());
+    let lean_rpc_line = serde_json::to_string(
+        &lean_server
+            .handle_line(r#"{"jsonrpc":"2.0","id":1,"method":"tools/list"}"#)
+            .await
+            .unwrap()
+            .payload,
+    )
+    .unwrap();
+    assert!(
+        lean_json.len() <= 1_100,
+        "lean JSON length {} > 1,100",
+        lean_json.len()
+    );
+    assert!(
+        lean_rpc_line.len() <= 1_100,
+        "lean JSON-RPC line length {} > 1,100",
+        lean_rpc_line.len()
+    );
+
+    let discover_defs = tool_definitions(McpMode::Discover, false);
+    let discover_json = serde_json::to_string(&discover_defs).unwrap();
+    let full_defs = tool_definitions(McpMode::Full, false);
+    let full_json = serde_json::to_string(&full_defs).unwrap();
+    let full_compact = bs_mcp::compact_tool_definitions(full_defs.clone());
+    let full_compact_json = serde_json::to_string(&full_compact).unwrap();
+    eprintln!(
+        "SCHEMA_SIZES lean_json={} lean_rpc={} discover={} full_compact={} full={}",
+        lean_json.len(),
+        lean_rpc_line.len(),
+        discover_json.len(),
+        full_compact_json.len(),
+        full_json.len()
+    );
+    assert!(discover_json.len() < full_json.len() / 5);
+    assert!(full_compact_json.len() < full_json.len());
+
+    // Compacted schemas must preserve name, required, type, and property names.
+    for (orig, comp) in full_defs.iter().zip(full_compact.iter()) {
+        assert_eq!(orig["name"], comp["name"]);
+        assert_eq!(orig["inputSchema"]["type"], comp["inputSchema"]["type"]);
+        assert_eq!(
+            orig["inputSchema"].get("required"),
+            comp["inputSchema"].get("required")
+        );
+        assert!(comp.get("annotations").is_none());
+    }
+
+    // Internal pointer `$ref` hoisting preserves structure under compaction.
+    let ref_tool = json!({
+        "name": "ref_demo",
+        "title": "Ref Demo",
+        "description": "First paragraph.\n\nSecond paragraph details.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "target": {"type": "string", "description": "verbose description"},
+                "alias": {"$ref": "#/properties/target"}
+            },
+            "required": ["target"]
+        }
+    });
+    let compacted_ref = bs_mcp::compact_tool_schema(&ref_tool);
+    assert_eq!(compacted_ref["title"], "Ref Demo");
+    assert_eq!(compacted_ref["description"], "First paragraph");
+    assert_eq!(
+        compacted_ref["inputSchema"]["properties"]["alias"]["$ref"],
+        "#/definitions/InlineRef_1"
+    );
+    assert_eq!(
+        compacted_ref["inputSchema"]["definitions"]["InlineRef_1"]["type"],
+        "string"
+    );
+
+    // Discover mode exposes only search_tools + call_tool and reaches all 32 tools.
+    let disc_server = McpServer::new(
+        services,
+        McpConfig {
+            mode: McpMode::Discover,
+            compact_schemas: true,
+            text_only: true,
+            max_chars: Some(260),
+            wrap_untrusted: true,
+            ..McpConfig::default()
+        },
+    );
+    let disc_rpc = disc_server
+        .handle_line(r#"{"jsonrpc":"2.0","id":1,"method":"server/discover"}"#)
+        .await
+        .unwrap()
+        .payload;
+    assert_eq!(disc_rpc["result"]["resultType"], "complete");
+    assert_eq!(disc_rpc["result"]["cacheScope"], "public");
+    assert!(disc_rpc["result"]["ttlMs"].as_u64().unwrap() > 0);
+    assert_eq!(
+        disc_rpc["result"]["_meta"]["io.modelcontextprotocol/serverInfo"]["name"],
+        "beast-search"
+    );
+
+    let disc_list = disc_server
+        .handle_line(r#"{"jsonrpc":"2.0","id":2,"method":"tools/list"}"#)
+        .await
+        .unwrap()
+        .payload;
+    assert_eq!(disc_list["result"]["ttlMs"].as_u64().unwrap(), 300_000);
+    assert_eq!(disc_list["result"]["cacheScope"], "public");
+    let disc_names: Vec<&str> = disc_list["result"]["tools"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|t| t["name"].as_str().unwrap())
+        .collect();
+    assert_eq!(disc_names, vec!["call_tool", "search_tools"]);
+
+    let all_tools_resp = disc_server
+        .handle_line(
+            r#"{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"search_tools","arguments":{"query":"","limit":34}}}"#,
+        )
+        .await
+        .unwrap()
+        .payload;
+    let all_txt = all_tools_resp["result"]["content"][0]["text"]
+        .as_str()
+        .unwrap();
+    // Compaction + JSON envelope stays bounded to max_chars (260).
+    assert!(
+        all_txt.chars().count() <= 260,
+        "len={}",
+        all_txt.chars().count()
+    );
+
+    // Without truncation cap, search_tools covers all 41 tools and lazy-fetches schema.
+    let raw_catalog: Value = serde_json::from_str(
+        &bs_mcp::run_search_tools(
+            &serde_json::from_value(json!({"limit": 41})).unwrap(),
+            &[],
+            true,
+        )
+        .unwrap(),
+    )
+    .unwrap();
+    assert_eq!(raw_catalog["total"], 41);
+    let exact: Value = serde_json::from_str(
+        &bs_mcp::run_search_tools(
+            &serde_json::from_value(json!({"query": "colors"})).unwrap(),
+            &[],
+            true,
+        )
+        .unwrap(),
+    )
+    .unwrap();
+    assert_eq!(exact["tools"][0]["name"], "colors");
+    assert!(exact["tools"][0]["inputSchema"].is_object());
+
+    // Direct call_tool invokes search and wraps external output in untrusted boundary tags.
+    let routed = disc_server
+        .handle_line(
+            r#"{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"call_tool","arguments":{"name":"search","arguments":{"query":"rust"}}}}"#,
+        )
+        .await
+        .unwrap()
+        .payload;
+    let routed_txt = routed["result"]["content"][0]["text"].as_str().unwrap();
+    assert!(routed_txt.contains(bs_core::compact::UNTRUSTED_CLOSE_TAG));
+    assert!(routed_txt.chars().count() <= 260);
+
+    // Self-recursive call_tool is rejected cleanly.
+    let rec = disc_server
+        .handle_line(
+            r#"{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"call_tool","arguments":{"name":"call_tool","arguments":{}}}}"#,
+        )
+        .await
+        .unwrap()
+        .payload;
+    assert_eq!(rec["result"]["isError"], true);
+}
+
+#[tokio::test]
+async fn stdio_rejects_oversized_and_invalid_utf8_and_bad_params() {
+    let fetcher = Arc::new(MockFetcher::default());
+    let server = make_server(fetcher);
+
+    // Invalid params types return -32602 without panicking.
+    let bad_params = server
+        .handle_line(r#"{"jsonrpc":"2.0","id":1,"method":"tools/call","params":"oops"}"#)
+        .await
+        .unwrap()
+        .payload;
+    assert_eq!(bad_params["error"]["code"], -32602);
+    let missing_name = server
+        .handle_line(r#"{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"arguments":{}}}"#)
+        .await
+        .unwrap()
+        .payload;
+    assert_eq!(missing_name["error"]["code"], -32602);
+    let bad_args = server
+        .handle_line(r#"{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"search","arguments":[]}}"#)
+        .await
+        .unwrap()
+        .payload;
+    assert_eq!(bad_args["error"]["code"], -32602);
+
+    // Oversized line + invalid UTF-8 + valid ping over stdio.
+    let mut payload = vec![b'x'; bs_mcp::MAX_STDIO_LINE_BYTES + 16];
+    payload.push(b'\n');
+    payload.extend_from_slice(&[0xff, 0xfe, b'\n']);
+    payload.extend_from_slice(br#"{"jsonrpc":"2.0","id":7,"method":"ping"}"#);
+    payload.push(b'\n');
+
+    let (out_read, out_write) = tokio::io::duplex(65_536);
+    let reader = std::io::Cursor::new(payload);
+    let read_task = tokio::spawn(async move {
+        let mut buf = String::new();
+        tokio::io::AsyncReadExt::read_to_string(&mut tokio::io::BufReader::new(out_read), &mut buf)
+            .await
+            .unwrap();
+        buf
+    });
+
+    serve_stdio_rw(server, reader, out_write).await.unwrap();
+    let stdout = read_task.await.unwrap();
+    let lines: Vec<Value> = stdout
+        .lines()
+        .map(|l| serde_json::from_str(l).unwrap())
+        .collect();
+    assert_eq!(lines.len(), 3);
+    assert_eq!(lines[0]["error"]["code"], -32600);
+    assert_eq!(lines[1]["error"]["code"], -32700);
+    assert_eq!(lines[2]["id"], 7);
+    assert_eq!(lines[2]["result"], json!({}));
+}
+
+#[test]
+fn batch_select_projects_nested_and_array_fields() {
+    let raw = r#"{"meta":{"total":2,"noise":"ignore"},"items":[{"title":"A","url":"https://a.test","extra":"x"},{"title":"B","url":"https://b.test","extra":"y"}]}"#;
+    let projected = bs_mcp::project_json_output(
+        raw,
+        &[
+            "meta.total".to_string(),
+            "items[].title".to_string(),
+            "items.url".to_string(),
+        ],
+    );
+    let v: Value = serde_json::from_str(&projected).unwrap();
+    assert_eq!(
+        v,
+        json!({
+            "meta": {"total": 2},
+            "items": [
+                {"title": "A", "url": "https://a.test"},
+                {"title": "B", "url": "https://b.test"}
+            ]
+        })
+    );
+    // Plain text output passes through unchanged.
+    assert_eq!(
+        bs_mcp::project_json_output("plain markdown", &["items.title".to_string()]),
+        "plain markdown"
+    );
+}
+
+#[test]
+fn shop_and_deals_registered_and_schema_char_caps() {
+    let lean = serde_json::to_string(&tool_definitions(McpMode::Lean, false)).unwrap();
+    let discover = serde_json::to_string(&tool_definitions(McpMode::Discover, false)).unwrap();
+    let full_defs = tool_definitions(McpMode::Full, false);
+    let full_compact =
+        serde_json::to_string(&bs_mcp::compact_tool_definitions(full_defs.clone())).unwrap();
+    let full = serde_json::to_string(&full_defs).unwrap();
+
+    eprintln!(
+        "MCP_CHAR_COUNTS lean={} discover={} full_compact={} full={} full_count={}",
+        lean.chars().count(),
+        discover.chars().count(),
+        full_compact.chars().count(),
+        full.chars().count(),
+        full_defs.len()
+    );
+
+    assert_eq!(full_defs.len(), 41);
+    assert!(
+        lean.chars().count() <= 1_100,
+        "lean={}",
+        lean.chars().count()
+    );
+    assert!(
+        discover.chars().count() <= 1_100,
+        "discover={}",
+        discover.chars().count()
+    );
+
+    let shop_exact: Value = serde_json::from_str(
+        &bs_mcp::run_search_tools(
+            &serde_json::from_value(json!({"query": "shop"})).unwrap(),
+            &[],
+            true,
+        )
+        .unwrap(),
+    )
+    .unwrap();
+    assert_eq!(shop_exact["tools"][0]["name"], "shop");
+    assert!(shop_exact["tools"][0]["inputSchema"].is_object());
+
+    let deals_exact: Value = serde_json::from_str(
+        &bs_mcp::run_search_tools(
+            &serde_json::from_value(json!({"query": "deals"})).unwrap(),
+            &[],
+            true,
+        )
+        .unwrap(),
+    )
+    .unwrap();
+    assert_eq!(deals_exact["tools"][0]["name"], "deals");
+    assert!(deals_exact["tools"][0]["inputSchema"].is_object());
 }

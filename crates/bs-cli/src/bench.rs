@@ -1,6 +1,7 @@
 #![forbid(unsafe_code)]
 //! Live `bs bench` runner for the bot-detection suite and 30-query search suite.
 
+use std::collections::BTreeSet;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Instant;
@@ -64,41 +65,159 @@ pub struct SuiteSummary {
     pub p95_secs: f64,
     /// Failed item identifiers / reasons.
     pub failures: Vec<String>,
+    /// Minimum distinct engines observed across search queries (when applicable).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub min_engines: Option<usize>,
+    /// Detailed per-miss diagnostics for search queries.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub diagnostics: Vec<SearchMissDiagnostic>,
+}
+
+/// Diagnostic breakdown emitted when a search benchmark query misses.
+#[derive(Debug, Clone, Serialize)]
+pub struct SearchMissDiagnostic {
+    /// Executed query text.
+    pub query: String,
+    /// Accepted authoritative domains.
+    pub expected_domains: Vec<String>,
+    /// Distinct engines present in returned hits.
+    pub engines_seen: Vec<String>,
+    /// Number of returned hits.
+    pub hit_count: usize,
+    /// Top hit URLs returned (up to 5).
+    pub top_urls: Vec<String>,
+    /// Engines that reported errors/timeouts.
+    pub unresponsive_engines: Vec<(String, String)>,
 }
 
 const DEFAULT_BOTS_JSON: &str = include_str!("../fixtures/bots_sites.json");
 
-const SEARCH_QUERIES: [(&str, &str); 30] = [
-    ("rust programming language", "rust-lang.org"),
-    ("python documentation", "python.org"),
-    ("tokio async rust", "tokio.rs"),
-    ("mozilla developer network fetch", "developer.mozilla.org"),
-    ("wikipedia alan turing", "wikipedia.org"),
-    ("rfc 9110 http semantics", "rfc-editor.org"),
-    ("git version control documentation", "git-scm.com"),
-    ("sqlite documentation", "sqlite.org"),
-    ("postgresql documentation", "postgresql.org"),
-    ("docker engine documentation", "docs.docker.com"),
-    ("kubernetes concepts", "kubernetes.io"),
-    ("linux kernel archives", "kernel.org"),
-    ("llvm compiler infrastructure", "llvm.org"),
-    ("openssl documentation", "openssl.org"),
-    ("nginx documentation", "nginx.org"),
-    ("nodejs documentation", "nodejs.org"),
-    ("typescript handbook", "typescriptlang.org"),
-    ("go programming language", "go.dev"),
-    ("crates io rust packages", "crates.io"),
-    ("github rest api", "docs.github.com"),
-    ("cloudflare workers docs", "developers.cloudflare.com"),
-    ("webassembly specification", "webassembly.org"),
-    ("w3c html specification", "w3.org"),
-    ("unicode standard", "unicode.org"),
-    ("ietf json rfc 8259", "ietf.org"),
-    ("arch linux wiki", "archlinux.org"),
-    ("debian linux", "debian.org"),
-    ("apache http server", "apache.org"),
-    ("gnu compiler collection", "gnu.org"),
-    ("mit license opensource", "opensource.org"),
+struct SearchBenchCase {
+    query: &'static str,
+    expected_domains: &'static [&'static str],
+}
+
+const SEARCH_QUERIES: [SearchBenchCase; 30] = [
+    SearchBenchCase {
+        query: "rust programming language",
+        expected_domains: &["rust-lang.org"],
+    },
+    SearchBenchCase {
+        query: "python documentation",
+        expected_domains: &["python.org"],
+    },
+    SearchBenchCase {
+        query: "tokio async rust",
+        expected_domains: &["tokio.rs"],
+    },
+    SearchBenchCase {
+        query: "mozilla developer network fetch",
+        expected_domains: &["developer.mozilla.org"],
+    },
+    SearchBenchCase {
+        query: "wikipedia alan turing",
+        expected_domains: &["wikipedia.org"],
+    },
+    SearchBenchCase {
+        query: "rfc 9110 http semantics",
+        expected_domains: &["rfc-editor.org"],
+    },
+    SearchBenchCase {
+        query: "git version control documentation",
+        expected_domains: &["git-scm.com"],
+    },
+    SearchBenchCase {
+        query: "sqlite documentation",
+        expected_domains: &["sqlite.org"],
+    },
+    SearchBenchCase {
+        query: "postgresql documentation",
+        expected_domains: &["postgresql.org"],
+    },
+    SearchBenchCase {
+        query: "docker engine documentation",
+        expected_domains: &["docs.docker.com"],
+    },
+    SearchBenchCase {
+        query: "kubernetes concepts",
+        expected_domains: &["kubernetes.io"],
+    },
+    SearchBenchCase {
+        query: "linux kernel archives",
+        expected_domains: &["kernel.org"],
+    },
+    SearchBenchCase {
+        query: "llvm compiler infrastructure",
+        expected_domains: &["llvm.org"],
+    },
+    SearchBenchCase {
+        query: "openssl documentation",
+        expected_domains: &["openssl.org"],
+    },
+    SearchBenchCase {
+        query: "nginx documentation",
+        expected_domains: &["nginx.org"],
+    },
+    SearchBenchCase {
+        query: "nodejs documentation",
+        expected_domains: &["nodejs.org"],
+    },
+    SearchBenchCase {
+        query: "typescript handbook",
+        expected_domains: &["typescriptlang.org"],
+    },
+    SearchBenchCase {
+        query: "go programming language",
+        expected_domains: &["go.dev"],
+    },
+    SearchBenchCase {
+        query: "crates io rust packages",
+        expected_domains: &["crates.io"],
+    },
+    SearchBenchCase {
+        query: "github rest api",
+        expected_domains: &["docs.github.com"],
+    },
+    SearchBenchCase {
+        query: "cloudflare workers docs",
+        expected_domains: &["developers.cloudflare.com"],
+    },
+    SearchBenchCase {
+        query: "webassembly specification",
+        expected_domains: &["webassembly.org"],
+    },
+    SearchBenchCase {
+        query: "w3c html specification",
+        expected_domains: &["w3.org"],
+    },
+    SearchBenchCase {
+        query: "unicode standard",
+        expected_domains: &["unicode.org"],
+    },
+    SearchBenchCase {
+        query: "ietf json rfc 8259",
+        expected_domains: &["ietf.org", "rfc-editor.org"],
+    },
+    SearchBenchCase {
+        query: "arch linux wiki",
+        expected_domains: &["archlinux.org"],
+    },
+    SearchBenchCase {
+        query: "debian linux",
+        expected_domains: &["debian.org"],
+    },
+    SearchBenchCase {
+        query: "apache http server",
+        expected_domains: &["apache.org"],
+    },
+    SearchBenchCase {
+        query: "gnu compiler collection",
+        expected_domains: &["gnu.org"],
+    },
+    SearchBenchCase {
+        query: "mit license opensource",
+        expected_domains: &["opensource.org"],
+    },
 ];
 
 /// Runs the requested benchmark suites and prints a human-readable or JSON report.
@@ -121,7 +240,7 @@ pub async fn run_bench(opts: BenchOptions) -> Result<()> {
     };
 
     let search_summary = if opts.search {
-        let mut queries: Vec<(&str, &str)> = SEARCH_QUERIES.to_vec();
+        let mut queries: Vec<&'static SearchBenchCase> = SEARCH_QUERIES.iter().collect();
         if let Some(cap) = opts.limit {
             queries.truncate(cap);
         }
@@ -149,10 +268,23 @@ pub async fn run_bench(opts: BenchOptions) -> Result<()> {
             );
         }
         if let Some(s) = &report.search {
+            let min_eng = s
+                .min_engines
+                .map_or_else(String::new, |n| format!(", min_engines {n}"));
             println!(
-                "Search: {}/{} ({:.2}%), median {:.4}s, p95 {:.4}s",
+                "Search: {}/{} ({:.2}%), median {:.4}s, p95 {:.4}s{min_eng}",
                 s.passed, s.total, s.pass_rate_pct, s.median_secs, s.p95_secs
             );
+            for d in &s.diagnostics {
+                println!(
+                    "  MISS {:?}: hits={} engines={:?} expected={:?} failed={:?}",
+                    d.query,
+                    d.hit_count,
+                    d.engines_seen,
+                    d.expected_domains,
+                    d.unresponsive_engines
+                );
+            }
         }
         if let Some(rss) = report.peak_rss_bytes {
             println!(
@@ -205,7 +337,7 @@ async fn run_bots_suite(
 
 async fn run_search_suite(
     engine: Arc<dyn SearchProvider>,
-    queries: Vec<(&'static str, &'static str)>,
+    queries: Vec<&'static SearchBenchCase>,
     concurrency: usize,
 ) -> SuiteSummary {
     let total = queries.len();
@@ -214,28 +346,114 @@ async fn run_search_suite(
     let sem = Arc::new(Semaphore::new(concurrency.clamp(1, 1)));
     let mut set = JoinSet::new();
 
-    for (query, expected_domain) in queries {
+    for case in queries {
         let s = Arc::clone(&engine);
         let permit = Arc::clone(&sem);
         set.spawn(async move {
             let _guard = permit.acquire_owned().await.expect("sem open");
             let started = Instant::now();
-            let res = s.search(query, 5).await;
+            let res = s.search(case.query, 5).await;
             let elapsed = started.elapsed().as_secs_f64();
-            let ok = match &res {
-                Ok(sr) => sr
-                    .hits
-                    .iter()
-                    .take(5)
-                    .any(|h| h.url.to_ascii_lowercase().contains(expected_domain)),
-                Err(_) => false,
+            let (ok, err_label, engines_count, diag) = match &res {
+                Ok(sr) => {
+                    let engines_seen: Vec<String> = sr
+                        .hits
+                        .iter()
+                        .map(|h| h.engine.clone())
+                        .collect::<BTreeSet<_>>()
+                        .into_iter()
+                        .collect();
+                    let engine_count = engines_seen.len();
+                    let matched = sr.hits.iter().take(5).any(|h| {
+                        let url_lower = h.url.to_ascii_lowercase();
+                        case.expected_domains
+                            .iter()
+                            .any(|dom| url_lower.contains(dom))
+                    });
+                    if matched {
+                        (true, None, engine_count, None)
+                    } else {
+                        let expected_str = case.expected_domains.join("|");
+                        let msg = format!(
+                            "{} (expected {expected_str}, engines={engine_count}, hits={})",
+                            case.query,
+                            sr.hits.len()
+                        );
+                        let diag = SearchMissDiagnostic {
+                            query: case.query.to_string(),
+                            expected_domains: case
+                                .expected_domains
+                                .iter()
+                                .map(|d| (*d).to_string())
+                                .collect(),
+                            engines_seen,
+                            hit_count: sr.hits.len(),
+                            top_urls: sr.hits.iter().take(5).map(|h| h.url.clone()).collect(),
+                            unresponsive_engines: sr.unresponsive_engines.clone(),
+                        };
+                        (false, Some(msg), engine_count, Some(diag))
+                    }
+                }
+                Err(e) => {
+                    let expected_str = case.expected_domains.join("|");
+                    let msg = format!("{} (expected {expected_str}, err={e})", case.query);
+                    let diag = SearchMissDiagnostic {
+                        query: case.query.to_string(),
+                        expected_domains: case
+                            .expected_domains
+                            .iter()
+                            .map(|d| (*d).to_string())
+                            .collect(),
+                        engines_seen: Vec::new(),
+                        hit_count: 0,
+                        top_urls: Vec::new(),
+                        unresponsive_engines: vec![("search".to_string(), e.to_string())],
+                    };
+                    (false, Some(msg), 0, Some(diag))
+                }
             };
-            let err_label = (!ok).then(|| format!("{query} (expected {expected_domain})"));
-            (ok, elapsed, err_label)
+            (ok, elapsed, err_label, engines_count, diag)
         });
     }
 
-    collect_suite(total, set).await
+    let mut passed = 0usize;
+    let mut latencies = Vec::with_capacity(total);
+    let mut failures = Vec::new();
+    let mut diagnostics = Vec::new();
+    let mut min_engines: Option<usize> = None;
+    while let Some(joined) = set.join_next().await {
+        if let Ok((ok, secs, err, eng_count, diag)) = joined {
+            if ok {
+                passed += 1;
+            }
+            if let Some(msg) = err {
+                failures.push(msg);
+            }
+            if let Some(d) = diag {
+                diagnostics.push(d);
+            }
+            min_engines = Some(min_engines.map_or(eng_count, |prev| prev.min(eng_count)));
+            latencies.push(secs);
+        }
+    }
+    failures.sort();
+    diagnostics.sort_by(|a, b| a.query.cmp(&b.query));
+    let (median_secs, p95_secs) = percentile_stats(&mut latencies);
+    let pass_rate_pct = if total == 0 {
+        0.0
+    } else {
+        (passed as f64 / total as f64) * 100.0
+    };
+    SuiteSummary {
+        total,
+        passed,
+        pass_rate_pct,
+        median_secs,
+        p95_secs,
+        failures,
+        min_engines,
+        diagnostics,
+    }
 }
 
 async fn collect_suite(
@@ -269,6 +487,8 @@ async fn collect_suite(
         median_secs,
         p95_secs,
         failures,
+        min_engines: None,
+        diagnostics: Vec::new(),
     }
 }
 
@@ -325,4 +545,130 @@ fn query_peak_rss_bytes() -> Option<u64> {
 #[cfg(not(any(windows, target_os = "linux")))]
 fn query_peak_rss_bytes() -> Option<u64> {
     None
+}
+
+/// Threshold configuration for `bs bench --smoke --ci` regression gates.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct CiGateConfig {
+    /// Maximum allowed peak RSS in MiB (`None` disables the check).
+    pub max_rss_mib: Option<f64>,
+    /// Maximum allowed extraction latency in microseconds (`None` disables the check).
+    pub max_extract_us: Option<f64>,
+}
+
+impl Default for CiGateConfig {
+    fn default() -> Self {
+        Self {
+            max_rss_mib: Some(64.0),
+            max_extract_us: Some(50_000.0),
+        }
+    }
+}
+
+/// Structured violation emitted when a CI regression gate threshold is exceeded.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct CiGateViolation {
+    /// Metric identifier (`"peak_rss_mib"` or `"extract_us"`).
+    pub metric: String,
+    /// Observed metric value.
+    pub actual: f64,
+    /// Configured upper bound.
+    pub limit: f64,
+    /// Human-readable violation description.
+    pub message: String,
+}
+
+/// Structured pass/fail result of evaluating CI regression gates.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct CiGateReport {
+    /// `true` when no thresholds were violated.
+    pub passed: bool,
+    /// Observed peak RSS in MiB when available.
+    pub peak_rss_mib: Option<f64>,
+    /// Observed extraction latency in microseconds when available.
+    pub extract_us: Option<f64>,
+    /// All threshold violations encountered.
+    pub violations: Vec<CiGateViolation>,
+}
+
+/// Evaluates observed smoke/bench metrics against configured CI regression thresholds.
+#[must_use]
+pub fn evaluate_ci_gates(
+    config: &CiGateConfig,
+    peak_rss_bytes: Option<u64>,
+    extract_us: Option<f64>,
+) -> CiGateReport {
+    let peak_rss_mib = peak_rss_bytes.map(|b| b as f64 / 1_048_576.0);
+    let mut violations = Vec::new();
+
+    if let (Some(limit), Some(actual)) = (config.max_rss_mib, peak_rss_mib)
+        && (!actual.is_finite() || actual > limit)
+    {
+        violations.push(CiGateViolation {
+            metric: "peak_rss_mib".to_string(),
+            actual,
+            limit,
+            message: format!("peak RSS {actual:.2} MiB exceeded limit {limit:.2} MiB"),
+        });
+    }
+
+    if let (Some(limit), Some(actual)) = (config.max_extract_us, extract_us)
+        && (!actual.is_finite() || actual > limit)
+    {
+        violations.push(CiGateViolation {
+            metric: "extract_us".to_string(),
+            actual,
+            limit,
+            message: format!("extract latency {actual:.1} us exceeded limit {limit:.1} us"),
+        });
+    }
+
+    CiGateReport {
+        passed: violations.is_empty(),
+        peak_rss_mib,
+        extract_us,
+        violations,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ci_gates_pass_within_limits() {
+        let cfg = CiGateConfig {
+            max_rss_mib: Some(64.0),
+            max_extract_us: Some(50_000.0),
+        };
+        let report = evaluate_ci_gates(&cfg, Some(32 * 1_048_576), Some(12_500.0));
+        assert!(report.passed);
+        assert!(report.violations.is_empty());
+        assert_eq!(report.peak_rss_mib, Some(32.0));
+        assert_eq!(report.extract_us, Some(12_500.0));
+    }
+
+    #[test]
+    fn ci_gates_fail_on_rss_and_extract_violations() {
+        let cfg = CiGateConfig {
+            max_rss_mib: Some(40.0),
+            max_extract_us: Some(10_000.0),
+        };
+        let report = evaluate_ci_gates(&cfg, Some(50 * 1_048_576), Some(15_000.0));
+        assert!(!report.passed);
+        assert_eq!(report.violations.len(), 2);
+        assert_eq!(report.violations[0].metric, "peak_rss_mib");
+        assert_eq!(report.violations[1].metric, "extract_us");
+    }
+
+    #[test]
+    fn ci_gates_skip_missing_metrics_and_disabled_limits() {
+        let cfg = CiGateConfig {
+            max_rss_mib: None,
+            max_extract_us: Some(1_000.0),
+        };
+        let report = evaluate_ci_gates(&cfg, Some(512 * 1_048_576), None);
+        assert!(report.passed);
+        assert!(report.violations.is_empty());
+    }
 }

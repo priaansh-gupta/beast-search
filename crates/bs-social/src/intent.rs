@@ -114,8 +114,13 @@ pub async fn discover_intent(
     };
     let target_days = query.days.unwrap_or(90).max(1) as f64;
     let now_secs = current_epoch_secs();
+    let disabled = crate::reddit::disabled_forum_source_ids();
+    let reddit_disabled = disabled.iter().any(|id| id.eq_ignore_ascii_case("reddit"));
 
     for (kind, probe_q) in probes {
+        if reddit_disabled {
+            continue;
+        }
         let f_reddit = Arc::clone(&fetcher);
         let q_reddit = probe_q.clone();
         set.spawn(async move {

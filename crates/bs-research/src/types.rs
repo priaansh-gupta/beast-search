@@ -6,6 +6,8 @@ use std::path::PathBuf;
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
+use crate::window::{ResearchSource, TimeFilter};
+
 /// Default token budget for BM25 passage compression.
 pub const DEFAULT_BUDGET_TOKENS: usize = 8_000;
 /// Default maximum sources retained from the same normalized domain.
@@ -22,6 +24,23 @@ pub const DEFAULT_MAX_STEPS: usize = 12;
 pub const DEFAULT_REFERENCE_YEAR: u16 = 2026;
 /// Default age threshold (in years) before a dated source is flagged stale.
 pub const DEFAULT_STALE_AFTER_YEARS: u16 = 2;
+/// Default Maximal Marginal Relevance trade-off parameter (`λ`).
+pub const DEFAULT_MMR_LAMBDA: f64 = 0.70;
+/// Default MinHash/Jaccard near-duplicate drop threshold.
+pub const DEFAULT_DEDUP_THRESHOLD: f64 = 0.85;
+
+/// IDF weighting strategy for BM25F passage compression.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum IdfMode {
+    /// Automatically choose `q`-log odds IDF when hapax density indicates technical/code text.
+    #[default]
+    Adaptive,
+    /// Classic Robertson-Spärck Jones BM25 IDF (`ln((N - df + 0.5)/(df + 0.5) + 1)`).
+    Standard,
+    /// Force Tsallis `q`-log odds IDF for rare-identifier / technical retrieval.
+    QLog,
+}
 
 /// Errors returned by the `bs-research` engine.
 #[derive(Debug, Error)]
@@ -29,6 +48,9 @@ pub enum ResearchError {
     /// Query was empty or whitespace-only.
     #[error("research query must not be empty")]
     EmptyQuery,
+    /// Invalid time window, date range, historical slice, or source filter.
+    #[error("invalid research filter: {0}")]
+    InvalidFilter(String),
     /// Underlying `bs-core` error.
     #[error("core error: {0}")]
     Core(#[from] bs_core::BeastError),
@@ -167,6 +189,12 @@ pub struct CompressedPassage {
     pub domain: String,
     /// Nearest Markdown heading above this chunk, if any.
     pub heading: Option<String>,
+    /// Hierarchical heading breadcrumb stack `[H1, H2, H3]` above this chunk.
+    #[serde(default)]
+    pub heading_path: Vec<String>,
+    /// Formatted context prefix `[Title | H1 > H2 > H3]` prepended to the chunk.
+    #[serde(default)]
+    pub breadcrumb: Option<String>,
     /// Passage text retained within the token budget.
     pub text: String,
     /// Okapi BM25 relevance score for the query.
@@ -198,6 +226,9 @@ pub struct CitationEntry {
     pub published_year: Option<u16>,
     /// True when the publication year is older than `reference_year - stale_after_years`.
     pub stale: bool,
+    /// True when an active time filter is enabled and no publication date could be extracted.
+    #[serde(default)]
+    pub undated: bool,
     /// Fused RRF score.
     pub rrf_score: f64,
     /// Short snippet for the source table.
@@ -262,6 +293,30 @@ pub struct ResearchConfig {
     pub reference_year: u16,
     /// Flag sources older than this many years as stale.
     pub stale_after_years: u16,
+    /// Optional time window, explicit range (`from`/`to`), or historical slice (`ago` + `span`).
+    #[serde(default)]
+    pub time_filter: TimeFilter,
+    /// Optional explicit source filter (`web,hn,reddit,arxiv,news,polymarket`).
+    /// When `None`, preserves default behavior (`web` + `academic` when `include_academic` is true).
+    #[serde(default)]
+    pub sources: Option<Vec<ResearchSource>>,
+    /// IDF weighting mode (`adaptive` default, `standard`, or `q_log`).
+    #[serde(default)]
+    pub idf_mode: IdfMode,
+    /// MMR relevance/diversity trade-off `λ` in `[0.0, 1.0]`.
+    #[serde(default = "default_mmr_lambda")]
+    pub mmr_lambda: f64,
+    /// MinHash / 5-shingle Jaccard similarity threshold for dropping syndicated duplicates.
+    #[serde(default = "default_dedup_threshold")]
+    pub dedup_threshold: f64,
+}
+
+const fn default_mmr_lambda() -> f64 {
+    DEFAULT_MMR_LAMBDA
+}
+
+const fn default_dedup_threshold() -> f64 {
+    DEFAULT_DEDUP_THRESHOLD
 }
 
 impl Default for ResearchConfig {
@@ -280,6 +335,11 @@ impl Default for ResearchConfig {
             max_fetch_pages: 6,
             reference_year: DEFAULT_REFERENCE_YEAR,
             stale_after_years: DEFAULT_STALE_AFTER_YEARS,
+            time_filter: TimeFilter::default(),
+            sources: None,
+            idf_mode: IdfMode::Adaptive,
+            mmr_lambda: DEFAULT_MMR_LAMBDA,
+            dedup_threshold: DEFAULT_DEDUP_THRESHOLD,
         }
     }
 }
@@ -315,6 +375,9 @@ pub struct ResearchDossier {
     pub conflicts: Vec<ConflictFinding>,
     /// 1-based citation indices flagged as stale.
     pub stale_citations: Vec<usize>,
+    /// Zero-LLM Pass-2 follow-up query suggestions from BM25 entity chaining.
+    #[serde(default)]
+    pub follow_up_queries: Vec<String>,
     /// Rendered Markdown dossier with inline `[1]..[N]` citations.
     pub summary_markdown: String,
 }

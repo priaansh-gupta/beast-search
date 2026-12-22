@@ -1,7 +1,7 @@
 ---
 name: design
 description: "Extract DESIGN.md color, typography, and style tokens from live URLs (bs design)."
-license: "MIT OR Apache-2.0"
+license: "AGPL-3.0-only"
 compatibility: "Requires bs binary or npx -y @priaansh-gupta/beast-search"
 ---
 

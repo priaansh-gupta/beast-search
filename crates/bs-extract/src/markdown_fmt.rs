@@ -7,7 +7,275 @@ use ego_tree::{NodeId, NodeRef};
 use url::Url;
 
 use crate::markdown::{BLOCKS, CELL, HEADINGS, has_child_element, is_shown, render_node_iterative};
-use crate::parser::{Document, DomNode, push_collapsed_inline};
+use crate::parser::{Document, DomNode, collect_descendant_text, push_collapsed_inline};
+
+/// Returns `true` if any `<td>`/`<th>` inside `table` declares `colspan > 1` or `rowspan > 1`.
+pub(crate) fn table_has_spans(table: NodeRef<'_, DomNode>) -> bool {
+    let mut stack: Vec<NodeRef<'_, DomNode>> = table.children().collect();
+    while let Some(node) = stack.pop() {
+        if let Some(el) = node.value().as_element() {
+            if matches!(el.tag(), "td" | "th") {
+                let cs = el
+                    .attr("colspan")
+                    .and_then(|s| s.trim().parse::<usize>().ok())
+                    .unwrap_or(1);
+                let rs = el
+                    .attr("rowspan")
+                    .and_then(|s| s.trim().parse::<usize>().ok())
+                    .unwrap_or(1);
+                if cs > 1 || rs > 1 {
+                    return true;
+                }
+            } else if el.tag() != "table" {
+                stack.extend(node.children());
+            }
+        }
+    }
+    false
+}
+
+/// Renders a data table that contains `colspan`/`rowspan` into a rectangular
+/// grid of Markdown cell strings, safely padding spanned slots with `""`.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn render_table_with_spans(
+    table: NodeRef<'_, DomNode>,
+    base_url: &str,
+    base_parsed: Option<&Url>,
+    cell_raw: &mut String,
+    cell_norm: &mut String,
+    no_links: bool,
+) -> Option<Vec<Vec<String>>> {
+    let mut tr_nodes = Vec::new();
+    collect_table_rows(table, &mut tr_nodes);
+    if tr_nodes.is_empty() {
+        return None;
+    }
+
+    let mut rows = Vec::with_capacity(tr_nodes.len());
+    let mut pending_rowspans: Vec<usize> = Vec::new();
+
+    for tr in tr_nodes {
+        let mut cells = Vec::new();
+        for child in tr.children() {
+            match child.value() {
+                DomNode::Text(t) if !t.trim().is_empty() => return None,
+                DomNode::Element(el) if is_shown(el) => {
+                    if !matches!(el.tag(), "td" | "th")
+                        || contains_nested_table_or_pre(child)
+                        || inline_char_len_exceeds(child, CELL)
+                    {
+                        return None;
+                    }
+                    cells.push(child);
+                }
+                _ => {}
+            }
+        }
+        if cells.is_empty() && pending_rowspans.iter().all(|&r| r == 0) {
+            continue;
+        }
+
+        let mut rendered_row = Vec::new();
+        let mut col = 0usize;
+        let mut cell_iter = cells.into_iter().peekable();
+
+        while cell_iter.peek().is_some() || col < pending_rowspans.len() {
+            if col < pending_rowspans.len() && pending_rowspans[col] > 0 {
+                pending_rowspans[col] -= 1;
+                rendered_row.push(String::new());
+                col += 1;
+                continue;
+            }
+            if let Some(cell) = cell_iter.next() {
+                let el = cell.value().as_element()?;
+                let colspan = el
+                    .attr("colspan")
+                    .and_then(|s| s.trim().parse::<usize>().ok())
+                    .unwrap_or(1)
+                    .clamp(1, 32);
+                let rowspan = el
+                    .attr("rowspan")
+                    .and_then(|s| s.trim().parse::<usize>().ok())
+                    .unwrap_or(1)
+                    .clamp(1, 64);
+
+                cell_raw.clear();
+                let mut dummy_raw = String::new();
+                let mut dummy_norm = String::new();
+                render_node_iterative(
+                    cell,
+                    base_url,
+                    base_parsed,
+                    cell_raw,
+                    &mut dummy_raw,
+                    &mut dummy_norm,
+                    no_links,
+                    None,
+                    None,
+                );
+                cell_norm.clear();
+                normalize_markdown(cell_raw, cell_norm);
+                let mut collapsed = String::with_capacity(cell_norm.len());
+                push_collapsed_inline(cell_norm, &mut collapsed);
+
+                for offset in 0..colspan {
+                    if offset == 0 {
+                        rendered_row.push(collapsed.trim().to_owned());
+                    } else {
+                        rendered_row.push(String::new());
+                    }
+                    if rowspan > 1 {
+                        let target = col + offset;
+                        if pending_rowspans.len() <= target {
+                            pending_rowspans.resize(target + 1, 0);
+                        }
+                        pending_rowspans[target] = rowspan - 1;
+                    }
+                }
+                col += colspan;
+            } else {
+                rendered_row.push(String::new());
+                col += 1;
+            }
+        }
+        rows.push(rendered_row);
+    }
+
+    Some(rows)
+}
+
+fn collect_table_rows<'a>(node: NodeRef<'a, DomNode>, out: &mut Vec<NodeRef<'a, DomNode>>) {
+    for child in node.children() {
+        let Some(el) = child.value().as_element() else {
+            continue;
+        };
+        if !is_shown(el) {
+            continue;
+        }
+        match el.tag() {
+            "tr" => out.push(child),
+            "thead" | "tbody" | "tfoot" => collect_table_rows(child, out),
+            _ => {}
+        }
+    }
+}
+
+/// Converts a `<math>` element to compact LaTeX, preferring embedded
+/// `<annotation encoding="application/x-tex">` when present.
+pub(crate) fn render_math_to_latex(math: NodeRef<'_, DomNode>) -> String {
+    if let Some(tex) = find_tex_annotation(math) {
+        return tex;
+    }
+    let mut out = String::new();
+    render_mathml_node(math, &mut out);
+    out.trim().to_owned()
+}
+
+fn find_tex_annotation(root: NodeRef<'_, DomNode>) -> Option<String> {
+    let mut stack: Vec<NodeRef<'_, DomNode>> = root.children().collect();
+    stack.reverse();
+    while let Some(node) = stack.pop() {
+        if let Some(el) = node.value().as_element() {
+            if el.tag() == "annotation"
+                && el
+                    .attr("encoding")
+                    .is_some_and(|enc| enc.to_ascii_lowercase().contains("tex"))
+            {
+                let mut raw = String::new();
+                collect_descendant_text(node, &mut raw);
+                let trimmed = raw.trim();
+                if !trimmed.is_empty() {
+                    return Some(trimmed.to_owned());
+                }
+            } else {
+                let start = stack.len();
+                stack.extend(node.children());
+                stack[start..].reverse();
+            }
+        }
+    }
+    None
+}
+
+fn render_mathml_node(node: NodeRef<'_, DomNode>, out: &mut String) {
+    match node.value() {
+        DomNode::Text(t) => {
+            let trimmed = t.trim();
+            if !trimmed.is_empty() {
+                out.push_str(trimmed);
+            }
+        }
+        DomNode::Element(el) => {
+            let children: Vec<NodeRef<'_, DomNode>> = node
+                .children()
+                .filter(|c| match c.value() {
+                    DomNode::Text(t) => !t.trim().is_empty(),
+                    DomNode::Element(_) => true,
+                    _ => false,
+                })
+                .collect();
+
+            match el.tag() {
+                "annotation" | "annotation-xml" => {}
+                "mfrac" if children.len() >= 2 => {
+                    out.push_str("\\frac{");
+                    render_mathml_node(children[0], out);
+                    out.push_str("}{");
+                    render_mathml_node(children[1], out);
+                    out.push('}');
+                }
+                "msup" if children.len() >= 2 => {
+                    render_mathml_node(children[0], out);
+                    out.push_str("^{");
+                    render_mathml_node(children[1], out);
+                    out.push('}');
+                }
+                "msub" if children.len() >= 2 => {
+                    render_mathml_node(children[0], out);
+                    out.push_str("_{");
+                    render_mathml_node(children[1], out);
+                    out.push('}');
+                }
+                "msubsup" if children.len() >= 3 => {
+                    render_mathml_node(children[0], out);
+                    out.push_str("_{");
+                    render_mathml_node(children[1], out);
+                    out.push_str("}^{");
+                    render_mathml_node(children[2], out);
+                    out.push('}');
+                }
+                "msqrt" => {
+                    out.push_str("\\sqrt{");
+                    for child in children {
+                        render_mathml_node(child, out);
+                    }
+                    out.push('}');
+                }
+                "mroot" if children.len() >= 2 => {
+                    out.push_str("\\sqrt[");
+                    render_mathml_node(children[1], out);
+                    out.push_str("]{");
+                    render_mathml_node(children[0], out);
+                    out.push('}');
+                }
+                "mi" | "mn" | "mo" | "mtext" | "ms" => {
+                    let mut raw = String::new();
+                    collect_descendant_text(node, &mut raw);
+                    let trimmed = raw.trim();
+                    if !trimmed.is_empty() {
+                        out.push_str(trimmed);
+                    }
+                }
+                _ => {
+                    for child in children {
+                        render_mathml_node(child, out);
+                    }
+                }
+            }
+        }
+        _ => {}
+    }
+}
 
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn render_table_row(

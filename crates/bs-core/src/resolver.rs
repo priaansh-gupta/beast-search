@@ -176,8 +176,12 @@ impl PinnedResolver {
     /// Returns [`BeastError::Config`] if `proxy_url` is malformed, or
     /// [`BeastError::DnsResolutionFailed`] if the proxy hostname fails to resolve.
     pub async fn register_proxy_url(&self, proxy_url: &str) -> Result<()> {
-        let parsed = Url::parse(proxy_url.trim())
-            .map_err(|err| BeastError::Config(format!("invalid proxy URL {proxy_url}: {err}")))?;
+        let parsed = Url::parse(proxy_url.trim()).map_err(|err| {
+            BeastError::Config(format!(
+                "invalid proxy URL {}: {err}",
+                ssrf::redact_url(proxy_url)
+            ))
+        })?;
         let Some(url::Host::Domain(domain)) = parsed.host() else {
             return Ok(());
         };

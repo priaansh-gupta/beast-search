@@ -12,6 +12,7 @@ pub mod free;
 pub mod git;
 pub mod pkg;
 pub mod service;
+pub mod skill_search;
 pub mod ui;
 
 pub use apis::{

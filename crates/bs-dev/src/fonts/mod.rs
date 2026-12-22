@@ -4,16 +4,38 @@
 //! `crates/bs-dev/data/fonts.json` covering Google Fonts, Fontshare, Bunny Fonts,
 //! and Open Foundry.
 
+pub mod extended;
+
 use std::fmt;
+use std::path::Path;
 use std::sync::LazyLock;
 
+use bs_core::overlay::{OverlayDiagnostic, OverlayEntry, load_overlay_dir, resolve_sources_dir};
 use serde::{Deserialize, Serialize};
+
+pub use extended::{
+    DEFAULT_FONTSOURCE_CACHE_TTL, FONTSOURCE_METADATA_URL, FontsourceEntry, HygieneCheck,
+    TypeScale, TypeScaleRatio, TypeScaleStep, TypographyHygieneReport, audit_typography_hygiene,
+    fetch_fontsource_catalog, generate_type_scale, parse_fontsource_metadata,
+    search_fontsource_entries,
+};
 
 const FONTS_JSON: &str = include_str!("../../data/fonts.json");
 
-static CATALOG: LazyLock<Vec<FontEntry>> = LazyLock::new(|| {
-    serde_json::from_str(FONTS_JSON).expect("embedded crates/bs-dev/data/fonts.json must be valid")
-});
+static CATALOG: LazyLock<Vec<FontEntry>> =
+    LazyLock::new(|| load_font_catalog_from_dir(resolve_sources_dir().as_deref()).0);
+
+/// Loads the embedded font catalog merged with an optional `fonts.toml` / `fonts.json` overlay directory.
+#[must_use]
+pub fn load_font_catalog_from_dir(dir: Option<&Path>) -> (Vec<FontEntry>, Vec<OverlayDiagnostic>) {
+    let defaults: Vec<FontEntry> = serde_json::from_str(FONTS_JSON)
+        .expect("embedded crates/bs-dev/data/fonts.json must be valid");
+    let Some(dir) = dir else {
+        return (defaults, Vec::new());
+    };
+    let overlay = load_overlay_dir(dir, "fonts", "fonts", defaults);
+    (overlay.items, overlay.diagnostics)
+}
 
 /// Broad typographic classification of a font family.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -95,16 +117,40 @@ pub struct FontEntry {
     pub slug: String,
     pub category: FontCategory,
     pub source: FontSource,
+    #[serde(default)]
     pub weights: Vec<u16>,
+    #[serde(default)]
     pub variable: bool,
+    #[serde(default)]
     pub license: String,
+    #[serde(default)]
     pub designer: String,
+    #[serde(default)]
     pub styles: Vec<String>,
+    #[serde(default)]
     pub pairings: Vec<String>,
+    #[serde(default)]
     pub cdn_url: String,
+    #[serde(default)]
     pub css_import: String,
+    #[serde(default)]
     pub tailwind_snippet: String,
+    #[serde(default)]
     pub description: String,
+}
+
+impl OverlayEntry for FontEntry {
+    fn id(&self) -> &str {
+        &self.slug
+    }
+
+    fn urls(&self) -> Vec<&str> {
+        if self.cdn_url.is_empty() {
+            Vec::new()
+        } else {
+            vec![self.cdn_url.as_str()]
+        }
+    }
 }
 
 /// Ready-to-use typographic pairing recommendation.
@@ -666,5 +712,46 @@ mod tests {
 
         let fallback = suggest_pairings("nonexistent-style-xyz");
         assert!(!fallback.is_empty());
+    }
+
+    #[test]
+    fn fonts_overlay_merges_disables_and_handles_missing_dir() {
+        let missing =
+            std::env::temp_dir().join(format!("bs_dev_fonts_missing_{}", std::process::id()));
+        let (defaults, diags) = load_font_catalog_from_dir(Some(&missing));
+        assert!(diags.is_empty());
+        let first_slug = defaults[0].slug.clone();
+
+        let dir = std::env::temp_dir().join(format!("bs_dev_fonts_overlay_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let toml = format!(
+            r#"
+disable = ["{first_slug}"]
+
+[[fonts]]
+family = "Custom Sans"
+slug = "custom-sans"
+category = "sans-serif"
+source = "google-fonts"
+cdn_url = "https://fonts.googleapis.com/css2?family=Inter"
+
+[[fonts]]
+family = "Bad Font"
+slug = "bad-font"
+category = "sans-serif"
+source = "google-fonts"
+cdn_url = "http://localhost:8080/font.css"
+"#
+        );
+        std::fs::write(dir.join("fonts.toml"), toml).unwrap();
+
+        let (merged, diags) = load_font_catalog_from_dir(Some(&dir));
+        let _ = std::fs::remove_dir_all(&dir);
+
+        assert!(!merged.iter().any(|f| f.slug == first_slug));
+        assert!(merged.iter().any(|f| f.slug == "custom-sans"));
+        assert!(!merged.iter().any(|f| f.slug == "bad-font"));
+        assert!(!diags.is_empty());
     }
 }

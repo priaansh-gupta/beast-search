@@ -1,10 +1,8 @@
 #![forbid(unsafe_code)]
 //! Live 30-query search accuracy and latency benchmark (`CP-4.2` gate).
+//! Opt-in network run: `cargo test -p bs-search --features live-tests --test live_search_30 -- --nocapture`
 
-use std::{sync::Arc, time::Instant};
-
-use bs_core::{BeastFetcher, SearchProvider};
-use bs_search::{MetaSearchEngine, url_norm::normalized_host};
+use bs_search::url_norm::normalized_host;
 
 struct QueryCase {
     query: &'static str,
@@ -149,9 +147,33 @@ fn host_matches(url: &str, expected: &[&str]) -> bool {
     })
 }
 
+#[test]
+fn search_30_cases_and_matcher_are_valid() {
+    assert_eq!(CASES.len(), 30);
+    for case in CASES {
+        assert!(!case.query.trim().is_empty());
+        assert!(!case.expected_domains.is_empty());
+    }
+    assert!(host_matches(
+        "https://www.rust-lang.org/learn",
+        &["rust-lang.org"]
+    ));
+    assert!(host_matches(
+        "https://doc.rust-lang.org/std/",
+        &["rust-lang.org"]
+    ));
+    assert!(!host_matches(
+        "https://evil-rust-lang.org/",
+        &["rust-lang.org"]
+    ));
+}
+
+#[cfg(feature = "live-tests")]
 #[tokio::test]
-#[ignore]
 async fn live_30_query_search_gate() {
+    use bs_core::{BeastFetcher, SearchProvider};
+    use bs_search::MetaSearchEngine;
+    use std::{sync::Arc, time::Instant};
     let fetcher = Arc::new(BeastFetcher::new().expect("fetcher builds"));
     let engine = MetaSearchEngine::new(fetcher);
 

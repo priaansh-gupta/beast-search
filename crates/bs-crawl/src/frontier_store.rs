@@ -172,6 +172,7 @@ impl RedbFrontierStore {
             .map_err(|e| map_redb_err("open queue read table", e))?;
 
         let mut items = Vec::new();
+        let mut corrupt_seqs = Vec::new();
         let start = min_seq_exclusive.saturating_add(1);
         for row in table
             .range(start..)
@@ -181,12 +182,35 @@ impl RedbFrontierStore {
                 break;
             }
             let (k, v) = row.map_err(|e| map_redb_err("read queue row", e))?;
+            let seq = k.value();
             if let Ok(entry) = serde_json::from_str::<FrontierEntry>(v.value()) {
                 items.push(QueuedItem {
-                    seq: Some(k.value()),
+                    seq: Some(seq),
                     entry,
                 });
+            } else {
+                corrupt_seqs.push(seq);
             }
+        }
+        drop(table);
+        drop(tx);
+
+        if !corrupt_seqs.is_empty() {
+            let mut wtx = self
+                .db
+                .begin_write()
+                .map_err(|e| map_redb_err("begin corrupt queue cleanup tx", e))?;
+            wtx.set_durability(Durability::None);
+            {
+                let mut q = wtx
+                    .open_table(QUEUE_TABLE)
+                    .map_err(|e| map_redb_err("open queue cleanup table", e))?;
+                for seq in corrupt_seqs {
+                    let _ = q.remove(seq);
+                }
+            }
+            wtx.commit()
+                .map_err(|e| map_redb_err("commit corrupt queue cleanup tx", e))?;
         }
         Ok(items)
     }

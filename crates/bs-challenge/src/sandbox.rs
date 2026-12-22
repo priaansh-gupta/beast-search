@@ -21,6 +21,12 @@ use crate::dom::parse_challenge_html;
 /// Maximum number of concurrent QuickJS challenge VMs allowed per solver.
 pub const MAX_CONCURRENT_SANDBOXES: usize = 2;
 
+/// Maximum QuickJS heap cap permitted regardless of caller input (16 MiB).
+const MAX_SANDBOX_MEMORY_BYTES: usize = 16 * 1024 * 1024;
+
+/// Maximum wall-clock execution deadline permitted regardless of caller input (5 s).
+const MAX_SANDBOX_TIMEOUT_MS: u64 = 5_000;
+
 /// QuickJS native stack limit in bytes (256 KiB).
 const MAX_STACK_BYTES: usize = 256 * 1024;
 
@@ -106,11 +112,17 @@ fn execute_sandbox_sync(req: &ChallengeRequest) -> Result<Option<RawNavigationOu
     let rt = Runtime::new().map_err(|err| {
         BeastError::ChallengeFailed(format!("failed to create QuickJS runtime: {err}"))
     })?;
-    rt.set_memory_limit(req.memory_limit_bytes);
+    let effective_mem = if req.memory_limit_bytes == 0 {
+        MAX_SANDBOX_MEMORY_BYTES
+    } else {
+        req.memory_limit_bytes.min(MAX_SANDBOX_MEMORY_BYTES)
+    };
+    rt.set_memory_limit(effective_mem);
     rt.set_max_stack_size(MAX_STACK_BYTES);
 
     let start = Instant::now();
-    let timeout = Duration::from_millis(req.timeout_ms.max(1));
+    let effective_timeout_ms = req.timeout_ms.clamp(1, MAX_SANDBOX_TIMEOUT_MS);
+    let timeout = Duration::from_millis(effective_timeout_ms);
     rt.set_interrupt_handler(Some(Box::new(move || start.elapsed() >= timeout)));
 
     let ctx = Context::full(&rt).map_err(|err| {
@@ -123,10 +135,15 @@ fn execute_sandbox_sync(req: &ChallengeRequest) -> Result<Option<RawNavigationOu
 
         eval_script(&ctx, DOM_SHIM_JS, "dom_shim.js")?;
 
-        let init_fn: Function<'_> = ctx
-            .globals()
-            .get("__beast_init")
-            .map_err(|err| map_qjs_err(&ctx, err))?;
+        // Capture bridge function handles before running any untrusted inline scripts
+        // so hostile scripts cannot overwrite or delete globalThis.__beast_* hooks.
+        let init_fn: Function<'_> = get_global_fn(&ctx, "__beast_init")?;
+        let dcl_hook: Function<'_> = get_global_fn(&ctx, "__beast_dispatch_dom_content_loaded")?;
+        let load_hook: Function<'_> = get_global_fn(&ctx, "__beast_dispatch_load")?;
+        let timer_hook: Function<'_> = get_global_fn(&ctx, "__beast_run_next_timer")?;
+        let has_nav_hook: Function<'_> = get_global_fn(&ctx, "__beast_has_navigated")?;
+        let take_out_hook: Function<'_> = get_global_fn(&ctx, "__beast_take_outcome")?;
+
         init_fn
             .call::<_, ()>((
                 req.url.as_str(),
@@ -144,34 +161,31 @@ fn execute_sandbox_sync(req: &ChallengeRequest) -> Result<Option<RawNavigationOu
                 return Err(err);
             }
             drain_jobs(&ctx)?;
-            if has_navigated(&ctx)? {
-                return take_outcome(&ctx);
+            if call_has_navigated(&ctx, &has_nav_hook)? {
+                return call_take_outcome(&ctx, &take_out_hook);
             }
         }
 
-        call_void_hook(&ctx, "__beast_dispatch_dom_content_loaded")?;
+        call_void_fn(&ctx, &dcl_hook, "__beast_dispatch_dom_content_loaded")?;
         drain_jobs(&ctx)?;
-        if has_navigated(&ctx)? {
-            return take_outcome(&ctx);
+        if call_has_navigated(&ctx, &has_nav_hook)? {
+            return call_take_outcome(&ctx, &take_out_hook);
         }
 
-        call_void_hook(&ctx, "__beast_dispatch_load")?;
+        call_void_fn(&ctx, &load_hook, "__beast_dispatch_load")?;
         drain_jobs(&ctx)?;
-        if has_navigated(&ctx)? {
-            return take_outcome(&ctx);
+        if call_has_navigated(&ctx, &has_nav_hook)? {
+            return call_take_outcome(&ctx, &take_out_hook);
         }
 
-        let max_virtual_ms = req.timeout_ms as f64;
+        let max_virtual_ms = effective_timeout_ms as f64;
         for _ in 0..MAX_TIMER_TICKS {
             if start.elapsed() >= timeout {
                 return Err(BeastError::ChallengeFailed(
                     "challenge script timed out".to_string(),
                 ));
             }
-            let ran: bool = ctx
-                .globals()
-                .get::<_, Function<'_>>("__beast_run_next_timer")
-                .map_err(|err| map_qjs_err(&ctx, err))?
+            let ran: bool = timer_hook
                 .call((max_virtual_ms,))
                 .catch(&ctx)
                 .map_err(|err| map_caught_err("timer", err))?;
@@ -179,12 +193,12 @@ fn execute_sandbox_sync(req: &ChallengeRequest) -> Result<Option<RawNavigationOu
                 break;
             }
             drain_jobs(&ctx)?;
-            if has_navigated(&ctx)? {
-                return take_outcome(&ctx);
+            if call_has_navigated(&ctx, &has_nav_hook)? {
+                return call_take_outcome(&ctx, &take_out_hook);
             }
         }
 
-        take_outcome(&ctx)
+        call_take_outcome(&ctx, &take_out_hook)
     })?;
 
     match raw_json {
@@ -250,11 +264,11 @@ fn drain_jobs(ctx: &Ctx<'_>) -> Result<()> {
     Ok(())
 }
 
-fn call_void_hook(ctx: &Ctx<'_>, name: &str) -> Result<()> {
-    let hook: Function<'_> = ctx
-        .globals()
-        .get(name)
-        .map_err(|err| map_qjs_err(ctx, err))?;
+fn get_global_fn<'js>(ctx: &Ctx<'js>, name: &str) -> Result<Function<'js>> {
+    ctx.globals().get(name).map_err(|err| map_qjs_err(ctx, err))
+}
+
+fn call_void_fn(ctx: &Ctx<'_>, hook: &Function<'_>, name: &str) -> Result<()> {
     if let Err(err) = hook.call::<_, ()>(()).catch(ctx) {
         let mapped = map_caught_err(name, err);
         if is_fatal_sandbox_error(&mapped) {
@@ -264,20 +278,14 @@ fn call_void_hook(ctx: &Ctx<'_>, name: &str) -> Result<()> {
     Ok(())
 }
 
-fn has_navigated(ctx: &Ctx<'_>) -> Result<bool> {
-    ctx.globals()
-        .get::<_, Function<'_>>("__beast_has_navigated")
-        .map_err(|err| map_qjs_err(ctx, err))?
-        .call(())
+fn call_has_navigated(ctx: &Ctx<'_>, hook: &Function<'_>) -> Result<bool> {
+    hook.call(())
         .catch(ctx)
         .map_err(|err| map_caught_err("has_navigated", err))
 }
 
-fn take_outcome(ctx: &Ctx<'_>) -> Result<Option<String>> {
-    ctx.globals()
-        .get::<_, Function<'_>>("__beast_take_outcome")
-        .map_err(|err| map_qjs_err(ctx, err))?
-        .call(())
+fn call_take_outcome(ctx: &Ctx<'_>, hook: &Function<'_>) -> Result<Option<String>> {
+    hook.call(())
         .catch(ctx)
         .map_err(|err| map_caught_err("take_outcome", err))
 }

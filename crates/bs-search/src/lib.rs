@@ -8,6 +8,7 @@ pub mod engines;
 pub mod format;
 pub mod health;
 pub mod rrf;
+pub mod similar;
 pub mod url_norm;
 
 use std::{sync::Arc, time::Duration};
@@ -19,9 +20,13 @@ use bs_core::{
 };
 
 pub use format::{
-    DEFAULT_LIMIT, MAX_LIMIT, MAX_SNIPPET, clean_snippet, format_search_result, validate_query,
+    DEFAULT_LIMIT, MAX_LIMIT, MAX_SNIPPET, SearchQuery, clean_snippet, format_search_result,
+    normalize_country_code, validate_query,
 };
 use health::{EngineHealth, SearchCoalescer};
+pub use rrf::rrf_overlap_warning;
+pub use similar::build_similar_queries;
+pub use url_norm::{filter_results_by_domains, matches_domain_rule, strip_tracker_params};
 
 /// Configuration for [`MetaSearchEngine`].
 #[derive(Debug, Clone)]

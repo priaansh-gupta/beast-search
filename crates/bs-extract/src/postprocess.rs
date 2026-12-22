@@ -115,60 +115,7 @@ fn parse_h1_to_h3(trimmed: &str) -> Option<(u8, &str)> {
 /// any opened Markdown ```` ``` ```` code fence is cleanly closed.
 #[must_use]
 pub fn truncate_fence_safe(text: &str, max_chars: usize) -> String {
-    let total_chars = text.chars().count();
-    if total_chars <= max_chars {
-        return text.to_string();
-    }
-    if max_chars == 0 {
-        return String::new();
-    }
-
-    let mut in_fence = false;
-    let mut last_fence_open_byte = None;
-    let mut byte_pos = 0usize;
-
-    for line in text.split('\n') {
-        if line.trim().starts_with("```") {
-            in_fence = !in_fence;
-            if in_fence {
-                last_fence_open_byte = Some(byte_pos);
-            }
-        }
-        let next_pos = (byte_pos + line.len() + 1).min(text.len());
-        if text[..next_pos].chars().count() > max_chars {
-            break;
-        }
-        byte_pos = next_pos;
-    }
-
-    let closing_reserve = "\n```".chars().count();
-    if in_fence {
-        if max_chars <= closing_reserve
-            && let Some(open_b) = last_fence_open_byte
-        {
-            return slice_chars(text, text[..open_b].chars().count().min(max_chars)).to_string();
-        }
-        let budget = max_chars.saturating_sub(closing_reserve);
-        let prefix = slice_chars(text, budget).trim_end();
-        if let Some(open_b) = last_fence_open_byte
-            && prefix.len() <= open_b
-        {
-            return prefix.to_string();
-        }
-        let mut out = String::with_capacity(prefix.len() + 4);
-        out.push_str(prefix);
-        out.push_str("\n```");
-        return out;
-    }
-
-    slice_chars(text, max_chars).trim_end().to_string()
-}
-
-fn slice_chars(s: &str, max_chars: usize) -> &str {
-    match s.char_indices().nth(max_chars) {
-        Some((idx, _)) => &s[..idx],
-        None => s,
-    }
+    bs_core::compact::truncate_fence_safe(text, max_chars)
 }
 
 #[cfg(test)]

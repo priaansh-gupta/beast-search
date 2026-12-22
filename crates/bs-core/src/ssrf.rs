@@ -36,6 +36,47 @@ impl ValidatedUrl {
     }
 }
 
+/// Redacts embedded userinfo (`user:pass@`), query strings, and fragments from a URL
+/// before formatting it into error messages, logs, or handshakes.
+#[must_use]
+pub fn redact_url(raw: &str) -> String {
+    let trimmed = raw.trim();
+    if let Ok(parsed) = Url::parse(trimmed) {
+        let has_userinfo = !parsed.username().is_empty() || parsed.password().is_some();
+        let has_query = parsed.query().is_some();
+        let mut out = format!("{}://", parsed.scheme());
+        if has_userinfo {
+            out.push_str("***@");
+        }
+        if let Some(host) = parsed.host_str() {
+            out.push_str(host);
+        }
+        if let Some(port) = parsed.port() {
+            out.push(':');
+            out.push_str(&port.to_string());
+        }
+        out.push_str(parsed.path());
+        if has_query {
+            out.push_str("?<redacted>");
+        }
+        return out;
+    }
+
+    // Fallback for malformed URLs that may still carry userinfo or query tokens.
+    let without_frag_query = trimmed.split(['?', '#']).next().unwrap_or(trimmed);
+    if let Some(scheme_end) = without_frag_query.find("://") {
+        let prefix = &without_frag_query[..scheme_end + 3];
+        let rest = &without_frag_query[scheme_end + 3..];
+        let path_start = rest.find('/').unwrap_or(rest.len());
+        let authority = &rest[..path_start];
+        let path = &rest[path_start..];
+        if let Some(at_pos) = authority.rfind('@') {
+            return format!("{prefix}***@{}{path}", &authority[at_pos + 1..]);
+        }
+    }
+    without_frag_query.to_string()
+}
+
 /// Returns `true` if `ip` is a globally routable, non-multicast public address.
 ///
 /// Rejects loopback, RFC 1918 private, link-local, CGNAT (`100.64.0.0/10`), multicast,
@@ -209,6 +250,129 @@ pub fn validate_url(raw: &str) -> Result<ValidatedUrl> {
     validate_url_with(raw, &is_public_ip)
 }
 
+/// Strictly validates a user-supplied `http://` or `https://` URL for public fetches and overlays.
+///
+/// Rejects:
+/// - non-`http`/`https` schemes and empty/malformed URLs
+/// - embedded userinfo (`@` in the authority component)
+/// - internal/local/metadata hostnames (`localhost`, `.localhost`, `.local`, `.internal`,
+///   `metadata.*`, `*.metadata.*`, `metadata.google.internal`)
+/// - obfuscated IPv4 literals (hex `0x...`, octal `0177...`, or single-integer `2130706433`)
+/// - non-public IPv4/IPv6 literals via [`is_public_ip`]
+///
+/// # Errors
+///
+/// Returns [`BeastError::InvalidUrl`] for syntax/scheme/userinfo/obfuscation violations,
+/// and [`BeastError::NonPublicAddress`] for blocked internal/metadata hosts or non-public IPs.
+pub fn validate_public_http_url(raw: &str) -> Result<ValidatedUrl> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return Err(BeastError::InvalidUrl(raw.to_string()));
+    }
+
+    let after_scheme = trimmed
+        .strip_prefix("http://")
+        .or_else(|| trimmed.strip_prefix("https://"))
+        .or_else(|| {
+            if trimmed
+                .get(..8)
+                .is_some_and(|s| s.eq_ignore_ascii_case("https://"))
+            {
+                Some(&trimmed[8..])
+            } else if trimmed
+                .get(..7)
+                .is_some_and(|s| s.eq_ignore_ascii_case("http://"))
+            {
+                Some(&trimmed[7..])
+            } else {
+                None
+            }
+        })
+        .ok_or_else(|| BeastError::InvalidUrl(raw.to_string()))?;
+
+    let authority_end = after_scheme
+        .find(['/', '\\', '?', '#'])
+        .unwrap_or(after_scheme.len());
+    let authority = &after_scheme[..authority_end];
+    if authority.is_empty() || authority.contains('@') {
+        return Err(BeastError::InvalidUrl(raw.to_string()));
+    }
+
+    // Extract raw host (strip optional IPv6 brackets and :port).
+    let raw_host = if let Some(rest) = authority.strip_prefix('[') {
+        rest.split(']')
+            .next()
+            .ok_or_else(|| BeastError::InvalidUrl(raw.to_string()))?
+    } else {
+        authority
+            .split(':')
+            .next()
+            .ok_or_else(|| BeastError::InvalidUrl(raw.to_string()))?
+    };
+
+    let raw_host_lower = raw_host.trim_end_matches('.').to_ascii_lowercase();
+    if raw_host_lower.is_empty() {
+        return Err(BeastError::InvalidUrl(raw.to_string()));
+    }
+    if is_obfuscated_ipv4_host(&raw_host_lower) {
+        return Err(BeastError::InvalidUrl(raw.to_string()));
+    }
+    if is_blocked_internal_hostname(&raw_host_lower) {
+        return Err(BeastError::NonPublicAddress(raw_host_lower));
+    }
+
+    let validated = validate_url_with(trimmed, &is_public_ip)?;
+    if !validated.url.username().is_empty() || validated.url.password().is_some() {
+        return Err(BeastError::InvalidUrl(raw.to_string()));
+    }
+    if validated.literal_ip.is_none() && is_blocked_internal_hostname(&validated.host) {
+        return Err(BeastError::NonPublicAddress(validated.host));
+    }
+    Ok(validated)
+}
+
+fn is_blocked_internal_hostname(host: &str) -> bool {
+    let h = host.trim_end_matches('.').to_ascii_lowercase();
+    h == "localhost"
+        || h.ends_with(".localhost")
+        || h.ends_with(".local")
+        || h.ends_with(".internal")
+        || h == "metadata"
+        || h.starts_with("metadata.")
+        || h.contains(".metadata.")
+}
+
+fn is_obfuscated_ipv4_host(host: &str) -> bool {
+    if host.is_empty() || host.contains(':') {
+        return false;
+    }
+    let parts: Vec<&str> = host.split('.').collect();
+    if parts.is_empty() || parts.iter().any(|p| p.is_empty()) {
+        return false;
+    }
+
+    // All parts look like decimal/hex/octal numeric IPv4 components.
+    let all_numeric = parts.iter().all(|p| {
+        if let Some(hex) = p.strip_prefix("0x") {
+            !hex.is_empty() && hex.bytes().all(|b| b.is_ascii_hexdigit())
+        } else {
+            p.bytes().all(|b| b.is_ascii_digit())
+        }
+    });
+    if !all_numeric {
+        return false;
+    }
+
+    // Single integer (e.g. 2130706433 or 0x7f000001) or shorthand < 4 octets (e.g. 127.1).
+    if parts.len() != 4 {
+        return true;
+    }
+    // Any hex or leading-zero octal octet (e.g. 0x7f.0.0.1 or 0177.0.0.1).
+    parts
+        .iter()
+        .any(|p| p.starts_with("0x") || (p.len() > 1 && p.starts_with('0')))
+}
+
 /// Validates `raw` using a custom IP allow-predicate (used for dependency-injected tests).
 ///
 /// # Errors
@@ -301,6 +465,30 @@ pub fn resolve_redirect_url(base: &str, location: &str) -> Result<String> {
     Ok(joined.into())
 }
 
+/// Resolves a redirect `location` relative to `base` and re-validates it with [`validate_url`].
+///
+/// # Errors
+///
+/// Returns [`BeastError::InvalidUrl`] or [`BeastError::NonPublicAddress`].
+pub fn resolve_and_validate_redirect(base: &str, location: &str) -> Result<ValidatedUrl> {
+    let resolved = resolve_redirect_url(base, location)?;
+    validate_url(&resolved)
+}
+
+/// Resolves a redirect `location` relative to `base` and re-validates with a custom IP predicate.
+///
+/// # Errors
+///
+/// Returns [`BeastError::InvalidUrl`] or [`BeastError::NonPublicAddress`].
+pub fn resolve_and_validate_redirect_with(
+    base: &str,
+    location: &str,
+    is_allowed: &dyn Fn(IpAddr) -> bool,
+) -> Result<ValidatedUrl> {
+    let resolved = resolve_redirect_url(base, location)?;
+    validate_url_with(&resolved, is_allowed)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -371,5 +559,94 @@ mod tests {
             let ip: IpAddr = s.parse().expect("valid public ip");
             assert!(is_public_ip(ip), "{s} should be public");
         }
+    }
+
+    #[test]
+    fn redirect_and_obfuscated_urls_revalidated() {
+        for bad in [
+            "file:///etc/passwd",
+            "gopher://127.0.0.1:6379/",
+            "ftp://example.com/",
+            "javascript:alert(1)",
+            "data:text/html,hi",
+            "http://localhost./",
+            "http://api.localhost/",
+            "http://example.com@127.0.0.1/",
+            "http://0x7f000001/",
+            "http://2130706433/",
+            "http://[::ffff:127.0.0.1]/",
+            "http://169.254.169.254/latest/meta-data/",
+            "",
+            "   ",
+        ] {
+            assert!(validate_url(bad).is_err(), "{bad} should be rejected");
+        }
+
+        assert!(
+            resolve_and_validate_redirect("https://example.com/a", "http://127.0.0.1/secret")
+                .is_err()
+        );
+        assert!(
+            resolve_and_validate_redirect("https://example.com/a", "file:///etc/passwd").is_err()
+        );
+        assert_eq!(
+            resolve_and_validate_redirect("https://example.com/a/b", "../c")
+                .unwrap()
+                .as_str(),
+            "https://example.com/c"
+        );
+    }
+
+    #[test]
+    fn validate_public_http_url_rejects_userinfo_internal_and_obfuscated() {
+        for bad in [
+            "ftp://example.com/feed.xml",
+            "file:///etc/passwd",
+            "http://user:pass@example.com/",
+            "https://example.com@8.8.8.8/",
+            "http://printer.local/",
+            "http://service.internal/api",
+            "http://metadata.google.internal/computeMetadata/v1/",
+            "http://metadata.aws.example.com/",
+            "http://localhost/admin",
+            "http://0x7f000001/",
+            "http://0x08080808/",
+            "http://0177.0.0.1/",
+            "http://010.0.0.1/",
+            "http://2130706433/",
+            "http://134744072/",
+            "http://127.1/",
+            "http://169.254.169.254/latest/meta-data/",
+            "http://[::1]/",
+        ] {
+            assert!(
+                validate_public_http_url(bad).is_err(),
+                "{bad} should be rejected by validate_public_http_url"
+            );
+        }
+
+        assert!(validate_public_http_url("https://example.com/rss.xml").is_ok());
+        assert!(validate_public_http_url("http://93.184.215.14:8080/feed").is_ok());
+        assert!(validate_public_http_url("https://[2606:4700:4700::1111]/").is_ok());
+    }
+
+    #[test]
+    fn redact_url_strips_credentials_and_query_tokens() {
+        assert_eq!(
+            redact_url("http://user:s3cr3t@proxy.example.com:8080/path?token=xyz#frag"),
+            "http://***@proxy.example.com:8080/path?<redacted>"
+        );
+        assert_eq!(
+            redact_url("ws://admin:pw@127.0.0.1:9222/devtools/browser?secret=1"),
+            "ws://***@127.0.0.1:9222/devtools/browser?<redacted>"
+        );
+        assert_eq!(
+            redact_url("http://user:pass@bad host:8080/p?key=1"),
+            "http://***@bad host:8080/p"
+        );
+        assert_eq!(
+            redact_url("https://example.com/clean"),
+            "https://example.com/clean"
+        );
     }
 }

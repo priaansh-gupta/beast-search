@@ -34,6 +34,91 @@ pub struct DocSource {
     pub label: String,
 }
 
+/// Parses an optional `<pkg>@<ver>` or `<pkg>==<ver>` specifier into `(package, Option<version>)`.
+///
+/// Preserves scoped npm packages without a version (e.g. `@scope/pkg` -> `("@scope/pkg", None)`)
+/// and extracts pinned versions from scoped packages (`@scope/pkg@2.1.0` -> `("@scope/pkg", Some("2.1.0"))`).
+#[must_use]
+pub fn parse_package_spec(raw: &str) -> (String, Option<String>) {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() || trimmed.starts_with("http://") || trimmed.starts_with("https://") {
+        return (trimmed.to_string(), None);
+    }
+
+    if let Some((pkg, ver)) = trimmed.split_once("==") {
+        let p = pkg.trim();
+        let v = ver.trim();
+        if !p.is_empty() && !v.is_empty() {
+            return (p.to_string(), Some(v.to_string()));
+        }
+    }
+
+    // For scoped npm packages like `@scope/name@1.2.3`, only look for `@` after index 0.
+    let search_start = usize::from(trimmed.starts_with('@'));
+    if let Some(rel) = trimmed[search_start..].rfind('@') {
+        let idx = search_start + rel;
+        let pkg = trimmed[..idx].trim();
+        let ver = trimmed[idx + 1..].trim();
+        if !pkg.is_empty() && !ver.is_empty() && !ver.contains('/') {
+            return (pkg.to_string(), Some(ver.to_string()));
+        }
+    }
+
+    (trimmed.to_string(), None)
+}
+
+/// Extracts `(owner, repo)` from a GitHub repository URL or `github.com/owner/repo` path.
+#[must_use]
+pub fn parse_github_repo(target: &str) -> Option<(String, String)> {
+    let trimmed = target.trim().trim_end_matches('/');
+    let rest = trimmed
+        .strip_prefix("https://github.com/")
+        .or_else(|| trimmed.strip_prefix("http://github.com/"))
+        .or_else(|| trimmed.strip_prefix("github.com/"))?;
+    let mut parts = rest.split('/');
+    let owner = parts.next()?.trim();
+    let repo_raw = parts.next()?.trim();
+    let repo = repo_raw.strip_suffix(".git").unwrap_or(repo_raw);
+    if owner.is_empty() || repo.is_empty() {
+        return None;
+    }
+    Some((owner.to_string(), repo.to_string()))
+}
+
+/// Builds raw Markdown fallback sources (`README.md`, `docs/README.md`, `docs/index.md`)
+/// for a GitHub repository to avoid heavy HTML scraping when raw Markdown exists.
+#[must_use]
+pub fn github_raw_fallback_urls(target: &str, version_or_branch: Option<&str>) -> Vec<DocSource> {
+    let Some((owner, repo)) = parse_github_repo(target) else {
+        return Vec::new();
+    };
+    let git_ref = version_or_branch
+        .map(str::trim)
+        .filter(|v| !v.is_empty() && !v.eq_ignore_ascii_case("latest"))
+        .unwrap_or("HEAD");
+    let base = format!("https://raw.githubusercontent.com/{owner}/{repo}/{git_ref}");
+    vec![
+        DocSource {
+            ecosystem: DocEcosystem::Go,
+            url: format!("{base}/README.md"),
+            llms_url: Some(format!("{base}/llms.txt")),
+            label: format!("GitHub raw README: {owner}/{repo}@{git_ref}"),
+        },
+        DocSource {
+            ecosystem: DocEcosystem::Go,
+            url: format!("{base}/docs/index.md"),
+            llms_url: None,
+            label: format!("GitHub raw docs/index.md: {owner}/{repo}@{git_ref}"),
+        },
+        DocSource {
+            ecosystem: DocEcosystem::Go,
+            url: format!("{base}/docs/README.md"),
+            llms_url: None,
+            label: format!("GitHub raw docs/README.md: {owner}/{repo}@{git_ref}"),
+        },
+    ]
+}
+
 /// Resolves candidate documentation URLs for `library`, optional `version`, and `ecosystem`.
 #[must_use]
 pub fn resolve_doc_targets(
@@ -174,5 +259,49 @@ mod tests {
 
         let mdn = resolve_doc_targets("AbortController", None, DocEcosystem::Mdn);
         assert!(mdn[0].url.contains("developer.mozilla.org"));
+    }
+
+    #[test]
+    fn parses_pkg_version_specs_and_scoped_npm() {
+        assert_eq!(
+            parse_package_spec("tokio@1.40.0"),
+            ("tokio".to_string(), Some("1.40.0".to_string()))
+        );
+        assert_eq!(
+            parse_package_spec("@modelcontextprotocol/sdk@1.5.0"),
+            (
+                "@modelcontextprotocol/sdk".to_string(),
+                Some("1.5.0".to_string())
+            )
+        );
+        assert_eq!(
+            parse_package_spec("@scope/pkg"),
+            ("@scope/pkg".to_string(), None)
+        );
+        assert_eq!(
+            parse_package_spec("requests==2.32.3"),
+            ("requests".to_string(), Some("2.32.3".to_string()))
+        );
+        assert_eq!(
+            parse_package_spec("github.com/gin-gonic/gin@v1.10.0"),
+            (
+                "github.com/gin-gonic/gin".to_string(),
+                Some("v1.10.0".to_string())
+            )
+        );
+    }
+
+    #[test]
+    fn builds_github_raw_markdown_fallbacks() {
+        let urls = github_raw_fallback_urls("https://github.com/org/repo", Some("v1.2.3"));
+        assert_eq!(urls.len(), 3);
+        assert_eq!(
+            urls[0].url,
+            "https://raw.githubusercontent.com/org/repo/v1.2.3/README.md"
+        );
+        assert_eq!(
+            urls[1].url,
+            "https://raw.githubusercontent.com/org/repo/v1.2.3/docs/index.md"
+        );
     }
 }

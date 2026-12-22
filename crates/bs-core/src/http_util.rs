@@ -1,19 +1,41 @@
 #![forbid(unsafe_code)]
 //! Internal HTTP response decoding, media-type inspection, and per-fetch cookie jar helpers.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
+use std::io::Read;
+use std::sync::Mutex;
+use std::time::Duration;
 
 use bytes::{Bytes, BytesMut};
 use encoding_rs::{Encoding, UTF_8};
-use futures_util::StreamExt;
+use futures_util::{Stream, StreamExt};
 use http::HeaderMap;
+use serde::{Deserialize, Serialize};
 
 use crate::{
     error::{BeastError, Result},
-    fallback::{is_refusal_status, stripped_text_len},
+    fallback::{detect_bot_check, is_refusal_status, stripped_text_len},
     ssrf,
-    traits::{ChallengeOutcome, ChallengeRequest, FetchRequest, FetchResponse, HttpMethod},
+    traits::{
+        ChallengeOutcome, ChallengeRequest, FetchRequest, FetchResponse, HttpMethod,
+        ImpersonateProfile,
+    },
 };
+
+/// Default maximum decoded HTTP response body size (2 MiB).
+pub const DEFAULT_MAX_BODY_BYTES: usize = 2 * 1024 * 1024;
+
+/// Maximum number of response headers retained per HTTP hop.
+pub const MAX_RESPONSE_HEADERS: usize = 256;
+
+/// Maximum cumulative response header bytes retained per HTTP hop (256 KiB).
+pub const MAX_RESPONSE_HEADER_BYTES: usize = 256 * 1024;
+
+/// Maximum cookies stored inside a single per-fetch [`CookieJar`].
+pub const MAX_COOKIES_PER_JAR: usize = 256;
+
+/// Maximum byte length of a single cookie name or value in [`CookieJar`].
+pub const MAX_COOKIE_VALUE_BYTES: usize = 4096;
 
 /// Per-fetch cookie jar keyed by `(domain, cookie_name)` to prevent cross-fetch leakage.
 #[derive(Debug, Default, Clone)]
@@ -22,14 +44,25 @@ pub struct CookieJar {
 }
 
 impl CookieJar {
+    fn insert_bounded(&mut self, domain: String, name: String, value: String) {
+        if name.is_empty()
+            || name.len() > MAX_COOKIE_VALUE_BYTES
+            || value.len() > MAX_COOKIE_VALUE_BYTES
+        {
+            return;
+        }
+        let key = (domain, name);
+        if !self.entries.contains_key(&key) && self.entries.len() >= MAX_COOKIES_PER_JAR {
+            return;
+        }
+        self.entries.insert(key, value);
+    }
+
     /// Seeds initial `(name, value)` cookies for `host`.
     pub fn seed(&mut self, host: &str, cookies: &[(String, String)]) {
         let domain = host.to_ascii_lowercase();
         for (name, value) in cookies {
-            if !name.is_empty() {
-                self.entries
-                    .insert((domain.clone(), name.clone()), value.clone());
-            }
+            self.insert_bounded(domain.clone(), name.clone(), value.clone());
         }
     }
 
@@ -50,19 +83,25 @@ impl CookieJar {
             if name.is_empty() {
                 continue;
             }
-            let mut domain = default_host.to_ascii_lowercase();
+            let default_lower = default_host.to_ascii_lowercase();
+            let mut domain = default_lower.clone();
             for attr in parts {
                 if let Some((k, v)) = attr.split_once('=')
                     && k.trim().eq_ignore_ascii_case("domain")
                 {
                     let d = v.trim().trim_start_matches('.').to_ascii_lowercase();
-                    if !d.is_empty() {
+                    // Only accept Domain= if it contains a dot (not a bare TLD) and
+                    // domain-matches the responding origin host to block cross-domain poisoning.
+                    if d.contains('.')
+                        && !d.ends_with('.')
+                        && (default_lower == d || default_lower.ends_with(&format!(".{d}")))
+                        && default_lower.parse::<std::net::IpAddr>().is_err()
+                    {
                         domain = d;
                     }
                 }
             }
-            self.entries
-                .insert((domain, name.to_string()), val.trim().to_string());
+            self.insert_bounded(domain, name.to_string(), val.trim().to_string());
         }
     }
 
@@ -74,8 +113,7 @@ impl CookieJar {
             if let Some((name, val)) = trimmed.split_once('=') {
                 let name = name.trim();
                 if !name.is_empty() {
-                    self.entries
-                        .insert((domain.clone(), name.to_string()), val.trim().to_string());
+                    self.insert_bounded(domain.clone(), name.to_string(), val.trim().to_string());
                 }
             }
         }
@@ -233,31 +271,24 @@ pub async fn read_hop_payload(
         return Err(BeastError::UnsupportedMediaType(content_type));
     }
 
-    let headers: Vec<(String, String)> = resp
-        .headers()
-        .iter()
-        .filter_map(|(k, v)| {
-            v.to_str()
-                .ok()
-                .map(|val| (k.as_str().to_string(), val.to_string()))
-        })
-        .collect();
-
-    let mut stream = resp.bytes_stream();
-    let mut buf = BytesMut::new();
-    while let Some(chunk) = stream.next().await {
-        let chunk = chunk.map_err(|err| map_wreq_error(&err))?;
-        let remaining = req.max_bytes.saturating_sub(buf.len());
-        if remaining == 0 {
+    let mut headers = Vec::with_capacity(resp.headers().len().min(MAX_RESPONSE_HEADERS));
+    let mut header_bytes = 0usize;
+    for (k, v) in resp.headers() {
+        if headers.len() >= MAX_RESPONSE_HEADERS {
             break;
         }
-        if chunk.len() >= remaining {
-            buf.extend_from_slice(&chunk[..remaining]);
+        let Ok(val) = v.to_str() else {
+            continue;
+        };
+        let entry_len = k.as_str().len().saturating_add(val.len());
+        if header_bytes.saturating_add(entry_len) > MAX_RESPONSE_HEADER_BYTES {
             break;
         }
-        buf.extend_from_slice(&chunk);
+        header_bytes = header_bytes.saturating_add(entry_len);
+        headers.push((k.as_str().to_string(), val.to_string()));
     }
-    let body = buf.freeze();
+
+    let body = read_stream_capped(resp.bytes_stream(), req.max_bytes).await?;
 
     let charset = detect_charset(declared_charset.as_deref(), &body);
     Ok(HopPayload {
@@ -268,6 +299,60 @@ pub async fn read_hop_payload(
         headers,
         body,
     })
+}
+
+/// Streams a byte stream into a [`Bytes`] buffer truncated at `max_bytes`.
+///
+/// Stopping iteration on reaching `max_bytes` also bounds transparent HTTP
+/// decompression (`gzip`, `brotli`, `deflate`, `zstd`) inside `wreq`.
+///
+/// # Errors
+///
+/// Propagates transport/timeout errors from `stream`.
+pub async fn read_stream_capped<S>(stream: S, max_bytes: usize) -> Result<Bytes>
+where
+    S: Stream<Item = std::result::Result<Bytes, wreq::Error>>,
+{
+    if max_bytes == 0 {
+        return Ok(Bytes::new());
+    }
+    tokio::pin!(stream);
+    let mut buf = BytesMut::new();
+    while let Some(chunk) = stream.next().await {
+        let chunk = chunk.map_err(|err| map_wreq_error(&err))?;
+        let remaining = max_bytes.saturating_sub(buf.len());
+        if remaining == 0 {
+            break;
+        }
+        if chunk.len() >= remaining {
+            buf.extend_from_slice(&chunk[..remaining]);
+            break;
+        }
+        buf.extend_from_slice(&chunk);
+    }
+    Ok(buf.freeze())
+}
+
+/// Reads from a synchronous [`Read`] source (e.g. a gzip/deflate/zstd decoder)
+/// while strictly rejecting decompression bombs that exceed `max_bytes`.
+///
+/// # Errors
+///
+/// Returns [`BeastError::Io`] on read failures or [`BeastError::Transport`] when
+/// the decoded payload exceeds `max_bytes`.
+pub fn read_reader_capped<R: Read>(reader: R, max_bytes: usize) -> Result<Vec<u8>> {
+    let limit = (max_bytes as u64).saturating_add(1);
+    let mut out = Vec::new();
+    reader
+        .take(limit)
+        .read_to_end(&mut out)
+        .map_err(BeastError::Io)?;
+    if out.len() > max_bytes {
+        return Err(BeastError::Transport(format!(
+            "decoded payload exceeded {max_bytes} byte limit"
+        )));
+    }
+    Ok(out)
 }
 
 /// Builds a [`ChallengeRequest`] from a [`HopPayload`] and current request headers.
@@ -352,6 +437,482 @@ fn is_utf8_prefix(bytes: &[u8]) -> bool {
     }
 }
 
+/// Maximum `Retry-After` delta honored by [`parse_retry_after`] (1 hour).
+pub const MAX_RETRY_AFTER_SECS: u64 = 3600;
+
+/// Base backoff delay for retrying transient HTTP 5xx responses.
+pub const TRANSIENT_RETRY_BASE: Duration = Duration::from_millis(250);
+
+/// Maximum backoff delay for retrying transient HTTP 5xx responses.
+pub const TRANSIENT_RETRY_MAX: Duration = Duration::from_secs(2);
+
+/// Maximum number of polite retries on transient HTTP 5xx responses (`500`/`502`/`503`/`504`).
+pub const TRANSIENT_MAX_RETRIES: usize = 1;
+
+/// Returns `true` for transient server error statuses eligible for polite backoff retry.
+#[must_use]
+pub const fn is_transient_retryable_status(status: u16) -> bool {
+    matches!(status, 500 | 502 | 503 | 504)
+}
+
+/// Returns alternate legitimate browser impersonation profiles to try when `initial`
+/// encounters a non-auth WAF/rate-limit/TLS mismatch block.
+///
+/// Covers all three TLS/H2 browser families (`Chrome`/`Edge`, `Firefox`, `Safari`).
+/// Returns an empty slice only for [`ImpersonateProfile::None`].
+#[must_use]
+pub const fn alternate_impersonate_profiles(
+    initial: ImpersonateProfile,
+) -> &'static [ImpersonateProfile] {
+    match initial {
+        ImpersonateProfile::Chrome | ImpersonateProfile::Edge => {
+            &[ImpersonateProfile::Firefox, ImpersonateProfile::Safari]
+        }
+        ImpersonateProfile::Safari => &[ImpersonateProfile::Chrome, ImpersonateProfile::Firefox],
+        ImpersonateProfile::Firefox => &[ImpersonateProfile::Chrome, ImpersonateProfile::Safari],
+        ImpersonateProfile::Random => &[ImpersonateProfile::Chrome, ImpersonateProfile::Firefox],
+        ImpersonateProfile::None => &[],
+    }
+}
+
+/// Returns `true` for request header names bound to a specific browser profile family
+/// (`User-Agent` and `Sec-CH-UA*` Client Hints) that must be cleared before switching
+/// impersonation profiles.
+#[must_use]
+pub fn is_profile_bound_header(name: &str) -> bool {
+    name.eq_ignore_ascii_case("user-agent")
+        || name
+            .as_bytes()
+            .get(..9)
+            .is_some_and(|prefix| prefix.eq_ignore_ascii_case(b"sec-ch-ua"))
+}
+
+/// Removes profile-bound headers (`User-Agent`, `Sec-CH-UA*`) from `headers` so a retry
+/// with an alternate browser family emits only that family's coherent emulation defaults.
+pub fn strip_profile_bound_headers(headers: &mut Vec<(String, String)>) {
+    headers.retain(|(k, _)| !is_profile_bound_header(k));
+}
+
+/// Returns `true` when `err` represents a block where trying an alternate browser
+/// profile may succeed legitimately (never rotates on `401`/`402` auth/paywall or `451` geo).
+#[must_use]
+pub fn should_try_alternate_profile(err: &BeastError) -> bool {
+    classify_transport_error(err).should_rotate_persona()
+}
+
+/// Maximum number of distinct hosts retained by [`AimdPacer`].
+const MAX_AIMD_HOSTS: usize = 4096;
+
+/// Structured classification of an HTTP response or transport failure.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum BlockKind {
+    /// Origin explicitly rate-limited the client (HTTP `429` or retry-after throttling).
+    RateLimited,
+    /// Authentication wall or paywall (HTTP `401`/`402` or login/subscription prompt).
+    AuthOrPaywall,
+    /// Bot-check interstitial, CAPTCHA, or WAF challenge (Cloudflare, PerimeterX, Anubis, etc.).
+    WafChallenge,
+    /// TLS handshake / fingerprint / certificate mismatch signal.
+    TlsMismatch,
+    /// Geographic restriction (HTTP `451` or regional unavailability message).
+    GeoUnavailable,
+    /// Transient server/network error eligible for backoff retry.
+    Transient,
+    /// No block detected.
+    None,
+}
+
+impl BlockKind {
+    /// Returns `true` for any non-[`BlockKind::None`] classification.
+    #[must_use]
+    pub const fn is_blocked(self) -> bool {
+        !matches!(self, Self::None)
+    }
+
+    /// Returns `true` when rotating browser persona may help recover.
+    ///
+    /// Explicitly returns `false` for [`BlockKind::AuthOrPaywall`] and [`BlockKind::GeoUnavailable`].
+    #[must_use]
+    pub const fn should_rotate_persona(self) -> bool {
+        matches!(
+            self,
+            Self::RateLimited | Self::WafChallenge | Self::TlsMismatch
+        )
+    }
+
+    /// Returns `true` when backing off and retrying is appropriate.
+    #[must_use]
+    pub const fn should_retry(self) -> bool {
+        matches!(self, Self::RateLimited | Self::Transient)
+    }
+}
+
+/// Classifies an HTTP response into a [`BlockKind`] using status, header, and body heuristics.
+#[must_use]
+pub fn classify_block(status: u16, headers: &[(String, String)], body: &[u8]) -> BlockKind {
+    if status == 429 {
+        return BlockKind::RateLimited;
+    }
+    if matches!(status, 401 | 402) {
+        return BlockKind::AuthOrPaywall;
+    }
+    if status == 451 {
+        return BlockKind::GeoUnavailable;
+    }
+    if matches!(status, 525 | 526) {
+        return BlockKind::TlsMismatch;
+    }
+
+    let sample_len = body.len().min(32 * 1024);
+    let body_lower = String::from_utf8_lossy(&body[..sample_len]).to_ascii_lowercase();
+    let has_cf_challenge = headers.iter().any(|(k, v)| {
+        k.eq_ignore_ascii_case("cf-mitigated") && v.to_ascii_lowercase().contains("challenge")
+    });
+    let has_retry_after = headers
+        .iter()
+        .any(|(k, _)| k.eq_ignore_ascii_case("retry-after"));
+
+    if status == 503 && has_retry_after && body_lower.contains("rate limit") {
+        return BlockKind::RateLimited;
+    }
+    if detect_bot_check(body).is_some() || has_cf_challenge {
+        return BlockKind::WafChallenge;
+    }
+    if matches!(status, 403 | 202 | 405) {
+        if contains_any(
+            &body_lower,
+            &[
+                "not available in your country",
+                "not available in your region",
+                "unavailable in your location",
+                "geo-blocked",
+                "geoblocked",
+                "restricted in your region",
+            ],
+        ) {
+            return BlockKind::GeoUnavailable;
+        }
+        if contains_any(
+            &body_lower,
+            &[
+                "sign in to continue",
+                "subscribe to read",
+                "login required",
+                "authentication required",
+                "paywall",
+            ],
+        ) {
+            return BlockKind::AuthOrPaywall;
+        }
+        if contains_any(
+            &body_lower,
+            &[
+                "ja3",
+                "ja4",
+                "tls fingerprint",
+                "ssl handshake",
+                "unsupported browser",
+            ],
+        ) {
+            return BlockKind::TlsMismatch;
+        }
+        if status == 403
+            || contains_any(
+                &body_lower,
+                &[
+                    "captcha",
+                    "attention required",
+                    "access denied",
+                    "verify you are human",
+                    "datadome",
+                    "perimeterx",
+                    "akamai",
+                ],
+            )
+        {
+            return BlockKind::WafChallenge;
+        }
+    }
+    if matches!(status, 500 | 502 | 503 | 504 | 520..=524) {
+        return BlockKind::Transient;
+    }
+    BlockKind::None
+}
+
+/// Classifies a transport-level [`BeastError`] into a [`BlockKind`].
+#[must_use]
+pub fn classify_transport_error(err: &BeastError) -> BlockKind {
+    match err {
+        BeastError::Timeout => BlockKind::Transient,
+        BeastError::HttpStatus(status) => classify_block(*status, &[], &[]),
+        BeastError::Blocked {
+            status: Some(status),
+            reason,
+        } => classify_block(*status, &[], reason.as_bytes()),
+        BeastError::Blocked {
+            status: None,
+            reason,
+        } => classify_block(403, &[], reason.as_bytes()),
+        BeastError::Transport(msg) => {
+            let lower = msg.to_ascii_lowercase();
+            if contains_any(
+                &lower,
+                &["tls", "ssl", "handshake", "certificate", "invalid peer"],
+            ) {
+                BlockKind::TlsMismatch
+            } else if contains_any(
+                &lower,
+                &[
+                    "timeout",
+                    "timed out",
+                    "connection reset",
+                    "temporarily unavailable",
+                    "eof",
+                    "broken pipe",
+                ],
+            ) {
+                BlockKind::Transient
+            } else {
+                BlockKind::None
+            }
+        }
+        _ => BlockKind::None,
+    }
+}
+
+/// Builds an opt-in Wayback Machine CDX API query URL for the latest HTTP 200 snapshot.
+///
+/// Returns `None` if `target_url` is not a valid `http`/`https` URL.
+#[must_use]
+pub fn wayback_cdx_url(target_url: &str) -> Option<String> {
+    let parsed = url::Url::parse(target_url.trim()).ok()?;
+    if !matches!(parsed.scheme(), "http" | "https") {
+        return None;
+    }
+    let mut cdx = url::Url::parse("https://web.archive.org/cdx/search/cdx").ok()?;
+    cdx.query_pairs_mut()
+        .append_pair("url", parsed.as_str())
+        .append_pair("output", "json")
+        .append_pair("filter", "statuscode:200")
+        .append_pair("limit", "1")
+        .append_pair("sort", "reverse");
+    Some(cdx.into())
+}
+
+/// Builds a raw (`id_`) Wayback Machine snapshot URL from a CDX timestamp and original URL.
+#[must_use]
+pub fn wayback_snapshot_url(timestamp: &str, original_url: &str) -> Option<String> {
+    let ts = timestamp.trim();
+    if !(8..=14).contains(&ts.len()) || !ts.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    let parsed = url::Url::parse(original_url.trim()).ok()?;
+    if !matches!(parsed.scheme(), "http" | "https") {
+        return None;
+    }
+    Some(format!("https://web.archive.org/web/{ts}id_/{parsed}"))
+}
+
+/// Formats a Wayback timestamp (`YYYYMMDD` or `YYYYMMDDHHMMSS`) as `[cached snapshot: YYYY-MM-DD]`.
+#[must_use]
+pub fn format_snapshot_label(timestamp: &str) -> Option<String> {
+    let ts = timestamp.trim();
+    if ts.len() < 8 || !ts.bytes().take(8).all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    let year = &ts[0..4];
+    let month = &ts[4..6];
+    let day = &ts[6..8];
+    Some(format!("[cached snapshot: {year}-{month}-{day}]"))
+}
+
+/// Parses the latest `(timestamp, original_url)` row from a Wayback CDX JSON response.
+#[must_use]
+pub fn parse_wayback_cdx_latest(json_body: &[u8]) -> Option<(String, String)> {
+    let rows: Vec<Vec<String>> = serde_json::from_slice(json_body).ok()?;
+    if rows.len() < 2 {
+        return None;
+    }
+    let header = &rows[0];
+    let ts_idx = header.iter().position(|h| h == "timestamp")?;
+    let orig_idx = header.iter().position(|h| h == "original")?;
+    let latest = &rows[1];
+    let ts = latest.get(ts_idx)?.trim().to_string();
+    let orig = latest.get(orig_idx)?.trim().to_string();
+    if ts.is_empty() || orig.is_empty() {
+        return None;
+    }
+    Some((ts, orig))
+}
+
+/// Parses a `Retry-After` delta-seconds header value, clamped to [`MAX_RETRY_AFTER_SECS`].
+#[must_use]
+pub fn parse_retry_after(value: &str) -> Option<Duration> {
+    let secs = value.trim().parse::<u64>().ok()?;
+    Some(Duration::from_secs(secs.min(MAX_RETRY_AFTER_SECS)))
+}
+
+/// Finds and parses a `Retry-After` header value from a response header slice.
+#[must_use]
+pub fn parse_retry_after_header(headers: &[(String, String)]) -> Option<Duration> {
+    headers
+        .iter()
+        .find(|(k, _)| k.eq_ignore_ascii_case("retry-after"))
+        .and_then(|(_, v)| parse_retry_after(v))
+}
+
+/// Computes exponential backoff capped at `max` with deterministic ±25% jitter.
+#[must_use]
+pub fn backoff_with_jitter(base: Duration, attempt: u32, max: Duration, seed: u64) -> Duration {
+    let shift = attempt.min(16);
+    let factor = 1u64 << shift;
+    let base_ms = (base.as_millis() as u64).saturating_mul(factor);
+    let max_ms = max.as_millis() as u64;
+    let capped_ms = base_ms.min(max_ms);
+    // Deterministic xorshift mix into [-25%, +25%] band.
+    let mut x = seed ^ u64::from(attempt).wrapping_mul(0x9e37_79b9_7f4a_7c15);
+    if x == 0 {
+        x = 0x517c_c1b7_2722_0a95;
+    }
+    x ^= x << 13;
+    x ^= x >> 7;
+    x ^= x << 17;
+    let unit = (x % 501) as i64 - 250; // [-250, +250] per-mille
+    let adjusted = (capped_ms as i128 * (1000 + i128::from(unit))) / 1000;
+    let final_ms = adjusted.max(0).min(i128::from(max_ms)) as u64;
+    Duration::from_millis(final_ms)
+}
+
+#[derive(Debug, Clone)]
+struct AimdState {
+    delay: Duration,
+    consecutive_throttles: u32,
+}
+
+/// Adaptive per-domain AIMD (Additive Increase / Multiplicative Decrease) pacer.
+///
+/// Tightens request delay linearly on successes and backs off multiplicatively on
+/// rate-limits/throttling (honoring `Retry-After` when larger).
+#[derive(Debug)]
+pub struct AimdPacer {
+    initial_delay: Duration,
+    min_delay: Duration,
+    max_delay: Duration,
+    additive_decrease_step: Duration,
+    backoff_multiplier: f64,
+    hosts: Mutex<HashMap<String, AimdState>>,
+}
+
+impl Default for AimdPacer {
+    fn default() -> Self {
+        Self::new(
+            Duration::from_millis(200),
+            Duration::from_millis(50),
+            Duration::from_secs(30),
+        )
+    }
+}
+
+impl AimdPacer {
+    /// Creates an [`AimdPacer`] bounded between `min_delay` and `max_delay`.
+    #[must_use]
+    pub fn new(initial_delay: Duration, min_delay: Duration, max_delay: Duration) -> Self {
+        let min_d = min_delay.min(max_delay);
+        let init_d = initial_delay.clamp(min_d, max_delay);
+        Self {
+            initial_delay: init_d,
+            min_delay: min_d,
+            max_delay,
+            additive_decrease_step: Duration::from_millis(50),
+            backoff_multiplier: 2.0,
+            hosts: Mutex::new(HashMap::new()),
+        }
+    }
+
+    /// Returns the current unjittered inter-request delay for `host`.
+    #[must_use]
+    pub fn current_delay(&self, host: &str) -> Duration {
+        let key = host.to_ascii_lowercase();
+        let guard = self
+            .hosts
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        guard.get(&key).map_or(self.initial_delay, |s| s.delay)
+    }
+
+    /// Records a successful request to `host`, additively reducing delay toward `min_delay`.
+    pub fn on_success(&self, host: &str) {
+        let key = host.to_ascii_lowercase();
+        let mut guard = self
+            .hosts
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let state = self.entry_mut(&mut guard, &key);
+        state.consecutive_throttles = 0;
+        state.delay = state
+            .delay
+            .saturating_sub(self.additive_decrease_step)
+            .max(self.min_delay);
+    }
+
+    /// Records a throttling event (`429`/`503`) for `host`, multiplicatively increasing delay
+    /// and honoring `retry_after` when larger. Returns the new effective delay.
+    pub fn on_throttle(&self, host: &str, retry_after: Option<Duration>) -> Duration {
+        let key = host.to_ascii_lowercase();
+        let mut guard = self
+            .hosts
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let state = self.entry_mut(&mut guard, &key);
+        state.consecutive_throttles = state.consecutive_throttles.saturating_add(1);
+        let scaled_ms = (state.delay.as_secs_f64() * 1000.0 * self.backoff_multiplier)
+            .round()
+            .max(1.0) as u64;
+        let mut next = Duration::from_millis(scaled_ms).min(self.max_delay);
+        if let Some(ra) = retry_after {
+            next = next.max(ra.min(self.max_delay));
+        }
+        state.delay = next.max(self.min_delay);
+        state.delay
+    }
+
+    /// Returns a jittered delay around the current delay for `host`.
+    #[must_use]
+    pub fn next_delay_for(&self, host: &str, jitter_seed: u64) -> Duration {
+        let current = self.current_delay(host);
+        backoff_with_jitter(current, 0, self.max_delay, jitter_seed)
+    }
+
+    fn entry_mut<'a>(
+        &self,
+        map: &'a mut HashMap<String, AimdState>,
+        key: &str,
+    ) -> &'a mut AimdState {
+        if !map.contains_key(key) {
+            if map.len() >= MAX_AIMD_HOSTS
+                && let Some(evict) = map.keys().next().cloned()
+            {
+                map.remove(&evict);
+            }
+            map.insert(
+                key.to_string(),
+                AimdState {
+                    delay: self.initial_delay,
+                    consecutive_throttles: 0,
+                },
+            );
+        }
+        map.entry(key.to_string()).or_insert(AimdState {
+            delay: self.initial_delay,
+            consecutive_throttles: 0,
+        })
+    }
+}
+
+fn contains_any(haystack: &str, needles: &[&str]) -> bool {
+    needles.iter().any(|n| haystack.contains(n))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -378,5 +939,261 @@ mod tests {
             Some("passed=1; theme=dark")
         );
         assert_eq!(jar.header_value_for("other.test"), None);
+    }
+
+    #[test]
+    fn cookie_jar_and_reader_enforce_bounds() {
+        let mut jar = CookieJar::default();
+        let big_val = "x".repeat(MAX_COOKIE_VALUE_BYTES + 1);
+        jar.ingest_cookie_header_str("site.test", &format!("big={big_val}; ok=1"));
+        assert_eq!(jar.header_value_for("site.test").as_deref(), Some("ok=1"));
+        for i in 0..(MAX_COOKIES_PER_JAR + 32) {
+            jar.ingest_cookie_header_str("site.test", &format!("c{i}=1"));
+        }
+        assert!(jar.entries.len() <= MAX_COOKIES_PER_JAR);
+
+        let ok = read_reader_capped(std::io::Cursor::new(b"hello"), 5).unwrap();
+        assert_eq!(ok, b"hello");
+        assert!(read_reader_capped(std::io::Cursor::new(b"hello!"), 5).is_err());
+    }
+
+    #[test]
+    fn cookie_jar_blocks_cross_domain_and_bare_tld_set_cookie() {
+        let mut jar = CookieJar::default();
+        let mut headers = HeaderMap::new();
+        headers.append(
+            http::header::SET_COOKIE,
+            "evil=1; Domain=target.example".parse().unwrap(),
+        );
+        headers.append(
+            http::header::SET_COOKIE,
+            "tld=1; Domain=example".parse().unwrap(),
+        );
+        headers.append(
+            http::header::SET_COOKIE,
+            "sub=1; Domain=.attacker.example".parse().unwrap(),
+        );
+        jar.ingest_set_cookie_headers("a.attacker.example", &headers);
+
+        // Cross-domain & bare-TLD cookies must never reach target.example or other.example.
+        assert_eq!(jar.header_value_for("target.example"), None);
+        assert_eq!(jar.header_value_for("other.example"), None);
+        // Valid parent domain cookie is accepted for matching subdomains.
+        let sub_hdr = jar.header_value_for("b.attacker.example").unwrap();
+        assert!(sub_hdr.contains("sub=1"));
+        assert!(!sub_hdr.contains("evil=1"));
+        assert!(!sub_hdr.contains("tld=1"));
+    }
+
+    #[test]
+    fn block_classifier_covers_all_variants() {
+        assert_eq!(classify_block(429, &[], b""), BlockKind::RateLimited);
+        assert!(BlockKind::RateLimited.should_rotate_persona());
+        assert!(BlockKind::RateLimited.should_retry());
+
+        assert_eq!(classify_block(401, &[], b""), BlockKind::AuthOrPaywall);
+        assert!(!BlockKind::AuthOrPaywall.should_rotate_persona());
+        assert_eq!(
+            classify_block(403, &[], b"Please subscribe to read this article"),
+            BlockKind::AuthOrPaywall
+        );
+
+        assert_eq!(
+            classify_block(403, &[], b"<title>Just a moment...</title>"),
+            BlockKind::WafChallenge
+        );
+        assert_eq!(
+            classify_block(
+                200,
+                &[("cf-mitigated".to_string(), "challenge".to_string())],
+                b""
+            ),
+            BlockKind::WafChallenge
+        );
+
+        assert_eq!(classify_block(525, &[], b""), BlockKind::TlsMismatch);
+        assert_eq!(
+            classify_transport_error(&BeastError::Transport("TLS handshake failed".to_string())),
+            BlockKind::TlsMismatch
+        );
+
+        assert_eq!(classify_block(451, &[], b""), BlockKind::GeoUnavailable);
+        assert_eq!(
+            classify_block(403, &[], b"This content is not available in your country."),
+            BlockKind::GeoUnavailable
+        );
+
+        assert_eq!(classify_block(503, &[], b""), BlockKind::Transient);
+        assert_eq!(
+            classify_transport_error(&BeastError::Timeout),
+            BlockKind::Transient
+        );
+
+        assert_eq!(
+            classify_block(200, &[], b"<p>Hello world</p>"),
+            BlockKind::None
+        );
+        assert!(!BlockKind::None.is_blocked());
+    }
+
+    #[test]
+    fn wayback_cdx_helpers_build_and_parse_snapshots() {
+        let cdx = wayback_cdx_url("https://example.com/post?a=1").unwrap();
+        assert!(cdx.starts_with("https://web.archive.org/cdx/search/cdx?"));
+        assert!(cdx.contains("filter=statuscode%3A200"));
+        assert!(cdx.contains("limit=1"));
+        assert!(wayback_cdx_url("file:///etc/passwd").is_none());
+
+        let json =
+            br#"[["timestamp","original"],["20261105143022","https://example.com/post?a=1"]]"#;
+        let (ts, orig) = parse_wayback_cdx_latest(json).unwrap();
+        assert_eq!(ts, "20261105143022");
+        assert_eq!(orig, "https://example.com/post?a=1");
+        assert_eq!(
+            format_snapshot_label(&ts).as_deref(),
+            Some("[cached snapshot: 2026-11-05]")
+        );
+        assert_eq!(
+            wayback_snapshot_url(&ts, &orig).as_deref(),
+            Some("https://web.archive.org/web/20261105143022id_/https://example.com/post?a=1")
+        );
+        assert!(format_snapshot_label("bad").is_none());
+        assert!(wayback_snapshot_url("not-a-ts", &orig).is_none());
+    }
+
+    #[test]
+    fn retry_after_jitter_and_aimd_pacer_behave_predictably() {
+        assert_eq!(parse_retry_after("12"), Some(Duration::from_secs(12)));
+        assert_eq!(
+            parse_retry_after("99999"),
+            Some(Duration::from_secs(MAX_RETRY_AFTER_SECS))
+        );
+        assert_eq!(parse_retry_after("invalid"), None);
+
+        let headers = vec![("Retry-After".to_string(), "5".to_string())];
+        assert_eq!(
+            parse_retry_after_header(&headers),
+            Some(Duration::from_secs(5))
+        );
+
+        let jittered =
+            backoff_with_jitter(Duration::from_millis(1000), 1, Duration::from_secs(10), 42);
+        assert!(jittered >= Duration::from_millis(1500));
+        assert!(jittered <= Duration::from_millis(2500));
+
+        let pacer = AimdPacer::new(
+            Duration::from_millis(200),
+            Duration::from_millis(50),
+            Duration::from_secs(5),
+        );
+        assert_eq!(
+            pacer.current_delay("example.com"),
+            Duration::from_millis(200)
+        );
+        let d1 = pacer.on_throttle("example.com", None);
+        assert_eq!(d1, Duration::from_millis(400));
+        let d2 = pacer.on_throttle("example.com", Some(Duration::from_secs(3)));
+        assert_eq!(d2, Duration::from_secs(3));
+        pacer.on_success("example.com");
+        assert_eq!(
+            pacer.current_delay("example.com"),
+            Duration::from_millis(2950)
+        );
+    }
+
+    #[test]
+    fn transient_retry_and_alternate_profile_helpers_are_conservative() {
+        assert!(is_transient_retryable_status(500));
+        assert!(is_transient_retryable_status(502));
+        assert!(is_transient_retryable_status(503));
+        assert!(is_transient_retryable_status(504));
+        assert!(!is_transient_retryable_status(401));
+        assert!(!is_transient_retryable_status(403));
+        assert!(!is_transient_retryable_status(404));
+
+        assert_eq!(
+            alternate_impersonate_profiles(ImpersonateProfile::Chrome),
+            &[ImpersonateProfile::Firefox, ImpersonateProfile::Safari]
+        );
+        assert_eq!(
+            alternate_impersonate_profiles(ImpersonateProfile::Edge),
+            &[ImpersonateProfile::Firefox, ImpersonateProfile::Safari]
+        );
+        assert_eq!(
+            alternate_impersonate_profiles(ImpersonateProfile::Safari),
+            &[ImpersonateProfile::Chrome, ImpersonateProfile::Firefox]
+        );
+        assert_eq!(
+            alternate_impersonate_profiles(ImpersonateProfile::Firefox),
+            &[ImpersonateProfile::Chrome, ImpersonateProfile::Safari]
+        );
+        assert_eq!(
+            alternate_impersonate_profiles(ImpersonateProfile::Random),
+            &[ImpersonateProfile::Chrome, ImpersonateProfile::Firefox]
+        );
+        assert!(alternate_impersonate_profiles(ImpersonateProfile::None).is_empty());
+
+        for profile in [
+            ImpersonateProfile::Chrome,
+            ImpersonateProfile::Edge,
+            ImpersonateProfile::Firefox,
+            ImpersonateProfile::Safari,
+            ImpersonateProfile::Random,
+        ] {
+            let alts = alternate_impersonate_profiles(profile);
+            assert_eq!(alts.len(), 2);
+            assert!(!alts.contains(&profile));
+            assert_ne!(alts[0], alts[1]);
+        }
+
+        // Never rotate on 401/402 auth/paywall or 451 geo blocks.
+        assert!(!should_try_alternate_profile(&BeastError::Blocked {
+            status: Some(401),
+            reason: "HTTP 401".to_string(),
+        }));
+        assert!(!should_try_alternate_profile(&BeastError::Blocked {
+            status: Some(402),
+            reason: "HTTP 402".to_string(),
+        }));
+        assert!(!should_try_alternate_profile(&BeastError::Blocked {
+            status: Some(451),
+            reason: "HTTP 451".to_string(),
+        }));
+
+        // Rotate on 403/429/525.
+        assert!(should_try_alternate_profile(&BeastError::Blocked {
+            status: Some(403),
+            reason: "HTTP 403".to_string(),
+        }));
+        assert!(should_try_alternate_profile(&BeastError::Blocked {
+            status: Some(429),
+            reason: "HTTP 429".to_string(),
+        }));
+        assert!(should_try_alternate_profile(&BeastError::HttpStatus(525)));
+    }
+
+    #[test]
+    fn strip_profile_bound_headers_clears_ua_and_client_hints_only() {
+        let mut headers = vec![
+            (
+                "User-Agent".to_string(),
+                "Mozilla/5.0 Chrome/149.0.0.0".to_string(),
+            ),
+            (
+                "sec-ch-ua".to_string(),
+                "\"Chromium\";v=\"149\"".to_string(),
+            ),
+            ("Sec-CH-UA-Mobile".to_string(), "?0".to_string()),
+            ("SEC-CH-UA-PLATFORM".to_string(), "\"Windows\"".to_string()),
+            ("sec-ch-ua-full-version-list".to_string(), "149".to_string()),
+            ("Accept-Language".to_string(), "en-US,en;q=0.9".to_string()),
+            ("Referer".to_string(), "https://example.com/".to_string()),
+        ];
+
+        strip_profile_bound_headers(&mut headers);
+
+        assert_eq!(headers.len(), 2);
+        assert_eq!(headers[0].0, "Accept-Language");
+        assert_eq!(headers[1].0, "Referer");
     }
 }

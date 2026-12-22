@@ -67,6 +67,10 @@ impl SecurityPolicy {
     }
 
     /// Validate that `path` is inside `--allow-local-roots` and not sensitive.
+    ///
+    /// Canonicalizes existing paths (and existing ancestor prefixes for non-existent
+    /// targets), blocks symlink escapes and symlink loops, and normalizes Windows
+    /// drive-letter casing / verbatim (`\\?\`) / UNC prefixes during containment checks.
     pub fn validate_path(&self, path: &Path) -> Result<PathBuf> {
         if self.allow_local_roots.is_empty() {
             return Err(LocalError::RootNotAllowed(path.to_path_buf()));
@@ -76,7 +80,7 @@ impl SecurityPolicy {
             return Err(LocalError::SensitivePathDenied(path.to_path_buf()));
         }
 
-        let canonical = normalize_existing_or_lexical(path);
+        let canonical = resolve_path_checked(path)?;
         if is_sensitive_path(&canonical) {
             return Err(LocalError::SensitivePathDenied(canonical));
         }
@@ -84,7 +88,7 @@ impl SecurityPolicy {
         let allowed = self
             .allow_local_roots
             .iter()
-            .any(|root| canonical.starts_with(root));
+            .any(|root| path_within_root(&canonical, root));
         if !allowed {
             return Err(LocalError::RootNotAllowed(canonical));
         }
@@ -98,8 +102,27 @@ impl SecurityPolicy {
 #[must_use]
 pub fn is_sensitive_path(path: &Path) -> bool {
     let raw = path.to_string_lossy();
-    let mut last_segment: Option<&str> = None;
-    for segment in raw.split(['/', '\\']) {
+    let trimmed_raw = raw
+        .strip_prefix(r"\\?\UNC\")
+        .or_else(|| raw.strip_prefix(r"\\?\"))
+        .unwrap_or(&raw);
+    let mut last_segment: Option<String> = None;
+    for (idx, raw_segment) in trimmed_raw.split(['/', '\\']).enumerate() {
+        if raw_segment.is_empty() {
+            continue;
+        }
+        // Strip NTFS alternate data streams (e.g. `.env::$DATA`) without touching drive letters like `C:`.
+        let without_ads = if idx == 0
+            && raw_segment.len() == 2
+            && raw_segment.as_bytes()[0].is_ascii_alphabetic()
+            && raw_segment.as_bytes()[1] == b':'
+        {
+            raw_segment
+        } else {
+            raw_segment.split(':').next().unwrap_or(raw_segment)
+        };
+        // Strip trailing dots/spaces that Windows ignores when opening filenames.
+        let segment = without_ads.trim_end_matches(['.', ' ']);
         if segment.is_empty() {
             continue;
         }
@@ -107,12 +130,10 @@ pub fn is_sensitive_path(path: &Path) -> bool {
         if DENIED_DIR_COMPONENTS.iter().any(|d| lower == *d) {
             return true;
         }
-        last_segment = Some(segment);
+        last_segment = Some(lower);
     }
 
-    if let Some(name) = last_segment {
-        let lower = name.to_ascii_lowercase();
-
+    if let Some(lower) = last_segment {
         // `.env`, `.env.local`, `.env.production`, `.envrc`, etc.
         if lower == ".env" || lower.starts_with(".env.") || lower == ".envrc" {
             return true;
@@ -136,11 +157,146 @@ pub fn is_sensitive_path(path: &Path) -> bool {
     false
 }
 
-/// Canonicalize `path` when it exists on disk, or lexically normalize `.` / `..`.
+/// Resolves `path` strictly for security containment, rejecting symlink loops and
+/// canonicalizing the longest existing ancestor when the leaf does not yet exist.
+fn resolve_path_checked(path: &Path) -> Result<PathBuf> {
+    if path.as_os_str().is_empty() {
+        return Err(LocalError::InvalidRoot(path.to_path_buf()));
+    }
+    match std::fs::canonicalize(path) {
+        Ok(c) => return Ok(c),
+        Err(err) if is_symlink_loop_error(&err) => {
+            return Err(LocalError::RootNotAllowed(path.to_path_buf()));
+        }
+        Err(_) => {}
+    }
+
+    // Component-by-component resolution handles symlinks followed by `..` or missing children.
+    let mut resolved = PathBuf::new();
+    let mut tail_missing = false;
+    for component in path.components() {
+        match component {
+            Component::CurDir => {}
+            Component::ParentDir => {
+                if !tail_missing {
+                    match std::fs::canonicalize(&resolved) {
+                        Ok(c) => resolved = c,
+                        Err(err) if is_symlink_loop_error(&err) => {
+                            return Err(LocalError::RootNotAllowed(path.to_path_buf()));
+                        }
+                        Err(_) => {}
+                    }
+                }
+                if !resolved.pop() {
+                    return Err(LocalError::RootNotAllowed(path.to_path_buf()));
+                }
+                if tail_missing && resolved.exists() {
+                    match std::fs::canonicalize(&resolved) {
+                        Ok(c) => {
+                            resolved = c;
+                            tail_missing = false;
+                        }
+                        Err(err) if is_symlink_loop_error(&err) => {
+                            return Err(LocalError::RootNotAllowed(path.to_path_buf()));
+                        }
+                        Err(_) => {}
+                    }
+                }
+            }
+            other => {
+                resolved.push(other.as_os_str());
+                if !tail_missing {
+                    match std::fs::canonicalize(&resolved) {
+                        Ok(c) => resolved = c,
+                        Err(err) if is_symlink_loop_error(&err) => {
+                            return Err(LocalError::RootNotAllowed(path.to_path_buf()));
+                        }
+                        Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
+                            tail_missing = true;
+                        }
+                        Err(_) => {
+                            tail_missing = true;
+                        }
+                    }
+                }
+            }
+        }
+    }
+    Ok(resolved)
+}
+
+fn is_symlink_loop_error(err: &std::io::Error) -> bool {
+    // Stable cross-platform check without nightly `io_error_more` (`ErrorKind::FilesystemLoop`).
+    #[cfg(windows)]
+    {
+        // ERROR_CANT_RESOLVE_FILENAME (1921) for symlink / junction loops.
+        err.raw_os_error() == Some(1921)
+    }
+    #[cfg(unix)]
+    {
+        // ELOOP is 40 on Linux/Android and 62 on macOS/BSD.
+        matches!(err.raw_os_error(), Some(40 | 62))
+    }
+    #[cfg(not(any(windows, unix)))]
+    {
+        let _ = err;
+        false
+    }
+}
+
+/// Checks whether `candidate` is contained inside `root`, normalizing Windows verbatim
+/// (`\\?\`, `\\?\UNC\`) prefixes and case-folding on Windows while matching whole components.
+fn path_within_root(candidate: &Path, root: &Path) -> bool {
+    let cand_str = normalize_for_compare(candidate);
+    let root_str = normalize_for_compare(root);
+    let cand_parts: Vec<&str> = cand_str
+        .split(['/', '\\'])
+        .filter(|s| !s.is_empty())
+        .collect();
+    let root_parts: Vec<&str> = root_str
+        .split(['/', '\\'])
+        .filter(|s| !s.is_empty())
+        .collect();
+    if root_parts.is_empty() || cand_parts.len() < root_parts.len() {
+        return false;
+    }
+    // Preserve UNC vs local distinction (`\\server\share` must not match `server\share`).
+    let cand_is_unc = cand_str.starts_with(r"\\");
+    let root_is_unc = root_str.starts_with(r"\\");
+    if cand_is_unc != root_is_unc {
+        return false;
+    }
+    cand_parts
+        .iter()
+        .zip(root_parts.iter())
+        .all(|(c, r)| c == r)
+}
+
+fn normalize_for_compare(path: &Path) -> String {
+    let raw = path.to_string_lossy();
+    let stripped = if let Some(rest) = raw.strip_prefix(r"\\?\UNC\") {
+        format!(r"\\{rest}")
+    } else if let Some(rest) = raw.strip_prefix(r"\\?\") {
+        rest.to_string()
+    } else {
+        raw.into_owned()
+    };
+    #[cfg(windows)]
+    {
+        stripped.replace('/', r"\").to_lowercase()
+    }
+    #[cfg(not(windows))]
+    {
+        stripped
+    }
+}
+
+/// Canonicalize `path` when it exists on disk, or resolve existing ancestor prefixes
+/// and lexically normalize remaining `.` / `..` components.
 #[must_use]
 pub fn normalize_existing_or_lexical(path: &Path) -> PathBuf {
-    if let Ok(canonical) = std::fs::canonicalize(path) {
-        return canonical;
+    if let Ok(resolved) = resolve_path_checked(path) {
+        return resolved;
     }
 
     let mut out = PathBuf::new();
@@ -215,6 +371,42 @@ mod tests {
         assert!(matches!(
             policy.validate_path(&env_file),
             Err(LocalError::SensitivePathDenied(_))
+        ));
+    }
+
+    #[test]
+    fn blocks_traversal_sibling_prefix_and_windows_sensitive_tricks() {
+        let dir = tempdir().unwrap();
+        let allowed = dir.path().join("app");
+        let sibling = dir.path().join("app2");
+        std::fs::create_dir_all(&allowed).unwrap();
+        std::fs::create_dir_all(&sibling).unwrap();
+
+        let policy = SecurityPolicy::new(vec![allowed.clone()]);
+        let escape = allowed.join("..").join("app2").join("secret.txt");
+        assert!(matches!(
+            policy.validate_path(&escape),
+            Err(LocalError::RootNotAllowed(_))
+        ));
+        assert!(matches!(
+            policy.validate_path(&sibling.join("data.txt")),
+            Err(LocalError::RootNotAllowed(_))
+        ));
+        assert!(is_sensitive_path(Path::new(r"C:\app\.env.")));
+        assert!(is_sensitive_path(Path::new(r"C:\app\.env::$DATA")));
+        assert!(is_sensitive_path(Path::new(r"\\?\C:\app\.ssh\id_ed25519")));
+        assert!(!path_within_root(
+            Path::new(r"\\server\share2\file"),
+            Path::new(r"\\server\share")
+        ));
+        assert!(!path_within_root(
+            Path::new(r"\\server\share\file"),
+            Path::new(r"C:\server\share")
+        ));
+        #[cfg(windows)]
+        assert!(path_within_root(
+            Path::new(r"\\?\c:\APP\sub\file.rs"),
+            Path::new(r"C:\app")
         ));
     }
 }

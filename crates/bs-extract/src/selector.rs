@@ -234,6 +234,8 @@ impl Selector {
     ) -> Result<Vec<Element<'_>>> {
         let re = RegexBuilder::new(pattern)
             .case_insensitive(!opts.case_sensitive)
+            .size_limit(1 << 20)
+            .dfa_size_limit(1 << 20)
             .build()
             .map_err(|e| BeastError::ExtractionFailed(format!("invalid regex '{pattern}': {e}")))?;
         let mut out = Vec::new();
@@ -337,5 +339,21 @@ impl Selector {
             }
         }
         out
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn find_by_regex_enforces_compile_size_limit() {
+        let sel = Selector::parse("<p>hello</p>", "https://example.com/");
+        // Huge repetition expansion exceeds the 1 MiB compiled regex limit.
+        let huge = "a{1,1000}".repeat(20);
+        let err = sel
+            .find_by_regex(&huge, RegexSearchOptions::default())
+            .expect_err("oversized regex must fail cleanly");
+        assert!(matches!(err, BeastError::ExtractionFailed(_)));
     }
 }

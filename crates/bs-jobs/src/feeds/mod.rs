@@ -135,98 +135,106 @@ pub async fn fetch_feed_jobs(
         .unwrap_or("");
     let encoded_location = utf8_percent_encode(raw_location, NON_ALPHANUMERIC).to_string();
     let q_text = query.query.clone();
+    let disabled = crate::registry::disabled_job_source_ids();
 
-    let tasks = FeedKind::ALL.into_iter().map(|kind| {
-        let fetcher = Arc::clone(&fetcher);
-        let url = kind.url(&encoded_query, &encoded_location);
-        let q_text = q_text.clone();
-        async move {
-            let make_req = || {
-                let mut req = FetchRequest::get(url.clone());
-                req.allow_fallbacks = false;
-                req.solve_challenges = false;
-                req.timeout_ms = kind.timeout_ms();
-                req.max_bytes = 16 * 1024 * 1024;
-                if matches!(kind, FeedKind::LinkedinGuest) {
-                    req.impersonate = ImpersonateProfile::Chrome;
-                    req.stealthy_headers = true;
-                    req.headers
-                        .push(("Accept-Language".to_string(), "en-US,en;q=0.9".to_string()));
-                }
-                req
-            };
-            let result = match fetcher.fetch(make_req()).await {
-                Err(e)
-                    if matches!(kind, FeedKind::HnHiring)
-                        && is_transient_connect_error(&e.to_string()) =>
-                {
-                    fetcher.fetch(make_req()).await
-                }
-                Ok(resp) if matches!(kind, FeedKind::LinkedinGuest) && resp.status == 429 => {
-                    tokio::time::sleep(Duration::from_millis(retry_429_delay_ms())).await;
-                    fetcher.fetch(make_req()).await
-                }
-                other => other,
-            };
-            match result {
-                Ok(resp) if resp.status < 400 => {
-                    let body = String::from_utf8_lossy(&resp.body);
-                    match kind.parse(&body) {
-                        Ok(all) => {
-                            let matched: Vec<JobRecord> = all
-                                .into_iter()
-                                .filter(|j| {
-                                    matches_query_tokens(
-                                        &q_text,
-                                        &j.title,
-                                        &j.company,
-                                        j.snippet.as_deref(),
-                                    )
-                                })
-                                .collect();
-                            let count = matched.len();
-                            (
-                                matched,
+    let tasks = FeedKind::ALL
+        .into_iter()
+        .filter(|kind| {
+            !disabled
+                .iter()
+                .any(|id| id.eq_ignore_ascii_case(kind.as_str()))
+        })
+        .map(|kind| {
+            let fetcher = Arc::clone(&fetcher);
+            let url = kind.url(&encoded_query, &encoded_location);
+            let q_text = q_text.clone();
+            async move {
+                let make_req = || {
+                    let mut req = FetchRequest::get(url.clone());
+                    req.allow_fallbacks = false;
+                    req.solve_challenges = false;
+                    req.timeout_ms = kind.timeout_ms();
+                    req.max_bytes = 16 * 1024 * 1024;
+                    if matches!(kind, FeedKind::LinkedinGuest) {
+                        req.impersonate = ImpersonateProfile::Chrome;
+                        req.stealthy_headers = true;
+                        req.headers
+                            .push(("Accept-Language".to_string(), "en-US,en;q=0.9".to_string()));
+                    }
+                    req
+                };
+                let result = match fetcher.fetch(make_req()).await {
+                    Err(e)
+                        if matches!(kind, FeedKind::HnHiring)
+                            && is_transient_connect_error(&e.to_string()) =>
+                    {
+                        fetcher.fetch(make_req()).await
+                    }
+                    Ok(resp) if matches!(kind, FeedKind::LinkedinGuest) && resp.status == 429 => {
+                        tokio::time::sleep(Duration::from_millis(retry_429_delay_ms())).await;
+                        fetcher.fetch(make_req()).await
+                    }
+                    other => other,
+                };
+                match result {
+                    Ok(resp) if resp.status < 400 => {
+                        let body = String::from_utf8_lossy(&resp.body);
+                        match kind.parse(&body) {
+                            Ok(all) => {
+                                let matched: Vec<JobRecord> = all
+                                    .into_iter()
+                                    .filter(|j| {
+                                        matches_query_tokens(
+                                            &q_text,
+                                            &j.title,
+                                            &j.company,
+                                            j.snippet.as_deref(),
+                                        )
+                                    })
+                                    .collect();
+                                let count = matched.len();
+                                (
+                                    matched,
+                                    SourceDiagnostic {
+                                        source: kind.as_str().to_string(),
+                                        tier: JobTier::Feed,
+                                        count,
+                                        warning: None,
+                                    },
+                                )
+                            }
+                            Err(e) => (
+                                Vec::new(),
                                 SourceDiagnostic {
                                     source: kind.as_str().to_string(),
                                     tier: JobTier::Feed,
-                                    count,
-                                    warning: None,
+                                    count: 0,
+                                    warning: Some(e.to_string()),
                                 },
-                            )
+                            ),
                         }
-                        Err(e) => (
-                            Vec::new(),
-                            SourceDiagnostic {
-                                source: kind.as_str().to_string(),
-                                tier: JobTier::Feed,
-                                count: 0,
-                                warning: Some(e.to_string()),
-                            },
-                        ),
                     }
+                    Ok(resp) => (
+                        Vec::new(),
+                        SourceDiagnostic {
+                            source: kind.as_str().to_string(),
+                            tier: JobTier::Feed,
+                            count: 0,
+                            warning: Some(format!("HTTP {}", resp.status)),
+                        },
+                    ),
+                    Err(e) => (
+                        Vec::new(),
+                        SourceDiagnostic {
+                            source: kind.as_str().to_string(),
+                            tier: JobTier::Feed,
+                            count: 0,
+                            warning: Some(e.to_string()),
+                        },
+                    ),
                 }
-                Ok(resp) => (
-                    Vec::new(),
-                    SourceDiagnostic {
-                        source: kind.as_str().to_string(),
-                        tier: JobTier::Feed,
-                        count: 0,
-                        warning: Some(format!("HTTP {}", resp.status)),
-                    },
-                ),
-                Err(e) => (
-                    Vec::new(),
-                    SourceDiagnostic {
-                        source: kind.as_str().to_string(),
-                        tier: JobTier::Feed,
-                        count: 0,
-                        warning: Some(e.to_string()),
-                    },
-                ),
             }
-        }
-    });
+        });
 
     let results = join_all(tasks).await;
     let mut jobs = Vec::new();

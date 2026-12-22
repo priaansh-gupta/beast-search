@@ -3,6 +3,7 @@
 use std::{collections::HashMap, sync::Arc, time::Duration};
 
 use bs_core::{
+    cache::TtlLruCache,
     error::BeastError,
     traits::{FetchRequest, Fetcher, ImpersonateProfile},
 };
@@ -24,6 +25,13 @@ struct AgentGroup {
 }
 
 const MAX_ROBOTS_SITEMAPS: usize = 64;
+const MAX_ROBOTS_GROUPS: usize = 1024;
+const MAX_ROBOTS_RULES_PER_GROUP: usize = 1024;
+const MAX_ROBOTS_DELAY_SECS: f64 = 300.0;
+const MAX_ROBOTS_CACHE_ORIGINS: usize = 1024;
+const MAX_ROBOTS_CACHE_BYTES: usize = 4 * 1024 * 1024;
+const MAX_ROBOTS_LOCKS: usize = 512;
+const ROBOTS_CACHE_TTL: Duration = Duration::from_secs(3600);
 
 /// Compiled `robots.txt` ruleset for a specific `User-Agent` on a single origin.
 #[derive(Debug, Clone, Default)]
@@ -100,11 +108,13 @@ impl RobotsRules {
 
             if field == "user-agent" {
                 if seen_non_ua_directive && !current.agents.is_empty() {
-                    groups.push(current);
+                    if groups.len() < MAX_ROBOTS_GROUPS {
+                        groups.push(current);
+                    }
                     current = AgentGroup::default();
                     seen_non_ua_directive = false;
                 }
-                if !val.is_empty() {
+                if !val.is_empty() && current.agents.len() < MAX_ROBOTS_RULES_PER_GROUP {
                     current.agents.push(val.to_ascii_lowercase());
                 }
                 continue;
@@ -117,7 +127,7 @@ impl RobotsRules {
 
             match field.as_str() {
                 "disallow" => {
-                    if !val.is_empty() {
+                    if !val.is_empty() && current.rules.len() < MAX_ROBOTS_RULES_PER_GROUP {
                         current.rules.push(PathRule {
                             allow: false,
                             pattern: val.to_string(),
@@ -125,7 +135,7 @@ impl RobotsRules {
                     }
                 }
                 "allow" => {
-                    if !val.is_empty() {
+                    if !val.is_empty() && current.rules.len() < MAX_ROBOTS_RULES_PER_GROUP {
                         current.rules.push(PathRule {
                             allow: true,
                             pattern: val.to_string(),
@@ -137,7 +147,8 @@ impl RobotsRules {
                         && secs.is_finite()
                         && secs >= 0.0
                     {
-                        current.crawl_delay = Some(Duration::from_secs_f64(secs));
+                        current.crawl_delay =
+                            Some(Duration::from_secs_f64(secs.min(MAX_ROBOTS_DELAY_SECS)));
                     }
                 }
                 "request-rate" => {
@@ -148,7 +159,7 @@ impl RobotsRules {
                 _ => {}
             }
         }
-        if !current.agents.is_empty() {
+        if !current.agents.is_empty() && groups.len() < MAX_ROBOTS_GROUPS {
             groups.push(current);
         }
 
@@ -211,7 +222,8 @@ fn parse_request_rate(val: &str) -> Option<Duration> {
     let requests: f64 = req_str.trim().parse().ok()?;
     let seconds: f64 = sec_str.trim().parse().ok()?;
     if requests > 0.0 && seconds >= 0.0 && requests.is_finite() && seconds.is_finite() {
-        Some(Duration::from_secs_f64(seconds / requests))
+        let delay = (seconds / requests).clamp(0.0, MAX_ROBOTS_DELAY_SECS);
+        Some(Duration::from_secs_f64(delay))
     } else {
         None
     }
@@ -304,7 +316,7 @@ pub struct RobotsCache {
     fetcher: Arc<dyn Fetcher>,
     user_agent: String,
     impersonate: ImpersonateProfile,
-    cache: Mutex<HashMap<String, Arc<RobotsRules>>>,
+    cache: TtlLruCache<String, Arc<RobotsRules>>,
     locks: Mutex<HashMap<String, Arc<Mutex<()>>>>,
 }
 
@@ -320,7 +332,11 @@ impl RobotsCache {
             fetcher,
             user_agent: user_agent.into(),
             impersonate,
-            cache: Mutex::new(HashMap::new()),
+            cache: TtlLruCache::new(
+                MAX_ROBOTS_CACHE_ORIGINS,
+                MAX_ROBOTS_CACHE_BYTES,
+                ROBOTS_CACHE_TTL,
+            ),
             locks: Mutex::new(HashMap::new()),
         }
     }
@@ -346,28 +362,40 @@ impl RobotsCache {
     }
 
     async fn rules_for_origin(&self, origin: &str) -> Arc<RobotsRules> {
-        if let Some(existing) = self.cache.lock().await.get(origin).cloned() {
+        let key = origin.to_string();
+        if let Some(existing) = self.cache.get(&key) {
             return existing;
         }
 
         let origin_lock = {
             let mut locks = self.locks.lock().await;
+            if locks.len() >= MAX_ROBOTS_LOCKS {
+                locks.retain(|_, arc| Arc::strong_count(arc) > 1);
+            }
             locks
-                .entry(origin.to_string())
+                .entry(key.clone())
                 .or_insert_with(|| Arc::new(Mutex::new(())))
                 .clone()
         };
         let _guard = origin_lock.lock().await;
 
-        if let Some(existing) = self.cache.lock().await.get(origin).cloned() {
-            return existing;
-        }
+        let rules = if let Some(existing) = self.cache.get(&key) {
+            existing
+        } else {
+            let fetched = Arc::new(self.fetch_rules(origin).await);
+            let approx_bytes = rules_approx_bytes(&fetched).saturating_add(key.len());
+            self.cache
+                .insert(key.clone(), Arc::clone(&fetched), approx_bytes);
+            fetched
+        };
 
-        let rules = Arc::new(self.fetch_rules(origin).await);
-        self.cache
-            .lock()
-            .await
-            .insert(origin.to_string(), Arc::clone(&rules));
+        drop(_guard);
+        let mut locks = self.locks.lock().await;
+        if let Some(stored) = locks.get(&key)
+            && Arc::strong_count(stored) == 2
+        {
+            locks.remove(&key);
+        }
         rules
     }
 
@@ -398,6 +426,20 @@ impl RobotsCache {
             Err(_) => RobotsRules::disallow_all(),
         }
     }
+}
+
+fn rules_approx_bytes(rules: &RobotsRules) -> usize {
+    let rule_bytes: usize = rules
+        .rules
+        .iter()
+        .map(|r| r.pattern.len().saturating_add(16))
+        .sum();
+    let sm_bytes: usize = rules
+        .sitemaps
+        .iter()
+        .map(|s| s.len().saturating_add(24))
+        .sum();
+    rule_bytes.saturating_add(sm_bytes).saturating_add(64)
 }
 
 fn origin_key(url: &Url) -> Option<String> {
@@ -442,5 +484,15 @@ mod tests {
         assert_eq!(rules.sitemaps().len(), MAX_ROBOTS_SITEMAPS);
         assert_eq!(rules.sitemaps()[0], "https://example.com/sitemap-top.xml");
         assert_eq!(rules.sitemaps()[1], "https://example.com/sitemap-news.xml");
+    }
+
+    #[test]
+    fn clamps_extreme_crawl_delay_without_panicking() {
+        let raw = "User-agent: *\nCrawl-delay: 1e30\nRequest-rate: 1/1e30\n";
+        let rules = RobotsRules::parse(raw, "BeastSearchBot/0.2");
+        assert_eq!(
+            rules.min_delay(),
+            Some(Duration::from_secs_f64(MAX_ROBOTS_DELAY_SECS))
+        );
     }
 }

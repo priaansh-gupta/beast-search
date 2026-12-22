@@ -123,6 +123,7 @@ pub async fn doomscroll(
         query.platforms.clone()
     };
     let per_platform = query.limit.clamp(5, 25);
+    let disabled = crate::reddit::disabled_forum_source_ids();
 
     type TrendTaskOutput = (
         &'static str,
@@ -132,6 +133,16 @@ pub async fn doomscroll(
     let mut set: JoinSet<TrendTaskOutput> = JoinSet::new();
 
     for p in platforms {
+        let slug = match p {
+            DoomscrollPlatform::Reddit => "reddit",
+            DoomscrollPlatform::News => "news",
+            DoomscrollPlatform::YouTube => "youtube",
+            DoomscrollPlatform::GitHub => "github",
+            DoomscrollPlatform::X => "x",
+        };
+        if disabled.iter().any(|id| id.eq_ignore_ascii_case(slug)) {
+            continue;
+        }
         let f = Arc::clone(&fetcher);
         let topic = trimmed.to_string();
         let auth = query.auth.clone();

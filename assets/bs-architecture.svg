@@ -1,164 +1,253 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 658" width="100%" role="img" aria-label="Beast Search Crate and Execution Architecture">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 790" width="100%" role="img" aria-label="Beast Search v0.2.0 — 14-Crate Pure-Rust Architecture">
   <defs>
     <marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
-      <path d="M 0 1.5 L 8 5 L 0 8.5 z" fill="#8f7e77"/>
+      <path d="M 0 1.5 L 8 5 L 0 8.5 z" fill="#b8aba0"/>
     </marker>
-    <marker id="arrow-cyan" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+    <marker id="arrow-teal" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
       <path d="M 0 1.5 L 8 5 L 0 8.5 z" fill="#839794"/>
     </marker>
-    <marker id="arrow-orange" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
-      <path d="M 0 1.5 L 8 5 L 0 8.5 z" fill="#c74d33"/>
+    <marker id="arrow-rust" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+      <path d="M 0 1.5 L 8 5 L 0 8.5 z" fill="#DE5D2B"/>
     </marker>
+    <marker id="arrow-gold" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+      <path d="M 0 1.5 L 8 5 L 0 8.5 z" fill="#c7964d"/>
+    </marker>
+    <pattern id="arch-grid" width="36" height="36" patternUnits="userSpaceOnUse">
+      <path d="M 36 0 L 0 0 0 36" fill="none" stroke="#3d322e" stroke-width="0.6" stroke-opacity="0.28"/>
+    </pattern>
   </defs>
 
-  <rect width="1120" height="658" rx="14" fill="#140d11"/>
-  <rect x="1" y="1" width="1118" height="656" rx="13" fill="none" stroke="#3b2830" stroke-width="1.5"/>
+  <rect width="1200" height="790" rx="14" fill="#1D1B1A"/>
+  <rect width="1200" height="790" rx="14" fill="url(#arch-grid)"/>
+  <rect x="1" y="1" width="1198" height="788" rx="13" fill="none" stroke="#3d322e" stroke-width="1.5"/>
 
-  <text x="30" y="38" fill="#f5ebe4" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif" font-size="21" font-weight="700">Beast Search (bs) | Static Workspace Architecture</text>
-  <text x="30" y="60" fill="#b09f98" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="12">10 pure-Rust workspace crates · #![forbid(unsafe_code)] · Zero API keys · Zero Python / Node / Deno / Docker</text>
+  <!-- Top accent rule -->
+  <rect x="30" y="20" width="64" height="3" rx="1.5" fill="#DE5D2B"/>
+  <rect x="102" y="20" width="32" height="3" rx="1.5" fill="#c7964d"/>
+  <rect x="142" y="20" width="22" height="3" rx="1.5" fill="#839794"/>
+
+  <!-- Header -->
+  <text x="30" y="50" fill="#f5efe8" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif" font-size="22" font-weight="700">Beast Search (bs) v0.2.0 — 14-Crate Workspace Architecture</text>
+  <text x="30" y="72" fill="#b8aba0" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="12">14 pure-safe-Rust crates · #![forbid(unsafe_code)] · AGPL-3.0-only · Zero API keys · Zero bundled weights</text>
 
   <!-- Tier 1: Callers -->
-  <g transform="translate(30, 82)" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif">
-    <rect x="0" y="0" width="330" height="68" rx="9" fill="#1e1419" stroke="#4d3640"/>
-    <rect x="0" y="0" width="330" height="3" rx="1.5" fill="#839794"/>
-    <text x="18" y="27" fill="#f5ebe4" font-size="14.5" font-weight="700">AI Agents &amp; MCP Hosts</text>
-    <text x="18" y="49" fill="#b09f98" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="11.5">Claude · Cursor · Codex · Gemini · VS Code</text>
+  <g transform="translate(30, 92)" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif">
+    <rect x="0" y="0" width="308" height="62" rx="9" fill="#241e1c" stroke="#3d322e" stroke-width="1.2"/>
+    <rect x="0" y="0" width="308" height="3.5" rx="1.5" fill="#839794"/>
+    <text x="16" y="26" fill="#f5efe8" font-size="14" font-weight="700">AI Agents &amp; MCP Hosts</text>
+    <text x="16" y="46" fill="#b8aba0" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="11">Claude · Cursor · Codex · Gemini · VS Code</text>
 
-    <rect x="365" y="0" width="330" height="68" rx="9" fill="#1e1419" stroke="#4d3640"/>
-    <rect x="365" y="0" width="330" height="3" rx="1.5" fill="#c7964d"/>
-    <text x="383" y="27" fill="#f5ebe4" font-size="14.5" font-weight="700">Rust Applications (SDK)</text>
-    <text x="383" y="49" fill="#b09f98" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="11.5">bs_core · bs_extract · bs_search · bs_crawl</text>
+    <rect x="322" y="0" width="308" height="62" rx="9" fill="#241e1c" stroke="#3d322e" stroke-width="1.2"/>
+    <rect x="322" y="0" width="308" height="3.5" rx="1.5" fill="#c7964d"/>
+    <text x="338" y="26" fill="#f5efe8" font-size="14" font-weight="700">Application SDK Consumers</text>
+    <text x="338" y="46" fill="#b8aba0" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="11">Rust · Python · TypeScript · Go SDKs</text>
 
-    <rect x="730" y="0" width="330" height="68" rx="9" fill="#1e1419" stroke="#4d3640"/>
-    <rect x="730" y="0" width="330" height="3" rx="1.5" fill="#c74d33"/>
-    <text x="748" y="27" fill="#f5ebe4" font-size="14.5" font-weight="700">Terminal / CI / Containers</text>
-    <text x="748" y="49" fill="#b09f98" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="11.5">bs search · fetch · extract · crawl · bench</text>
+    <rect x="644" y="0" width="308" height="62" rx="9" fill="#241e1c" stroke="#3d322e" stroke-width="1.2"/>
+    <rect x="644" y="0" width="308" height="3.5" rx="1.5" fill="#DE5D2B"/>
+    <text x="660" y="26" fill="#f5efe8" font-size="14" font-weight="700">Terminal / CI / Containers</text>
+    <text x="660" y="46" fill="#b8aba0" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="11">bs search · fetch · extract · crawl · bench</text>
   </g>
 
-  <!-- Arrows Tier 1 -> Tier 2 / Tier 3 -->
-  <line x1="195" y1="150" x2="195" y2="184" stroke="#839794" stroke-width="1.6" marker-end="url(#arrow-cyan)"/>
-  <line x1="560" y1="150" x2="560" y2="294" stroke="#c7964d" stroke-width="1.5" stroke-dasharray="4,3"/>
-  <line x1="925" y1="150" x2="925" y2="184" stroke="#c74d33" stroke-width="1.6" marker-end="url(#arrow-orange)"/>
+  <!-- Arrows Tier 1 -> Tier 2 -->
+  <line x1="184" y1="154" x2="184" y2="184" stroke="#839794" stroke-width="1.8" marker-end="url(#arrow-teal)"/>
+  <line x1="506" y1="154" x2="506" y2="184" stroke="#c7964d" stroke-width="1.8" marker-end="url(#arrow-gold)"/>
+  <line x1="828" y1="154" x2="828" y2="184" stroke="#DE5D2B" stroke-width="1.8" marker-end="url(#arrow-rust)"/>
 
-  <!-- Tier 2: bs-mcp + bs-cli -->
+  <!-- Tier 2: Entrypoints (3 crates: bs-mcp, bs-sdk, bs-cli) -->
   <g transform="translate(30, 190)" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif">
-    <!-- bs-mcp -->
-    <rect x="0" y="0" width="512" height="84" rx="10" fill="#24181e" stroke="#839794" stroke-width="1.4"/>
-    <text x="20" y="27" fill="#839794" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="14" font-weight="700">bs-mcp</text>
-    <text x="86" y="27" fill="#f5ebe4" font-size="14" font-weight="700">JSON-RPC 2.0 Server (stdio &amp; Streamable HTTP)</text>
-    <text x="20" y="50" fill="#dfd3cb" font-size="11.5">Lean (2 tools) · Full (all 24 tools + batch DAG) · Custom (allowlist)</text>
-    <text x="20" y="70" fill="#b09f98" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="10">4-slot semaphore · 16p / 4 MiB LRU · Origin/Host/Bearer + rate limits</text>
+    <rect x="0" y="0" width="308" height="88" rx="10" fill="#241e1c" stroke="#839794" stroke-width="1.5"/>
+    <text x="16" y="26" fill="#a3b8b5" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="14" font-weight="700">bs-mcp</text>
+    <text x="80" y="26" fill="#f5efe8" font-size="13.5" font-weight="700">JSON-RPC 2.0 Server</text>
+    <text x="16" y="48" fill="#f5efe8" font-size="11.5">41 tools · stdio &amp; Streamable HTTP</text>
+    <text x="16" y="68" fill="#b8aba0" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="10.5">lean · discover · full · spill files</text>
 
-    <!-- bs-cli -->
-    <rect x="548" y="0" width="512" height="84" rx="10" fill="#24181e" stroke="#c74d33" stroke-width="1.4"/>
-    <text x="568" y="27" fill="#d96b4f" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="14" font-weight="700">bs-cli</text>
-    <text x="632" y="27" fill="#f5ebe4" font-size="14" font-weight="700">Unified Static Binary (bs · 12.00 MiB)</text>
-    <text x="568" y="50" fill="#dfd3cb" font-size="12">clap CLI + bs config multi-select TUI + bs install-mcp (10 IDEs) + bs batch + bs bench</text>
-    <text x="568" y="70" fill="#b09f98" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="10">24.14 ms cold start · RuntimeServices · JSON / Markdown / text</text>
+    <rect x="322" y="0" width="308" height="88" rx="10" fill="#241e1c" stroke="#c7964d" stroke-width="1.5"/>
+    <text x="338" y="26" fill="#dfb168" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="14" font-weight="700">bs-sdk</text>
+    <text x="400" y="26" fill="#f5efe8" font-size="13.5" font-weight="700">Unified Client SDK</text>
+    <text x="338" y="48" fill="#f5efe8" font-size="11.5">Typed async Rust API + Py / TS / Go SDKs</text>
+    <text x="338" y="68" fill="#b8aba0" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="10.5">Shared RuntimeServices · zero subprocess</text>
+
+    <rect x="644" y="0" width="308" height="88" rx="10" fill="#241e1c" stroke="#c74d33" stroke-width="1.5"/>
+    <text x="660" y="26" fill="#e06d53" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="14" font-weight="700">bs-cli</text>
+    <text x="722" y="26" fill="#f5efe8" font-size="13.5" font-weight="700">Static Binary (bs)</text>
+    <text x="660" y="48" fill="#f5efe8" font-size="11.5">clap CLI · config · sources/ overlays</text>
+    <text x="660" y="68" fill="#b8aba0" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="10.5">bench · install · batch · JSON / MD output</text>
   </g>
 
   <!-- Routing bus Tier 2 -> Tier 3 -->
-  <line x1="286" y1="274" x2="286" y2="294" stroke="#8f7e77" stroke-width="1.5"/>
-  <line x1="834" y1="274" x2="834" y2="294" stroke="#8f7e77" stroke-width="1.5"/>
-  <line x1="130" y1="294" x2="990" y2="294" stroke="#8f7e77" stroke-width="1.5"/>
-  <line x1="130" y1="294" x2="130" y2="322" stroke="#8f7e77" stroke-width="1.5" marker-end="url(#arrow)"/>
-  <line x1="345" y1="294" x2="345" y2="322" stroke="#8f7e77" stroke-width="1.5" marker-end="url(#arrow)"/>
-  <line x1="560" y1="294" x2="560" y2="322" stroke="#8f7e77" stroke-width="1.5" marker-end="url(#arrow)"/>
-  <line x1="775" y1="294" x2="775" y2="322" stroke="#8f7e77" stroke-width="1.5" marker-end="url(#arrow)"/>
-  <line x1="990" y1="294" x2="990" y2="322" stroke="#8f7e77" stroke-width="1.5" marker-end="url(#arrow)"/>
+  <line x1="184" y1="278" x2="184" y2="298" stroke="#b8aba0" stroke-width="1.5"/>
+  <line x1="506" y1="278" x2="506" y2="298" stroke="#b8aba0" stroke-width="1.5"/>
+  <line x1="828" y1="278" x2="828" y2="298" stroke="#b8aba0" stroke-width="1.5"/>
+  <line x1="120" y1="298" x2="890" y2="298" stroke="#b8aba0" stroke-width="1.5"/>
+  <line x1="120" y1="298" x2="120" y2="322" stroke="#b8aba0" stroke-width="1.5" marker-end="url(#arrow)"/>
+  <line x1="312" y1="298" x2="312" y2="322" stroke="#b8aba0" stroke-width="1.5" marker-end="url(#arrow)"/>
+  <line x1="506" y1="298" x2="506" y2="322" stroke="#b8aba0" stroke-width="1.5" marker-end="url(#arrow)"/>
+  <line x1="698" y1="298" x2="698" y2="322" stroke="#b8aba0" stroke-width="1.5" marker-end="url(#arrow)"/>
+  <line x1="890" y1="298" x2="890" y2="322" stroke="#b8aba0" stroke-width="1.5" marker-end="url(#arrow)"/>
 
-  <!-- Tier 3: 5 Core Subsystem Crates -->
+  <!-- Tier 3: 5 Core Engine Crates -->
   <g transform="translate(30, 328)" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif">
-    <!-- bs-search -->
-    <rect x="0" y="0" width="200" height="154" rx="10" fill="#1e1419" stroke="#3b2830" stroke-width="1.2"/>
-    <rect x="0" y="0" width="200" height="3" rx="1.5" fill="#839794"/>
-    <text x="14" y="26" fill="#839794" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="13.5" font-weight="700">bs-search</text>
-    <text x="14" y="48" fill="#dfd3cb" font-size="11.5">Meta-search fan-out</text>
-    <text x="14" y="68" fill="#b09f98" font-size="11">• DDG, Bing, Yahoo</text>
-    <text x="14" y="84" fill="#b09f98" font-size="11">• Startpage, Mojeek, Wiki</text>
-    <text x="14" y="100" fill="#b09f98" font-size="11">• RRF fusion (k = 60)</text>
-    <text x="14" y="116" fill="#b09f98" font-size="11">• 60s circuit breakers</text>
-    <text x="14" y="138" fill="#d9ab66" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="11">30/30 · 0.675s med</text>
+    <rect x="0" y="0" width="180" height="162" rx="10" fill="#241e1c" stroke="#3d322e" stroke-width="1.2"/>
+    <rect x="0" y="0" width="180" height="3.5" rx="1.5" fill="#c74d33"/>
+    <text x="12" y="25" fill="#e06d53" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="13" font-weight="700">bs-core</text>
+    <text x="12" y="46" fill="#f5efe8" font-size="11.2">SSRF &amp; stealth HTTP</text>
+    <text x="12" y="66" fill="#b8aba0" font-size="10.5">• Pinned DNS (no rebind)</text>
+    <text x="12" y="82" fill="#b8aba0" font-size="10.5">• TLS browser profiles</text>
+    <text x="12" y="98" fill="#b8aba0" font-size="10.5">• error_envelope hints</text>
+    <text x="12" y="114" fill="#b8aba0" font-size="10.5">• local_ai opt-in hooks</text>
+    <text x="12" y="130" fill="#b8aba0" font-size="10.5">• Singleflight + TokenBkt</text>
+    <text x="12" y="150" fill="#dfb168" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="10.2" font-weight="700">IPv4/IPv6/NAT64 safe</text>
 
-    <!-- bs-core -->
-    <rect x="215" y="0" width="200" height="154" rx="10" fill="#1e1419" stroke="#3b2830" stroke-width="1.2"/>
-    <rect x="215" y="0" width="200" height="3" rx="1.5" fill="#c74d33"/>
-    <text x="229" y="26" fill="#d96b4f" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="13.5" font-weight="700">bs-core</text>
-    <text x="229" y="48" fill="#dfd3cb" font-size="11.5">SSRF &amp; stealth HTTP</text>
-    <text x="229" y="68" fill="#b09f98" font-size="11">• Pinned DNS (no rebind)</text>
-    <text x="229" y="84" fill="#b09f98" font-size="11">• BoringSSL TLS profiles</text>
-    <text x="229" y="100" fill="#b09f98" font-size="11">• Singleflight + TokenBucket</text>
-    <text x="229" y="116" fill="#b09f98" font-size="11">• 2 MiB body / 5 hop cap</text>
-    <text x="229" y="138" fill="#d9ab66" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="11">IPv4/IPv6/NAT64 safe</text>
+    <rect x="193" y="0" width="180" height="162" rx="10" fill="#241e1c" stroke="#3d322e" stroke-width="1.2"/>
+    <rect x="193" y="0" width="180" height="3.5" rx="1.5" fill="#c7964d"/>
+    <text x="205" y="25" fill="#dfb168" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="13" font-weight="700">bs-challenge</text>
+    <text x="205" y="46" fill="#f5efe8" font-size="11.2">QuickJS-NG sandbox</text>
+    <text x="205" y="66" fill="#b8aba0" font-size="10.5">• Anubis PoW solver</text>
+    <text x="205" y="82" fill="#b8aba0" font-size="10.5">• 16 MiB heap / 5s cap</text>
+    <text x="205" y="98" fill="#b8aba0" font-size="10.5">• Zero FS / net / env</text>
+    <text x="205" y="114" fill="#b8aba0" font-size="10.5">• DOM + native SHA-256</text>
+    <text x="205" y="130" fill="#b8aba0" font-size="10.5">• Same-origin 2-round</text>
+    <text x="205" y="150" fill="#dfb168" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="10.2" font-weight="700">Pure sandboxed JS</text>
 
-    <!-- bs-challenge -->
-    <rect x="430" y="0" width="200" height="154" rx="10" fill="#1e1419" stroke="#3b2830" stroke-width="1.2"/>
-    <rect x="430" y="0" width="200" height="3" rx="1.5" fill="#c7964d"/>
-    <text x="444" y="26" fill="#e0ad5e" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="13.5" font-weight="700">bs-challenge</text>
-    <text x="444" y="48" fill="#dfd3cb" font-size="11.5">QuickJS-NG sandbox</text>
-    <text x="444" y="68" fill="#b09f98" font-size="11">• 16 MiB heap / 5s cap</text>
-    <text x="444" y="84" fill="#b09f98" font-size="11">• Zero FS / net / env</text>
-    <text x="444" y="100" fill="#b09f98" font-size="11">• DOM + native SHA-256</text>
-    <text x="444" y="116" fill="#b09f98" font-size="11">• Same-origin 2-round</text>
-    <text x="444" y="138" fill="#d9ab66" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="11">13.0 ms Anubis PoW</text>
+    <rect x="386" y="0" width="180" height="162" rx="10" fill="#241e1c" stroke="#3d322e" stroke-width="1.2"/>
+    <rect x="386" y="0" width="180" height="3.5" rx="1.5" fill="#839794"/>
+    <text x="398" y="25" fill="#a3b8b5" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="13" font-weight="700">bs-search</text>
+    <text x="398" y="46" fill="#f5efe8" font-size="11.2">Meta-search fan-out</text>
+    <text x="398" y="66" fill="#b8aba0" font-size="10.5">• 6+1 engines incl. wiby</text>
+    <text x="398" y="82" fill="#b8aba0" font-size="10.5">• DDG · Bing · Yahoo</text>
+    <text x="398" y="98" fill="#b8aba0" font-size="10.5">• Startpage · Mojeek · Wiki</text>
+    <text x="398" y="114" fill="#b8aba0" font-size="10.5">• RRF fusion (k = 60)</text>
+    <text x="398" y="130" fill="#b8aba0" font-size="10.5">• 60s circuit breakers</text>
+    <text x="398" y="150" fill="#a3b8b5" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="10.2" font-weight="700">Adaptive quorum</text>
 
-    <!-- bs-extract -->
-    <rect x="645" y="0" width="200" height="154" rx="10" fill="#1e1419" stroke="#3b2830" stroke-width="1.2"/>
-    <rect x="645" y="0" width="200" height="3" rx="1.5" fill="#c7964d"/>
-    <text x="659" y="26" fill="#d9ab66" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="13.5" font-weight="700">bs-extract</text>
-    <text x="659" y="48" fill="#dfd3cb" font-size="11.5">HTML -&gt; Markdown &amp; CSS</text>
-    <text x="659" y="68" fill="#b09f98" font-size="11">• html5ever + $RC/$RS</text>
-    <text x="659" y="84" fill="#b09f98" font-size="11">• Scratch-buffer Markdown</text>
-    <text x="659" y="100" fill="#b09f98" font-size="11">• CSS / text / regex</text>
-    <text x="659" y="116" fill="#b09f98" font-size="11">• redb adaptive relocate</text>
-    <text x="659" y="138" fill="#d9ab66" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="11">0.6316 ms / 5k nodes</text>
+    <rect x="579" y="0" width="180" height="162" rx="10" fill="#241e1c" stroke="#3d322e" stroke-width="1.2"/>
+    <rect x="579" y="0" width="180" height="3.5" rx="1.5" fill="#c7964d"/>
+    <text x="591" y="25" fill="#dfb168" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="13" font-weight="700">bs-extract</text>
+    <text x="591" y="46" fill="#f5efe8" font-size="11.2">HTML → MD &amp; Selectors</text>
+    <text x="591" y="66" fill="#b8aba0" font-size="10.5">• html5ever + $RC/$RS</text>
+    <text x="591" y="82" fill="#b8aba0" font-size="10.5">• Scratch-buffer Markdown</text>
+    <text x="591" y="98" fill="#b8aba0" font-size="10.5">• CSS / text / regex</text>
+    <text x="591" y="114" fill="#b8aba0" font-size="10.5">• Structured table/JSON</text>
+    <text x="591" y="130" fill="#b8aba0" font-size="10.5">• commerce.rs · redb</text>
+    <text x="591" y="150" fill="#dfb168" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="10.2" font-weight="700">Zero-copy DOM pass</text>
 
-    <!-- bs-crawl -->
-    <rect x="860" y="0" width="200" height="154" rx="10" fill="#1e1419" stroke="#3b2830" stroke-width="1.2"/>
-    <rect x="860" y="0" width="200" height="3" rx="1.5" fill="#9ab0ac"/>
-    <text x="874" y="26" fill="#9ab0ac" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="13.5" font-weight="700">bs-crawl</text>
-    <text x="874" y="48" fill="#dfd3cb" font-size="11.5">Bounded async spider</text>
-    <text x="874" y="68" fill="#b09f98" font-size="11">• 5k RAM queue + redb</text>
-    <text x="874" y="84" fill="#b09f98" font-size="11">• AutoThrottle + 429</text>
-    <text x="874" y="100" fill="#b09f98" font-size="11">• RFC 9309 robots.txt</text>
-    <text x="874" y="116" fill="#b09f98" font-size="11">• JSONL / CSV / MD stream</text>
-    <text x="874" y="138" fill="#d9ab66" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="11">33.41 MiB / 600 pages</text>
+    <rect x="772" y="0" width="180" height="162" rx="10" fill="#241e1c" stroke="#3d322e" stroke-width="1.2"/>
+    <rect x="772" y="0" width="180" height="3.5" rx="1.5" fill="#839794"/>
+    <text x="784" y="25" fill="#a3b8b5" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="13" font-weight="700">bs-crawl</text>
+    <text x="784" y="46" fill="#f5efe8" font-size="11.2">Bounded async spider</text>
+    <text x="784" y="66" fill="#b8aba0" font-size="10.5">• 5k RAM queue + redb</text>
+    <text x="784" y="82" fill="#b8aba0" font-size="10.5">• AutoThrottle + 429</text>
+    <text x="784" y="98" fill="#b8aba0" font-size="10.5">• RFC 9309 robots.txt</text>
+    <text x="784" y="114" fill="#b8aba0" font-size="10.5">• Sitemap &amp; map graph</text>
+    <text x="784" y="130" fill="#b8aba0" font-size="10.5">• JSONL / CSV / MD stream</text>
+    <text x="784" y="150" fill="#a3b8b5" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="10.2" font-weight="700">Resumable disk queue</text>
   </g>
 
   <!-- Routing bus Tier 3 -> Tier 4 -->
-  <line x1="560" y1="482" x2="560" y2="500" stroke="#8f7e77" stroke-width="1.5"/>
-  <line x1="196" y1="500" x2="924" y2="500" stroke="#8f7e77" stroke-width="1.5"/>
-  <line x1="196" y1="500" x2="196" y2="518" stroke="#8f7e77" stroke-width="1.5" marker-end="url(#arrow-cyan)"/>
-  <line x1="560" y1="500" x2="560" y2="518" stroke="#8f7e77" stroke-width="1.5" marker-end="url(#arrow-orange)"/>
-  <line x1="924" y1="500" x2="924" y2="518" stroke="#8f7e77" stroke-width="1.5" marker-end="url(#arrow)"/>
+  <line x1="506" y1="490" x2="506" y2="512" stroke="#b8aba0" stroke-width="1.5"/>
+  <line x1="184" y1="512" x2="828" y2="512" stroke="#b8aba0" stroke-width="1.5"/>
+  <line x1="184" y1="512" x2="184" y2="532" stroke="#b8aba0" stroke-width="1.5" marker-end="url(#arrow-gold)"/>
+  <line x1="506" y1="512" x2="506" y2="532" stroke="#b8aba0" stroke-width="1.5" marker-end="url(#arrow-rust)"/>
+  <line x1="828" y1="512" x2="828" y2="532" stroke="#b8aba0" stroke-width="1.5" marker-end="url(#arrow-teal)"/>
 
-  <!-- Tier 4: Domain Intelligence & Local Crates -->
-  <g transform="translate(30, 524)" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif">
-    <!-- bs-social -->
-    <rect x="0" y="0" width="332" height="108" rx="10" fill="#1e1419" stroke="#3b2830" stroke-width="1.2"/>
-    <rect x="0" y="0" width="332" height="3" rx="1.5" fill="#839794"/>
-    <text x="16" y="26" fill="#839794" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="13.5" font-weight="700">bs-social</text>
-    <text x="102" y="26" fill="#dfd3cb" font-size="12">Domain &amp; Social Intelligence</text>
-    <text x="16" y="50" fill="#b09f98" font-size="11.5">• news · reddit · youtube (+transcripts/RSS) · doomscroll</text>
-    <text x="16" y="70" fill="#b09f98" font-size="11.5">• intent · media · papers · startups · maps (OSM default)</text>
-    <text x="16" y="90" fill="#b09f98" font-size="11.5">• x · linkedin · insta · tiktok (zero-auth + explicit diagnostics)</text>
+  <!-- Tier 4: 6 Domain & Intelligence Crates (2 rows x 3 columns) -->
+  <g transform="translate(30, 538)" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif">
+    <!-- Row 1 -->
+    <rect x="0" y="0" width="308" height="96" rx="9" fill="#241e1c" stroke="#3d322e" stroke-width="1.2"/>
+    <rect x="0" y="0" width="308" height="3" rx="1.5" fill="#c7964d"/>
+    <text x="14" y="25" fill="#dfb168" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="13.5" font-weight="700">bs-research</text>
+    <text x="112" y="25" fill="#f5efe8" font-size="11.5" font-weight="600">Deep Research Router</text>
+    <text x="14" y="48" fill="#b8aba0" font-size="10.8">4-stage dynamic router · query planning</text>
+    <text x="14" y="66" fill="#b8aba0" font-size="10.8">Multi-source evidence fan-out &amp; dedup</text>
+    <text x="14" y="83" fill="#9a8d82" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="10">Citations · conflict &amp; gap tracking</text>
 
-    <!-- bs-dev -->
-    <rect x="364" y="0" width="332" height="108" rx="10" fill="#1e1419" stroke="#3b2830" stroke-width="1.2"/>
-    <rect x="364" y="0" width="332" height="3" rx="1.5" fill="#c74d33"/>
-    <text x="380" y="26" fill="#d96b4f" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="13.5" font-weight="700">bs-dev</text>
-    <text x="444" y="26" fill="#dfd3cb" font-size="12">Dev, Design &amp; Visibility Audits</text>
-    <text x="380" y="50" fill="#b09f98" font-size="11.5">• bs git: ingest, compress, Mermaid diagram, wiki, awesome</text>
-    <text x="380" y="70" fill="#b09f98" font-size="11.5">• bs design: two-tier DESIGN.md tokens &amp; style DNA</text>
-    <text x="380" y="90" fill="#b09f98" font-size="11.5">• bs audit: 125+ SEO/GEO/AEO rules + PageRank + llms.txt</text>
+    <rect x="322" y="0" width="308" height="96" rx="9" fill="#241e1c" stroke="#3d322e" stroke-width="1.2"/>
+    <rect x="322" y="0" width="308" height="3" rx="1.5" fill="#c74d33"/>
+    <text x="336" y="25" fill="#e06d53" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="13.5" font-weight="700">bs-dev</text>
+    <text x="396" y="25" fill="#f5efe8" font-size="11.5" font-weight="600">Dev, Design &amp; Audits</text>
+    <text x="336" y="48" fill="#b8aba0" font-size="10.8">docs · pkg · git · design · ui · fonts · colors</text>
+    <text x="336" y="66" fill="#b8aba0" font-size="10.8">audit (SEO/GEO/AEO) · dataset · apis · free</text>
+    <text x="336" y="83" fill="#9a8d82" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="10">skill_search · security advisories</text>
 
-    <!-- bs-local -->
-    <rect x="728" y="0" width="332" height="108" rx="10" fill="#1e1419" stroke="#3b2830" stroke-width="1.2"/>
-    <rect x="728" y="0" width="332" height="3" rx="1.5" fill="#c7964d"/>
-    <text x="744" y="26" fill="#e0ad5e" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="13.5" font-weight="700">bs-local</text>
-    <text x="822" y="26" fill="#dfd3cb" font-size="12">Smart Cross-Platform Local</text>
-    <text x="744" y="50" fill="#b09f98" font-size="11.5">• ignore + nucleo fuzzy + tantivy BM25 + notify watch</text>
-    <text x="744" y="70" fill="#b09f98" font-size="11.5">• Auto OS fast path: mdfind · plocate · Windows NTFS probe</text>
-    <text x="744" y="90" fill="#b09f98" font-size="11.5">• --sessions (9 AI tools) · allowlist &amp; denylist fail-closed</text>
+    <rect x="644" y="0" width="308" height="96" rx="9" fill="#241e1c" stroke="#3d322e" stroke-width="1.2"/>
+    <rect x="644" y="0" width="308" height="3" rx="1.5" fill="#839794"/>
+    <text x="658" y="25" fill="#a3b8b5" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="13.5" font-weight="700">bs-social</text>
+    <text x="740" y="25" fill="#f5efe8" font-size="11.5" font-weight="600">Social, Research &amp; World</text>
+    <text x="658" y="48" fill="#b8aba0" font-size="10.8">news · reddit · youtube · communities · music/SFX</text>
+    <text x="658" y="66" fill="#b8aba0" font-size="10.8">papers · books · patents · academia · visas · maps</text>
+    <text x="658" y="83" fill="#9a8d82" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="9.6">startups · sponsors · investors · shop · deals</text>
+
+    <!-- Row 2 -->
+    <rect x="0" y="110" width="308" height="78" rx="9" fill="#241e1c" stroke="#3d322e" stroke-width="1.2"/>
+    <rect x="0" y="110" width="308" height="3" rx="1.5" fill="#839794"/>
+    <text x="14" y="135" fill="#a3b8b5" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="13.5" font-weight="700">bs-jobs</text>
+    <text x="82" y="135" fill="#f5efe8" font-size="11.5" font-weight="600">Job Boards &amp; Roles</text>
+    <text x="14" y="156" fill="#b8aba0" font-size="10.8">Multi-board search &amp; role deduplication</text>
+    <text x="14" y="174" fill="#9a8d82" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="10">Structured salary, remote &amp; location fields</text>
+
+    <rect x="322" y="110" width="308" height="78" rx="9" fill="#241e1c" stroke="#3d322e" stroke-width="1.2"/>
+    <rect x="322" y="110" width="308" height="3" rx="1.5" fill="#c74d33"/>
+    <text x="336" y="135" fill="#e06d53" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="13.5" font-weight="700">bs-osint</text>
+    <text x="410" y="135" fill="#f5efe8" font-size="11.5" font-weight="600">OSINT &amp; Entity Recon</text>
+    <text x="336" y="156" fill="#b8aba0" font-size="10.8">hunter · passive domain &amp; entity checks</text>
+    <text x="336" y="174" fill="#9a8d82" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="10">Cross-source handle &amp; org correlation</text>
+
+    <rect x="644" y="110" width="308" height="78" rx="9" fill="#241e1c" stroke="#3d322e" stroke-width="1.2"/>
+    <rect x="644" y="110" width="308" height="3" rx="1.5" fill="#c7964d"/>
+    <text x="658" y="135" fill="#dfb168" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="13.5" font-weight="700">bs-local</text>
+    <text x="730" y="135" fill="#f5efe8" font-size="11.5" font-weight="600">Read-Only Local Intel</text>
+    <text x="658" y="156" fill="#b8aba0" font-size="10.8">intel file search (BM25 + fuzzy match)</text>
+    <text x="658" y="174" fill="#9a8d82" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="10">Local AI session search (read-only)</text>
+  </g>
+
+  <!-- Right-side Optional Local AI Sidecar Column -->
+  <g transform="translate(1002, 92)" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif">
+    <rect width="168" height="634" rx="10" fill="#221b14" stroke="#c7964d" stroke-width="1.5" stroke-dasharray="6,4"/>
+    <rect x="14" y="18" width="140" height="24" rx="12" fill="#332618" stroke="#c7964d" stroke-width="1"/>
+    <text x="84" y="34" text-anchor="middle" fill="#e5ba73" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="10" font-weight="700">OFF-BY-DEFAULT</text>
+
+    <text x="84" y="68" text-anchor="middle" fill="#f5efe8" font-size="13.5" font-weight="700">Optional Local AI</text>
+    <text x="84" y="86" text-anchor="middle" fill="#f5efe8" font-size="13.5" font-weight="700">Sidecar Hooks</text>
+    <text x="84" y="108" text-anchor="middle" fill="#b8aba0" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="10.2">local_ai adapter</text>
+
+    <line x1="20" y1="126" x2="148" y2="126" stroke="#c7964d" stroke-opacity="0.35"/>
+
+    <rect x="16" y="146" width="136" height="72" rx="8" fill="#1D1B1A" stroke="#c7964d" stroke-width="1" stroke-opacity="0.55"/>
+    <text x="84" y="172" text-anchor="middle" fill="#e5ba73" font-size="12.5" font-weight="700">Vision</text>
+    <text x="84" y="191" text-anchor="middle" fill="#b8aba0" font-size="10.2">Image &amp; UI caption</text>
+    <text x="84" y="206" text-anchor="middle" fill="#9a8d82" font-size="9.5">opt-in endpoint</text>
+
+    <rect x="16" y="234" width="136" height="72" rx="8" fill="#1D1B1A" stroke="#c7964d" stroke-width="1" stroke-opacity="0.55"/>
+    <text x="84" y="260" text-anchor="middle" fill="#e5ba73" font-size="12.5" font-weight="700">OCR</text>
+    <text x="84" y="279" text-anchor="middle" fill="#b8aba0" font-size="10.2">Scanned PDFs &amp; imgs</text>
+    <text x="84" y="294" text-anchor="middle" fill="#9a8d82" font-size="9.5">opt-in endpoint</text>
+
+    <rect x="16" y="322" width="136" height="72" rx="8" fill="#1D1B1A" stroke="#c7964d" stroke-width="1" stroke-opacity="0.55"/>
+    <text x="84" y="348" text-anchor="middle" fill="#e5ba73" font-size="12.5" font-weight="700">Embeddings</text>
+    <text x="84" y="367" text-anchor="middle" fill="#b8aba0" font-size="10.2">Semantic rerank</text>
+    <text x="84" y="382" text-anchor="middle" fill="#9a8d82" font-size="9.5">opt-in endpoint</text>
+
+    <line x1="20" y1="418" x2="148" y2="418" stroke="#c7964d" stroke-opacity="0.35"/>
+
+    <text x="84" y="446" text-anchor="middle" fill="#f5efe8" font-size="11.5" font-weight="700">Privacy Guarantees</text>
+    <text x="84" y="470" text-anchor="middle" fill="#b8aba0" font-size="10.2">• 0 B bundled weights</text>
+    <text x="84" y="489" text-anchor="middle" fill="#b8aba0" font-size="10.2">• Explicit config opt-in</text>
+    <text x="84" y="508" text-anchor="middle" fill="#b8aba0" font-size="10.2">• Local loopback only</text>
+    <text x="84" y="527" text-anchor="middle" fill="#b8aba0" font-size="10.2">• No runtime download</text>
+    <text x="84" y="546" text-anchor="middle" fill="#b8aba0" font-size="10.2">• Graceful disable</text>
+
+    <rect x="20" y="582" width="128" height="32" rx="6" fill="#161f20" stroke="#839794" stroke-width="1"/>
+    <text x="84" y="602" text-anchor="middle" fill="#a8c1bd" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="10.5" font-weight="700">0 B in release</text>
+  </g>
+
+  <!-- Dashed connection from bs-core side to Optional Local AI column -->
+  <line x1="982" y1="409" x2="1002" y2="409" stroke="#c7964d" stroke-width="1.5" stroke-dasharray="4,3"/>
+  <path d="M 982 328 L 982 490" fill="none" stroke="#c7964d" stroke-width="1" stroke-dasharray="3,4" stroke-opacity="0.45"/>
+
+  <!-- Footer bar -->
+  <g transform="translate(30, 740)" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="11.2">
+    <rect width="1140" height="34" rx="7" fill="#241e1c" stroke="#3d322e" stroke-width="1"/>
+    <text x="18" y="21" fill="#b8aba0">Crates: bs-core · bs-challenge · bs-search · bs-extract · bs-crawl · bs-research · bs-dev · bs-jobs · bs-osint · bs-social · bs-local · bs-mcp · bs-sdk · bs-cli</text>
+    <text x="1122" y="21" text-anchor="end" fill="#e06d53" font-weight="700">AGPL-3.0-only</text>
   </g>
 </svg>

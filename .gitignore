@@ -21,3 +21,7 @@ Thumbs.db
 .idea/
 *.swp
 *.swo
+
+# Generated asset cache / scripts
+assets/__pycache__/
+assets/generate_features_svg.py

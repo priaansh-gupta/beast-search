@@ -1,9 +1,9 @@
 {
   "name": "@priaansh-gupta/beast-search",
-  "version": "0.1.9",
+  "version": "0.2.0",
   "mcpName": "io.github.priaansh-gupta/beast-search",
   "description": "Standalone zero-dependency Rust stealth web search, fetch, extract, crawl, and MCP server (`bs`).",
-  "license": "MIT OR Apache-2.0",
+  "license": "AGPL-3.0-only",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/priaansh-gupta/beast-search.git"
@@ -11,6 +11,9 @@
   "homepage": "https://github.com/priaansh-gupta/beast-search#readme",
   "bugs": {
     "url": "https://github.com/priaansh-gupta/beast-search/issues"
+  },
+  "scripts": {
+    "postinstall": "node -e \"console.log('\\nBeast Search (bs) installed!\\nRun `bs install` to set up the plugin & MCP for Antigravity, Claude, Codex, Cursor, OpenCode, or VS Code Copilot.\\nRun `bs --help` for all commands.\\n')\""
   },
   "bin": {
     "bs": "bin/bs.js"

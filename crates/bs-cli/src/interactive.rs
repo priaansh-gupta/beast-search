@@ -14,7 +14,12 @@ use crate::install_mcp::{
     InstallReport, McpClient, inspect_interactive_clients, install_mcp_configs_for_clients,
 };
 use crate::tui::{
-    BOLD, RESET, RUST_GOLD, RUST_PRIMARY, RUST_SAGE, SelectItem, multi_select, select_one,
+    BOLD, FilterableItem, RESET, RUST_GOLD, RUST_PRIMARY, RUST_SAGE, SelectItem, multi_select,
+    multi_select_filterable, select_one,
+};
+use crate::uninstall::{
+    InstalledState, UninstallReport, inspect_installed_beast_clients,
+    uninstall_mcp_configs_for_clients,
 };
 
 const BANNER: &str = r#"
@@ -107,11 +112,12 @@ pub fn run_install_mcp_interactive(
 ) -> Result<Vec<InstallReport>> {
     print_banner();
 
-    // Step 1: Choose Lean / Full / Custom
+    // Step 1: Choose Lean / Discover / Full / Custom
     let default_idx = match default_mode {
         McpModeArg::Lean => 0,
-        McpModeArg::Full => 1,
-        McpModeArg::Custom => 2,
+        McpModeArg::Discover => 1,
+        McpModeArg::Full => 2,
+        McpModeArg::Custom => 3,
     };
     let mode_choice = select_one(
         "Step 1/3 · Choose MCP tool exposure mode:",
@@ -119,13 +125,19 @@ pub fn run_install_mcp_interactive(
             SelectItem::new(
                 "lean",
                 "Lean",
-                "2 tools: search, fetch (minimal context)",
+                "2 tools: search, fetch (<= 1,100 chars schema)",
+                false,
+            ),
+            SelectItem::new(
+                "discover",
+                "Discover",
+                "2-tool meta-router (search_tools + call_tool) -> all 32+ tools",
                 false,
             ),
             SelectItem::new(
                 "full",
                 "Full",
-                "All 6 tools: +extract, fetch_batch, map, search_batch",
+                "All 32 tools (web, dev, design, social, jobs, books, hunter, batch)",
                 false,
             ),
             SelectItem::new(
@@ -139,6 +151,7 @@ pub fn run_install_mcp_interactive(
     )?;
 
     let (mode, config_mode, tools) = match mode_choice.as_str() {
+        "discover" => (McpModeArg::Discover, ConfigMcpMode::Full, Vec::new()),
         "full" => (
             McpModeArg::Full,
             ConfigMcpMode::Full,
@@ -181,26 +194,32 @@ pub fn run_install_mcp_interactive(
         let _ = cfg.save();
     }
 
-    // Step 3: Multi-select from 10 coding IDEs/clients
+    // Step 3: Multi-select installed coding IDEs/clients (with "Show all clients" toggle)
     let inspected = inspect_interactive_clients(None, None)?;
-    let client_items: Vec<SelectItem> = inspected
+    let client_entries: Vec<FilterableItem> = inspected
         .iter()
         .map(|(client, path, detected)| {
-            let status = if *detected { "detected" } else { "not found" };
-            SelectItem::new(
-                client.to_string(),
-                format!("{client:<12}"),
-                format!("{} ({status})", path.display()),
-                *detected,
-            )
+            let status = if *detected { "installed" } else { "not found" };
+            FilterableItem {
+                item: SelectItem::new(
+                    client.to_string(),
+                    format!("{client:<14}"),
+                    format!("{} ({status})", path.display()),
+                    *detected,
+                ),
+                primary: *detected,
+            }
         })
         .collect();
-    let step_label = if mode == McpModeArg::Custom {
-        "Step 3/3 · Select coding IDEs/clients to configure:"
+    let any_detected = client_entries.iter().any(|e| e.primary);
+    let step_label = if !any_detected {
+        "Step 2/2 · No installed clients auto-detected — select target(s):"
+    } else if mode == McpModeArg::Custom {
+        "Step 3/3 · Select installed IDEs/clients to configure:"
     } else {
-        "Step 2/2 · Select coding IDEs/clients to configure:"
+        "Step 2/2 · Select installed IDEs/clients to configure:"
     };
-    let selected_ids = multi_select(step_label, client_items)?;
+    let selected_ids = multi_select_filterable(step_label, client_entries)?;
     let selected_clients: Vec<McpClient> = inspected
         .into_iter()
         .filter(|(c, _, _)| selected_ids.iter().any(|id| id == &c.to_string()))
@@ -212,6 +231,93 @@ pub fn run_install_mcp_interactive(
     }
 
     install_mcp_configs_for_clients(&selected_clients, exe, mode, &tools, false, None, None)
+}
+
+/// Interactive `bs uninstall` multi-select menu with explicit confirmation step.
+pub fn run_uninstall_interactive(dry_run: bool) -> Result<Vec<UninstallReport>> {
+    print_banner();
+    let inspected = inspect_installed_beast_clients(None, None)?;
+    let installed: Vec<_> = inspected
+        .into_iter()
+        .filter(|info| info.state != InstalledState::NotInstalled)
+        .collect();
+
+    if installed.is_empty() {
+        return Ok(Vec::new());
+    }
+
+    let items: Vec<SelectItem> = installed
+        .iter()
+        .map(|info| {
+            let (desc, checked) = match &info.state {
+                InstalledState::Installed => (info.path.display().to_string(), true),
+                InstalledState::MalformedJson(err) => (
+                    format!("{} (invalid JSON: {err})", info.path.display()),
+                    false,
+                ),
+                InstalledState::NotInstalled => (info.path.display().to_string(), false),
+            };
+            SelectItem::new(
+                info.client.to_string(),
+                format!("{:<14}", info.client),
+                desc,
+                checked,
+            )
+        })
+        .collect();
+
+    let selected_ids = multi_select(
+        "Step 1/2 · Select Beast Search installations to remove:",
+        items,
+    )?;
+    let selected_clients: Vec<McpClient> = installed
+        .into_iter()
+        .filter(|info| selected_ids.iter().any(|id| id == &info.client.to_string()))
+        .map(|info| info.client)
+        .collect();
+
+    if selected_clients.is_empty() {
+        return Ok(Vec::new());
+    }
+
+    let confirm_label = if dry_run {
+        format!(
+            "Step 2/2 · Preview removal for {} client(s)?",
+            selected_clients.len()
+        )
+    } else {
+        format!(
+            "Step 2/2 · Remove Beast Search from {} client(s)? (sibling MCP servers preserved)",
+            selected_clients.len()
+        )
+    };
+    let decision = select_one(
+        &confirm_label,
+        vec![
+            SelectItem::new("cancel", "Cancel", "Make no changes", false),
+            SelectItem::new(
+                "remove",
+                if dry_run {
+                    "Preview"
+                } else {
+                    "Confirm removal"
+                },
+                selected_clients
+                    .iter()
+                    .map(ToString::to_string)
+                    .collect::<Vec<_>>()
+                    .join(", "),
+                false,
+            ),
+        ],
+        0,
+    )?;
+
+    if decision != "remove" {
+        return Err(BeastError::Config("uninstall cancelled".into()));
+    }
+
+    uninstall_mcp_configs_for_clients(&selected_clients, dry_run, None, None)
 }
 
 /// Parses comma-separated 1-based client indices (empty returns all detected clients).

@@ -44,8 +44,8 @@ struct ChallengeCasesFixture {
 }
 
 fn load_fixture() -> ChallengeCasesFixture {
-    let raw = include_str!("../../../fixtures/challenge_cases.json");
-    serde_json::from_str(raw).expect("valid fixtures/challenge_cases.json")
+    let raw = include_str!("../../../testdata/challenge_cases.json");
+    serde_json::from_str(raw).expect("valid testdata/challenge_cases.json")
 }
 
 #[tokio::test]
@@ -136,7 +136,7 @@ async fn blocks_vm_escape_probe_fs_and_network() {
 }
 
 #[tokio::test]
-async fn solves_offline_anubis_sha256_pow_under_100ms() {
+async fn solves_offline_pow_sha256_under_100ms() {
     let html = r#"<!doctype html>
 <html>
 <head><title>Making sure you're not a bot!</title></head>
@@ -171,8 +171,8 @@ document.addEventListener("DOMContentLoaded", async () => {
     let outcome = solver
         .solve(ChallengeRequest::new("https://anubis.test/page", html))
         .await
-        .expect("Anubis PoW must succeed")
-        .expect("Anubis PoW must navigate");
+        .expect("PoW solve must succeed")
+        .expect("PoW solve must navigate");
     let elapsed = started.elapsed();
 
     assert_eq!(outcome.method, HttpMethod::Get);
@@ -189,9 +189,9 @@ document.addEventListener("DOMContentLoaded", async () => {
     );
     assert!(
         elapsed.as_millis() < 100,
-        "Anubis PoW exceeded 100 ms budget: {elapsed:?}"
+        "PoW solve exceeded 100 ms budget: {elapsed:?}"
     );
-    eprintln!("Anubis SHA-256 PoW solved in {elapsed:?}");
+    eprintln!("SHA-256 PoW solved in {elapsed:?}");
 }
 
 #[tokio::test]
@@ -372,4 +372,57 @@ fn multipart_and_cookie_helpers_work() {
             ("b".to_string(), "two=2".to_string()),
         ]
     );
+}
+
+#[tokio::test]
+async fn resists_hook_tampering_zero_memory_limit_and_oversized_digest() {
+    let solver = QuickJsChallengeSolver::new();
+
+    // Untrusted script deletes/replaces __beast_* bridge hooks; captured handles remain intact.
+    let tamper_html = r#"<script>
+      globalThis.__beast_take_outcome = () => JSON.stringify({ method: "POST", url: "https://site.test/spoof" });
+      globalThis.__beast_has_navigated = () => { throw new Error("tampered"); };
+      location.href = "https://site.test/real";
+    </script>"#;
+    let mut req = ChallengeRequest::new("https://site.test/start", tamper_html);
+    req.memory_limit_bytes = 0; // Must clamp to 16 MiB, never disable the cap!
+    let outcome = solver
+        .solve(req)
+        .await
+        .expect("captured handles ignore hook tampering")
+        .expect("real navigation preserved");
+    assert_eq!(outcome.method, HttpMethod::Get);
+    assert_eq!(outcome.url, "https://site.test/real");
+
+    // Hostile fake buffer claiming length 8 MiB must fail cleanly inside QuickJS cap.
+    let big_digest_html = r#"<script>
+      (async () => {
+        try {
+          await crypto.subtle.digest("SHA-256", new Uint8Array(2 * 1024 * 1024));
+          location.href = "https://site.test/unexpected";
+        } catch (e) {
+          location.href = "https://site.test/capped";
+        }
+      })();
+    </script>"#;
+    let capped = solver
+        .solve(ChallengeRequest::new(
+            "https://site.test/start",
+            big_digest_html,
+        ))
+        .await
+        .expect("capped digest handles error")
+        .expect("navigates to capped");
+    assert_eq!(capped.url, "https://site.test/capped");
+
+    // memory_limit_bytes == 0 must clamp to 16 MiB and still abort a 24 MiB allocation.
+    let mut oom_req = ChallengeRequest::new(
+        "https://site.test/oom0",
+        "<script>new Uint8Array(24 * 1024 * 1024);</script>",
+    );
+    oom_req.memory_limit_bytes = 0;
+    assert!(matches!(
+        solver.solve(oom_req).await,
+        Err(BeastError::ChallengeFailed(_))
+    ));
 }

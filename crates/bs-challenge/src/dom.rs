@@ -19,6 +19,12 @@ pub(crate) const NODE_COMMENT: u8 = 8;
 /// Maximum DOM recursion depth while serializing HTML trees to JS.
 const MAX_DOM_DEPTH: usize = 128;
 
+/// Maximum serialized DOM nodes passed into QuickJS per challenge page.
+const MAX_DOM_NODES: usize = 16_384;
+
+/// Maximum HTML input size parsed for challenge script extraction (2 MiB).
+const MAX_HTML_BYTES: usize = 2 * 1024 * 1024;
+
 /// Compact DOM tree node serialized to JSON for the QuickJS DOM shim.
 #[derive(Debug, Clone, Serialize)]
 pub(crate) struct DomNode {
@@ -58,9 +64,15 @@ pub struct ParsedChallengeDocument {
 /// ```
 #[must_use]
 pub fn parse_challenge_html(html: &str) -> ParsedChallengeDocument {
-    let document = Html::parse_document(html);
+    let bounded_html = if html.len() > MAX_HTML_BYTES {
+        bs_core::compact::truncate_chars(html, MAX_HTML_BYTES)
+    } else {
+        html
+    };
+    let document = Html::parse_document(bounded_html);
     let mut scripts = Vec::new();
     let mut has_visible = false;
+    let mut node_count = 0usize;
 
     let root = build_dom_node(
         document.root_element(),
@@ -68,6 +80,7 @@ pub fn parse_challenge_html(html: &str) -> ParsedChallengeDocument {
         false,
         &mut scripts,
         &mut has_visible,
+        &mut node_count,
     );
 
     let dom_json = serde_json::to_string(&root).unwrap_or_else(|_| {
@@ -84,15 +97,22 @@ pub fn parse_challenge_html(html: &str) -> ParsedChallengeDocument {
 /// Returns `true` if `html` contains any visible non-script body text.
 #[must_use]
 pub fn has_visible_text(html: &str) -> bool {
-    let document = Html::parse_document(html);
+    let bounded_html = if html.len() > MAX_HTML_BYTES {
+        bs_core::compact::truncate_chars(html, MAX_HTML_BYTES)
+    } else {
+        html
+    };
+    let document = Html::parse_document(bounded_html);
     let mut dummy_scripts = Vec::new();
     let mut visible = false;
+    let mut node_count = 0usize;
     let _ = build_dom_node(
         document.root_element(),
         0,
         false,
         &mut dummy_scripts,
         &mut visible,
+        &mut node_count,
     );
     visible
 }
@@ -103,7 +123,9 @@ fn build_dom_node(
     in_hidden_subtree: bool,
     scripts: &mut Vec<String>,
     has_visible: &mut bool,
+    node_count: &mut usize,
 ) -> DomNode {
+    *node_count = node_count.saturating_add(1);
     let elem = node_ref.value();
     let tag = elem.name().to_ascii_lowercase();
     let attrs: Vec<(String, String)> = elem
@@ -136,8 +158,11 @@ fn build_dom_node(
         });
 
     let mut children = Vec::new();
-    if depth < MAX_DOM_DEPTH {
+    if depth < MAX_DOM_DEPTH && *node_count < MAX_DOM_NODES {
         for child in node_ref.children() {
+            if *node_count >= MAX_DOM_NODES {
+                break;
+            }
             match child.value() {
                 Node::Element(_) => {
                     if let Some(child_elem) = scraper::ElementRef::wrap(child) {
@@ -147,10 +172,12 @@ fn build_dom_node(
                             is_hidden_elem,
                             scripts,
                             has_visible,
+                            node_count,
                         ));
                     }
                 }
                 Node::Text(t) => {
+                    *node_count = node_count.saturating_add(1);
                     let content = t.text.as_ref();
                     if !is_hidden_elem && !content.trim().is_empty() {
                         *has_visible = true;
@@ -164,6 +191,7 @@ fn build_dom_node(
                     });
                 }
                 Node::Comment(c) => {
+                    *node_count = node_count.saturating_add(1);
                     children.push(DomNode {
                         kind: NODE_COMMENT,
                         tag: String::new(),

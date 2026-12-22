@@ -13,12 +13,17 @@ pub fn looks_like_html_prefix(body: &[u8]) -> bool {
         || starts_with_ascii_ci(prefix, b"<script")
 }
 
-/// Strips raw `<script>` blocks, HTML comments, and unsafe `javascript:` / `data:` URIs
+/// Strips raw `<script>`, `<style>`, `<iframe>`, `<object>`, and `<embed>` blocks,
+/// HTML comments, and unsafe `javascript:` / `vbscript:` / `data:` / `file:` URIs
 /// from a negotiated `text/markdown` payload.
 #[must_use]
 pub fn sanitize_markdown(input: &str) -> String {
     let no_scripts = strip_tag_block_ci(input, "<script", "</script>");
-    let no_comments = strip_delimited(&no_scripts, "<!--", "-->");
+    let no_styles = strip_tag_block_ci(&no_scripts, "<style", "</style>");
+    let no_iframes = strip_tag_block_ci(&no_styles, "<iframe", "</iframe>");
+    let no_objects = strip_tag_block_ci(&no_iframes, "<object", "</object>");
+    let no_embeds = strip_tag_block_ci(&no_objects, "<embed", "</embed>");
+    let no_comments = strip_delimited(&no_embeds, "<!--", "-->");
     neutralize_unsafe_uris(&no_comments)
 }
 
@@ -138,23 +143,23 @@ fn is_unsafe_uri_target(raw: &str) -> bool {
         .take(16)
         .flat_map(char::to_lowercase)
         .collect();
-    compact.starts_with("javascript:") || compact.starts_with("data:")
+    compact.starts_with("javascript:")
+        || compact.starts_with("vbscript:")
+        || compact.starts_with("data:")
+        || compact.starts_with("file:")
 }
 
 fn strip_unsafe_scheme_tokens(input: &str) -> String {
+    const SCHEMES: [&str; 4] = ["javascript:", "vbscript:", "data:", "file:"];
     let lower = input.to_ascii_lowercase();
     let mut out = String::with_capacity(input.len());
     let mut idx = 0usize;
 
     while idx < input.len() {
-        let next_js = lower[idx..].find("javascript:");
-        let next_data = lower[idx..].find("data:");
-        let next = match (next_js, next_data) {
-            (Some(a), Some(b)) => Some((a.min(b), if a <= b { "javascript:" } else { "data:" })),
-            (Some(a), None) => Some((a, "javascript:")),
-            (None, Some(b)) => Some((b, "data:")),
-            (None, None) => None,
-        };
+        let next = SCHEMES
+            .iter()
+            .filter_map(|&scheme| lower[idx..].find(scheme).map(|rel| (rel, scheme)))
+            .min_by_key(|(rel, _)| *rel);
         let Some((rel, scheme)) = next else {
             out.push_str(&input[idx..]);
             break;
@@ -162,8 +167,8 @@ fn strip_unsafe_scheme_tokens(input: &str) -> String {
         let hit = idx + rel;
         let after = hit + scheme.len();
         let next_char = input[after..].chars().next();
-        // Preserve ordinary prose like "data: 42" while stripping URI payloads like "data:text/html,..."
-        if scheme == "data:" && next_char.is_none_or(char::is_whitespace) {
+        // Preserve ordinary prose like "data: 42" or "file: main.rs" while stripping URI payloads.
+        if matches!(scheme, "data:" | "file:") && next_char.is_none_or(char::is_whitespace) {
             out.push_str(&input[idx..after]);
             idx = after;
             continue;
@@ -191,13 +196,19 @@ mod tests {
 
     #[test]
     fn sanitizes_scripts_comments_and_unsafe_uris() {
-        let md = "# Title\n<!-- hidden -->\n<SCRIPT src=x>evil()</script>\n[Click](javascript:alert(1)) and ![img](data:text/html,<script>1</script>) and <javascript:foo> and data: 42";
+        let md = "# Title\n<!-- hidden -->\n<SCRIPT src=x>evil()</script>\n<style>body{display:none}</style><iframe src=evil></iframe>\n[Click](javascript:alert(1)) and [Vb](vbscript:msg) and [F](file:///etc/passwd) and ![img](data:text/html,<script>1</script>) and <javascript:foo> and data: 42 and file: note.md";
         let clean = sanitize_markdown(md);
+        let lower = clean.to_ascii_lowercase();
         assert!(!clean.contains("hidden"));
-        assert!(!clean.to_ascii_lowercase().contains("<script"));
-        assert!(!clean.to_ascii_lowercase().contains("javascript:"));
-        assert!(!clean.to_ascii_lowercase().contains("data:text/html"));
+        assert!(!lower.contains("<script"));
+        assert!(!lower.contains("<style"));
+        assert!(!lower.contains("<iframe"));
+        assert!(!lower.contains("javascript:"));
+        assert!(!lower.contains("vbscript:"));
+        assert!(!lower.contains("file:///etc"));
+        assert!(!lower.contains("data:text/html"));
         assert!(clean.contains("[Click](#)"));
         assert!(clean.contains("data: 42"));
+        assert!(clean.contains("file: note.md"));
     }
 }

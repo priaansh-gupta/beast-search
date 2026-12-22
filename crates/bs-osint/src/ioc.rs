@@ -236,17 +236,59 @@ fn unescape_feed_value(raw: &str, ioc_type: &IocType) -> String {
     }
 }
 
-/// Refangs common indicator defanging notations (`hxxp`, `[.]`, `(.)`, `[:]`).
+/// Refangs common indicator defanging notations (`hxxp`, `hxxp[s]`, `h**p`, `[.]`, `(.)`, `{.}`, `[dot]`, `[:]`, `[://]`).
 fn refang(raw: &str) -> String {
-    let mut s = raw.trim().to_owned();
-    if s.len() >= 7 && s[..7].eq_ignore_ascii_case("hxxp://") {
-        s.replace_range(..7, "http://");
-    } else if s.len() >= 8 && s[..8].eq_ignore_ascii_case("hxxps://") {
+    let cleaned: String = raw
+        .trim()
+        .chars()
+        .filter(|&c| !matches!(c, '\u{200B}' | '\u{200C}' | '\u{200D}' | '\u{FEFF}'))
+        .collect();
+    let mut s = cleaned;
+    if s.get(..10)
+        .is_some_and(|p| p.eq_ignore_ascii_case("hxxp[s]://"))
+    {
+        s.replace_range(..10, "https://");
+    } else if s
+        .get(..11)
+        .is_some_and(|p| p.eq_ignore_ascii_case("hxxps[:]//"))
+    {
+        s.replace_range(..11, "https://");
+    } else if s
+        .get(..8)
+        .is_some_and(|p| p.eq_ignore_ascii_case("hxxps://") || p.eq_ignore_ascii_case("h**ps://"))
+    {
         s.replace_range(..8, "https://");
+    } else if s
+        .get(..7)
+        .is_some_and(|p| p.eq_ignore_ascii_case("hxxp://") || p.eq_ignore_ascii_case("h**p://"))
+    {
+        s.replace_range(..7, "http://");
     }
-    s.replace("[.]", ".")
+    let out = s
+        .replace("[://]", "://")
+        .replace("(://)", "://")
+        .replace("[:]//", "://")
+        .replace("[.]", ".")
         .replace("(.)", ".")
-        .replace("[:]", ":")
+        .replace("{.}", ".")
+        .replace("[dot]", ".")
+        .replace("(dot)", ".")
+        .replace("[DOT]", ".")
+        .replace("(DOT)", ".")
+        .replace("[:]", ":");
+    if out
+        .get(..8)
+        .is_some_and(|p| p.eq_ignore_ascii_case("hxxps://"))
+    {
+        format!("https://{}", &out[8..])
+    } else if out
+        .get(..7)
+        .is_some_and(|p| p.eq_ignore_ascii_case("hxxp://"))
+    {
+        format!("http://{}", &out[7..])
+    } else {
+        out
+    }
 }
 
 /// Normalizes a URL for comparison (refangs defanged forms, lowercases scheme/host,
@@ -271,11 +313,12 @@ pub fn normalize_ioc_url(raw: &str) -> Option<String> {
     }
 }
 
-/// Normalizes and validates an IPv4 or IPv6 address (refanging `[.]`/`[:]`).
+/// Normalizes and validates an IPv4 or IPv6 address (refanging `[.]`/`[:]`,
+/// handling optional IPv6 brackets `[...]` and `%zone_id` suffixes).
 #[must_use]
 pub fn normalize_ioc_ip(raw: &str) -> Option<String> {
     let refanged = refang(raw);
-    let addr: IpAddr = refanged.parse().ok()?;
+    let addr: IpAddr = bs_core::ssrf::parse_ip_str(&refanged)?;
     Some(addr.to_string())
 }
 
@@ -322,43 +365,65 @@ pub fn parse_tweetfeed_json(json: &str) -> Result<Vec<IocEntry>> {
     Ok(entries)
 }
 
-/// Splits a single RFC-4180 CSV line into fields.
-fn split_csv_line(line: &str) -> Vec<String> {
-    let mut fields = Vec::new();
-    let mut current = String::new();
+/// Parses an RFC-4180 CSV document into logical rows, preserving quoted commas,
+/// doubled quotes (`""`), and embedded newlines (`\n` / `\r\n`).
+fn parse_csv_records(csv: &str) -> Vec<Vec<String>> {
+    let mut rows = Vec::new();
+    let mut row = Vec::new();
+    let mut field = String::new();
     let mut in_quotes = false;
-    let mut chars = line.chars().peekable();
+    let mut chars = csv.chars().peekable();
 
     while let Some(ch) = chars.next() {
         match ch {
             '"' => {
                 if in_quotes && chars.peek() == Some(&'"') {
-                    current.push('"');
+                    field.push('"');
                     let _ = chars.next();
                 } else {
                     in_quotes = !in_quotes;
                 }
             }
             ',' if !in_quotes => {
-                fields.push(std::mem::take(&mut current));
+                row.push(std::mem::take(&mut field));
             }
-            _ => current.push(ch),
+            '\r' if !in_quotes => {
+                if chars.peek() == Some(&'\n') {
+                    let _ = chars.next();
+                }
+                row.push(std::mem::take(&mut field));
+                if row.iter().any(|c| !c.trim().is_empty()) {
+                    rows.push(std::mem::take(&mut row));
+                } else {
+                    row.clear();
+                }
+            }
+            '\n' if !in_quotes => {
+                row.push(std::mem::take(&mut field));
+                if row.iter().any(|c| !c.trim().is_empty()) {
+                    rows.push(std::mem::take(&mut row));
+                } else {
+                    row.clear();
+                }
+            }
+            _ => field.push(ch),
         }
     }
-    fields.push(current);
-    fields
+    if !field.is_empty() || !row.is_empty() {
+        row.push(field);
+        if row.iter().any(|c| !c.trim().is_empty()) {
+            rows.push(row);
+        }
+    }
+    rows
 }
 
 /// Parses a raw TweetFeed CSV feed (`date,user,type,value,tags,tweet`).
 #[must_use]
 pub fn parse_tweetfeed_csv(csv: &str) -> Vec<IocEntry> {
     let mut entries = Vec::new();
-    for (idx, raw_line) in csv.lines().enumerate() {
-        let line = raw_line.trim();
-        if line.is_empty() {
-            continue;
-        }
-        let cols = split_csv_line(line);
+    let cleaned = csv.strip_prefix('\u{feff}').unwrap_or(csv);
+    for (idx, cols) in parse_csv_records(cleaned).into_iter().enumerate() {
         if cols.len() < 4 {
             continue;
         }
@@ -857,5 +922,41 @@ date,user,type,value,tags,tweet
                 .is_err()
         );
         assert!(check_hash(&fetcher, "xyz", IocWindow::Today).await.is_err());
+    }
+
+    #[test]
+    fn refang_handles_unicode_without_panic_and_ipv6_and_quoted_csv_newlines() {
+        // Multibyte prefix previously panicked on `s[..7]` / `s[..8]`.
+        assert_eq!(normalize_ioc_url("🦀hello world"), None);
+        assert_eq!(
+            normalize_ioc_url("\u{200b}hxxps[:]//evil[dot]example/path").as_deref(),
+            Some("https://evil.example/path")
+        );
+        assert_eq!(
+            normalize_ioc_url("h**p://evil{.}example/a").as_deref(),
+            Some("http://evil.example/a")
+        );
+        assert_eq!(
+            normalize_ioc_ip("[2001:DB8::1]").as_deref(),
+            Some("2001:db8::1")
+        );
+        assert_eq!(
+            normalize_ioc_ip("2001[:]db8[::]1"),
+            None // malformed double-colon with brackets
+        );
+        assert_eq!(
+            normalize_ioc_ip("2001[:]db8[:]0[:]0[:]0[:]0[:]0[:]1").as_deref(),
+            Some("2001:db8::1")
+        );
+
+        let csv = "\u{feff}date,user,type,value,tags,tweet\r\n\
+2026-12-19 01:00:00,\"Analyst, Jr.\",domain,evil.example,\"#phish\n#apt\",\"https://x.com/a/status/9\"\r\n\
+2026-12-19 02:00:00,Bot,ip,2001:0DB8:0000:0000:0000:0000:0000:0001,#c2,\r\n";
+        let rows = parse_tweetfeed_csv(csv);
+        assert_eq!(rows.len(), 2);
+        assert_eq!(rows[0].user, "Analyst, Jr.");
+        assert_eq!(rows[0].tags, vec!["#phish", "#apt"]);
+        assert_eq!(rows[1].ioc_type, IocType::Ip);
+        assert_eq!(match_ip(&rows, "[2001:db8::1]").len(), 1);
     }
 }

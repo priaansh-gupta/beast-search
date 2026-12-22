@@ -1,15 +1,16 @@
 # Accessibility Statement
 
-Beast Search (`bs`) is an open-source CLI and MCP server. We aim to keep its output, documentation, and interactive prompts practical for users relying on screen readers, keyboards, and assistive tooling.
+Beast Search (`bs`) `v0.2.0` is an open-source (`AGPL-3.0-only`) CLI and MCP server. We aim to keep its output, documentation, and interactive prompts practical for users relying on screen readers, keyboards, and assistive tooling.
 
 ## Current Accessibility Support
 
 - **Plain-text & structured output:** All commands emit linear, UTF-8 plain text by default and support `--json` for machine-readable output with screen readers or scripts.
-- **No forced interactivity:** Every interactive prompt (such as `bs install-mcp`) has non-interactive CLI flags (`--client`, `--mode`, `--tools`, etc.).
+- **No forced interactivity:** Every interactive prompt (such as `bs install` / `bs uninstall` and `bs config`) provides non-interactive CLI flags (`--client`, `--mode`, `--tools`, `--yes`, `--dry-run`).
 - **Keyboard-only navigation:** The interactive multi-select TUI supports arrow keys, `Space`, and `Enter` without requiring a mouse.
 - **Diagnostics on `stderr`:** Warnings and errors are written to `stderr` so `stdout` stays clean for piping and readers.
 - **Color & contrast:** CLI styling uses ANSI colors and works cleanly on terminals that disable or override color output.
-- **Text alternatives for visuals:** All features shown in `assets/bs-features.svg` are documented in full as structured Markdown tables in [`FEATURES.md`](FEATURES.md).
+- **Static HTML accessibility audits:** `bs audit --a11y` checks fetched web pages for common static HTML accessibility issues, and `bs colors` computes WCAG 2.1 AA/AAA and APCA contrast ratios plus CVD simulations.
+- **Text alternatives for visuals:** All features shown in `assets/bs-features.svg` (32 cards) are documented in full as structured Markdown tables in [`FEATURES.md`](FEATURES.md) and [`README.md`](README.md).
 
 ## Supported Environments
 
@@ -18,7 +19,7 @@ Beast Search (`bs`) is an open-source CLI and MCP server. We aim to keep its out
 
 ## Known Limitations
 
-- The interactive checkbox TUI (`bs install-mcp` with no flags) requires an interactive TTY; use `--client` flags in non-TTY or screen-reader environments where TUI redrawing is noisy.
+- The interactive checkbox TUI (`bs install` with no flags) requires an interactive TTY; use `--client` flags in non-TTY or screen-reader environments where TUI redrawing is noisy.
 - `assets/bs-features.svg` is a visual overview diagram; rely on [`FEATURES.md`](FEATURES.md) for full text-based navigation.
 - Some upstream web pages fetched by `bs fetch` may contain poorly structured HTML; Beast Search prunes markup into Markdown where possible, but source quality varies.
 

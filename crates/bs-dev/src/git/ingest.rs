@@ -46,10 +46,10 @@ pub fn format_token_count(tokens: usize) -> String {
     }
 }
 
-/// Estimates LLM token count from byte length (~4 bytes per token).
+/// Estimates LLM token count for UTF-8 text using the shared `bs_core::compact::estimate_tokens` estimator.
 #[must_use]
-pub const fn estimate_tokens(bytes: usize) -> usize {
-    bytes.div_ceil(4)
+pub fn estimate_tokens(text: &str) -> usize {
+    bs_core::compact::estimate_tokens(text)
 }
 
 /// Fetches and ingests a remote GitHub repository or local directory.
@@ -249,11 +249,11 @@ fn ingest_raw_bytes(
         let orig_bytes = raw_text.len();
         let orig_lines = raw_text.lines().count();
         let final_text = if req.compress {
-            compress_source(&raw_text)
+            super::skeleton::skeletonize_source(&norm_path, &raw_text)
         } else {
             raw_text
         };
-        let est_tokens = estimate_tokens(final_text.len());
+        let est_tokens = estimate_tokens(&final_text);
         total_bytes = total_bytes.saturating_add(orig_bytes);
         files.push(IngestedFile {
             path: norm_path,
@@ -389,10 +389,17 @@ fn collect_dir_recursive(
         if is_ignored(&rel_str, gitignore_rules, extra_excludes) {
             continue;
         }
+        let Ok(ft) = entry.file_type() else {
+            continue;
+        };
+        // Skip symlinks explicitly to prevent directory loops and root escapes.
+        if ft.is_symlink() {
+            continue;
+        }
         let Ok(meta) = entry.metadata() else {
             continue;
         };
-        if meta.is_dir() {
+        if ft.is_dir() {
             collect_dir_recursive(
                 root,
                 &path,
@@ -403,7 +410,7 @@ fn collect_dir_recursive(
                 total_bytes,
                 out,
             )?;
-        } else if meta.is_file() {
+        } else if ft.is_file() {
             let size = usize::try_from(meta.len()).unwrap_or(usize::MAX);
             if size > limits.max_file_size_bytes {
                 continue;
@@ -411,9 +418,17 @@ fn collect_dir_recursive(
             if total_bytes.saturating_add(size) > limits.max_total_size_bytes {
                 break;
             }
-            if let Ok(bytes) = std::fs::read(&path) {
-                *total_bytes = total_bytes.saturating_add(bytes.len());
-                out.push((rel_str, bytes));
+            if let Ok(file) = std::fs::File::open(&path) {
+                use std::io::Read;
+                let mut bytes = Vec::new();
+                let cap = (limits.max_file_size_bytes as u64).saturating_add(1);
+                if file.take(cap).read_to_end(&mut bytes).is_ok()
+                    && bytes.len() <= limits.max_file_size_bytes
+                    && total_bytes.saturating_add(bytes.len()) <= limits.max_total_size_bytes
+                {
+                    *total_bytes = total_bytes.saturating_add(bytes.len());
+                    out.push((rel_str, bytes));
+                }
             }
         }
     }
@@ -486,15 +501,6 @@ fn is_likely_binary(path: &str, bytes: &[u8]) -> bool {
     bytes.iter().take(4096).any(|&b| b == 0)
 }
 
-fn compress_source(input: &str) -> String {
-    input
-        .lines()
-        .map(str::trim_end)
-        .filter(|line| !line.trim().is_empty())
-        .collect::<Vec<_>>()
-        .join("\n")
-}
-
 fn normalize_repo_slug(target: &str) -> Result<String> {
     let trimmed = target.trim().trim_end_matches('/');
     let stripped = trimmed
@@ -503,11 +509,123 @@ fn normalize_repo_slug(target: &str) -> Result<String> {
         .unwrap_or(trimmed)
         .trim_end_matches(".git");
     let parts: Vec<&str> = stripped.split('/').filter(|p| !p.is_empty()).collect();
-    if parts.len() >= 2 {
+    if parts.len() >= 2 && is_safe_git_segment(parts[0]) && is_safe_git_segment(parts[1]) {
         Ok(format!("{}/{}", parts[0], parts[1]))
     } else {
         Err(BeastError::Config(format!(
             "expected GitHub slug `owner/repo` or local directory, got: {target}"
         )))
+    }
+}
+
+fn is_safe_git_segment(seg: &str) -> bool {
+    !seg.is_empty()
+        && seg != "."
+        && seg != ".."
+        && seg
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.'))
+}
+
+/// Builds a GitHub plain-text `.diff` or `.patch` URL for a pull request.
+#[must_use]
+pub fn github_pr_diff_url(slug: &str, pr_number: u64, patch: bool) -> Option<String> {
+    let clean = normalize_repo_slug(slug).ok()?;
+    if pr_number == 0 {
+        return None;
+    }
+    let ext = if patch { "patch" } else { "diff" };
+    Some(format!("https://github.com/{clean}/pull/{pr_number}.{ext}"))
+}
+
+/// Builds a GitHub compare URL supporting cross-fork refs (`foreign:branch...own`)
+/// and date refs (`main@{2026-01-01}...main`), optionally requesting `.diff`/`.patch`
+/// and ignoring whitespace (`?w=1`) or setting tab width (`?ts=N`).
+#[must_use]
+pub fn github_compare_url(
+    slug: &str,
+    base: &str,
+    head: &str,
+    ext: Option<&str>,
+    ignore_whitespace: bool,
+    tab_size: Option<u8>,
+) -> Option<String> {
+    let clean = normalize_repo_slug(slug).ok()?;
+    let b = base.trim();
+    let h = head.trim();
+    if b.is_empty() || h.is_empty() || b.contains("..") || h.contains("..") {
+        return None;
+    }
+    let suffix = match ext.map(str::trim) {
+        Some("diff") => ".diff",
+        Some("patch") => ".patch",
+        _ => "",
+    };
+    let mut url = format!("https://github.com/{clean}/compare/{b}...{h}{suffix}");
+    let mut params = Vec::new();
+    if ignore_whitespace {
+        params.push("w=1".to_string());
+    }
+    if let Some(ts) = tab_size.filter(|&t| (1..=16).contains(&t)) {
+        params.push(format!("ts={ts}"));
+    }
+    if !params.is_empty() {
+        url.push('?');
+        url.push_str(&params.join("&"));
+    }
+    Some(url)
+}
+
+/// Builds a GitHub commit-history URL for a branch optionally filtered by author.
+#[must_use]
+pub fn github_commits_url(slug: &str, branch: &str, author: Option<&str>) -> Option<String> {
+    let clean = normalize_repo_slug(slug).ok()?;
+    let br = branch.trim();
+    if br.is_empty() || br.contains("..") {
+        return None;
+    }
+    let enc_branch: String = url::form_urlencoded::byte_serialize(br.as_bytes()).collect();
+    let mut url = format!("https://github.com/{clean}/commits/{enc_branch}");
+    if let Some(a) = author.map(str::trim).filter(|s| !s.is_empty()) {
+        let enc_author: String = url::form_urlencoded::byte_serialize(a.as_bytes()).collect();
+        url.push_str("?author=");
+        url.push_str(&enc_author);
+    }
+    Some(url)
+}
+
+#[cfg(test)]
+mod git_url_tests {
+    use super::*;
+
+    #[test]
+    fn builds_diff_patch_compare_and_commits_urls_safely() {
+        assert_eq!(
+            github_pr_diff_url("owner/repo", 42, false).as_deref(),
+            Some("https://github.com/owner/repo/pull/42.diff")
+        );
+        assert_eq!(
+            github_pr_diff_url("https://github.com/owner/repo.git", 7, true).as_deref(),
+            Some("https://github.com/owner/repo/pull/7.patch")
+        );
+        assert_eq!(github_pr_diff_url("../evil", 1, false), None);
+        assert_eq!(
+            github_compare_url(
+                "owner/repo",
+                "main@{2026-01-01}",
+                "fork:feat",
+                Some("diff"),
+                true,
+                Some(4)
+            )
+            .as_deref(),
+            Some(
+                "https://github.com/owner/repo/compare/main@{2026-01-01}...fork:feat.diff?w=1&ts=4"
+            )
+        );
+        assert_eq!(
+            github_commits_url("owner/repo", "main", Some("alice")).as_deref(),
+            Some("https://github.com/owner/repo/commits/main?author=alice")
+        );
     }
 }

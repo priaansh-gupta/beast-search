@@ -45,6 +45,18 @@ pub fn build_citations(
     reference_year: u16,
     stale_after_years: u16,
 ) -> (Vec<CitationEntry>, Vec<usize>) {
+    build_citations_with_time_filter(docs, reference_year, stale_after_years, false)
+}
+
+/// Builds deterministic 1-based [`CitationEntry`] items, flagging stale entries and
+/// tagging undated sources (`undated = true`) when a time filter is active.
+#[must_use]
+pub fn build_citations_with_time_filter(
+    docs: &[ResearchDocument],
+    reference_year: u16,
+    stale_after_years: u16,
+    time_filter_active: bool,
+) -> (Vec<CitationEntry>, Vec<usize>) {
     let cutoff = reference_year.saturating_sub(stale_after_years);
     let mut citations = Vec::with_capacity(docs.len());
     let mut stale = Vec::new();
@@ -59,6 +71,7 @@ pub fn build_citations(
         let year = doc.published_year.or(fallback_year);
         let date = doc.published_date.clone().or(fallback_date);
         let is_stale = year.is_some_and(|y| y < cutoff);
+        let undated = time_filter_active && year.is_none() && date.is_none();
         if is_stale {
             stale.push(index);
         }
@@ -72,6 +85,7 @@ pub fn build_citations(
             published_date: date,
             published_year: year,
             stale: is_stale,
+            undated,
             rrf_score: doc.rrf_score,
             snippet: doc.snippet.clone(),
         });
@@ -245,13 +259,11 @@ fn split_sentences(text: &str) -> Vec<&str> {
 }
 
 fn truncate_excerpt(s: &str, max_chars: usize) -> String {
-    let chars: Vec<char> = s.chars().collect();
-    if chars.len() <= max_chars {
-        s.to_string()
+    let prefix = bs_core::compact::truncate_chars(s, max_chars);
+    if prefix.len() < s.len() {
+        format!("{prefix}...")
     } else {
-        let mut out: String = chars[..max_chars].iter().collect();
-        out.push_str("...");
-        out
+        prefix.to_string()
     }
 }
 
@@ -267,6 +279,8 @@ mod tests {
             source_url: format!("https://s{citation}.example/doc"),
             domain: format!("s{citation}.example"),
             heading: Some("Metrics".to_string()),
+            heading_path: Vec::new(),
+            breadcrumb: None,
             text: text.to_string(),
             bm25_score: 1.0,
             token_estimate: 10,
@@ -334,5 +348,31 @@ mod tests {
         assert!(md.contains("| [1] | [Fresh Report]"));
         assert!(md.contains("Staleness Flags"));
         assert!(md.contains("[2]"));
+    }
+
+    #[test]
+    fn tags_undated_sources_when_time_filter_is_active() {
+        let docs = vec![ResearchDocument {
+            url: "https://nodate.example/guide".to_string(),
+            domain: "nodate.example".to_string(),
+            title: "Timeless Guide".to_string(),
+            snippet: "Reference architecture overview without a publication date.".to_string(),
+            body: String::new(),
+            source_kind: SourceKind::Web,
+            engine: "ddg".to_string(),
+            published_year: None,
+            published_date: None,
+            rrf_score: 0.5,
+            depth: 1,
+            origin_angle: ResearchAngle::Overview,
+            outbound_links: Vec::new(),
+        }];
+        let (no_filter, _) = build_citations_with_time_filter(&docs, 2026, 2, false);
+        assert!(!no_filter[0].undated);
+
+        let (filtered, _) = build_citations_with_time_filter(&docs, 2026, 2, true);
+        assert!(filtered[0].undated);
+        let md = render_dossier_markdown("guide", &filtered, &[], &[], &[], 0, 8000);
+        assert!(md.contains("[undated]"));
     }
 }

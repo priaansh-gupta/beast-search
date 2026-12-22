@@ -211,15 +211,16 @@ pub fn parse_owid_search(json: &Value, limit: usize) -> Vec<DatasetEntry> {
 }
 
 /// Parses an Our World in Data raw CSV catalog and filters rows by `query` terms.
-/// Supports standard quoted CSV fields with flexible header names (`title`/`name`, `url`/`path`,
-/// `description`, `tags`).
+/// Supports RFC-4180 quoted CSV fields (including embedded commas, doubled quotes, and newlines)
+/// with flexible header names (`title`/`name`, `url`/`path`, `description`, `tags`).
 #[must_use]
 pub fn parse_owid_csv(csv: &str, query: &str, limit: usize) -> Vec<DatasetEntry> {
-    let mut lines = csv.lines();
-    let Some(header_line) = lines.next() else {
+    let cleaned = csv.strip_prefix('\u{feff}').unwrap_or(csv);
+    let mut rows = parse_csv_records(cleaned).into_iter();
+    let Some(header_row) = rows.next() else {
         return Vec::new();
     };
-    let headers: Vec<String> = split_csv_row(header_line)
+    let headers: Vec<String> = header_row
         .into_iter()
         .map(|h| h.trim().to_ascii_lowercase())
         .collect();
@@ -233,11 +234,7 @@ pub fn parse_owid_csv(csv: &str, query: &str, limit: usize) -> Vec<DatasetEntry>
     let terms = lower_terms(query);
     let mut out = Vec::new();
 
-    for line in lines {
-        if line.trim().is_empty() {
-            continue;
-        }
-        let cols = split_csv_row(line);
+    for cols in rows {
         let Some(title) = cols
             .get(title_idx)
             .map(|s| s.trim())
@@ -405,21 +402,22 @@ pub fn parse_data_gov_v4(json: &Value, limit: usize) -> Vec<DatasetEntry> {
 fn lower_terms(query: &str) -> Vec<String> {
     query
         .split_whitespace()
-        .filter(|s| s.len() >= 2)
-        .map(|s| s.to_ascii_lowercase())
+        .filter(|s| s.chars().count() >= 2)
+        .map(str::to_lowercase)
         .collect()
 }
 
 fn matches_any(title: &str, desc: &str, id: &str, terms: &[String]) -> bool {
-    let haystack = format!("{title} {desc} {id}").to_ascii_lowercase();
+    let haystack = format!("{title} {desc} {id}").to_lowercase();
     terms.iter().any(|t| haystack.contains(t.as_str()))
 }
 
-fn split_csv_row(line: &str) -> Vec<String> {
-    let mut fields = Vec::new();
+fn parse_csv_records(csv: &str) -> Vec<Vec<String>> {
+    let mut rows = Vec::new();
+    let mut row = Vec::new();
     let mut cur = String::new();
     let mut in_quotes = false;
-    let mut chars = line.chars().peekable();
+    let mut chars = csv.chars().peekable();
     while let Some(c) = chars.next() {
         match c {
             '"' if in_quotes && chars.peek() == Some(&'"') => {
@@ -428,11 +426,35 @@ fn split_csv_row(line: &str) -> Vec<String> {
             }
             '"' => in_quotes = !in_quotes,
             ',' if !in_quotes => {
-                fields.push(std::mem::take(&mut cur));
+                row.push(std::mem::take(&mut cur));
+            }
+            '\r' if !in_quotes => {
+                if chars.peek() == Some(&'\n') {
+                    chars.next();
+                }
+                row.push(std::mem::take(&mut cur));
+                if row.iter().any(|f| !f.trim().is_empty()) {
+                    rows.push(std::mem::take(&mut row));
+                } else {
+                    row.clear();
+                }
+            }
+            '\n' if !in_quotes => {
+                row.push(std::mem::take(&mut cur));
+                if row.iter().any(|f| !f.trim().is_empty()) {
+                    rows.push(std::mem::take(&mut row));
+                } else {
+                    row.clear();
+                }
             }
             _ => cur.push(c),
         }
     }
-    fields.push(cur);
-    fields
+    if !cur.is_empty() || !row.is_empty() {
+        row.push(cur);
+        if row.iter().any(|f| !f.trim().is_empty()) {
+            rows.push(row);
+        }
+    }
+    rows
 }

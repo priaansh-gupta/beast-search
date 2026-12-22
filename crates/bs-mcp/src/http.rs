@@ -103,7 +103,7 @@ impl SlidingWindowCounter {
             return true;
         }
         let now_sec = self.started.elapsed().as_secs();
-        let mut guard = self.clients.lock().expect("rate limiter mutex poisoned");
+        let mut guard = self.clients.lock().unwrap_or_else(|e| e.into_inner());
         if guard.len() > 4096 && !guard.contains_key(&ip) {
             guard.retain(|_, w| now_sec.saturating_sub(w.window_start_sec) < self.window_secs * 2);
             if guard.len() > 4096 {
@@ -152,10 +152,19 @@ impl HttpState {
     /// Builds HTTP handler state from an [`McpServer`] and [`HttpConfig`].
     #[must_use]
     pub fn new(server: McpServer, config: &HttpConfig) -> Self {
+        let allowed_hosts = if config.allowed_hosts.is_empty() && is_loopback_host(&config.host) {
+            vec![
+                "localhost".to_string(),
+                "127.0.0.1".to_string(),
+                "::1".to_string(),
+            ]
+        } else {
+            config.allowed_hosts.clone()
+        };
         Self {
             server,
             auth_token: config.auth_token.clone().filter(|t| !t.is_empty()),
-            allowed_hosts: config.allowed_hosts.clone(),
+            allowed_hosts,
             limiter: Arc::new(SlidingWindowCounter::new(
                 config.rate_limit_max,
                 config.rate_limit_window_secs,

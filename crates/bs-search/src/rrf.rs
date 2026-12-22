@@ -100,6 +100,74 @@ pub fn fuse_rrf(batches: &[EngineBatch], k: f64) -> Vec<SearchHit> {
         .collect()
 }
 
+/// Returns `true` when two or more distinct engine batches share at least one
+/// canonical URL (i.e., RRF fusion has real cross-engine consensus).
+#[must_use]
+pub(crate) fn has_rrf_consensus(batches: &[EngineBatch]) -> bool {
+    if batches.len() < 2 {
+        return false;
+    }
+    let mut url_first_engine: HashMap<String, usize> = HashMap::new();
+    for (batch_idx, batch) in batches.iter().enumerate() {
+        for hit in &batch.hits {
+            let Some(canonical) = canonicalize_url(&hit.url) else {
+                continue;
+            };
+            if let Some(&prev_idx) = url_first_engine.get(&canonical) {
+                if prev_idx != batch_idx {
+                    return true;
+                }
+            } else {
+                url_first_engine.insert(canonical, batch_idx);
+            }
+        }
+    }
+    false
+}
+
+/// Returns an explicit diagnostic warning when two or more non-empty engine
+/// batches share zero canonical URLs, meaning fused scores degrade to pure
+/// `1/(k+rank)` rank-order weighting with no cross-engine consensus signal.
+///
+/// Returns `None` when fewer than two batches contain valid URLs, or when at
+/// least one canonical URL appears in two or more distinct engines.
+#[must_use]
+pub fn rrf_overlap_warning(batches: &[EngineBatch]) -> Option<String> {
+    let mut url_first_engine: HashMap<String, usize> = HashMap::new();
+    let mut non_empty_engines: Vec<&'static str> = Vec::new();
+
+    for (batch_idx, batch) in batches.iter().enumerate() {
+        let mut batch_has_valid = false;
+        for hit in &batch.hits {
+            let Some(canonical) = canonicalize_url(&hit.url) else {
+                continue;
+            };
+            batch_has_valid = true;
+            if let Some(&prev_idx) = url_first_engine.get(&canonical) {
+                if prev_idx != batch_idx {
+                    return None;
+                }
+            } else {
+                url_first_engine.insert(canonical, batch_idx);
+            }
+        }
+        if batch_has_valid {
+            non_empty_engines.push(batch.engine);
+        }
+    }
+
+    if non_empty_engines.len() < 2 {
+        return None;
+    }
+
+    Some(format!(
+        "RRF zero-overlap warning: {} engines ({}) share 0 canonical URLs; \
+         fused scores reflect pure weight/(k+rank) ordering with no cross-engine consensus",
+        non_empty_engines.len(),
+        non_empty_engines.join(", ")
+    ))
+}
+
 fn is_better_title(current: &str, candidate: &str, canonical_url: &str) -> bool {
     let cur = current.trim();
     let cand = candidate.trim();
@@ -168,5 +236,51 @@ mod tests {
         assert_eq!(fused[0].url, "https://www.rust-lang.org/");
         assert!((fused[0].score - (2.0 / 62.0)).abs() < 1e-12);
         assert_eq!(fused[0].snippet, "A language empowering everyone.");
+        assert!(rrf_overlap_warning(&batches).is_none());
+    }
+
+    #[test]
+    fn rrf_overlap_warning_flags_disjoint_engines_only() {
+        let disjoint = vec![
+            EngineBatch {
+                engine: "duckduckgo",
+                weight: 1.0,
+                hits: vec![
+                    hit("A1", "https://a.example/1", "", "duckduckgo"),
+                    // Duplicate within same engine must NOT count as cross-engine overlap.
+                    hit(
+                        "A1 dup",
+                        "https://a.example/1?utm_source=x",
+                        "",
+                        "duckduckgo",
+                    ),
+                ],
+            },
+            EngineBatch {
+                engine: "bing",
+                weight: 1.0,
+                hits: vec![hit("B1", "https://b.example/1", "", "bing")],
+            },
+        ];
+        let warning = rrf_overlap_warning(&disjoint).expect("expected zero-overlap warning");
+        assert!(warning.contains("duckduckgo"));
+        assert!(warning.contains("bing"));
+        assert!(warning.contains("0 canonical URLs"));
+        assert!(warning.contains("weight/(k+rank)"));
+
+        // Single non-empty engine (other empty) should not warn.
+        let single = vec![
+            EngineBatch {
+                engine: "duckduckgo",
+                weight: 1.0,
+                hits: vec![hit("A1", "https://a.example/1", "", "duckduckgo")],
+            },
+            EngineBatch {
+                engine: "bing",
+                weight: 1.0,
+                hits: Vec::new(),
+            },
+        ];
+        assert!(rrf_overlap_warning(&single).is_none());
     }
 }

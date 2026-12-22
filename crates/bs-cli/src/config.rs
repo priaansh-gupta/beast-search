@@ -1,14 +1,19 @@
 #![forbid(unsafe_code)]
-//! Persistent TOML configuration (`config.toml`) and `bs config` command handler.
+//! Persistent TOML configuration (`config.toml`), SSRF-safe webhook validation,
+//! scriptable dot-key helpers, and the interactive `bs config` Control Center.
 
 use std::fmt;
 use std::io::{self, IsTerminal};
+use std::net::IpAddr;
 use std::path::{Path, PathBuf};
 
 use bs_core::error::{BeastError, Result};
 use serde::{Deserialize, Serialize};
 
-use crate::tui::{RESET, RUST_GOLD, RUST_PRIMARY, RUST_SAGE, SelectItem, multi_select, select_one};
+use crate::install_mcp::atomic_write_with_backup;
+use crate::tui::{
+    RESET, RUST_GOLD, RUST_PRIMARY, RUST_SAGE, SelectItem, colors_enabled, multi_select, select_one,
+};
 
 /// Available MCP tools exposed by Beast Search.
 pub const AVAILABLE_TOOLS: &[(&str, &str)] = &[
@@ -93,6 +98,14 @@ pub const AVAILABLE_TOOLS: &[(&str, &str)] = &[
         "free",
         "Free tiers and credit programs (dev, students, startups, opensource, designers)",
     ),
+    (
+        "skill_search",
+        "Discover and statically audit skills and MCP packages",
+    ),
+    (
+        "academia",
+        "Higher-ed universities, scholarships, and entrance exams",
+    ),
 ];
 
 /// Default tools enabled in `lean` mode.
@@ -121,6 +134,425 @@ impl fmt::Display for ConfigMcpMode {
     }
 }
 
+/// Optional local-AI compute tier (`off` by default so installs remain zero-weight).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum LocalAiTier {
+    /// Disabled (default, `[0 MB]`).
+    #[default]
+    Off,
+    /// Lightweight local helpers (`[~20 MB]`).
+    Low,
+    /// Balanced local inference (`[~80 MB]`).
+    Medium,
+    /// Full local inference pipeline (`[~250+ MB]`).
+    High,
+}
+
+impl fmt::Display for LocalAiTier {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Off => f.write_str("off"),
+            Self::Low => f.write_str("low"),
+            Self::Medium => f.write_str("medium"),
+            Self::High => f.write_str("high"),
+        }
+    }
+}
+
+/// Parses a [`LocalAiTier`] from a user-provided string.
+pub fn parse_local_ai_tier(raw: &str) -> Result<LocalAiTier> {
+    match raw.trim().to_ascii_lowercase().as_str() {
+        "off" | "none" | "disabled" => Ok(LocalAiTier::Off),
+        "low" => Ok(LocalAiTier::Low),
+        "medium" | "med" => Ok(LocalAiTier::Medium),
+        "high" => Ok(LocalAiTier::High),
+        other => Err(BeastError::Config(format!(
+            "invalid local_ai.tier '{other}' (expected off, low, medium, or high)"
+        ))),
+    }
+}
+
+fn default_true() -> bool {
+    true
+}
+
+/// Feature toggles for web search.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct SearchFeatureConfig {
+    /// Enable meta-search (`bs search`).
+    #[serde(default = "default_true")]
+    pub enabled: bool,
+    /// Enable batch search (`bs search-batch`).
+    #[serde(default = "default_true")]
+    pub batch: bool,
+    /// Prefer safe-search filtering when supported by engines.
+    pub safe_search: bool,
+}
+
+impl Default for SearchFeatureConfig {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            batch: true,
+            safe_search: false,
+        }
+    }
+}
+
+/// Feature toggles for fetching, extraction, mapping, and crawling.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct FetchFeatureConfig {
+    /// Enable page fetch (`bs fetch`).
+    #[serde(default = "default_true")]
+    pub enabled: bool,
+    /// Enable targeted extraction (`bs extract`).
+    #[serde(default = "default_true")]
+    pub extract: bool,
+    /// Enable site URL mapping (`bs map`).
+    #[serde(default = "default_true")]
+    pub map: bool,
+    /// Enable bounded site crawling (`bs crawl`).
+    #[serde(default = "default_true")]
+    pub crawl: bool,
+    /// Enable offline challenge solving during fetch.
+    #[serde(default = "default_true")]
+    pub offline_challenges: bool,
+}
+
+impl Default for FetchFeatureConfig {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            extract: true,
+            map: true,
+            crawl: true,
+            offline_challenges: true,
+        }
+    }
+}
+
+/// Feature toggles for live documentation lookup.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct DocsFeatureConfig {
+    /// Enable `bs docs`.
+    #[serde(default = "default_true")]
+    pub enabled: bool,
+    /// Prefer `/llms.txt` indexing when available.
+    #[serde(default = "default_true")]
+    pub llms_txt: bool,
+}
+
+impl Default for DocsFeatureConfig {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            llms_txt: true,
+        }
+    }
+}
+
+/// Feature toggles for research, papers, datasets, and books.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ResearchFeatureConfig {
+    /// Enable `bs research`.
+    #[serde(default = "default_true")]
+    pub enabled: bool,
+    /// Enable academic papers (`bs papers`).
+    #[serde(default = "default_true")]
+    pub papers: bool,
+    /// Enable zero-key datasets (`bs dataset`).
+    #[serde(default = "default_true")]
+    pub dataset: bool,
+    /// Enable open-access books (`bs books`).
+    #[serde(default = "default_true")]
+    pub books: bool,
+}
+
+impl Default for ResearchFeatureConfig {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            papers: true,
+            dataset: true,
+            books: true,
+        }
+    }
+}
+
+/// Feature toggles for 3-tier job search.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct JobsFeatureConfig {
+    /// Enable `bs jobs`.
+    #[serde(default = "default_true")]
+    pub enabled: bool,
+    /// Query public ATS APIs.
+    #[serde(default = "default_true")]
+    pub ats: bool,
+    /// Query free job feeds.
+    #[serde(default = "default_true")]
+    pub feeds: bool,
+    /// Query regional job boards.
+    #[serde(default = "default_true")]
+    pub regional: bool,
+}
+
+impl Default for JobsFeatureConfig {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            ats: true,
+            feeds: true,
+            regional: true,
+        }
+    }
+}
+
+/// Feature toggles for news, social platforms, trend radar, and intent discovery.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct SocialFeatureConfig {
+    /// Master toggle for social & news commands.
+    #[serde(default = "default_true")]
+    pub enabled: bool,
+    /// Enable `bs news`.
+    #[serde(default = "default_true")]
+    pub news: bool,
+    /// Enable `bs reddit`.
+    #[serde(default = "default_true")]
+    pub reddit: bool,
+    /// Enable `bs youtube`.
+    #[serde(default = "default_true")]
+    pub youtube: bool,
+    /// Enable `bs x` (off by default to keep noise low).
+    pub x: bool,
+    /// Enable `bs linkedin` (off by default).
+    pub linkedin: bool,
+    /// Enable `bs insta` (off by default).
+    pub insta: bool,
+    /// Enable `bs tiktok` (off by default).
+    pub tiktok: bool,
+    /// Enable `bs doomscroll`.
+    #[serde(default = "default_true")]
+    pub doomscroll: bool,
+    /// Enable `bs intent`.
+    #[serde(default = "default_true")]
+    pub intent: bool,
+}
+
+impl Default for SocialFeatureConfig {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            news: true,
+            reddit: true,
+            youtube: true,
+            x: false,
+            linkedin: false,
+            insta: false,
+            tiktok: false,
+            doomscroll: true,
+            intent: true,
+        }
+    }
+}
+
+/// Feature toggles for unified SEO/GEO/AEO auditing.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct AuditFeatureConfig {
+    /// Enable `bs audit`.
+    #[serde(default = "default_true")]
+    pub enabled: bool,
+    /// Run SEO checks.
+    #[serde(default = "default_true")]
+    pub seo: bool,
+    /// Run GEO (generative engine optimization) checks.
+    #[serde(default = "default_true")]
+    pub geo: bool,
+    /// Run AEO (answer engine optimization) checks.
+    #[serde(default = "default_true")]
+    pub aeo: bool,
+}
+
+impl Default for AuditFeatureConfig {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            seo: true,
+            geo: true,
+            aeo: true,
+        }
+    }
+}
+
+/// Feature toggles for OSINT / hunter utilities.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct HunterFeatureConfig {
+    /// Enable `bs osint` / `bs hunter`.
+    #[serde(default = "default_true")]
+    pub enabled: bool,
+    /// Enable username handle checks.
+    #[serde(default = "default_true")]
+    pub handles: bool,
+    /// Enable RDAP lookups.
+    #[serde(default = "default_true")]
+    pub rdap: bool,
+    /// Enable passive subdomain discovery.
+    #[serde(default = "default_true")]
+    pub subdomains: bool,
+    /// Enable technology fingerprinting.
+    #[serde(default = "default_true")]
+    pub tech: bool,
+    /// Enable threat-intel IOC feed checks.
+    #[serde(default = "default_true")]
+    pub ioc: bool,
+}
+
+impl Default for HunterFeatureConfig {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            handles: true,
+            rdap: true,
+            subdomains: true,
+            tech: true,
+            ioc: true,
+        }
+    }
+}
+
+/// Feature toggles for local file search, live watch, and AI session search.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(default)]
+pub struct LocalFeatureConfig {
+    /// Enable `bs local` (off by default for privacy / least privilege).
+    pub enabled: bool,
+    /// Enable filesystem live watching.
+    pub watch: bool,
+    /// Enable local AI session indexing.
+    pub ai_sessions: bool,
+}
+
+/// Feature toggles for design, UI, colors, fonts, media, and free directories.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct DesignFeatureConfig {
+    /// Enable `bs design`.
+    #[serde(default = "default_true")]
+    pub enabled: bool,
+    /// Enable `bs ui`.
+    #[serde(default = "default_true")]
+    pub ui: bool,
+    /// Enable `bs colors`.
+    #[serde(default = "default_true")]
+    pub colors: bool,
+    /// Enable `bs fonts`.
+    #[serde(default = "default_true")]
+    pub fonts: bool,
+    /// Enable `bs media`.
+    #[serde(default = "default_true")]
+    pub media: bool,
+    /// Enable `bs apis`.
+    #[serde(default = "default_true")]
+    pub apis: bool,
+    /// Enable `bs free`.
+    #[serde(default = "default_true")]
+    pub free: bool,
+}
+
+impl Default for DesignFeatureConfig {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            ui: true,
+            colors: true,
+            fonts: true,
+            media: true,
+            apis: true,
+            free: true,
+        }
+    }
+}
+
+/// Per-feature and subfeature configuration toggles.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct FeatureConfig {
+    /// Web search toggles.
+    pub search: SearchFeatureConfig,
+    /// Fetch, extract, map, and crawl toggles.
+    pub fetch: FetchFeatureConfig,
+    /// Live documentation lookup toggles.
+    pub docs: DocsFeatureConfig,
+    /// Research, papers, datasets, and books toggles.
+    pub research: ResearchFeatureConfig,
+    /// Job search toggles.
+    pub jobs: JobsFeatureConfig,
+    /// Social and news toggles.
+    pub social: SocialFeatureConfig,
+    /// SEO/GEO/AEO audit toggles.
+    pub audit: AuditFeatureConfig,
+    /// OSINT / hunter toggles.
+    pub hunter: HunterFeatureConfig,
+    /// Local search toggles.
+    pub local: LocalFeatureConfig,
+    /// Design, UI, colors, fonts, and media toggles.
+    pub design: DesignFeatureConfig,
+}
+
+/// Default output formatting preferences.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct OutputConfig {
+    /// Emit JSON by default when supported.
+    pub json: bool,
+    /// Prefer compact token-saving output by default.
+    #[serde(default = "default_true")]
+    pub lean: bool,
+    /// Allow ANSI colors in TTY output (still overridden by `NO_COLOR`).
+    #[serde(default = "default_true")]
+    pub ansi: bool,
+}
+
+impl Default for OutputConfig {
+    fn default() -> Self {
+        Self {
+            json: false,
+            lean: true,
+            ansi: true,
+        }
+    }
+}
+
+/// Outbound hook configuration (SSRF-validated).
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct HooksConfig {
+    /// Optional public HTTPS/HTTP webhook URL (localhost/private/link-local IPs rejected).
+    pub webhook_url: Option<String>,
+}
+
+/// Optional local-AI configuration (defaults to `off` with zero extra footprint).
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct LocalAiConfig {
+    /// Compute tier (`off`, `low`, `medium`, `high`).
+    pub tier: LocalAiTier,
+    /// Optional path to local extraction/retrieval model or binary.
+    pub extract_model_path: Option<PathBuf>,
+    /// Optional path to local vision/layout model or binary.
+    pub vision_model_path: Option<PathBuf>,
+    /// Allow local OCR fallback when text extraction is empty.
+    pub ocr_fallback: bool,
+}
+
 /// Persistent Beast Search CLI/MCP configuration stored as `config.toml`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
@@ -131,6 +563,24 @@ pub struct BsConfig {
     pub enabled_tools: Vec<String>,
     /// Allowed local filesystem roots for local document/file access.
     pub allow_local_roots: Vec<PathBuf>,
+    /// Per-feature and subfeature toggles.
+    #[serde(default)]
+    pub features: FeatureConfig,
+    /// Output formatting defaults (`json`, `lean`, `ansi`).
+    #[serde(default)]
+    pub output: OutputConfig,
+    /// Outbound hook settings (`webhook_url`).
+    #[serde(default)]
+    pub hooks: HooksConfig,
+    /// Optional local-AI configuration (`tier`, `extract_model_path`, `vision_model_path`, `ocr_fallback`).
+    #[serde(default)]
+    pub local_ai: LocalAiConfig,
+    /// Whether the one-time onboarding hint has been shown/acknowledged.
+    #[serde(default)]
+    pub first_run_seen: bool,
+    /// Optional number of sessions to wait before showing the onboarding hint again.
+    #[serde(default)]
+    pub remind_after_sessions: Option<u32>,
 }
 
 impl Default for BsConfig {
@@ -142,6 +592,12 @@ impl Default for BsConfig {
                 .map(|s| (*s).to_string())
                 .collect(),
             allow_local_roots: Vec::new(),
+            features: FeatureConfig::default(),
+            output: OutputConfig::default(),
+            hooks: HooksConfig::default(),
+            local_ai: LocalAiConfig::default(),
+            first_run_seen: false,
+            remind_after_sessions: None,
         }
     }
 }
@@ -173,18 +629,18 @@ impl BsConfig {
         Ok(path)
     }
 
-    /// Serializes and writes configuration to `path`, creating parent directories if needed.
+    /// Atomically serializes and writes configuration to `path`, keeping a `.bak` backup
+    /// when overwriting an existing file.
     pub fn save_to(&self, path: &Path) -> Result<()> {
-        if let Some(parent) = path.parent() {
-            std::fs::create_dir_all(parent)?;
+        if let Some(url) = self.hooks.webhook_url.as_deref() {
+            validate_webhook_url(url)?;
         }
         let rendered = toml::to_string_pretty(self)
             .map_err(|e| BeastError::Config(format!("failed to serialize config: {e}")))?;
-        std::fs::write(path, rendered)?;
-        Ok(())
+        atomic_write_with_backup(path, &rendered)
     }
 
-    /// Resets `path` to [`BsConfig::default`] and writes it to disk.
+    /// Resets `path` to [`BsConfig::default`] and writes it to disk atomically (with `.bak`).
     pub fn reset_at(path: &Path) -> Result<Self> {
         let cfg = Self::default();
         cfg.save_to(path)?;
@@ -206,6 +662,568 @@ impl BsConfig {
             ConfigMcpMode::Custom => self.enabled_tools.clone(),
         }
     }
+}
+
+/// Validates a webhook URL against common SSRF targets.
+///
+/// Blocks non-`http(s)` schemes, embedded userinfo, `localhost` / `.local` / `.internal`
+/// hostnames, cloud metadata hostnames, and private / loopback / link-local / unspecified /
+/// CGNAT / multicast IP literals (including IPv4-mapped IPv6 and obfuscated single-label
+/// integer/hex/octal IPv4 forms).
+pub fn validate_webhook_url(raw: &str) -> Result<String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return Err(BeastError::Config("webhook_url cannot be empty".into()));
+    }
+    let lower = trimmed.to_ascii_lowercase();
+    let rest = if let Some(r) = lower.strip_prefix("https://") {
+        &trimmed[trimmed.len() - r.len()..]
+    } else if let Some(r) = lower.strip_prefix("http://") {
+        &trimmed[trimmed.len() - r.len()..]
+    } else {
+        return Err(BeastError::Config(format!(
+            "webhook_url must use http:// or https:// scheme: '{trimmed}'"
+        )));
+    };
+
+    let authority = rest.split(['/', '?', '#']).next().unwrap_or("");
+    if authority.is_empty() {
+        return Err(BeastError::Config(
+            "webhook_url is missing a host".to_string(),
+        ));
+    }
+    if authority.contains('@') {
+        return Err(BeastError::Config(
+            "webhook_url must not contain embedded credentials (@)".to_string(),
+        ));
+    }
+
+    let host_raw = if let Some(after_bracket) = authority.strip_prefix('[') {
+        let Some((ipv6_host, _)) = after_bracket.split_once(']') else {
+            return Err(BeastError::Config(
+                "webhook_url has malformed IPv6 host".to_string(),
+            ));
+        };
+        ipv6_host
+    } else {
+        authority.split(':').next().unwrap_or("")
+    };
+    let host = host_raw.trim_end_matches('.').to_ascii_lowercase();
+    if host.is_empty() {
+        return Err(BeastError::Config(
+            "webhook_url is missing a host".to_string(),
+        ));
+    }
+
+    if is_blocked_hostname(&host) {
+        return Err(BeastError::Config(format!(
+            "webhook_url host '{host}' is blocked (SSRF protection)"
+        )));
+    }
+
+    if let Ok(ip) = host.parse::<IpAddr>() {
+        if !bs_core::ssrf::is_public_ip(ip) {
+            return Err(BeastError::Config(format!(
+                "webhook_url IP '{ip}' is blocked (SSRF protection)"
+            )));
+        }
+    } else if is_obfuscated_ipv4_host(&host) {
+        return Err(BeastError::Config(format!(
+            "webhook_url host '{host}' uses disallowed numeric/octal/hex IPv4 notation"
+        )));
+    }
+
+    Ok(trimmed.to_string())
+}
+
+fn is_blocked_hostname(host: &str) -> bool {
+    host == "localhost"
+        || host.ends_with(".localhost")
+        || host.ends_with(".local")
+        || host.ends_with(".internal")
+        || host == "metadata.google.internal"
+        || host == "metadata.goog"
+        || host == "metadata"
+}
+
+fn is_obfuscated_ipv4_host(host: &str) -> bool {
+    if host.starts_with("0x") && host[2..].chars().all(|c| c.is_ascii_hexdigit()) {
+        return true;
+    }
+    if host.chars().all(|c| c.is_ascii_digit()) {
+        return true;
+    }
+    let parts: Vec<&str> = host.split('.').collect();
+    if parts.len() <= 4
+        && parts.iter().all(|p| {
+            !p.is_empty() && (p.starts_with("0x") || p.chars().all(|c| c.is_ascii_digit()))
+        })
+    {
+        return parts
+            .iter()
+            .any(|p| p.starts_with("0x") || (p.len() > 1 && p.starts_with('0')));
+    }
+    false
+}
+
+fn parse_bool(raw: &str) -> Result<bool> {
+    match raw.trim().to_ascii_lowercase().as_str() {
+        "true" | "1" | "yes" | "on" => Ok(true),
+        "false" | "0" | "no" | "off" => Ok(false),
+        other => Err(BeastError::Config(format!(
+            "invalid boolean '{other}' (expected true/false, on/off, yes/no, or 1/0)"
+        ))),
+    }
+}
+
+fn parse_optional_path(raw: &str) -> Option<PathBuf> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty()
+        || matches!(
+            trimmed.to_ascii_lowercase().as_str(),
+            "none" | "null" | "off"
+        )
+    {
+        None
+    } else {
+        Some(PathBuf::from(trimmed))
+    }
+}
+
+fn fmt_opt_str(val: &Option<String>) -> String {
+    val.clone().unwrap_or_default()
+}
+
+fn fmt_opt_path(val: &Option<PathBuf>) -> String {
+    val.as_ref()
+        .map(|p| p.to_string_lossy().into_owned())
+        .unwrap_or_default()
+}
+
+/// Returns all known dot-keys and their current values from `cfg`.
+#[must_use]
+pub fn config_list_from(cfg: &BsConfig) -> Vec<(String, String)> {
+    let roots = cfg
+        .allow_local_roots
+        .iter()
+        .map(|p| p.to_string_lossy().into_owned())
+        .collect::<Vec<_>>()
+        .join(",");
+    vec![
+        ("mcp_mode".into(), cfg.mcp_mode.to_string()),
+        ("enabled_tools".into(), cfg.enabled_tools.join(",")),
+        ("allow_local_roots".into(), roots),
+        (
+            "features.search.enabled".into(),
+            cfg.features.search.enabled.to_string(),
+        ),
+        (
+            "features.search.batch".into(),
+            cfg.features.search.batch.to_string(),
+        ),
+        (
+            "features.search.safe_search".into(),
+            cfg.features.search.safe_search.to_string(),
+        ),
+        (
+            "features.fetch.enabled".into(),
+            cfg.features.fetch.enabled.to_string(),
+        ),
+        (
+            "features.fetch.extract".into(),
+            cfg.features.fetch.extract.to_string(),
+        ),
+        (
+            "features.fetch.map".into(),
+            cfg.features.fetch.map.to_string(),
+        ),
+        (
+            "features.fetch.crawl".into(),
+            cfg.features.fetch.crawl.to_string(),
+        ),
+        (
+            "features.fetch.offline_challenges".into(),
+            cfg.features.fetch.offline_challenges.to_string(),
+        ),
+        (
+            "features.docs.enabled".into(),
+            cfg.features.docs.enabled.to_string(),
+        ),
+        (
+            "features.docs.llms_txt".into(),
+            cfg.features.docs.llms_txt.to_string(),
+        ),
+        (
+            "features.research.enabled".into(),
+            cfg.features.research.enabled.to_string(),
+        ),
+        (
+            "features.research.papers".into(),
+            cfg.features.research.papers.to_string(),
+        ),
+        (
+            "features.research.dataset".into(),
+            cfg.features.research.dataset.to_string(),
+        ),
+        (
+            "features.research.books".into(),
+            cfg.features.research.books.to_string(),
+        ),
+        (
+            "features.jobs.enabled".into(),
+            cfg.features.jobs.enabled.to_string(),
+        ),
+        (
+            "features.jobs.ats".into(),
+            cfg.features.jobs.ats.to_string(),
+        ),
+        (
+            "features.jobs.feeds".into(),
+            cfg.features.jobs.feeds.to_string(),
+        ),
+        (
+            "features.jobs.regional".into(),
+            cfg.features.jobs.regional.to_string(),
+        ),
+        (
+            "features.social.enabled".into(),
+            cfg.features.social.enabled.to_string(),
+        ),
+        (
+            "features.social.news".into(),
+            cfg.features.social.news.to_string(),
+        ),
+        (
+            "features.social.reddit".into(),
+            cfg.features.social.reddit.to_string(),
+        ),
+        (
+            "features.social.youtube".into(),
+            cfg.features.social.youtube.to_string(),
+        ),
+        (
+            "features.social.x".into(),
+            cfg.features.social.x.to_string(),
+        ),
+        (
+            "features.social.linkedin".into(),
+            cfg.features.social.linkedin.to_string(),
+        ),
+        (
+            "features.social.insta".into(),
+            cfg.features.social.insta.to_string(),
+        ),
+        (
+            "features.social.tiktok".into(),
+            cfg.features.social.tiktok.to_string(),
+        ),
+        (
+            "features.social.doomscroll".into(),
+            cfg.features.social.doomscroll.to_string(),
+        ),
+        (
+            "features.social.intent".into(),
+            cfg.features.social.intent.to_string(),
+        ),
+        (
+            "features.audit.enabled".into(),
+            cfg.features.audit.enabled.to_string(),
+        ),
+        (
+            "features.audit.seo".into(),
+            cfg.features.audit.seo.to_string(),
+        ),
+        (
+            "features.audit.geo".into(),
+            cfg.features.audit.geo.to_string(),
+        ),
+        (
+            "features.audit.aeo".into(),
+            cfg.features.audit.aeo.to_string(),
+        ),
+        (
+            "features.hunter.enabled".into(),
+            cfg.features.hunter.enabled.to_string(),
+        ),
+        (
+            "features.hunter.handles".into(),
+            cfg.features.hunter.handles.to_string(),
+        ),
+        (
+            "features.hunter.rdap".into(),
+            cfg.features.hunter.rdap.to_string(),
+        ),
+        (
+            "features.hunter.subdomains".into(),
+            cfg.features.hunter.subdomains.to_string(),
+        ),
+        (
+            "features.hunter.tech".into(),
+            cfg.features.hunter.tech.to_string(),
+        ),
+        (
+            "features.hunter.ioc".into(),
+            cfg.features.hunter.ioc.to_string(),
+        ),
+        (
+            "features.local.enabled".into(),
+            cfg.features.local.enabled.to_string(),
+        ),
+        (
+            "features.local.watch".into(),
+            cfg.features.local.watch.to_string(),
+        ),
+        (
+            "features.local.ai_sessions".into(),
+            cfg.features.local.ai_sessions.to_string(),
+        ),
+        (
+            "features.design.enabled".into(),
+            cfg.features.design.enabled.to_string(),
+        ),
+        (
+            "features.design.ui".into(),
+            cfg.features.design.ui.to_string(),
+        ),
+        (
+            "features.design.colors".into(),
+            cfg.features.design.colors.to_string(),
+        ),
+        (
+            "features.design.fonts".into(),
+            cfg.features.design.fonts.to_string(),
+        ),
+        (
+            "features.design.media".into(),
+            cfg.features.design.media.to_string(),
+        ),
+        (
+            "features.design.apis".into(),
+            cfg.features.design.apis.to_string(),
+        ),
+        (
+            "features.design.free".into(),
+            cfg.features.design.free.to_string(),
+        ),
+        ("output.json".into(), cfg.output.json.to_string()),
+        ("output.lean".into(), cfg.output.lean.to_string()),
+        ("output.ansi".into(), cfg.output.ansi.to_string()),
+        (
+            "hooks.webhook_url".into(),
+            fmt_opt_str(&cfg.hooks.webhook_url),
+        ),
+        ("local_ai.tier".into(), cfg.local_ai.tier.to_string()),
+        (
+            "local_ai.extract_model_path".into(),
+            fmt_opt_path(&cfg.local_ai.extract_model_path),
+        ),
+        (
+            "local_ai.vision_model_path".into(),
+            fmt_opt_path(&cfg.local_ai.vision_model_path),
+        ),
+        (
+            "local_ai.ocr_fallback".into(),
+            cfg.local_ai.ocr_fallback.to_string(),
+        ),
+        ("first_run_seen".into(), cfg.first_run_seen.to_string()),
+        (
+            "remind_after_sessions".into(),
+            cfg.remind_after_sessions
+                .map(|n| n.to_string())
+                .unwrap_or_default(),
+        ),
+    ]
+}
+
+fn normalize_key_alias(key: &str) -> String {
+    match key.trim().to_ascii_lowercase().as_str() {
+        "mode" => "mcp_mode".to_string(),
+        "tools" => "enabled_tools".to_string(),
+        "roots" | "allow-local-root" => "allow_local_roots".to_string(),
+        other => other.to_string(),
+    }
+}
+
+/// Reads a single dot-key value from an in-memory [`BsConfig`].
+pub fn config_get_from(cfg: &BsConfig, key: &str) -> Result<String> {
+    let canonical = normalize_key_alias(key);
+    config_list_from(cfg)
+        .into_iter()
+        .find_map(|(k, v)| (k == canonical).then_some(v))
+        .ok_or_else(|| BeastError::Config(format!("unknown config key '{key}'")))
+}
+
+/// Mutates a single dot-key value in an in-memory [`BsConfig`] with validation.
+pub fn config_set_in(cfg: &mut BsConfig, key: &str, val: &str) -> Result<()> {
+    let canonical = normalize_key_alias(key);
+    match canonical.as_str() {
+        "mcp_mode" => {
+            cfg.mcp_mode = match val.trim().to_ascii_lowercase().as_str() {
+                "lean" => ConfigMcpMode::Lean,
+                "full" => ConfigMcpMode::Full,
+                "custom" => ConfigMcpMode::Custom,
+                other => {
+                    return Err(BeastError::Config(format!(
+                        "unknown mcp_mode '{other}' (expected lean, full, or custom)"
+                    )));
+                }
+            };
+            if cfg.mcp_mode != ConfigMcpMode::Custom {
+                cfg.enabled_tools = cfg.effective_tools();
+            }
+        }
+        "enabled_tools" => {
+            let tools: Vec<String> = val
+                .split(',')
+                .map(|s| s.trim().to_string())
+                .filter(|s| !s.is_empty())
+                .collect();
+            validate_tools(&tools)?;
+            cfg.enabled_tools = tools;
+            cfg.mcp_mode = ConfigMcpMode::Custom;
+        }
+        "allow_local_roots" => {
+            cfg.allow_local_roots = val
+                .split(',')
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(PathBuf::from)
+                .collect();
+        }
+        "features.search.enabled" => cfg.features.search.enabled = parse_bool(val)?,
+        "features.search.batch" => cfg.features.search.batch = parse_bool(val)?,
+        "features.search.safe_search" => cfg.features.search.safe_search = parse_bool(val)?,
+        "features.fetch.enabled" => cfg.features.fetch.enabled = parse_bool(val)?,
+        "features.fetch.extract" => cfg.features.fetch.extract = parse_bool(val)?,
+        "features.fetch.map" => cfg.features.fetch.map = parse_bool(val)?,
+        "features.fetch.crawl" => cfg.features.fetch.crawl = parse_bool(val)?,
+        "features.fetch.offline_challenges" => {
+            cfg.features.fetch.offline_challenges = parse_bool(val)?
+        }
+        "features.docs.enabled" => cfg.features.docs.enabled = parse_bool(val)?,
+        "features.docs.llms_txt" => cfg.features.docs.llms_txt = parse_bool(val)?,
+        "features.research.enabled" => cfg.features.research.enabled = parse_bool(val)?,
+        "features.research.papers" => cfg.features.research.papers = parse_bool(val)?,
+        "features.research.dataset" => cfg.features.research.dataset = parse_bool(val)?,
+        "features.research.books" => cfg.features.research.books = parse_bool(val)?,
+        "features.jobs.enabled" => cfg.features.jobs.enabled = parse_bool(val)?,
+        "features.jobs.ats" => cfg.features.jobs.ats = parse_bool(val)?,
+        "features.jobs.feeds" => cfg.features.jobs.feeds = parse_bool(val)?,
+        "features.jobs.regional" => cfg.features.jobs.regional = parse_bool(val)?,
+        "features.social.enabled" => cfg.features.social.enabled = parse_bool(val)?,
+        "features.social.news" => cfg.features.social.news = parse_bool(val)?,
+        "features.social.reddit" => cfg.features.social.reddit = parse_bool(val)?,
+        "features.social.youtube" => cfg.features.social.youtube = parse_bool(val)?,
+        "features.social.x" => cfg.features.social.x = parse_bool(val)?,
+        "features.social.linkedin" => cfg.features.social.linkedin = parse_bool(val)?,
+        "features.social.insta" => cfg.features.social.insta = parse_bool(val)?,
+        "features.social.tiktok" => cfg.features.social.tiktok = parse_bool(val)?,
+        "features.social.doomscroll" => cfg.features.social.doomscroll = parse_bool(val)?,
+        "features.social.intent" => cfg.features.social.intent = parse_bool(val)?,
+        "features.audit.enabled" => cfg.features.audit.enabled = parse_bool(val)?,
+        "features.audit.seo" => cfg.features.audit.seo = parse_bool(val)?,
+        "features.audit.geo" => cfg.features.audit.geo = parse_bool(val)?,
+        "features.audit.aeo" => cfg.features.audit.aeo = parse_bool(val)?,
+        "features.hunter.enabled" => cfg.features.hunter.enabled = parse_bool(val)?,
+        "features.hunter.handles" => cfg.features.hunter.handles = parse_bool(val)?,
+        "features.hunter.rdap" => cfg.features.hunter.rdap = parse_bool(val)?,
+        "features.hunter.subdomains" => cfg.features.hunter.subdomains = parse_bool(val)?,
+        "features.hunter.tech" => cfg.features.hunter.tech = parse_bool(val)?,
+        "features.hunter.ioc" => cfg.features.hunter.ioc = parse_bool(val)?,
+        "features.local.enabled" => cfg.features.local.enabled = parse_bool(val)?,
+        "features.local.watch" => cfg.features.local.watch = parse_bool(val)?,
+        "features.local.ai_sessions" => cfg.features.local.ai_sessions = parse_bool(val)?,
+        "features.design.enabled" => cfg.features.design.enabled = parse_bool(val)?,
+        "features.design.ui" => cfg.features.design.ui = parse_bool(val)?,
+        "features.design.colors" => cfg.features.design.colors = parse_bool(val)?,
+        "features.design.fonts" => cfg.features.design.fonts = parse_bool(val)?,
+        "features.design.media" => cfg.features.design.media = parse_bool(val)?,
+        "features.design.apis" => cfg.features.design.apis = parse_bool(val)?,
+        "features.design.free" => cfg.features.design.free = parse_bool(val)?,
+        "output.json" => cfg.output.json = parse_bool(val)?,
+        "output.lean" => cfg.output.lean = parse_bool(val)?,
+        "output.ansi" => cfg.output.ansi = parse_bool(val)?,
+        "hooks.webhook_url" => {
+            let trimmed = val.trim();
+            if trimmed.is_empty()
+                || matches!(
+                    trimmed.to_ascii_lowercase().as_str(),
+                    "none" | "null" | "off"
+                )
+            {
+                cfg.hooks.webhook_url = None;
+            } else {
+                cfg.hooks.webhook_url = Some(validate_webhook_url(trimmed)?);
+            }
+        }
+        "local_ai.tier" => cfg.local_ai.tier = parse_local_ai_tier(val)?,
+        "local_ai.extract_model_path" => cfg.local_ai.extract_model_path = parse_optional_path(val),
+        "local_ai.vision_model_path" => cfg.local_ai.vision_model_path = parse_optional_path(val),
+        "local_ai.ocr_fallback" => cfg.local_ai.ocr_fallback = parse_bool(val)?,
+        "first_run_seen" => cfg.first_run_seen = parse_bool(val)?,
+        "remind_after_sessions" => {
+            let trimmed = val.trim();
+            if trimmed.is_empty()
+                || matches!(
+                    trimmed.to_ascii_lowercase().as_str(),
+                    "none" | "null" | "off"
+                )
+            {
+                cfg.remind_after_sessions = None;
+            } else {
+                let parsed = trimmed.parse::<u32>().map_err(|_| {
+                    BeastError::Config(format!(
+                        "invalid remind_after_sessions '{val}' (expected non-negative integer or none)"
+                    ))
+                })?;
+                cfg.remind_after_sessions = Some(parsed);
+            }
+        }
+        _ => return Err(BeastError::Config(format!("unknown config key '{key}'"))),
+    }
+    Ok(())
+}
+
+/// Computes a concise `"What I'll change"` diff between two configs.
+#[must_use]
+pub fn diff_summary(before: &BsConfig, after: &BsConfig) -> Vec<String> {
+    let b = config_list_from(before);
+    let a = config_list_from(after);
+    let mut changes = Vec::new();
+    for ((k, bv), (_, av)) in b.into_iter().zip(a) {
+        if bv != av {
+            changes.push(format!("{k}: {bv} -> {av}"));
+        }
+    }
+    changes
+}
+
+/// Non-interactive helper: reads `key` from the persisted `config.toml`.
+pub fn config_get(key: &str) -> Result<String> {
+    let cfg = BsConfig::load()?;
+    config_get_from(&cfg, key)
+}
+
+/// Non-interactive helper: updates `key` to `val` and saves `config.toml` atomically (with `.bak`).
+pub fn config_set(key: &str, val: &str) -> Result<PathBuf> {
+    let path = default_config_path()?;
+    let mut cfg = BsConfig::load_from(&path)?;
+    config_set_in(&mut cfg, key, val)?;
+    cfg.save_to(&path)?;
+    Ok(path)
+}
+
+/// Non-interactive helper: lists all `(key, value)` pairs from the persisted `config.toml`.
+pub fn config_list() -> Result<Vec<(String, String)>> {
+    let cfg = BsConfig::load()?;
+    Ok(config_list_from(&cfg))
+}
+
+/// Non-interactive helper: resets persisted `config.toml` to defaults atomically (with `.bak`).
+pub fn config_reset() -> Result<(PathBuf, BsConfig)> {
+    let path = default_config_path()?;
+    let cfg = BsConfig::reset_at(&path)?;
+    Ok((path, cfg))
 }
 
 /// Resolves the OS-appropriate `beast-search/config.toml` path using `std::env` only.
@@ -260,7 +1278,7 @@ pub fn validate_tools(tools: &[String]) -> Result<()> {
     Ok(())
 }
 
-/// Executes `bs config` with optional CLI flags or interactive TUI when run without flags.
+/// Executes `bs config` with optional CLI flags or the interactive Control Center in a TTY.
 pub fn run_config(
     mode: Option<ConfigMcpMode>,
     tools: Option<Vec<String>>,
@@ -272,34 +1290,27 @@ pub fn run_config(
 
     if reset {
         let cfg = BsConfig::reset_at(&path)?;
-        println!(
-            "{RUST_PRIMARY}reset{RESET} {} {RUST_SAGE}(mode={}){RESET}",
-            path.display(),
-            cfg.mcp_mode
-        );
+        if colors_enabled() {
+            println!(
+                "{RUST_PRIMARY}reset{RESET} {} {RUST_SAGE}(mode={}){RESET}",
+                path.display(),
+                cfg.mcp_mode
+            );
+        } else {
+            println!("reset {} (mode={})", path.display(), cfg.mcp_mode);
+        }
         return Ok(());
     }
 
-    let mut cfg = BsConfig::load_from(&path)?;
+    let before = BsConfig::load_from(&path)?;
+    let mut cfg = before.clone();
     let has_updates = mode.is_some() || tools.is_some() || allow_local_roots.is_some();
 
     if has_updates {
         if let Some(m) = mode {
             cfg.mcp_mode = m;
-            match m {
-                ConfigMcpMode::Lean => {
-                    cfg.enabled_tools = DEFAULT_LEAN_TOOLS
-                        .iter()
-                        .map(|s| (*s).to_string())
-                        .collect();
-                }
-                ConfigMcpMode::Full => {
-                    cfg.enabled_tools = AVAILABLE_TOOLS
-                        .iter()
-                        .map(|(name, _)| (*name).to_string())
-                        .collect();
-                }
-                ConfigMcpMode::Custom => {}
+            if m != ConfigMcpMode::Custom {
+                cfg.enabled_tools = cfg.effective_tools();
             }
         }
         if let Some(t) = tools {
@@ -322,50 +1333,238 @@ pub fn run_config(
         return Ok(());
     }
 
-    // Interactive configuration editor
-    let default_idx = match cfg.mcp_mode {
-        ConfigMcpMode::Lean => 0,
-        ConfigMcpMode::Full => 1,
-        ConfigMcpMode::Custom => 2,
-    };
-    let mode_choice = select_one(
-        "Configure Beast Search MCP mode:",
+    // Progressive-disclosure Control Center (6 items max, jump links included)
+    let section = select_one(
+        "Beast Search Control Center:",
         vec![
             SelectItem::new(
-                "lean",
-                "Lean",
-                "2 tools: search, fetch (minimal context)",
+                "mcp",
+                "MCP Mode & Tools",
+                "Why ON: controls tools exposed to AI clients. Why OFF: keeps current profile. [fewest tokens] [0 MB]",
                 false,
             ),
             SelectItem::new(
-                "full",
-                "Full",
-                "All 30 tools: search, fetch, extract, batch, social, dev, audit, local, jobs, research, docs, dataset, pkg, osint",
+                "features",
+                "Feature Groups",
+                "Why ON: toggle search, docs, research, social, audit, hunter, local. [0 MB]",
                 false,
             ),
-            SelectItem::new("custom", "Custom", "Choose exact tools to enable", false),
+            SelectItem::new(
+                "output_ai",
+                "Output & Local AI",
+                "Why ON: set JSON/lean/ANSI defaults or local AI tier (default off). [0 MB..~20 MB]",
+                false,
+            ),
+            SelectItem::new(
+                "install-mcp",
+                "Jump: Install MCP",
+                "Run `bs install-mcp` to register detected IDEs or copy manual snippet.",
+                false,
+            ),
+            SelectItem::new(
+                "doctor",
+                "Jump: Diagnostics",
+                "Show config path and health check command (`bs doctor`).",
+                false,
+            ),
+            SelectItem::new(
+                "reset",
+                "Reset Defaults",
+                "Restore default config.toml (previous file saved as .bak). Use `bs uninstall` to remove IDE links.",
+                false,
+            ),
         ],
-        default_idx,
+        0,
     )?;
 
-    cfg.mcp_mode = match mode_choice.as_str() {
-        "full" => ConfigMcpMode::Full,
-        "custom" => ConfigMcpMode::Custom,
-        _ => ConfigMcpMode::Lean,
-    };
+    match section.as_str() {
+        "install-mcp" => {
+            println!("Run: bs install-mcp (or bs install-mcp --dry-run to preview)");
+            return Ok(());
+        }
+        "doctor" => {
+            println!("Config path: {}", path.display());
+            println!("Run: bs doctor");
+            return Ok(());
+        }
+        "reset" => {
+            let reset_cfg = BsConfig::reset_at(&path)?;
+            println!(
+                "Reset {} to defaults (backup saved if file existed).",
+                path.display()
+            );
+            print_config(&path, &reset_cfg);
+            return Ok(());
+        }
+        "mcp" => {
+            let default_idx = match cfg.mcp_mode {
+                ConfigMcpMode::Lean => 0,
+                ConfigMcpMode::Full => 1,
+                ConfigMcpMode::Custom => 2,
+            };
+            let mode_choice = select_one(
+                "Configure MCP tool exposure:",
+                vec![
+                    SelectItem::new(
+                        "lean",
+                        "Lean (default)",
+                        "Why ON: search + fetch only. Why OFF: hides extra tools. [fewest tokens] [0 MB]",
+                        false,
+                    ),
+                    SelectItem::new(
+                        "full",
+                        "Full",
+                        "Why ON: all tools visible. Why OFF: larger context window. [0 MB]",
+                        false,
+                    ),
+                    SelectItem::new(
+                        "custom",
+                        "Custom",
+                        "Why ON: exact tool subset. Why OFF: 1 extra step. [0 MB]",
+                        false,
+                    ),
+                ],
+                default_idx,
+            )?;
+            cfg.mcp_mode = match mode_choice.as_str() {
+                "full" => ConfigMcpMode::Full,
+                "custom" => ConfigMcpMode::Custom,
+                _ => ConfigMcpMode::Lean,
+            };
+            if cfg.mcp_mode == ConfigMcpMode::Custom {
+                let items: Vec<SelectItem> = AVAILABLE_TOOLS
+                    .iter()
+                    .map(|(name, desc)| {
+                        let checked = cfg.enabled_tools.iter().any(|t| t == name);
+                        SelectItem::new(*name, *name, *desc, checked)
+                    })
+                    .collect();
+                cfg.enabled_tools = multi_select("Select enabled MCP tools:", items)?;
+            } else {
+                cfg.enabled_tools = cfg.effective_tools();
+            }
+        }
+        "features" => {
+            let items = vec![
+                SelectItem::new(
+                    "search",
+                    "Search & Fetch",
+                    "Why ON: core web search & markdown fetch. [0 MB]",
+                    cfg.features.search.enabled,
+                ),
+                SelectItem::new(
+                    "docs",
+                    "Docs & Research",
+                    "Why ON: live docs, papers, datasets, books. [0 MB]",
+                    cfg.features.docs.enabled && cfg.features.research.enabled,
+                ),
+                SelectItem::new(
+                    "jobs",
+                    "Jobs",
+                    "Why ON: ATS APIs, free feeds, regional boards. [0 MB]",
+                    cfg.features.jobs.enabled,
+                ),
+                SelectItem::new(
+                    "social",
+                    "Social & News",
+                    "Why ON: news, Reddit, YouTube, trends. [0 MB]",
+                    cfg.features.social.enabled,
+                ),
+                SelectItem::new(
+                    "audit_hunter",
+                    "Audit & Hunter",
+                    "Why ON: SEO/GEO/AEO audit & OSINT tools. [0 MB]",
+                    cfg.features.audit.enabled && cfg.features.hunter.enabled,
+                ),
+                SelectItem::new(
+                    "local",
+                    "Local Files",
+                    "Why OFF: privacy-first default. Why ON: local file/session search. [0 MB]",
+                    cfg.features.local.enabled,
+                ),
+                SelectItem::new(
+                    "design",
+                    "Design / UI / Colors",
+                    "Why ON: design tokens, UI catalog, colors, fonts. [0 MB]",
+                    cfg.features.design.enabled,
+                ),
+            ];
+            let selected = multi_select("Toggle feature groups:", items)?;
+            let has = |id: &str| selected.iter().any(|s| s == id);
+            cfg.features.search.enabled = has("search");
+            cfg.features.fetch.enabled = has("search");
+            cfg.features.docs.enabled = has("docs");
+            cfg.features.research.enabled = has("docs");
+            cfg.features.jobs.enabled = has("jobs");
+            cfg.features.social.enabled = has("social");
+            cfg.features.audit.enabled = has("audit_hunter");
+            cfg.features.hunter.enabled = has("audit_hunter");
+            cfg.features.local.enabled = has("local");
+            cfg.features.design.enabled = has("design");
+        }
+        "output_ai" => {
+            let tier_idx = match cfg.local_ai.tier {
+                LocalAiTier::Off => 0,
+                LocalAiTier::Low => 1,
+                LocalAiTier::Medium => 2,
+                LocalAiTier::High => 3,
+            };
+            let tier = select_one(
+                "Local AI tier (optional):",
+                vec![
+                    SelectItem::new(
+                        "off",
+                        "Off (default)",
+                        "Why ON: zero downloads, instant startup. [0 MB]",
+                        false,
+                    ),
+                    SelectItem::new(
+                        "low",
+                        "Low",
+                        "Why ON: light local helper tier. [~20 MB]",
+                        false,
+                    ),
+                    SelectItem::new(
+                        "medium",
+                        "Medium",
+                        "Why ON: balanced local inference. [~80 MB]",
+                        false,
+                    ),
+                    SelectItem::new(
+                        "high",
+                        "High",
+                        "Why ON: maximum local quality. [~250+ MB]",
+                        false,
+                    ),
+                ],
+                tier_idx,
+            )?;
+            cfg.local_ai.tier = parse_local_ai_tier(&tier)?;
+        }
+        _ => return Ok(()),
+    }
 
-    if cfg.mcp_mode == ConfigMcpMode::Custom {
-        let items: Vec<SelectItem> = AVAILABLE_TOOLS
-            .iter()
-            .map(|(name, desc)| {
-                let checked = cfg.enabled_tools.iter().any(|t| t == name);
-                SelectItem::new(*name, *name, *desc, checked)
-            })
-            .collect();
-        let selected = multi_select("Select enabled MCP tools:", items)?;
-        cfg.enabled_tools = selected;
-    } else {
-        cfg.enabled_tools = cfg.effective_tools();
+    let changes = diff_summary(&before, &cfg);
+    if changes.is_empty() {
+        println!("No changes made.");
+        return Ok(());
+    }
+
+    println!("What I'll change ({}):", path.display());
+    for line in &changes {
+        println!("  - {line}");
+    }
+    let confirm = select_one(
+        "Save changes atomically (previous file backed up to .bak)?",
+        vec![
+            SelectItem::new("save", "Save", "Write config.toml atomically", true),
+            SelectItem::new("cancel", "Cancel", "Discard changes", false),
+        ],
+        0,
+    )?;
+    if confirm != "save" {
+        println!("Cancelled. No files were modified.");
+        return Ok(());
     }
 
     cfg.save_to(&path)?;
@@ -374,7 +1573,11 @@ pub fn run_config(
 }
 
 fn print_config(path: &Path, cfg: &BsConfig) {
-    println!("{RUST_GOLD}# {}{RESET}", path.display());
+    if colors_enabled() {
+        println!("{RUST_GOLD}# {}{RESET}", path.display());
+    } else {
+        println!("# {}", path.display());
+    }
     let body = toml::to_string_pretty(cfg).unwrap_or_default();
     print!("{body}");
     if !body.ends_with('\n') {
@@ -391,13 +1594,23 @@ mod tests {
         let tmp = tempfile::tempdir().unwrap();
         let path = tmp.path().join("beast-search").join("config.toml");
 
-        let cfg = BsConfig {
+        let mut cfg = BsConfig {
             mcp_mode: ConfigMcpMode::Custom,
             enabled_tools: vec!["search".into(), "fetch".into(), "map".into()],
             allow_local_roots: vec![PathBuf::from("/tmp/docs")],
+            ..BsConfig::default()
         };
-        cfg.save_to(&path).unwrap();
+        cfg.features.local.enabled = true;
+        cfg.output.json = true;
+        cfg.hooks.webhook_url = Some("https://hooks.example.com/events".into());
+        cfg.local_ai.tier = LocalAiTier::Low;
+        cfg.local_ai.extract_model_path = Some(PathBuf::from("/opt/models/extract.bin"));
+        cfg.local_ai.vision_model_path = Some(PathBuf::from("/opt/models/vision.bin"));
+        cfg.local_ai.ocr_fallback = true;
+        cfg.first_run_seen = true;
+        cfg.remind_after_sessions = Some(5);
 
+        cfg.save_to(&path).unwrap();
         let loaded = BsConfig::load_from(&path).unwrap();
         assert_eq!(loaded, cfg);
         assert_eq!(loaded.effective_tools(), vec!["search", "fetch", "map"]);
@@ -405,6 +1618,33 @@ mod tests {
         let reset = BsConfig::reset_at(&path).unwrap();
         assert_eq!(reset, BsConfig::default());
         assert_eq!(BsConfig::load_from(&path).unwrap(), BsConfig::default());
+        // Atomic save should leave a .bak copy of the previous file.
+        let bak = path.with_file_name("config.toml.bak");
+        assert!(bak.is_file());
+    }
+
+    #[test]
+    fn legacy_minimal_config_is_backwards_compatible() {
+        let tmp = tempfile::tempdir().unwrap();
+        let path = tmp.path().join("config.toml");
+        std::fs::write(
+            &path,
+            "mcp_mode = \"full\"\nenabled_tools = [\"search\", \"fetch\"]\nallow_local_roots = []\n",
+        )
+        .unwrap();
+
+        let cfg = BsConfig::load_from(&path).unwrap();
+        assert_eq!(cfg.mcp_mode, ConfigMcpMode::Full);
+        assert!(cfg.features.search.enabled);
+        assert!(cfg.features.docs.enabled);
+        assert!(!cfg.features.local.enabled);
+        assert!(cfg.output.lean);
+        assert!(cfg.output.ansi);
+        assert!(!cfg.output.json);
+        assert_eq!(cfg.local_ai.tier, LocalAiTier::Off);
+        assert!(!cfg.first_run_seen);
+        assert!(cfg.remind_after_sessions.is_none());
+        assert!(cfg.hooks.webhook_url.is_none());
     }
 
     #[test]
@@ -414,6 +1654,89 @@ mod tests {
         let cfg = BsConfig::load_from(&path).unwrap();
         assert_eq!(cfg.mcp_mode, ConfigMcpMode::Lean);
         assert_eq!(cfg.effective_tools(), vec!["search", "fetch"]);
+    }
+
+    #[test]
+    fn dot_key_get_set_list_and_diff() {
+        let before = BsConfig::default();
+        let mut cfg = before.clone();
+
+        config_set_in(&mut cfg, "features.social.x", "true").unwrap();
+        config_set_in(&mut cfg, "output.json", "on").unwrap();
+        config_set_in(&mut cfg, "local_ai.tier", "medium").unwrap();
+        config_set_in(&mut cfg, "local_ai.extract_model_path", "/tmp/ext.bin").unwrap();
+        config_set_in(&mut cfg, "local_ai.vision_model_path", "/tmp/vis.bin").unwrap();
+        config_set_in(&mut cfg, "first_run_seen", "true").unwrap();
+        config_set_in(&mut cfg, "remind_after_sessions", "3").unwrap();
+        config_set_in(&mut cfg, "hooks.webhook_url", "https://example.org/hook").unwrap();
+
+        assert_eq!(config_get_from(&cfg, "features.social.x").unwrap(), "true");
+        assert_eq!(config_get_from(&cfg, "output.json").unwrap(), "true");
+        assert_eq!(config_get_from(&cfg, "local_ai.tier").unwrap(), "medium");
+        assert_eq!(
+            config_get_from(&cfg, "local_ai.extract_model_path").unwrap(),
+            "/tmp/ext.bin"
+        );
+        assert_eq!(
+            config_get_from(&cfg, "local_ai.vision_model_path").unwrap(),
+            "/tmp/vis.bin"
+        );
+        assert_eq!(config_get_from(&cfg, "first_run_seen").unwrap(), "true");
+        assert_eq!(config_get_from(&cfg, "remind_after_sessions").unwrap(), "3");
+        config_set_in(&mut cfg, "remind_after_sessions", "none").unwrap();
+        assert_eq!(config_get_from(&cfg, "remind_after_sessions").unwrap(), "");
+        assert_eq!(
+            config_get_from(&cfg, "hooks.webhook_url").unwrap(),
+            "https://example.org/hook"
+        );
+        assert!(config_list_from(&cfg).len() >= 50);
+
+        let diff = diff_summary(&before, &cfg);
+        assert!(diff.iter().any(|l| l.starts_with("features.social.x:")));
+        assert!(diff.iter().any(|l| l.starts_with("local_ai.tier:")));
+
+        config_set_in(&mut cfg, "hooks.webhook_url", "none").unwrap();
+        assert!(cfg.hooks.webhook_url.is_none());
+        assert!(config_get_from(&cfg, "does.not.exist").is_err());
+        assert!(config_set_in(&mut cfg, "does.not.exist", "1").is_err());
+    }
+
+    #[test]
+    fn webhook_url_blocks_ssrf_and_allows_public_https() {
+        assert!(validate_webhook_url("https://hooks.example.com/notify").is_ok());
+        assert!(validate_webhook_url("http://93.184.216.34:8080/hook").is_ok());
+
+        for bad in [
+            "",
+            "file:///etc/passwd",
+            "ftp://example.com/hook",
+            "https://user:pass@example.com/hook",
+            "http://localhost:8080/hook",
+            "http://sub.localhost/hook",
+            "http://127.0.0.1/hook",
+            "http://0.0.0.0/hook",
+            "http://10.0.0.5/hook",
+            "http://172.16.0.1/hook",
+            "http://192.168.1.10/hook",
+            "http://169.254.169.254/latest/meta-data/",
+            "http://metadata.google.internal/computeMetadata/v1/",
+            "http://100.64.0.1/hook",
+            "http://[::1]:8080/hook",
+            "http://[::ffff:127.0.0.1]/hook",
+            "http://[64:ff9b::7f00:1]/hook",
+            "http://[2002:7f00:1::1]/hook",
+            "http://[fec0::1]/hook",
+            "http://[fe80::1]/hook",
+            "http://[fc00::1]/hook",
+            "http://2130706433/hook",
+            "http://0x7f000001/hook",
+            "http://0177.0.0.1/hook",
+        ] {
+            assert!(
+                validate_webhook_url(bad).is_err(),
+                "expected SSRF rejection for '{bad}'"
+            );
+        }
     }
 
     #[test]

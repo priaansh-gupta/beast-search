@@ -23,7 +23,7 @@ use serde::Deserialize;
 fn fixture_path(rel: &str) -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("../..")
-        .join("fixtures")
+        .join("testdata")
         .join(rel)
 }
 
@@ -148,7 +148,7 @@ fn to_search_result(query: &str, raw: &RawSearchJson) -> SearchResult {
 #[test]
 fn search_formatting_fixture_parity() {
     let raw = std::fs::read_to_string(fixture_path("search_cases.json"))
-        .expect("read fixtures/search_cases.json");
+        .expect("read testdata/search_cases.json");
     let fixture: SearchFixture = serde_json::from_str(&raw).expect("parse search_cases.json");
 
     let asked = validate_query(&fixture.results.query).unwrap();
@@ -327,7 +327,7 @@ async fn meta_search_fuses_rrf_trips_breaker_and_coalesces() {
         "A language empowering everyone to build reliable and efficient software."
     );
     let calls_after_first = mock.calls.load(Ordering::SeqCst);
-    assert_eq!(calls_after_first, 7);
+    assert_eq!(calls_after_first, 8);
 
     // Second sequential search skips mojeek due to 60s circuit breaker.
     let _r3 = engine.search("rust", 8).await.unwrap();

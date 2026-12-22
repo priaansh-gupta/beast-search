@@ -46,6 +46,9 @@ pub struct WalkResult {
     pub warnings: Vec<String>,
 }
 
+/// Maximum traversal warnings retained to keep memory bounded on hostile trees.
+const MAX_WARNINGS: usize = 1_000;
+
 /// Traverse `roots` in parallel using `ignore`, enforcing the sensitive-path denylist.
 #[must_use]
 pub fn walk_parallel(roots: &[PathBuf], options: &WalkOptions) -> WalkResult {
@@ -56,6 +59,7 @@ pub fn walk_parallel(roots: &[PathBuf], options: &WalkOptions) -> WalkResult {
     let (file_tx, file_rx) = mpsc::channel::<PathBuf>();
     let (warn_tx, warn_rx) = mpsc::channel::<String>();
     let count = Arc::new(AtomicUsize::new(0));
+    let warn_count = Arc::new(AtomicUsize::new(0));
 
     for root in roots {
         if !root.exists() || is_sensitive_path(root) {
@@ -68,6 +72,7 @@ pub fn walk_parallel(roots: &[PathBuf], options: &WalkOptions) -> WalkResult {
         let mut builder = WalkBuilder::new(root);
         builder
             .hidden(!options.include_hidden)
+            .follow_links(false)
             .git_ignore(options.respect_gitignore)
             .git_global(options.respect_gitignore)
             .git_exclude(options.respect_gitignore)
@@ -78,6 +83,7 @@ pub fn walk_parallel(roots: &[PathBuf], options: &WalkOptions) -> WalkResult {
 
         let max_files = options.max_files;
         let count_ref = Arc::clone(&count);
+        let warn_count_ref = Arc::clone(&warn_count);
         let f_tx = file_tx.clone();
         let w_tx = warn_tx.clone();
 
@@ -85,6 +91,7 @@ pub fn walk_parallel(roots: &[PathBuf], options: &WalkOptions) -> WalkResult {
             let f_tx = f_tx.clone();
             let w_tx = w_tx.clone();
             let count_ref = Arc::clone(&count_ref);
+            let warn_count_ref = Arc::clone(&warn_count_ref);
 
             Box::new(move |entry_res| {
                 if count_ref.load(Ordering::Relaxed) >= max_files {
@@ -107,7 +114,9 @@ pub fn walk_parallel(roots: &[PathBuf], options: &WalkOptions) -> WalkResult {
                         WalkState::Continue
                     }
                     Err(err) => {
-                        let _ = w_tx.send(err.to_string());
+                        if warn_count_ref.fetch_add(1, Ordering::Relaxed) < MAX_WARNINGS {
+                            let _ = w_tx.send(err.to_string());
+                        }
                         WalkState::Continue
                     }
                 }

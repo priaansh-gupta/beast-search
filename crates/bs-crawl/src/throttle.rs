@@ -10,6 +10,74 @@ use tokio::{sync::Mutex, time::Instant};
 
 const DEFAULT_MIN_BACKOFF: Duration = Duration::from_millis(250);
 const MAX_TRACKED_DOMAINS: usize = 4096;
+const MAX_RETRY_AFTER_SECS: f64 = 86_400.0;
+const SOFT_429_MAX_PHRASE_SCAN_BYTES: usize = 16_384;
+const SOFT_429_MAX_INTERSTITIAL_BYTES: usize = 32_768;
+const SOFT_429_MIN_BASELINE_BYTES: usize = 2_048;
+const SOFT_429_COLLAPSE_MAX_BYTES: usize = 1_024;
+const SOFT_429_COLLAPSE_FACTOR: usize = 10;
+
+const SOFT_429_PHRASES: &[&str] = &[
+    "too many requests",
+    "rate limit exceeded",
+    "rate-limit exceeded",
+    "please verify you are a human",
+    "verify you are human",
+    "attention required! | cloudflare",
+    "just a moment...",
+    "checking your browser before accessing",
+    "unusual traffic from your computer",
+    "enable javascript and cookies to continue",
+    "pardon our interruption",
+    "access denied",
+];
+
+/// Reason an HTTP 200 response was classified as a soft rate-limit or bot-block.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SoftBlockReason {
+    /// Body size collapsed sharply compared to the host's learned healthy baseline.
+    BodySizeCollapse,
+    /// Small response contained a known rate-limit or captcha interstitial phrase.
+    InterstitialPhrase(&'static str),
+}
+
+/// Detects HTTP-200 soft-blocks / soft-429 responses using body-size collapse
+/// against a learned host baseline and known rate-limit/captcha interstitial phrases.
+///
+/// Only inspects `status == 200`. Phrase checks are bounded to small responses
+/// (`<= 32 KiB`) and scan at most the first `16 KiB` to avoid false positives on
+/// full articles that mention rate limiting in prose.
+#[must_use]
+pub fn detect_soft_429(
+    status: u16,
+    body: &[u8],
+    baseline_bytes: Option<usize>,
+) -> Option<SoftBlockReason> {
+    if status != 200 || body.is_empty() {
+        return None;
+    }
+
+    let collapsed = baseline_bytes.is_some_and(|base| {
+        base >= SOFT_429_MIN_BASELINE_BYTES
+            && body.len() < SOFT_429_COLLAPSE_MAX_BYTES
+            && body.len().saturating_mul(SOFT_429_COLLAPSE_FACTOR) <= base
+    });
+    if collapsed {
+        return Some(SoftBlockReason::BodySizeCollapse);
+    }
+
+    if body.len() <= SOFT_429_MAX_INTERSTITIAL_BYTES {
+        let scan_len = body.len().min(SOFT_429_MAX_PHRASE_SCAN_BYTES);
+        let lower = String::from_utf8_lossy(&body[..scan_len]).to_ascii_lowercase();
+        for &phrase in SOFT_429_PHRASES {
+            if lower.contains(phrase) {
+                return Some(SoftBlockReason::InterstitialPhrase(phrase));
+            }
+        }
+    }
+
+    None
+}
 
 /// Parses an HTTP `Retry-After` header value (delta-seconds or RFC 9110 HTTP-date).
 ///
@@ -33,7 +101,9 @@ pub fn parse_retry_after(headers: &[(String, String)], now: SystemTime) -> Optio
     if let Ok(secs) = raw.parse::<f64>()
         && secs.is_finite()
     {
-        return Some(Duration::from_secs_f64(secs.max(0.0)));
+        return Some(Duration::from_secs_f64(
+            secs.clamp(0.0, MAX_RETRY_AFTER_SECS),
+        ));
     }
 
     let target_secs = parse_http_date_unix(raw)?;
@@ -41,7 +111,7 @@ pub fn parse_retry_after(headers: &[(String, String)], now: SystemTime) -> Optio
         .duration_since(UNIX_EPOCH)
         .unwrap_or_default()
         .as_secs_f64();
-    let delta = (target_secs as f64 - now_secs).max(0.0);
+    let delta = (target_secs as f64 - now_secs).clamp(0.0, MAX_RETRY_AFTER_SECS);
     Some(Duration::from_secs_f64(delta))
 }
 
@@ -131,6 +201,7 @@ struct DomainThrottle {
     delay: Duration,
     next_ready: Instant,
     bucket: TokenBucket,
+    baseline_body_bytes: Option<usize>,
 }
 
 #[derive(Debug, Default)]
@@ -144,18 +215,18 @@ impl DomainRegistry {
     where
         F: FnOnce() -> DomainThrottle,
     {
-        if !self.map.contains_key(&key) {
-            while self.map.len() >= MAX_TRACKED_DOMAINS {
-                if let Some(oldest) = self.order.pop_front() {
-                    self.map.remove(&oldest);
-                } else {
-                    break;
-                }
-            }
-            self.order.push_back(key.clone());
-            self.map.insert(key.clone(), init());
+        if self.map.contains_key(&key) {
+            return self.map.entry(key).or_insert_with(init);
         }
-        self.map.get_mut(&key).expect("domain key just inserted")
+        while self.map.len() >= MAX_TRACKED_DOMAINS {
+            if let Some(oldest) = self.order.pop_front() {
+                self.map.remove(&oldest);
+            } else {
+                break;
+            }
+        }
+        self.order.push_back(key.clone());
+        self.map.entry(key).or_insert_with(init)
     }
 }
 
@@ -221,6 +292,7 @@ impl AutoThrottle {
                         delay,
                         next_ready: now,
                         bucket: TokenBucket::new(refill.max(2.0), refill * 4.0),
+                        baseline_body_bytes: None,
                     }
                 });
                 entry.delay = entry.delay.max(floor).min(self.max_delay);
@@ -266,6 +338,7 @@ impl AutoThrottle {
                 delay,
                 next_ready: now,
                 bucket: TokenBucket::new(refill.max(2.0), refill * 4.0),
+                baseline_body_bytes: None,
             }
         });
 
@@ -301,6 +374,72 @@ impl AutoThrottle {
             }
         }
         new_delay
+    }
+
+    /// Records a finished request while inspecting HTTP-200 bodies for soft-429 signals.
+    ///
+    /// If [`detect_soft_429`] fires (via body-size collapse against the domain's
+    /// learned baseline or an interstitial phrase), backoff is applied as if
+    /// `blocked` were `true`. Healthy 200 responses update the domain baseline.
+    /// Returns `(updated_delay, soft_block_reason)`.
+    #[allow(clippy::too_many_arguments)]
+    pub async fn record_with_body(
+        &self,
+        domain: &str,
+        latency: Duration,
+        status: u16,
+        body: &[u8],
+        blocked: bool,
+        retry_after: Option<Duration>,
+        robots_floor: Duration,
+    ) -> (Duration, Option<SoftBlockReason>) {
+        let key = domain.to_ascii_lowercase();
+        let baseline = {
+            self.domains
+                .lock()
+                .await
+                .map
+                .get(&key)
+                .and_then(|d| d.baseline_body_bytes)
+        };
+        let soft_reason = if blocked {
+            None
+        } else {
+            detect_soft_429(status, body, baseline)
+        };
+        let effective_blocked = blocked || soft_reason.is_some();
+        let updated_delay = self
+            .record(
+                domain,
+                latency,
+                status,
+                effective_blocked,
+                retry_after,
+                robots_floor,
+            )
+            .await;
+
+        if status == 200 && !effective_blocked && !body.is_empty() {
+            let mut guard = self.domains.lock().await;
+            if let Some(entry) = guard.map.get_mut(&key) {
+                entry.baseline_body_bytes = Some(match entry.baseline_body_bytes {
+                    None => body.len(),
+                    Some(prev) => (prev.saturating_mul(3).saturating_add(body.len())) / 4,
+                });
+            }
+        }
+
+        (updated_delay, soft_reason)
+    }
+
+    /// Returns the learned healthy body-size baseline in bytes for `domain`, if any.
+    pub async fn baseline_bytes_for(&self, domain: &str) -> Option<usize> {
+        self.domains
+            .lock()
+            .await
+            .map
+            .get(&domain.to_ascii_lowercase())
+            .and_then(|d| d.baseline_body_bytes)
     }
 
     /// Returns the currently learned delay for `domain`, if tracked.
@@ -372,5 +511,95 @@ mod tests {
         assert!(throttle.delay_for("d0.example.com").await.is_none());
         assert!(throttle.delay_for("d1.example.com").await.is_some());
         assert!(throttle.delay_for("overflow.example.com").await.is_some());
+    }
+
+    #[test]
+    fn parse_retry_after_clamps_extreme_values_without_panic() {
+        let headers = vec![("Retry-After".to_string(), "1e30".to_string())];
+        assert_eq!(
+            parse_retry_after(&headers, SystemTime::now()),
+            Some(Duration::from_secs_f64(MAX_RETRY_AFTER_SECS))
+        );
+        let neg = vec![("Retry-After".to_string(), "-5".to_string())];
+        assert_eq!(
+            parse_retry_after(&neg, SystemTime::now()),
+            Some(Duration::ZERO)
+        );
+    }
+
+    #[test]
+    fn detect_soft_429_catches_interstitial_phrases_and_collapse() {
+        let interstitial = b"<html><body><h1>Too Many Requests</h1><p>Slow down.</p></body></html>";
+        assert_eq!(
+            detect_soft_429(200, interstitial, None),
+            Some(SoftBlockReason::InterstitialPhrase("too many requests"))
+        );
+
+        let captcha = b"<html><body>Please verify you are a human to continue</body></html>";
+        assert_eq!(
+            detect_soft_429(200, captcha, None),
+            Some(SoftBlockReason::InterstitialPhrase(
+                "please verify you are a human"
+            ))
+        );
+
+        // Non-200 status is not a soft-429.
+        assert_eq!(detect_soft_429(429, interstitial, None), None);
+
+        // Sudden sharp body-size collapse vs learned host baseline.
+        assert_eq!(
+            detect_soft_429(200, b"<html><body>ok</body></html>", Some(10_000)),
+            Some(SoftBlockReason::BodySizeCollapse)
+        );
+
+        // Normal full-size article mentioning "too many requests" is not flagged.
+        let mut big_article = b"<html><body><p>Handling too many requests gracefully.</p>".to_vec();
+        big_article.resize(SOFT_429_MAX_INTERSTITIAL_BYTES + 1024, b'a');
+        assert_eq!(detect_soft_429(200, &big_article, Some(30_000)), None);
+    }
+
+    #[tokio::test]
+    async fn record_with_body_feeds_soft_429_into_backoff() {
+        let throttle = AutoThrottle::new(
+            true,
+            Duration::from_millis(100),
+            Duration::from_secs(10),
+            Duration::ZERO,
+            2.0,
+            true,
+        );
+
+        let healthy = vec![b'x'; 8_000];
+        let (d1, reason1) = throttle
+            .record_with_body(
+                "soft.example",
+                Duration::from_millis(20),
+                200,
+                &healthy,
+                false,
+                None,
+                Duration::ZERO,
+            )
+            .await;
+        assert_eq!(reason1, None);
+        assert_eq!(
+            throttle.baseline_bytes_for("soft.example").await,
+            Some(8_000)
+        );
+
+        let collapsed = b"<html><body>tiny</body></html>";
+        let (d2, reason2) = throttle
+            .record_with_body(
+                "soft.example",
+                Duration::from_millis(20),
+                200,
+                collapsed,
+                false,
+                None,
+                Duration::ZERO,
+            )
+            .await;
+        assert_eq!(reason2, Some(SoftBlockReason::BodySizeCollapse));
+        assert!(d2 > d1, "expected backoff increase: d1={d1:?} d2={d2:?}");
     }
 }

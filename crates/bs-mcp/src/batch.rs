@@ -48,6 +48,33 @@ pub struct BatchStep {
     /// Explicit step IDs that must finish before this step runs.
     #[serde(default)]
     pub depends_on: Vec<String>,
+    /// Optional dot-path JSON field projections (e.g. `["items.title", "items.url"]`).
+    #[serde(default, deserialize_with = "deserialize_select")]
+    pub select: Vec<String>,
+}
+
+fn deserialize_select<'de, D>(deserializer: D) -> Result<Vec<String>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    let val = Value::deserialize(deserializer)?;
+    match val {
+        Value::Null => Ok(Vec::new()),
+        Value::String(s) => Ok(s
+            .split(',')
+            .map(str::trim)
+            .filter(|p| !p.is_empty())
+            .map(str::to_string)
+            .collect()),
+        Value::Array(arr) => Ok(arr
+            .into_iter()
+            .filter_map(|v| v.as_str().map(str::trim).map(str::to_string))
+            .filter(|p| !p.is_empty())
+            .collect()),
+        _ => Err(serde::de::Error::custom(
+            "select must be a string or array of dot-path strings",
+        )),
+    }
 }
 
 /// Request payload for [`run_batch`].
@@ -189,7 +216,11 @@ struct HostSlot {
 }
 
 impl HostRateLimiter {
-    async fn acquire(&self, key: &str, max_concurrent: usize) -> tokio::sync::OwnedSemaphorePermit {
+    async fn acquire(
+        &self,
+        key: &str,
+        max_concurrent: usize,
+    ) -> Result<tokio::sync::OwnedSemaphorePermit, String> {
         let slot = {
             let mut guard = self.hosts.lock().await;
             Arc::clone(guard.entry(key.to_string()).or_insert_with(|| {
@@ -202,7 +233,7 @@ impl HostRateLimiter {
         let permit = Arc::clone(&slot.semaphore)
             .acquire_owned()
             .await
-            .expect("host semaphore closed");
+            .map_err(|_| "host semaphore closed".to_string())?;
         {
             let mut last = slot.last_started.lock().await;
             if let Some(prev) = *last {
@@ -213,7 +244,7 @@ impl HostRateLimiter {
             }
             *last = Some(Instant::now());
         }
-        permit
+        Ok(permit)
     }
 }
 
@@ -224,6 +255,7 @@ struct NormalizedStep {
     tool: String,
     args: Map<String, Value>,
     deps: Vec<usize>,
+    select: Vec<String>,
 }
 
 /// Parses and validates a [`BatchRequest`] from MCP tool `arguments`.
@@ -322,6 +354,7 @@ pub async fn run_batch_with_roots(
             let resolved_args = resolve_args(&step.args, &outputs_by_id)?;
             let step_id = step.id.clone();
             let tool = step.tool.clone();
+            let select = step.select.clone();
             let svc = services.clone();
             let cache_clone = cache.clone();
             let sem = Arc::clone(&global_sem);
@@ -329,10 +362,37 @@ pub async fn run_batch_with_roots(
             let local_roots = allow_local_roots.to_vec();
 
             join_set.spawn(async move {
-                let _global_permit = sem.acquire_owned().await.expect("batch semaphore closed");
+                let Ok(_global_permit) = sem.acquire_owned().await else {
+                    return (
+                        idx,
+                        BatchStepResult {
+                            id: step_id,
+                            tool,
+                            status: BatchStepStatus::Failed,
+                            output: None,
+                            error: Some("batch semaphore closed".to_string()),
+                            elapsed_ms: 0,
+                        },
+                    );
+                };
                 let (host_key, host_cap) = rate_limit_key(&tool, &resolved_args);
                 let _host_permit = match host_key {
-                    Some(k) => Some(limiter.acquire(&k, host_cap).await),
+                    Some(k) => match limiter.acquire(&k, host_cap).await {
+                        Ok(p) => Some(p),
+                        Err(err) => {
+                            return (
+                                idx,
+                                BatchStepResult {
+                                    id: step_id,
+                                    tool,
+                                    status: BatchStepStatus::Failed,
+                                    output: None,
+                                    error: Some(err),
+                                    elapsed_ms: 0,
+                                },
+                            );
+                        }
+                    },
                     None => None,
                 };
 
@@ -352,14 +412,21 @@ pub async fn run_batch_with_roots(
                 let elapsed_ms = u64::try_from(t0.elapsed().as_millis()).unwrap_or(u64::MAX);
 
                 let res = match exec_res {
-                    Ok(out) => BatchStepResult {
-                        id: step_id,
-                        tool,
-                        status: BatchStepStatus::Ok,
-                        output: Some(out),
-                        error: None,
-                        elapsed_ms,
-                    },
+                    Ok(out) => {
+                        let projected = if select.is_empty() {
+                            out
+                        } else {
+                            project_json_output(&out, &select)
+                        };
+                        BatchStepResult {
+                            id: step_id,
+                            tool,
+                            status: BatchStepStatus::Ok,
+                            output: Some(projected),
+                            error: None,
+                            elapsed_ms,
+                        }
+                    }
                     Err(err) => BatchStepResult {
                         id: step_id,
                         tool,
@@ -475,6 +542,19 @@ fn validate_and_build_dag(steps: Vec<BatchStep>) -> Result<Vec<NormalizedStep>, 
                 | "git"
                 | "design"
                 | "audit"
+                | "jobs"
+                | "research"
+                | "docs"
+                | "dataset"
+                | "pkg"
+                | "osint"
+                | "hunter"
+                | "books"
+                | "ui"
+                | "fonts"
+                | "colors"
+                | "apis"
+                | "free"
                 | "local"
         ) {
             return Err(format!(
@@ -518,6 +598,7 @@ fn validate_and_build_dag(steps: Vec<BatchStep>) -> Result<Vec<NormalizedStep>, 
             tool,
             args: step.args,
             deps,
+            select: step.select,
         });
     }
 
@@ -787,4 +868,164 @@ fn extract_urls(text: &str) -> Vec<String> {
         }
     }
     urls
+}
+
+/// Projects a JSON step output down to only the requested dot-path fields.
+///
+/// Supports nested object fields (`a.b.c`), array projection (`items.title`,
+/// `items[].title`, `items.*.title`), and numeric indices (`items.0.url`).
+/// Non-JSON outputs are returned unchanged so plain Markdown/text steps remain intact.
+#[must_use]
+pub fn project_json_output(raw: &str, selectors: &[String]) -> String {
+    let cleaned: Vec<Vec<&str>> = selectors
+        .iter()
+        .map(|s| {
+            s.trim()
+                .split('.')
+                .map(|seg| seg.trim().trim_end_matches("[]"))
+                .filter(|seg| !seg.is_empty())
+                .collect::<Vec<_>>()
+        })
+        .filter(|segs| !segs.is_empty())
+        .collect();
+    if cleaned.is_empty() {
+        return raw.to_string();
+    }
+    let Ok(root) = serde_json::from_str::<Value>(raw) else {
+        return raw.to_string();
+    };
+    let mut out = match &root {
+        Value::Array(arr) => Value::Array(vec![Value::Null; arr.len()]),
+        Value::Object(_) => Value::Object(Map::new()),
+        _ => return raw.to_string(),
+    };
+    let mut matched = false;
+    for path in &cleaned {
+        if project_path(&root, path, &mut out, 0) {
+            matched = true;
+        }
+    }
+    if !matched {
+        return "{}".to_string();
+    }
+    if let Value::Array(arr) = &mut out {
+        arr.retain(|v| !v.is_null());
+    }
+    serde_json::to_string(&out).unwrap_or_else(|_| raw.to_string())
+}
+
+const MAX_SELECT_DEPTH: usize = 16;
+
+fn project_path(src: &Value, path: &[&str], dst: &mut Value, depth: usize) -> bool {
+    if path.is_empty() || depth > MAX_SELECT_DEPTH {
+        return false;
+    }
+    let seg = path[0];
+    let rest = &path[1..];
+    match src {
+        Value::Object(src_map) => {
+            if seg == "*" {
+                let mut any = false;
+                if !dst.is_object() {
+                    *dst = Value::Object(Map::new());
+                }
+                if let Some(dst_map) = dst.as_object_mut() {
+                    for (k, v) in src_map {
+                        if rest.is_empty() {
+                            dst_map.insert(k.clone(), v.clone());
+                            any = true;
+                        } else {
+                            let entry = dst_map.entry(k.clone()).or_insert(Value::Null);
+                            if project_path(v, rest, entry, depth + 1) {
+                                any = true;
+                            } else if entry.is_null() {
+                                dst_map.remove(k);
+                            }
+                        }
+                    }
+                }
+                return any;
+            }
+            let Some(val) = src_map.get(seg) else {
+                return false;
+            };
+            if !dst.is_object() {
+                *dst = Value::Object(Map::new());
+            }
+            let Some(dst_map) = dst.as_object_mut() else {
+                return false;
+            };
+            if rest.is_empty() {
+                dst_map.insert(seg.to_string(), val.clone());
+                return true;
+            }
+            let entry = dst_map.entry(seg.to_string()).or_insert(Value::Null);
+            if project_path(val, rest, entry, depth + 1) {
+                true
+            } else {
+                if entry.is_null() {
+                    dst_map.remove(seg);
+                }
+                false
+            }
+        }
+        Value::Array(src_arr) => {
+            if seg == "*" {
+                let mut any = false;
+                if !dst.is_array() {
+                    *dst = Value::Array(vec![Value::Null; src_arr.len()]);
+                }
+                if let Some(dst_arr) = dst.as_array_mut() {
+                    if dst_arr.len() < src_arr.len() {
+                        dst_arr.resize(src_arr.len(), Value::Null);
+                    }
+                    for (item, slot) in src_arr.iter().zip(dst_arr.iter_mut()) {
+                        if rest.is_empty() {
+                            *slot = item.clone();
+                            any = true;
+                        } else if project_path(item, rest, slot, depth + 1) {
+                            any = true;
+                        }
+                    }
+                }
+                return any;
+            }
+            if let Ok(idx) = seg.parse::<usize>() {
+                let Some(item) = src_arr.get(idx) else {
+                    return false;
+                };
+                if !dst.is_array() {
+                    *dst = Value::Array(vec![Value::Null; src_arr.len()]);
+                }
+                let Some(dst_arr) = dst.as_array_mut() else {
+                    return false;
+                };
+                if dst_arr.len() < src_arr.len() {
+                    dst_arr.resize(src_arr.len(), Value::Null);
+                }
+                if rest.is_empty() {
+                    dst_arr[idx] = item.clone();
+                    return true;
+                }
+                return project_path(item, rest, &mut dst_arr[idx], depth + 1);
+            }
+            // Implicit array mapping: `items.title` maps into each object element of `items`.
+            let mut any = false;
+            if !dst.is_array() {
+                *dst = Value::Array(vec![Value::Null; src_arr.len()]);
+            }
+            if let Some(dst_arr) = dst.as_array_mut() {
+                if dst_arr.len() < src_arr.len() {
+                    dst_arr.resize(src_arr.len(), Value::Null);
+                }
+                for (item, slot) in src_arr.iter().zip(dst_arr.iter_mut()) {
+                    if project_path(item, path, slot, depth + 1) {
+                        any = true;
+                    }
+                }
+            }
+            any
+        }
+        _ => false,
+    }
 }

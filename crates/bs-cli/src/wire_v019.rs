@@ -12,7 +12,7 @@ use bs_dev::{
 use bs_social::{BookQuery, BookSource, SocialService};
 use serde::Serialize;
 
-use crate::wire::build_services;
+use crate::wire::{build_services, print_cli_text};
 
 fn print_json_or_pretty<T: Serialize>(value: &T, as_json: bool, summary: &str) {
     if as_json {
@@ -21,7 +21,7 @@ fn print_json_or_pretty<T: Serialize>(value: &T, as_json: bool, summary: &str) {
             serde_json::to_string_pretty(value).unwrap_or_default()
         );
     } else {
-        println!("{summary}");
+        print_cli_text(summary);
     }
 }
 
@@ -42,14 +42,18 @@ fn parse_book_source(raw: &str) -> Option<BookSource> {
 }
 
 /// Executes `bs books` (legal open-access BS Academia book search).
+#[allow(clippy::too_many_arguments)]
 pub async fn run_books(
     query: String,
     sources: Vec<String>,
     limit: usize,
     open_access_only: bool,
+    extract: bool,
+    download: Option<std::path::PathBuf>,
     as_json: bool,
 ) -> Result<()> {
     let svc = build_services(false)?;
+    let fetcher = svc.fetcher.clone();
     let social = SocialService::new(svc.fetcher);
     let mut bq = BookQuery::new(query);
     if !sources.is_empty() {
@@ -61,7 +65,7 @@ pub async fn run_books(
     bq.limit = limit.clamp(1, 50);
     bq.open_access_only = open_access_only;
     let res = social.books(bq).await.map_err(social_err)?;
-    let lines: Vec<String> = res
+    let mut lines: Vec<String> = res
         .items
         .iter()
         .enumerate()
@@ -81,6 +85,29 @@ pub async fn run_books(
             )
         })
         .collect();
+    if (extract || download.is_some())
+        && let Some(first) = res.items.iter().find(|b| b.open_access)
+    {
+        match crate::sources_cli::download_or_extract_oa_doc(
+            fetcher.as_ref(),
+            &first.url,
+            &first.title,
+            download.as_deref(),
+            extract,
+        )
+        .await
+        {
+            Ok((saved, md)) => {
+                if let Some(p) = saved {
+                    lines.push(format!("saved: {}", p.display()));
+                }
+                if let Some(m) = md {
+                    lines.push(format!("\n--- extracted markdown ---\n{m}"));
+                }
+            }
+            Err(e) => eprintln!("warn [books:oa] {e}"),
+        }
+    }
     if !as_json {
         for w in &res.warnings {
             eprintln!("warn [books] {w:?}");
@@ -183,14 +210,72 @@ pub fn run_ui(
 }
 
 /// Executes `bs fonts`.
-pub fn run_fonts(
+#[allow(clippy::too_many_arguments)]
+pub async fn run_fonts(
     query: Option<String>,
     category: Option<String>,
     source: Option<String>,
     pairing: Option<String>,
+    fontsource: bool,
+    scale: bool,
+    hygiene: bool,
     limit: usize,
     as_json: bool,
 ) -> Result<()> {
+    if scale {
+        let ts = bs_dev::fonts::generate_type_scale(
+            16.0,
+            bs_dev::fonts::TypeScaleRatio::MajorThird,
+            390.0,
+            1440.0,
+        );
+        let summary = ts
+            .steps
+            .iter()
+            .map(|s| format!("- {}: {:.1}px ({}) {}", s.name, s.px, s.rem, s.clamp_css))
+            .collect::<Vec<_>>()
+            .join("\n");
+        print_json_or_pretty(&ts, as_json, &summary);
+        return Ok(());
+    }
+    if hygiene {
+        let report = bs_dev::fonts::audit_typography_hygiene(16.0, 1.5, 65, 2, true);
+        let summary = report
+            .checks
+            .iter()
+            .map(|c| {
+                format!(
+                    "- [{}] {}: {}",
+                    if c.passed { "PASS" } else { "WARN" },
+                    c.rule,
+                    c.message
+                )
+            })
+            .collect::<Vec<_>>()
+            .join("\n");
+        print_json_or_pretty(&report, as_json, &summary);
+        return Ok(());
+    }
+    if fontsource {
+        let svc = build_services(false)?;
+        let entries =
+            bs_dev::fonts::fetch_fontsource_catalog(svc.fetcher.as_ref(), None, false).await?;
+        let cat = category.as_deref().and_then(FontCategory::parse_loose);
+        let hits = bs_dev::fonts::search_fontsource_entries(
+            &entries,
+            query.as_deref(),
+            cat,
+            limit.clamp(1, 100),
+        );
+        let summary = hits
+            .iter()
+            .enumerate()
+            .map(|(i, f)| format!("{}. {} [{}]", i + 1, f.family, f.category))
+            .collect::<Vec<_>>()
+            .join("\n");
+        print_json_or_pretty(&hits, as_json, &summary);
+        return Ok(());
+    }
     if let Some(style_or_font) = pairing.as_deref() {
         let pairs = suggest_pairings(style_or_font);
         let summary = pairs
@@ -244,8 +329,47 @@ pub fn run_colors(
     b: Option<String>,
     scheme: Option<String>,
     ratio: Option<f64>,
+    from_image: Option<std::path::PathBuf>,
+    shadcn: bool,
+    combos: bool,
     as_json: bool,
 ) -> Result<()> {
+    if let Some(img_path) = from_image {
+        let palette = bs_dev::colors::extract_palette_from_file(&img_path, 6)
+            .map_err(|e| BeastError::Config(e.to_string()))?;
+        let summary = palette
+            .swatches
+            .iter()
+            .map(|s| format!("- {} ({:.1}%)", s.hex, s.proportion * 100.0))
+            .collect::<Vec<_>>()
+            .join("\n");
+        print_json_or_pretty(&palette, as_json, &summary);
+        return Ok(());
+    }
+    if shadcn {
+        let primary = a.as_deref().unwrap_or(action.as_str());
+        let theme = bs_dev::colors::emit_shadcn_theme("custom", primary, None, None)
+            .map_err(|e| BeastError::Config(e.to_string()))?;
+        print_json_or_pretty(&theme, as_json, &theme.css);
+        return Ok(());
+    }
+    if combos {
+        let base = a.as_deref().unwrap_or(action.as_str());
+        let pairs = bs_dev::colors::accessible_palette_combinations(base)
+            .map_err(|e| BeastError::Config(e.to_string()))?;
+        let summary = pairs
+            .iter()
+            .map(|p| {
+                format!(
+                    "- {} on {} ({:.2}:1)",
+                    p.foreground, p.background, p.wcag_ratio
+                )
+            })
+            .collect::<Vec<_>>()
+            .join("\n");
+        print_json_or_pretty(&pairs, as_json, &summary);
+        return Ok(());
+    }
     let act = action.trim().to_ascii_lowercase();
     match act.as_str() {
         "convert" => {
@@ -367,12 +491,14 @@ pub fn run_colors(
 }
 
 /// Executes `bs apis`.
-pub fn run_apis(
+#[allow(clippy::too_many_arguments)]
+pub async fn run_apis(
     query: Option<String>,
     category: Option<String>,
     no_auth: bool,
     https_only: bool,
     cors: Option<String>,
+    check: bool,
     limit: usize,
     as_json: bool,
 ) -> Result<()> {
@@ -385,6 +511,29 @@ pub fn run_apis(
         limit: limit.clamp(1, 125),
     };
     let res = search_apis(&req);
+    if check {
+        let svc = build_services(false)?;
+        let probes = bs_dev::apis::probe_api_entries(
+            svc.fetcher.as_ref(),
+            &res.apis,
+            5_000,
+            limit.clamp(1, 25),
+        )
+        .await;
+        let summary = probes
+            .iter()
+            .map(|p| {
+                let status = p
+                    .status
+                    .map(|s| s.to_string())
+                    .unwrap_or_else(|| "ERR".into());
+                format!("- [{status}] {} ({}ms)", p.url, p.latency_ms)
+            })
+            .collect::<Vec<_>>()
+            .join("\n");
+        print_json_or_pretty(&probes, as_json, &summary);
+        return Ok(());
+    }
     let summary = res
         .apis
         .iter()
@@ -409,13 +558,40 @@ pub fn run_apis(
 }
 
 /// Executes `bs free`.
+#[allow(clippy::too_many_arguments)]
 pub fn run_free(
     query: Option<String>,
     category: Option<String>,
     subcategory: Option<String>,
+    stack: bool,
+    compare: bool,
     limit: usize,
     as_json: bool,
 ) -> Result<()> {
+    if stack {
+        let use_case = query.as_deref().unwrap_or("saas");
+        let rec = bs_dev::free::recommend_free_stack(use_case);
+        let summary = rec
+            .slots
+            .iter()
+            .map(|s| format!("- {}: {}", s.role, s.provider))
+            .collect::<Vec<_>>()
+            .join("\n");
+        print_json_or_pretty(&rec, as_json, &summary);
+        return Ok(());
+    }
+    if compare {
+        let raw = query.unwrap_or_default();
+        let targets: Vec<&str> = raw
+            .split([',', ' '])
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .collect();
+        let rows = bs_dev::free::compare_free_tiers(&targets);
+        let md = bs_dev::free::render_comparison_markdown(&rows);
+        print_json_or_pretty(&rows, as_json, &md);
+        return Ok(());
+    }
     let req = FreeTierSearchRequest {
         query,
         category,

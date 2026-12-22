@@ -7,8 +7,22 @@ use crate::fuzzy::FuzzyMatcher;
 use crate::security::is_sensitive_path;
 use ignore::{WalkBuilder, WalkState};
 use serde::{Deserialize, Serialize};
+use std::io::Read;
 use std::path::{Path, PathBuf};
-use std::sync::mpsc;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, mpsc};
+
+/// Maximum session log file size read into memory (8 MiB).
+const MAX_SESSION_FILE_BYTES: usize = 8 * 1024 * 1024;
+
+/// Maximum session log files collected in a single discovery pass.
+const MAX_SESSION_FILES: usize = 20_000;
+
+/// Maximum directory traversal depth under each session root.
+const MAX_SESSION_DEPTH: usize = 12;
+
+/// Maximum non-fatal traversal warnings retained.
+const MAX_SESSION_WARNINGS: usize = 500;
 
 /// Supported local AI coding session providers.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
@@ -367,10 +381,14 @@ pub fn discover_session_files(
 
         let (file_tx, file_rx) = mpsc::channel::<PathBuf>();
         let (warn_tx, warn_rx) = mpsc::channel::<SessionWarning>();
+        let file_count = Arc::new(AtomicUsize::new(discovered.len()));
+        let warn_count = Arc::new(AtomicUsize::new(warnings.len()));
 
         let mut builder = WalkBuilder::new(&root.path);
         builder
             .hidden(!policy.include_hidden)
+            .follow_links(false)
+            .max_depth(Some(MAX_SESSION_DEPTH))
             .git_ignore(policy.respect_gitignore)
             .git_global(policy.respect_gitignore)
             .git_exclude(policy.respect_gitignore)
@@ -381,25 +399,38 @@ pub fn discover_session_files(
         builder.build_parallel().run(|| {
             let f_tx = file_tx.clone();
             let w_tx = warn_tx.clone();
-            Box::new(move |entry_res| match entry_res {
-                Ok(entry) => {
-                    let path = entry.path();
-                    if is_sensitive_path(path) {
-                        return WalkState::Skip;
-                    }
-                    if entry.file_type().is_some_and(|ft| ft.is_file()) && is_session_log_file(path)
-                    {
-                        let _ = f_tx.send(path.to_path_buf());
-                    }
-                    WalkState::Continue
+            let file_count = Arc::clone(&file_count);
+            let warn_count = Arc::clone(&warn_count);
+            Box::new(move |entry_res| {
+                if file_count.load(Ordering::Relaxed) >= MAX_SESSION_FILES {
+                    return WalkState::Quit;
                 }
-                Err(err) => {
-                    let _ = w_tx.send(SessionWarning {
-                        stage: WarningStage::Traverse,
-                        path: root.path.clone(),
-                        message: err.to_string(),
-                    });
-                    WalkState::Continue
+                match entry_res {
+                    Ok(entry) => {
+                        let path = entry.path();
+                        if is_sensitive_path(path) {
+                            return WalkState::Skip;
+                        }
+                        if entry.file_type().is_some_and(|ft| ft.is_file())
+                            && is_session_log_file(path)
+                        {
+                            if file_count.fetch_add(1, Ordering::Relaxed) >= MAX_SESSION_FILES {
+                                return WalkState::Quit;
+                            }
+                            let _ = f_tx.send(path.to_path_buf());
+                        }
+                        WalkState::Continue
+                    }
+                    Err(err) => {
+                        if warn_count.fetch_add(1, Ordering::Relaxed) < MAX_SESSION_WARNINGS {
+                            let _ = w_tx.send(SessionWarning {
+                                stage: WarningStage::Traverse,
+                                path: root.path.clone(),
+                                message: err.to_string(),
+                            });
+                        }
+                        WalkState::Continue
+                    }
                 }
             })
         });
@@ -432,7 +463,7 @@ pub fn search_sessions(query: &str, config: &SessionSearchConfig) -> Result<Sess
     let (files, mut warnings) = discover_session_files(&roots, &config.walk_policy);
 
     let trimmed = query.trim();
-    let query_lower = trimmed.to_ascii_lowercase();
+    let query_lower = trimmed.to_lowercase();
     let mut fuzzy = FuzzyMatcher::new();
     let mut results = Vec::new();
 
@@ -446,14 +477,28 @@ pub fn search_sessions(query: &str, config: &SessionSearchConfig) -> Result<Sess
             continue;
         }
 
-        let content = match std::fs::read_to_string(&entry.path) {
-            Ok(text) => text,
+        let content = match read_bounded_utf8(&entry.path, MAX_SESSION_FILE_BYTES) {
+            Ok(Some(text)) => text,
+            Ok(None) => {
+                if warnings.len() < MAX_SESSION_WARNINGS {
+                    warnings.push(SessionWarning {
+                        stage: WarningStage::ReadMetadata,
+                        path: entry.path.clone(),
+                        message: format!(
+                            "skipped session file exceeding {MAX_SESSION_FILE_BYTES} byte cap"
+                        ),
+                    });
+                }
+                continue;
+            }
             Err(err) => {
-                warnings.push(SessionWarning {
-                    stage: WarningStage::ReadMetadata,
-                    path: entry.path.clone(),
-                    message: err.to_string(),
-                });
+                if warnings.len() < MAX_SESSION_WARNINGS {
+                    warnings.push(SessionWarning {
+                        stage: WarningStage::ReadMetadata,
+                        path: entry.path.clone(),
+                        message: err.to_string(),
+                    });
+                }
                 continue;
             }
         };
@@ -466,7 +511,7 @@ pub fn search_sessions(query: &str, config: &SessionSearchConfig) -> Result<Sess
         } else {
             let mut best_score = fuzzy.score_text(trimmed, &path_str);
             for line in extracted.lines() {
-                let line_lower = line.to_ascii_lowercase();
+                let line_lower = line.to_lowercase();
                 if line_lower.contains(&query_lower) {
                     best_score = Some(best_score.unwrap_or(0).max(1_000));
                     break;
@@ -578,10 +623,25 @@ fn collect_json_strings(val: &serde_json::Value, out: &mut String) {
     }
 }
 
+fn read_bounded_utf8(path: &Path, max_bytes: usize) -> std::io::Result<Option<String>> {
+    let meta = std::fs::symlink_metadata(path)?;
+    if meta.file_type().is_symlink() || !meta.is_file() || meta.len() > max_bytes as u64 {
+        return Ok(None);
+    }
+    let file = std::fs::File::open(path)?;
+    let mut bytes = Vec::new();
+    let cap = (max_bytes as u64).saturating_add(1);
+    file.take(cap).read_to_end(&mut bytes)?;
+    if bytes.len() > max_bytes {
+        return Ok(None);
+    }
+    Ok(Some(String::from_utf8_lossy(&bytes).into_owned()))
+}
+
 fn find_session_snippet(extracted: &str, query_lower: &str) -> String {
     if !query_lower.is_empty() {
         for line in extracted.lines() {
-            if line.to_ascii_lowercase().contains(query_lower) {
+            if line.to_lowercase().contains(query_lower) {
                 return line.chars().take(200).collect();
             }
         }

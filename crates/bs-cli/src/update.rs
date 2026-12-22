@@ -1,11 +1,13 @@
 #![forbid(unsafe_code)]
 //! Self-update command (`bs update` / `bs upgrade`) fetching verified GitHub Releases.
 
-use std::io::{Cursor, Read};
+use std::io::{Cursor, Write};
 use std::path::Path;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use bs_core::BeastFetcher;
 use bs_core::error::{BeastError, Result};
+use bs_core::http_util::read_reader_capped;
 use bs_core::traits::{FetchRequest, Fetcher, ImpersonateProfile};
 use flate2::read::GzDecoder;
 use serde::Deserialize;
@@ -17,6 +19,11 @@ const LATEST_RELEASE_API: &str =
     "https://api.github.com/repos/priaansh-gupta/beast-search/releases/latest";
 const RELEASE_DOWNLOAD_BASE: &str =
     "https://github.com/priaansh-gupta/beast-search/releases/download";
+const MAX_SHA256_BYTES: usize = 16 * 1024;
+const MAX_ARCHIVE_BYTES: usize = 64 * 1024 * 1024;
+const MAX_EXTRACTED_BINARY_BYTES: usize = 128 * 1024 * 1024;
+
+static UPDATE_TMP_SEQ: AtomicU64 = AtomicU64::new(0);
 
 #[derive(Debug, Deserialize)]
 struct GitHubRelease {
@@ -29,10 +36,11 @@ pub async fn run_update(check_only: bool, target_tag: Option<String>) -> Result<
     let fetcher = BeastFetcher::new()?;
 
     let latest_tag = match target_tag {
-        Some(tag) => normalize_tag(&tag),
+        Some(tag) => normalize_and_validate_tag(&tag)?,
         None => {
             status_line(false, "update", "checking GitHub Releases...");
-            fetch_latest_tag(&fetcher).await?
+            let raw = fetch_latest_tag(&fetcher).await?;
+            normalize_and_validate_tag(&raw)?
         }
     };
     let latest_ver = latest_tag.strip_prefix('v').unwrap_or(&latest_tag);
@@ -56,9 +64,9 @@ pub async fn run_update(check_only: bool, target_tag: Option<String>) -> Result<
         "update",
         &format!("downloading {latest_tag} ({asset_name})..."),
     );
-    let sha_bytes = download_bytes(&fetcher, &sha_url).await?;
+    let sha_bytes = download_bytes(&fetcher, &sha_url, MAX_SHA256_BYTES).await?;
     let expected_sha = parse_sha256_file(&String::from_utf8_lossy(&sha_bytes))?;
-    let archive_bytes = download_bytes(&fetcher, &archive_url).await?;
+    let archive_bytes = download_bytes(&fetcher, &archive_url, MAX_ARCHIVE_BYTES).await?;
 
     status_line(false, "update", "verifying SHA-256 checksum...");
 
@@ -81,13 +89,24 @@ pub async fn run_update(check_only: bool, target_tag: Option<String>) -> Result<
     Ok(())
 }
 
-fn normalize_tag(raw: &str) -> String {
+fn normalize_and_validate_tag(raw: &str) -> Result<String> {
     let trimmed = raw.trim();
-    if trimmed.starts_with('v') {
+    let tag = if trimmed.starts_with('v') {
         trimmed.to_string()
     } else {
         format!("v{trimmed}")
+    };
+    let rest = tag.strip_prefix('v').unwrap_or("");
+    let valid_start = rest.as_bytes().first().is_some_and(u8::is_ascii_digit);
+    let valid_chars = rest
+        .bytes()
+        .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-' | b'_'));
+    if !valid_start || !valid_chars || tag.contains("..") {
+        return Err(BeastError::Config(format!(
+            "invalid release tag '{raw}': expected v<semver> containing only [A-Za-z0-9._-]"
+        )));
     }
+    Ok(tag)
 }
 
 async fn fetch_latest_tag(fetcher: &BeastFetcher) -> Result<String> {
@@ -116,14 +135,14 @@ async fn fetch_latest_tag(fetcher: &BeastFetcher) -> Result<String> {
     Ok(parsed.tag_name)
 }
 
-async fn download_bytes(fetcher: &BeastFetcher, url: &str) -> Result<Vec<u8>> {
+async fn download_bytes(fetcher: &BeastFetcher, url: &str, max_bytes: usize) -> Result<Vec<u8>> {
     let mut req = FetchRequest::get(url);
     req.impersonate = ImpersonateProfile::None;
     req.stealthy_headers = false;
     req.solve_challenges = false;
     req.allow_fallbacks = false;
     req.allow_binary = true;
-    req.max_bytes = 64 * 1024 * 1024;
+    req.max_bytes = max_bytes;
     req.timeout_ms = 60_000;
     let resp = fetcher.fetch(req).await?;
     if resp.status >= 400 {
@@ -189,12 +208,10 @@ fn extract_from_tar_gz(archive: &[u8], bin_name: &str) -> Result<Vec<u8>> {
     let gz = GzDecoder::new(Cursor::new(archive));
     let mut tar = tar::Archive::new(gz);
     for entry_res in tar.entries()? {
-        let mut entry = entry_res?;
+        let entry = entry_res?;
         let path = entry.path()?;
         if path.file_name().and_then(|n| n.to_str()) == Some(bin_name) {
-            let mut buf = Vec::new();
-            entry.read_to_end(&mut buf)?;
-            return Ok(buf);
+            return read_reader_capped(entry, MAX_EXTRACTED_BINARY_BYTES);
         }
     }
     Err(BeastError::Config(format!(
@@ -206,7 +223,7 @@ fn extract_from_zip(archive: &[u8], bin_name: &str) -> Result<Vec<u8>> {
     let mut zip = zip::ZipArchive::new(Cursor::new(archive))
         .map_err(|e| BeastError::Config(format!("invalid zip archive: {e}")))?;
     for idx in 0..zip.len() {
-        let mut file = zip
+        let file = zip
             .by_index(idx)
             .map_err(|e| BeastError::Config(format!("zip entry error: {e}")))?;
         let name = file
@@ -217,9 +234,7 @@ fn extract_from_zip(archive: &[u8], bin_name: &str) -> Result<Vec<u8>> {
             .and_then(|n| n.to_str())
             == Some(bin_name);
         if name_match {
-            let mut buf = Vec::new();
-            file.read_to_end(&mut buf)?;
-            return Ok(buf);
+            return read_reader_capped(file, MAX_EXTRACTED_BINARY_BYTES);
         }
     }
     Err(BeastError::Config(format!(
@@ -231,29 +246,40 @@ fn replace_executable(exe_path: &Path, new_bytes: &[u8]) -> Result<()> {
     let parent = exe_path
         .parent()
         .ok_or_else(|| BeastError::Config("cannot resolve executable directory".into()))?;
-    let staging = parent.join(".bs-update.tmp");
-    std::fs::write(&staging, new_bytes)?;
+    let seq = UPDATE_TMP_SEQ.fetch_add(1, Ordering::Relaxed);
+    let staging = parent.join(format!(".bs-update.{}.{seq}.tmp", std::process::id()));
 
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        std::fs::set_permissions(&staging, std::fs::Permissions::from_mode(0o755))?;
-        std::fs::rename(&staging, exe_path)?;
-    }
+    let write_res = (|| -> Result<()> {
+        let mut file = std::fs::File::create(&staging)?;
+        file.write_all(new_bytes)?;
+        file.sync_all()?;
+        drop(file);
 
-    #[cfg(windows)]
-    {
-        let backup: std::path::PathBuf = exe_path.with_extension("exe.old");
-        let _ = std::fs::remove_file(&backup);
-        std::fs::rename(exe_path, &backup)?;
-        if let Err(err) = std::fs::rename(&staging, exe_path) {
-            let _ = std::fs::rename(&backup, exe_path);
-            return Err(err.into());
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&staging, std::fs::Permissions::from_mode(0o755))?;
+            std::fs::rename(&staging, exe_path)?;
         }
-        let _ = std::fs::remove_file(&backup);
-    }
 
-    Ok(())
+        #[cfg(windows)]
+        {
+            let backup: std::path::PathBuf = exe_path.with_extension("exe.old");
+            let _ = std::fs::remove_file(&backup);
+            std::fs::rename(exe_path, &backup)?;
+            if let Err(err) = std::fs::rename(&staging, exe_path) {
+                let _ = std::fs::rename(&backup, exe_path);
+                return Err(err.into());
+            }
+            let _ = std::fs::remove_file(&backup);
+        }
+        Ok(())
+    })();
+
+    if write_res.is_err() {
+        let _ = std::fs::remove_file(&staging);
+    }
+    write_res
 }
 
 #[cfg(test)]
@@ -274,5 +300,27 @@ mod tests {
             sum
         );
         assert!(parse_sha256_file("not-a-hash").is_err());
+    }
+
+    #[test]
+    fn validates_release_tags_against_path_injection() {
+        assert_eq!(normalize_and_validate_tag("0.2.0").unwrap(), "v0.2.0");
+        assert_eq!(
+            normalize_and_validate_tag("v0.2.0-rc.1").unwrap(),
+            "v0.2.0-rc.1"
+        );
+        for bad in [
+            "../evil",
+            "v0.2.0/foo",
+            "v0.2.0?x=1",
+            "v0.2.0#frag",
+            "v..1",
+            "latest",
+        ] {
+            assert!(
+                normalize_and_validate_tag(bad).is_err(),
+                "should reject {bad}"
+            );
+        }
     }
 }

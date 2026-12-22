@@ -1,7 +1,7 @@
 ---
 name: jobs
 description: "Zero-key job search across 10 ATS APIs, live feeds, and 109 boards."
-license: "MIT OR Apache-2.0"
+license: "AGPL-3.0-only"
 compatibility: "Requires bs binary or npx -y @priaansh-gupta/beast-search"
 ---
 

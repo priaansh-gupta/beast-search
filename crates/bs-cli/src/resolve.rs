@@ -1,6 +1,9 @@
 #![forbid(unsafe_code)]
 //! Target URL normalization and keyword-to-URL resolution helpers.
 
+#[path = "input_heal.rs"]
+pub mod input_heal;
+
 use bs_core::error::{BeastError, Result};
 use bs_core::traits::SearchProvider;
 
@@ -58,7 +61,8 @@ pub async fn resolve_target_url(
     input: &str,
     search_provider: &dyn SearchProvider,
 ) -> Result<String> {
-    let trimmed = input.trim();
+    let cleaned = input_heal::clean_input(input);
+    let trimmed = cleaned.as_str();
     if trimmed.is_empty() {
         return Err(BeastError::Config(
             "target URL or keyword must not be empty".to_string(),
@@ -132,7 +136,8 @@ pub async fn resolve_git_target(
     input: &str,
     search_provider: &dyn SearchProvider,
 ) -> Result<String> {
-    let trimmed = input.trim();
+    let cleaned = input_heal::clean_input(input);
+    let trimmed = cleaned.as_str();
     if trimmed.is_empty() {
         return Err(BeastError::Config(
             "git target must not be empty".to_string(),
@@ -170,7 +175,8 @@ pub async fn resolve_docs_target(
     input: &str,
     search_provider: &dyn SearchProvider,
 ) -> Result<String> {
-    let trimmed = input.trim();
+    let cleaned = input_heal::clean_input(input);
+    let trimmed = cleaned.as_str();
     if trimmed.is_empty() {
         return Err(BeastError::Config(
             "docs target must not be empty".to_string(),
@@ -201,7 +207,8 @@ pub async fn resolve_reddit_target(
     thread_or_post: bool,
     search_provider: &dyn SearchProvider,
 ) -> Result<String> {
-    let trimmed = input.trim();
+    let cleaned = input_heal::clean_input(input);
+    let trimmed = cleaned.as_str();
     if trimmed.is_empty() {
         return Err(BeastError::Config(
             "reddit target must not be empty".to_string(),
@@ -233,7 +240,8 @@ pub async fn resolve_reddit_target(
 /// Normalizes an `x` target (URL, bare `x.com/...`, `@handle`, or plain keyword).
 #[must_use]
 pub fn normalize_x_target(input: &str) -> String {
-    let trimmed = input.trim();
+    let cleaned = input_heal::clean_input(input);
+    let trimmed = cleaned.as_str();
     if trimmed.starts_with("http://") || trimmed.starts_with("https://") {
         return trimmed.to_string();
     }

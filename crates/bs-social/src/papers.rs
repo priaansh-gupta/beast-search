@@ -2,10 +2,16 @@
 //! Academic paper search across arXiv, OpenAlex, Semantic Scholar, and Europe PMC (`bs papers`).
 
 use std::collections::{BTreeMap, HashMap};
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use bs_core::overlay::{LoadedOverlay, OverlayEntry, load_overlay_dir, resolve_sources_dir};
+use bs_core::ssrf::validate_public_http_url;
 use bs_core::traits::Fetcher;
+use bs_extract::docs_bin::{
+    DocKind, ExtractLimits, ExtractedDoc, detect_doc_kind, extract_binary_doc_with_limits,
+};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use tokio::task::JoinSet;
@@ -15,6 +21,249 @@ use crate::util::{
     api_get, decode_xml_entities, elapsed_ms, encode_param, error_to_diagnostic, extract_attr,
     extract_blocks, extract_tag_text, fetch_json, fetch_text, truncate_chars,
 };
+
+/// Maximum open-access document download size (32 MiB).
+pub const MAX_OA_DOC_BYTES: usize = 32 * 1024 * 1024;
+
+/// Overlay entry schema for user-defined `papers.toml` / `papers.json` (`[[sources]]`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PaperOverlayEntry {
+    /// Stable unique identifier (used for override and `disable` tombstones).
+    pub id: String,
+    /// Display name of the academic source or repository.
+    pub name: String,
+    /// Public API or repository base URL.
+    #[serde(default)]
+    pub url: String,
+    /// Optional source kind (`"api"`, `"oai"`, `"rss"`, `"opds"`).
+    #[serde(default)]
+    pub kind: String,
+    /// Optional environment variable name supplying an API key (never a raw secret).
+    #[serde(default)]
+    pub api_key_env: Option<String>,
+}
+
+impl OverlayEntry for PaperOverlayEntry {
+    fn id(&self) -> &str {
+        &self.id
+    }
+
+    fn urls(&self) -> Vec<&str> {
+        if self.url.trim().is_empty() {
+            Vec::new()
+        } else {
+            vec![self.url.as_str()]
+        }
+    }
+
+    fn api_key_env(&self) -> Option<&str> {
+        self.api_key_env.as_deref()
+    }
+}
+
+/// Loads `papers.toml` / `papers.json` from the active sources directory (fail-safe).
+#[must_use]
+pub fn load_papers_overlay() -> LoadedOverlay<PaperOverlayEntry> {
+    match resolve_sources_dir() {
+        Some(dir) => load_papers_overlay_from(&dir),
+        None => LoadedOverlay {
+            items: Vec::new(),
+            disabled_ids: Vec::new(),
+            diagnostics: Vec::new(),
+        },
+    }
+}
+
+/// Loads `papers.toml` / `papers.json` from an explicit directory (fail-safe).
+#[must_use]
+pub fn load_papers_overlay_from(dir: &Path) -> LoadedOverlay<PaperOverlayEntry> {
+    load_overlay_dir(dir, "papers", "sources", Vec::new())
+}
+
+/// Result of fetching and extracting a legal open-access document into Markdown.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OaDocResult {
+    /// Validated public URL fetched.
+    pub url: String,
+    /// HTTP `Content-Type` header if provided.
+    pub content_type: Option<String>,
+    /// Raw downloaded payload length in bytes.
+    pub bytes_len: usize,
+    /// Extracted document text/Markdown metadata from `bs_extract::docs_bin`.
+    pub extracted: ExtractedDoc,
+}
+
+/// Sanitizes a filename hint for safe local OA document downloads.
+///
+/// Strips directory separators and traversal segments, replaces unsafe characters
+/// with `_`, trims leading dots/underscores, and caps length to 120 characters.
+#[must_use]
+pub fn sanitize_oa_filename(name: &str) -> String {
+    let base = name
+        .rsplit(['/', '\\'])
+        .next()
+        .unwrap_or("document.pdf")
+        .replace("..", "_");
+    let mut cleaned: String = base
+        .chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-') {
+                c
+            } else {
+                '_'
+            }
+        })
+        .collect();
+    cleaned = cleaned.trim_matches(['.', '_']).to_string();
+    if cleaned.len() > 120 {
+        cleaned.truncate(120);
+    }
+    if cleaned.is_empty() {
+        "document.pdf".to_string()
+    } else {
+        cleaned
+    }
+}
+
+fn is_allowed_oa_content_type(ct: &str) -> bool {
+    let mime = ct
+        .split(';')
+        .next()
+        .unwrap_or("")
+        .trim()
+        .to_ascii_lowercase();
+    if mime.is_empty() {
+        return true;
+    }
+    matches!(
+        mime.as_str(),
+        "application/pdf"
+            | "application/epub+zip"
+            | "application/zip"
+            | "application/octet-stream"
+            | "application/x-pdf"
+            | "text/plain"
+            | "text/markdown"
+            | "text/html"
+    ) || mime.starts_with("application/vnd.openxmlformats-officedocument.")
+        || mime.starts_with("application/vnd.oasis.opendocument.")
+}
+
+/// Fetches raw bytes for a legal open-access document after SSRF, size, and content-type checks.
+pub async fn fetch_oa_bytes(
+    fetcher: &dyn Fetcher,
+    raw_url: &str,
+    max_bytes: usize,
+) -> SocialResult<(Vec<u8>, Option<String>)> {
+    let parsed = validate_public_http_url(raw_url).map_err(|reason| SocialError::Parse {
+        source_name: "oa_doc".to_string(),
+        detail: format!("URL rejected by SSRF guard: {reason}"),
+    })?;
+    let cap = max_bytes.clamp(1, MAX_OA_DOC_BYTES);
+    let mut req = api_get(parsed.as_str());
+    req.max_bytes = cap;
+    req.timeout_ms = 30_000;
+
+    let resp = fetcher.fetch(req).await?;
+    crate::util::check_status(&resp, "oa_doc")?;
+
+    let content_type = resp
+        .headers
+        .iter()
+        .find(|(k, _)| k.eq_ignore_ascii_case("content-type"))
+        .map(|(_, v)| v.trim().to_string())
+        .or_else(|| {
+            let ct = resp.content_type.trim();
+            (!ct.is_empty()).then(|| ct.to_string())
+        });
+
+    if let Some(ref ct) = content_type
+        && !is_allowed_oa_content_type(ct)
+    {
+        return Err(SocialError::Parse {
+            source_name: "oa_doc".to_string(),
+            detail: format!("unsupported open-access content-type: {ct}"),
+        });
+    }
+
+    if resp.body.len() > cap {
+        return Err(SocialError::Parse {
+            source_name: "oa_doc".to_string(),
+            detail: format!(
+                "open-access document exceeds size limit ({} > {cap} bytes)",
+                resp.body.len()
+            ),
+        });
+    }
+
+    Ok((resp.body.to_vec(), content_type))
+}
+
+/// Fetches a legal open-access document (SSRF-checked, `<= 32 MiB`) and extracts Markdown via `bs_extract::docs_bin`.
+pub async fn fetch_and_extract_oa_doc(
+    fetcher: Arc<dyn Fetcher>,
+    raw_url: &str,
+) -> SocialResult<OaDocResult> {
+    let (bytes, content_type) = fetch_oa_bytes(fetcher.as_ref(), raw_url, MAX_OA_DOC_BYTES).await?;
+    let hint_name = raw_url
+        .split(['?', '#'])
+        .next()
+        .and_then(|s| s.rsplit('/').next())
+        .unwrap_or("document.pdf");
+    let safe_name = sanitize_oa_filename(hint_name);
+    let kind = detect_doc_kind(Path::new(&safe_name), &bytes);
+    let effective_kind = if kind == DocKind::Unknown
+        && content_type
+            .as_deref()
+            .is_some_and(|ct| ct.to_ascii_lowercase().contains("pdf"))
+    {
+        DocKind::Pdf
+    } else {
+        kind
+    };
+    let extracted =
+        extract_binary_doc_with_limits(&bytes, effective_kind, ExtractLimits::default()).map_err(
+            |detail| SocialError::Parse {
+                source_name: "oa_doc".to_string(),
+                detail,
+            },
+        )?;
+    Ok(OaDocResult {
+        url: raw_url.to_string(),
+        content_type,
+        bytes_len: bytes.len(),
+        extracted,
+    })
+}
+
+/// Downloads a legal open-access document atomically (`temp` + `rename`) into `dest_dir`.
+pub async fn download_oa_doc(
+    fetcher: Arc<dyn Fetcher>,
+    raw_url: &str,
+    dest_dir: &Path,
+    filename_hint: &str,
+) -> SocialResult<PathBuf> {
+    let (bytes, _ct) = fetch_oa_bytes(fetcher.as_ref(), raw_url, MAX_OA_DOC_BYTES).await?;
+    let safe_name = sanitize_oa_filename(filename_hint);
+    std::fs::create_dir_all(dest_dir).map_err(|e| SocialError::Parse {
+        source_name: "oa_doc".to_string(),
+        detail: format!("failed creating destination directory: {e}"),
+    })?;
+    let final_path = dest_dir.join(&safe_name);
+    let tmp_path = dest_dir.join(format!(".{safe_name}.{}.tmp", std::process::id()));
+    std::fs::write(&tmp_path, &bytes).map_err(|e| SocialError::Parse {
+        source_name: "oa_doc".to_string(),
+        detail: format!("failed writing temp OA file: {e}"),
+    })?;
+    if let Err(err) = std::fs::rename(&tmp_path, &final_path) {
+        let _ = std::fs::remove_file(&tmp_path);
+        return Err(SocialError::Parse {
+            source_name: "oa_doc".to_string(),
+            detail: format!("failed finalizing OA download: {err}"),
+        });
+    }
+    Ok(final_path)
+}
 
 /// Academic literature providers for `bs papers`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -113,9 +362,19 @@ pub async fn search_papers(
         query.sources.clone()
     };
     let limit = query.limit.clamp(1, 25);
+    let disabled = load_papers_overlay().disabled_ids;
     let mut set: JoinSet<(&'static str, SocialResult<Vec<PaperItem>>)> = JoinSet::new();
 
     for src in sources {
+        let slug = match src {
+            PaperSource::Arxiv => "arxiv",
+            PaperSource::OpenAlex => "openalex",
+            PaperSource::SemanticScholar => "semantic_scholar",
+            PaperSource::EuropePmc => "europe_pmc",
+        };
+        if disabled.iter().any(|id| id.eq_ignore_ascii_case(slug)) {
+            continue;
+        }
         let f = Arc::clone(&fetcher);
         let q = trimmed.to_string();
         match src {
@@ -645,5 +904,53 @@ mod tests {
         assert_eq!(ranked[0].title, "Gamma Work");
         assert_eq!(ranked[1].citations, Some(15));
         assert_eq!(ranked[2].citations, Some(40));
+    }
+
+    #[test]
+    fn sanitize_oa_filename_blocks_traversal_and_unsafe_chars() {
+        assert_eq!(sanitize_oa_filename("../../etc/passwd"), "passwd");
+        assert_eq!(
+            sanitize_oa_filename("my paper: v1/2 (draft).pdf"),
+            "2__draft_.pdf"
+        );
+        assert_eq!(sanitize_oa_filename("..."), "document.pdf");
+    }
+
+    #[tokio::test]
+    async fn fetch_oa_bytes_blocks_ssrf_and_bad_content_type() {
+        let mock = Arc::new(crate::test_support::MockFetcher::new());
+        let err = fetch_oa_bytes(mock.as_ref(), "http://127.0.0.1/secret.pdf", 1024)
+            .await
+            .expect_err("ssrf blocked");
+        assert!(err.to_string().contains("SSRF"));
+
+        let err_scheme = fetch_oa_bytes(mock.as_ref(), "file:///etc/passwd", 1024)
+            .await
+            .expect_err("file scheme blocked");
+        assert!(err_scheme.to_string().contains("SSRF"));
+    }
+
+    #[tokio::test]
+    async fn download_oa_doc_writes_atomically() {
+        let dir = std::env::temp_dir().join(format!("bs_oa_download_test_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let mock = Arc::new(
+            crate::test_support::MockFetcher::new()
+                .with_html("example.org/paper.pdf", "%PDF-1.4\nhello"),
+        );
+        let saved = download_oa_doc(
+            mock,
+            "https://example.org/paper.pdf",
+            &dir,
+            "../unsafe/paper.pdf",
+        )
+        .await
+        .expect("download");
+        assert_eq!(
+            saved.file_name().and_then(|n| n.to_str()),
+            Some("paper.pdf")
+        );
+        assert!(saved.exists());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

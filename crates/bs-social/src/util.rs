@@ -10,20 +10,6 @@ use url::Url;
 
 use crate::types::{PlatformDiagnostic, SocialError, SocialResult};
 
-const TRACKING_PARAMS: &[&str] = &[
-    "utm_source",
-    "utm_medium",
-    "utm_campaign",
-    "utm_term",
-    "utm_content",
-    "fbclid",
-    "gclid",
-    "mc_cid",
-    "mc_eid",
-    "ref_src",
-    "igshid",
-];
-
 /// Builds a structured API `FetchRequest` with `allow_fallbacks = false`.
 #[must_use]
 pub fn api_get(url: impl Into<String>) -> FetchRequest {
@@ -33,6 +19,7 @@ pub fn api_get(url: impl Into<String>) -> FetchRequest {
     req.stealthy_headers = false;
     req.negotiate_markdown = false;
     req.impersonate = ImpersonateProfile::None;
+    req.max_bytes = 4 * 1024 * 1024;
     req.headers.push((
         "Accept".to_string(),
         "application/json, application/xml, text/xml;q=0.9, */*;q=0.8".to_string(),
@@ -61,6 +48,7 @@ pub fn public_html_get(url: impl Into<String>) -> FetchRequest {
     req.allow_fallbacks = false;
     req.solve_challenges = false;
     req.impersonate = ImpersonateProfile::Chrome;
+    req.max_bytes = 4 * 1024 * 1024;
     req
 }
 
@@ -95,6 +83,17 @@ pub async fn fetch_text(
     Ok(String::from_utf8_lossy(&resp.body).into_owned())
 }
 
+/// Parses an HTTP `Retry-After` response header (numeric delay in seconds).
+///
+/// Returns `None` if the header is missing or uses an HTTP-date format.
+#[must_use]
+pub fn parse_retry_after_secs(resp: &FetchResponse) -> Option<u64> {
+    resp.headers
+        .iter()
+        .find(|(k, _)| k.eq_ignore_ascii_case("retry-after"))
+        .and_then(|(_, v)| v.trim().parse::<u64>().ok())
+}
+
 /// Checks HTTP status for auth walls or rate limits.
 pub fn check_status(resp: &FetchResponse, platform: &str) -> SocialResult<()> {
     if resp.status == 401 || resp.status == 403 {
@@ -104,9 +103,12 @@ pub fn check_status(resp: &FetchResponse, platform: &str) -> SocialResult<()> {
         });
     }
     if resp.status == 429 {
+        let retry_hint = parse_retry_after_secs(resp)
+            .map(|s| format!(" (retry after {s}s)"))
+            .unwrap_or_default();
         return Err(SocialError::Fetch(bs_core::BeastError::Blocked {
             status: Some(429),
-            reason: format!("{platform} rate limited (HTTP 429)"),
+            reason: format!("{platform} rate limited (HTTP 429){retry_hint}"),
         }));
     }
     if resp.status >= 400 {
@@ -140,36 +142,11 @@ pub fn error_to_diagnostic(platform: &str, err: SocialError) -> PlatformDiagnost
     }
 }
 
-/// Canonicalizes an HTTP(S) URL by stripping common tracking parameters and trailing slashes.
+/// Canonicalizes an HTTP(S) URL by stripping common tracking parameters, sorting query
+/// parameters, and removing trailing slashes on non-root paths.
 #[must_use]
 pub fn canonicalize_url(raw: &str) -> Option<String> {
-    let mut parsed = Url::parse(raw.trim()).ok()?;
-    if !matches!(parsed.scheme(), "http" | "https") {
-        return None;
-    }
-    parsed.host_str()?;
-    let kept: Vec<(String, String)> = parsed
-        .query_pairs()
-        .filter(|(k, _)| {
-            let lower = k.to_ascii_lowercase();
-            !lower.starts_with("utm_") && !TRACKING_PARAMS.contains(&lower.as_str())
-        })
-        .map(|(k, v)| (k.into_owned(), v.into_owned()))
-        .collect();
-    if kept.is_empty() {
-        parsed.set_query(None);
-    } else {
-        let mut pairs = parsed.query_pairs_mut();
-        pairs.clear();
-        for (k, v) in kept {
-            pairs.append_pair(&k, &v);
-        }
-    }
-    let path = parsed.path().to_string();
-    if path.len() > 1 && path.ends_with('/') {
-        parsed.set_path(path.trim_end_matches('/'));
-    }
-    Some(parsed.into())
+    bs_core::url_norm::normalize_url_strip_tracking(raw)
 }
 
 /// Ranked item trait for generic Reciprocal Rank Fusion (RRF) deduplication.
@@ -383,12 +360,11 @@ pub fn strip_html_tags(input: &str) -> String {
 /// Truncates a string to at most `max_chars` Unicode scalar values.
 #[must_use]
 pub fn truncate_chars(s: &str, max_chars: usize) -> String {
-    let mut chars = s.chars();
-    let collected: String = chars.by_ref().take(max_chars).collect();
-    if chars.next().is_some() {
-        format!("{collected}...")
+    let prefix = bs_core::compact::truncate_chars(s, max_chars);
+    if prefix.len() < s.len() {
+        format!("{prefix}...")
     } else {
-        collected
+        prefix.to_string()
     }
 }
 

@@ -1,7 +1,7 @@
 ---
 name: papers
 description: "Search academic papers across arXiv, OpenAlex, Semantic Scholar, and Europe PMC."
-license: "MIT OR Apache-2.0"
+license: "AGPL-3.0-only"
 compatibility: "Requires bs binary or npx -y @priaansh-gupta/beast-search"
 ---
 

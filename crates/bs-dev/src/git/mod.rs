@@ -1,21 +1,41 @@
 //! Repository digesting, architecture diagramming, wiki synthesis, and
 //! developer ecosystem registry search (`bs git`).
 
+pub mod arch_advise;
+pub mod arch_map;
 pub mod diagram;
+pub mod diff_radius;
+pub mod forges;
 pub mod ingest;
+pub mod redact;
 pub mod registry;
+pub mod skeleton;
 pub mod wiki;
 
 use serde::{Deserialize, Serialize};
 
-pub use diagram::{DiagramEdge, DiagramNode, RepoDiagram, build_mermaid_diagram};
-pub use ingest::{
-    format_token_count, ingest_entries, ingest_local_dir, ingest_zip_bytes, render_digest_sections,
+pub use arch_advise::{
+    ArchAdvisorReport, ArchAdvisorRequest, ArchDecision, CapacityEstimate, FailureMode,
+    advise_architecture,
 };
+pub use arch_map::{
+    ArchHotspot, ArchLayerStats, ArchMapReport, DEFAULT_PAGERANK_ALPHA, DEFAULT_PAGERANK_ITERS,
+    RankedNode, build_arch_map, compute_pagerank,
+};
+
+pub use diagram::{DiagramEdge, DiagramNode, RepoDiagram, build_mermaid_diagram};
+pub use diff_radius::{BlastRadiusReport, FileDiffStat, RiskLevel, analyze_diff_blast_radius};
+pub use forges::{ForgeRepo, GitForge, parse_forge_repo};
+pub use ingest::{
+    estimate_tokens, format_token_count, github_commits_url, github_compare_url,
+    github_pr_diff_url, ingest_entries, ingest_local_dir, ingest_zip_bytes, render_digest_sections,
+};
+pub use redact::{RedactionHit, RedactionResult, is_likely_high_entropy_secret, redact_secrets};
 pub use registry::{
     AwesomeEntry, AwesomeResult, EcosystemKind, EcosystemPackage, EcosystemSearchRequest,
     EcosystemSearchResult, search_awesome, search_ecosystem,
 };
+pub use skeleton::{skeletonize_for_ext, skeletonize_source};
 pub use wiki::{ModuleDoc, RepoWiki, build_repo_wiki};
 
 /// Safety limits for repository ingestion to prevent zip-bomb and memory exhaustion.

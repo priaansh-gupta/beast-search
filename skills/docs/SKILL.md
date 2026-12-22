@@ -1,7 +1,7 @@
 ---
 name: docs
 description: "Live library documentation lookup across docs.rs, MDN, PyPI, npm, Go, and RFCs."
-license: "MIT OR Apache-2.0"
+license: "AGPL-3.0-only"
 compatibility: "Requires bs binary or npx -y @priaansh-gupta/beast-search"
 ---
 

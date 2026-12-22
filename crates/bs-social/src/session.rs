@@ -3,15 +3,22 @@
 //!
 //! Zero cookies are required by default. All environment variables and cookie files
 //! are strictly optional and used only when explicitly configured by the user.
+//! Unexpanded template literals such as `"${VAR}"` are rejected so requests cleanly
+//! fall back to anonymous mode.
+//!
+//! Secret hygiene: `Debug` output redacts all cookie and token values to `"[REDACTED]"`.
+//! Rate limiting: callers should honor HTTP 429 `Retry-After` headers via
+//! [`crate::util::parse_retry_after_secs`] and avoid aggressive retry loops.
 
 use std::collections::HashSet;
+use std::fmt;
 
 use bs_core::traits::FetchRequest;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 /// Optional session credentials loaded from environment variables and/or a cookie file.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SocialSessionConfig {
     /// Optional X/Twitter `auth_token` cookie (`BS_X_AUTH_TOKEN`).
     pub x_auth_token: Option<String>,
@@ -32,25 +39,57 @@ pub struct SocialSessionConfig {
     pub parsed_cookies: Vec<(String, String)>,
 }
 
+impl fmt::Debug for SocialSessionConfig {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let redact = |opt: &Option<String>| opt.as_ref().map(|_| "[REDACTED]");
+        let redacted_cookies: Vec<(&str, &str)> = self
+            .parsed_cookies
+            .iter()
+            .map(|(k, _)| (k.as_str(), "[REDACTED]"))
+            .collect();
+        f.debug_struct("SocialSessionConfig")
+            .field("x_auth_token", &redact(&self.x_auth_token))
+            .field("x_ct0", &redact(&self.x_ct0))
+            .field("linkedin_li_at", &redact(&self.linkedin_li_at))
+            .field("instagram_sessionid", &redact(&self.instagram_sessionid))
+            .field("tiktok_session", &redact(&self.tiktok_session))
+            .field("reddit_oauth", &redact(&self.reddit_oauth))
+            .field("cookies_file", &self.cookies_file)
+            .field("parsed_cookies", &redacted_cookies)
+            .finish()
+    }
+}
+
 impl SocialSessionConfig {
+    /// Reads an optional environment variable, trimming whitespace and rejecting empty
+    /// values or unexpanded template literals (such as `"${BS_X_AUTH_TOKEN}"`).
+    ///
+    /// Returns `None` when unset or invalid so callers cleanly fall back to anonymous mode.
+    #[must_use]
+    pub fn read_env(name: &str) -> Option<String> {
+        let raw = std::env::var(name).ok()?;
+        sanitize_env_value(&raw)
+    }
+
     /// Loads optional session credentials from environment variables.
     ///
-    /// Missing or empty variables are ignored; no credentials are required by default.
+    /// Missing, empty, or unexpanded template variables are ignored; no credentials
+    /// are required by default.
     #[must_use]
     pub fn from_env() -> Self {
-        let cookies_file = read_env("BS_COOKIES_FILE");
+        let cookies_file = Self::read_env("BS_COOKIES_FILE");
         let parsed_cookies = cookies_file
             .as_deref()
             .and_then(|path| std::fs::read_to_string(path).ok())
             .map(|raw| parse_cookies(&raw))
             .unwrap_or_default();
         Self {
-            x_auth_token: read_env("BS_X_AUTH_TOKEN"),
-            x_ct0: read_env("BS_X_CT0"),
-            linkedin_li_at: read_env("BS_LI_AT"),
-            instagram_sessionid: read_env("BS_IG_SESSIONID"),
-            tiktok_session: read_env("BS_TIKTOK_SESSION"),
-            reddit_oauth: read_env("BS_REDDIT_OAUTH"),
+            x_auth_token: Self::read_env("BS_X_AUTH_TOKEN"),
+            x_ct0: Self::read_env("BS_X_CT0"),
+            linkedin_li_at: Self::read_env("BS_LI_AT"),
+            instagram_sessionid: Self::read_env("BS_IG_SESSIONID"),
+            tiktok_session: Self::read_env("BS_TIKTOK_SESSION"),
+            reddit_oauth: Self::read_env("BS_REDDIT_OAUTH"),
             cookies_file,
             parsed_cookies,
         }
@@ -239,11 +278,18 @@ fn push_pair(out: &mut Vec<(String, String)>, name: &str, value: &str) {
     }
 }
 
-fn read_env(name: &str) -> Option<String> {
-    std::env::var(name)
-        .ok()
-        .map(|s| s.trim().to_string())
-        .filter(|s| !s.is_empty())
+/// Normalizes an optional env value, rejecting empty strings and unexpanded
+/// `${...}` template literals so callers safely fall back to anonymous mode.
+pub(crate) fn sanitize_env_value(raw: &str) -> Option<String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() || is_unexpanded_template(trimmed) {
+        return None;
+    }
+    Some(trimmed.to_string())
+}
+
+fn is_unexpanded_template(value: &str) -> bool {
+    value.starts_with("${") && value.ends_with('}') && value.len() >= 4
 }
 
 #[cfg(test)]
@@ -320,5 +366,34 @@ mod tests {
             ("auth_token".to_string(), "caller_tok".to_string())
         );
         assert_eq!(req.cookies[1], ("ct0".to_string(), "env_ct0".to_string()));
+    }
+
+    #[test]
+    fn sanitize_env_value_rejects_unexpanded_templates_and_whitespace() {
+        assert_eq!(sanitize_env_value(""), None);
+        assert_eq!(sanitize_env_value("   \t\n "), None);
+        assert_eq!(sanitize_env_value("${BS_X_AUTH_TOKEN}"), None);
+        assert_eq!(sanitize_env_value("  ${API_KEY:-default}  "), None);
+        assert_eq!(
+            sanitize_env_value("  tok_123  "),
+            Some("tok_123".to_string())
+        );
+    }
+
+    #[test]
+    fn debug_redacts_all_secret_fields() {
+        let cfg = SocialSessionConfig {
+            x_auth_token: Some("super_secret_x".to_string()),
+            linkedin_li_at: Some("super_secret_li".to_string()),
+            reddit_oauth: Some("bearer_secret".to_string()),
+            parsed_cookies: vec![("sessionid".to_string(), "cookie_secret".to_string())],
+            ..SocialSessionConfig::default()
+        };
+        let rendered = format!("{cfg:?}");
+        assert!(!rendered.contains("super_secret_x"));
+        assert!(!rendered.contains("super_secret_li"));
+        assert!(!rendered.contains("bearer_secret"));
+        assert!(!rendered.contains("cookie_secret"));
+        assert!(rendered.contains("[REDACTED]"));
     }
 }

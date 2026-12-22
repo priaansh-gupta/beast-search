@@ -1,9 +1,47 @@
 //! Static CSS & DOM design token extractor (Tier 1).
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::sync::LazyLock;
 
 use bs_extract::Selector;
 use regex::Regex;
+
+static RE_STYLE_TAG: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?is)<style[^>]*>(.*?)</style>").expect("valid style regex"));
+static RE_CSS_COMMENT: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?s)/\*.*?\*/").expect("valid comment regex"));
+static RE_CUSTOM_PROP: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"(--[a-zA-Z0-9_-]+)\s*:\s*([^;\}]+)").expect("valid custom prop regex")
+});
+static RE_HEX_COLOR: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"#[0-9a-fA-F]{3,8}\b").expect("valid hex regex"));
+static RE_CSS_RULE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?s)([^{}]+)\{([^}]*)\}").expect("valid rule regex"));
+static RE_COLOR_TOKEN: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"(?i)(#[0-9a-f]{3,8}\b|rgba?\([^)]+\)|hsla?\([^)]+\))").expect("valid color re")
+});
+static RE_SPACING_DECL: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"(?i)(?:padding|margin|gap|row-gap|column-gap)\s*:\s*([^;\}]+)")
+        .expect("valid spacing regex")
+});
+static RE_PX_VALUE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(\d+(?:\.\d+)?)px").expect("valid px regex"));
+static RE_BORDER_RADIUS: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?i)border-radius\s*:\s*([^;\}]+)").expect("valid radius regex"));
+static RE_TRANSITION: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"(?i)transition\s*:\s*([^;\}]+)").expect("valid transition regex")
+});
+static RE_KEYFRAMES: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"(?i)@keyframes\s+([a-zA-Z0-9_-]+)").expect("valid keyframes regex")
+});
+static RE_BOX_SHADOW: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?i)box-shadow\s*:\s*([^;\}]+)").expect("valid shadow regex"));
+static RE_FONT_SHORTHAND: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(
+        r"(?i)(?:\b([1-9]00|bold)\b\s+)?(\d+(?:\.\d+)?(?:px|rem|em|%))(?:\s*/\s*(\d+(?:\.\d+)?(?:px|rem|em|%)?))?\s+(.+)",
+    )
+    .expect("valid font shorthand regex")
+});
 
 use super::{
     ColorTokens, ConfidenceTier, DesignSpec, MotionDna, SpacingScaleType, SpacingSpec,
@@ -50,8 +88,7 @@ pub fn extract_static_design_with_sheets(
 
     // Fallback raw `<style>...</style>` scan in case HTML parser drops CSS text.
     if css_chunks.is_empty() || !html.contains("style") {
-        let style_re = Regex::new(r"(?is)<style[^>]*>(.*?)</style>").expect("valid style regex");
-        for cap in style_re.captures_iter(html) {
+        for cap in RE_STYLE_TAG.captures_iter(html) {
             css_chunks.push(cap[1].to_string());
         }
     }
@@ -144,14 +181,12 @@ pub fn discover_same_origin_stylesheets(page_url: &str, html: &str) -> Vec<Strin
 }
 
 fn strip_css_comments(css: &str) -> String {
-    let re = Regex::new(r"(?s)/\*.*?\*/").expect("valid comment regex");
-    re.replace_all(css, "").into_owned()
+    RE_CSS_COMMENT.replace_all(css, "").into_owned()
 }
 
 fn parse_custom_properties(css: &str) -> BTreeMap<String, String> {
     let mut map = BTreeMap::new();
-    let re = Regex::new(r"(--[a-zA-Z0-9_-]+)\s*:\s*([^;\}]+)").expect("valid regex");
-    for cap in re.captures_iter(css) {
+    for cap in RE_CUSTOM_PROP.captures_iter(css) {
         let key = cap[1].trim().to_string();
         let val = cap[2].trim().to_string();
         map.entry(key).or_insert(val);
@@ -182,8 +217,7 @@ fn extract_colors(css: &str, custom_props: &BTreeMap<String, String>) -> ColorTo
     let mut semantic = BTreeMap::new();
     let mut palette_set = BTreeSet::new();
 
-    let hex_re = Regex::new(r"#[0-9a-fA-F]{3,8}\b").expect("valid hex regex");
-    for m in hex_re.find_iter(css) {
+    for m in RE_HEX_COLOR.find_iter(css) {
         palette_set.insert(m.as_str().to_ascii_lowercase());
     }
 
@@ -206,8 +240,7 @@ fn extract_colors(css: &str, custom_props: &BTreeMap<String, String>) -> ColorTo
     }
 
     // Also inspect `body` / `html` / `main` / `a` / `.cta` / `button` rules when semantic roles are missing.
-    let rule_re = Regex::new(r"(?s)([^{}]+)\{([^}]*)\}").expect("valid rule regex");
-    for cap in rule_re.captures_iter(css) {
+    for cap in RE_CSS_RULE.captures_iter(css) {
         let selector = cap[1].trim().to_ascii_lowercase();
         let decls = &cap[2];
         let is_page = selector == "body"
@@ -265,16 +298,13 @@ fn extract_color_token(raw: &str) -> String {
             .unwrap_or(trimmed)
             .to_string();
     }
-    let color_re = Regex::new(r"(?i)(#[0-9a-f]{3,8}\b|rgba?\([^)]+\)|hsla?\([^)]+\))")
-        .expect("valid color re");
-    color_re
+    RE_COLOR_TOKEN
         .find(trimmed)
         .map_or_else(|| trimmed.to_string(), |m| m.as_str().to_string())
 }
 
 fn extract_typography(css: &str, custom_props: &BTreeMap<String, String>) -> TypographySpec {
     let mut styles = Vec::new();
-    let rule_re = Regex::new(r"(?s)([^{}]+)\{([^}]*)\}").expect("valid rule regex");
 
     let mut body_family = "sans-serif".to_string();
     let mut body_size = None;
@@ -286,7 +316,7 @@ fn extract_typography(css: &str, custom_props: &BTreeMap<String, String>) -> Typ
     let mut h1_weight = 700_u16;
     let mut h1_lh = None;
 
-    for cap in rule_re.captures_iter(css) {
+    for cap in RE_CSS_RULE.captures_iter(css) {
         let sel = cap[1].trim().to_ascii_lowercase();
         let decls = &cap[2];
         let is_page = sel == "body"
@@ -385,13 +415,10 @@ fn extract_typography(css: &str, custom_props: &BTreeMap<String, String>) -> Typ
 }
 
 fn extract_spacing(css: &str) -> SpacingSpec {
-    let spacing_re = Regex::new(r"(?i)(?:padding|margin|gap|row-gap|column-gap)\s*:\s*([^;\}]+)")
-        .expect("valid spacing regex");
-    let px_re = Regex::new(r"(\d+(?:\.\d+)?)px").expect("valid px regex");
     let mut vals = BTreeSet::new();
 
-    for cap in spacing_re.captures_iter(css) {
-        for px_cap in px_re.captures_iter(&cap[1]) {
+    for cap in RE_SPACING_DECL.captures_iter(css) {
+        for px_cap in RE_PX_VALUE.captures_iter(&cap[1]) {
             if let Ok(v) = px_cap[1].parse::<f64>() {
                 let rounded = v.round() as u32;
                 if rounded > 0 {
@@ -425,32 +452,27 @@ fn classify_spacing_scale(vals: &[u32]) -> SpacingScaleType {
 }
 
 fn extract_border_radii(css: &str) -> Vec<String> {
-    let re = Regex::new(r"(?i)border-radius\s*:\s*([^;\}]+)").expect("valid radius regex");
     let mut set = BTreeSet::new();
-    for cap in re.captures_iter(css) {
+    for cap in RE_BORDER_RADIUS.captures_iter(css) {
         set.insert(cap[1].trim().to_string());
     }
     set.into_iter().collect()
 }
 
 fn extract_motion_dna(css: &str) -> MotionDna {
-    let trans_re = Regex::new(r"(?i)transition\s*:\s*([^;\}]+)").expect("valid transition regex");
-    let anim_re = Regex::new(r"(?i)@keyframes\s+([a-zA-Z0-9_-]+)").expect("valid keyframes regex");
-    let shadow_re = Regex::new(r"(?i)box-shadow\s*:\s*([^;\}]+)").expect("valid shadow regex");
-
-    let transitions = trans_re
+    let transitions = RE_TRANSITION
         .captures_iter(css)
         .map(|c| c[1].trim().to_string())
         .collect::<BTreeSet<_>>()
         .into_iter()
         .collect();
-    let animations = anim_re
+    let animations = RE_KEYFRAMES
         .captures_iter(css)
         .map(|c| c[1].trim().to_string())
         .collect::<BTreeSet<_>>()
         .into_iter()
         .collect();
-    let shadows = shadow_re
+    let shadows = RE_BOX_SHADOW
         .captures_iter(css)
         .map(|c| c[1].trim().to_string())
         .collect::<BTreeSet<_>>()
@@ -478,11 +500,7 @@ fn find_decl(decls: &str, prop: &str) -> Option<String> {
 fn parse_font_shorthand(
     raw: &str,
 ) -> (Option<String>, Option<String>, Option<u16>, Option<String>) {
-    let re = Regex::new(
-        r"(?i)(?:\b([1-9]00|bold)\b\s+)?(\d+(?:\.\d+)?(?:px|rem|em|%))(?:\s*/\s*(\d+(?:\.\d+)?(?:px|rem|em|%)?))?\s+(.+)",
-    )
-    .expect("valid font shorthand regex");
-    if let Some(cap) = re.captures(raw.trim()) {
+    if let Some(cap) = RE_FONT_SHORTHAND.captures(raw.trim()) {
         let weight = cap.get(1).and_then(|m| {
             let s = m.as_str();
             if s.eq_ignore_ascii_case("bold") {

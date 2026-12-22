@@ -15,7 +15,7 @@ workspace = true
 
 [dependencies]
 async-trait.workspace = true
-bs-core = { version = "0.1.6", path = "../bs-core" }
+bs-core = { version = "0.2.0", path = "../bs-core" }
 percent-encoding = "2.3"
 regex = "1"
 serde.workspace = true

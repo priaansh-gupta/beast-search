@@ -4,7 +4,13 @@
 pub mod adapters;
 pub mod parsers;
 
-use bs_core::{BeastError, Result, traits::Fetcher};
+use std::path::Path;
+
+use bs_core::{
+    BeastError, Result,
+    overlay::{LoadedOverlay, OverlayEntry, load_overlay_dir, resolve_sources_dir},
+    traits::Fetcher,
+};
 use serde::{Deserialize, Serialize};
 
 pub use adapters::OWID_CATALOG_CSV_URL;
@@ -37,6 +43,89 @@ impl DatasetSource {
         Self::OurWorldInData,
         Self::DataGov,
     ];
+
+    /// Stable snake_case identifier used by `datasets.toml` overlay tombstones.
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::HuggingFace => "hugging_face",
+            Self::Zenodo => "zenodo",
+            Self::OpenMl => "open_ml",
+            Self::WorldBank => "world_bank",
+            Self::OurWorldInData => "our_world_in_data",
+            Self::DataGov => "data_gov",
+        }
+    }
+
+    const fn default_url(self) -> &'static str {
+        match self {
+            Self::HuggingFace => "https://huggingface.co/api/datasets",
+            Self::Zenodo => "https://zenodo.org/api/records",
+            Self::OpenMl => "https://www.openml.org/api/v1/json/data/list",
+            Self::WorldBank => "https://api.worldbank.org/v2/indicator",
+            Self::OurWorldInData => OWID_CATALOG_CSV_URL,
+            Self::DataGov => "https://api.gsa.gov/technology/datagov/v4/search",
+        }
+    }
+}
+
+/// Overlay entry representing a built-in or user-supplied dataset catalog in `datasets.toml`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DatasetOverlayEntry {
+    /// Stable unique identifier (built-in snake_case name or custom slug).
+    pub id: String,
+    /// Human-readable catalog title.
+    #[serde(default)]
+    pub title: String,
+    /// Public HTTP(S) catalog or endpoint URL.
+    pub url: String,
+    /// Optional catalog description.
+    #[serde(default)]
+    pub description: String,
+    /// Optional topic tags.
+    #[serde(default)]
+    pub tags: Vec<String>,
+    /// Optional environment variable name supplying an API key (never a raw secret).
+    #[serde(default)]
+    pub api_key_env: Option<String>,
+}
+
+impl OverlayEntry for DatasetOverlayEntry {
+    fn id(&self) -> &str {
+        &self.id
+    }
+
+    fn urls(&self) -> Vec<&str> {
+        vec![self.url.as_str()]
+    }
+
+    fn api_key_env(&self) -> Option<&str> {
+        self.api_key_env.as_deref()
+    }
+}
+
+/// Loads `datasets.toml` / `datasets.json` overlays merged over the six built-in dataset sources.
+#[must_use]
+pub fn load_dataset_overlay_from_dir(dir: Option<&Path>) -> LoadedOverlay<DatasetOverlayEntry> {
+    let defaults: Vec<DatasetOverlayEntry> = DatasetSource::ALL
+        .iter()
+        .map(|s| DatasetOverlayEntry {
+            id: s.as_str().to_string(),
+            title: s.as_str().to_string(),
+            url: s.default_url().to_string(),
+            description: String::new(),
+            tags: Vec::new(),
+            api_key_env: None,
+        })
+        .collect();
+    let Some(dir) = dir else {
+        return LoadedOverlay {
+            items: defaults,
+            disabled_ids: Vec::new(),
+            diagnostics: Vec::new(),
+        };
+    };
+    load_overlay_dir(dir, "datasets", "datasets", defaults)
 }
 
 /// Rate-limit status reported by Data.gov headers (especially with `DEMO_KEY`).
@@ -125,11 +214,16 @@ pub async fn search_datasets(
     if query.is_empty() {
         return Err(BeastError::SearchEmptyQuery);
     }
-    let targets: Vec<DatasetSource> = if req.sources.is_empty() {
+    let overlay = load_dataset_overlay_from_dir(resolve_sources_dir().as_deref());
+    let base_targets: Vec<DatasetSource> = if req.sources.is_empty() {
         DatasetSource::ALL.to_vec()
     } else {
         req.sources.clone()
     };
+    let targets: Vec<DatasetSource> = base_targets
+        .into_iter()
+        .filter(|s| !overlay.disabled_ids.iter().any(|d| d == s.as_str()))
+        .collect();
 
     let mut entries = Vec::new();
     let mut errors = Vec::new();
@@ -283,5 +377,40 @@ mod tests {
         assert_eq!(rows.len(), 1);
         assert_eq!(rows[0].title, "CO2, Global");
         assert_eq!(rows[0].tags, vec!["energy", "co2"]);
+    }
+
+    #[test]
+    fn datasets_overlay_merges_disables_and_validates_urls() {
+        let missing =
+            std::env::temp_dir().join(format!("bs_dev_ds_missing_{}", std::process::id()));
+        let default_ov = load_dataset_overlay_from_dir(Some(&missing));
+        assert!(default_ov.diagnostics.is_empty());
+        assert_eq!(default_ov.items.len(), DatasetSource::ALL.len());
+
+        let dir = std::env::temp_dir().join(format!("bs_dev_ds_overlay_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let toml = r#"
+disable = ["open_ml"]
+
+[[datasets]]
+id = "custom-stats"
+title = "Custom Stats"
+url = "https://example.org/datasets/stats"
+
+[[datasets]]
+id = "bad-local"
+title = "Local SSRF"
+url = "http://127.0.0.1:9000/data"
+"#;
+        std::fs::write(dir.join("datasets.toml"), toml).unwrap();
+
+        let ov = load_dataset_overlay_from_dir(Some(&dir));
+        let _ = std::fs::remove_dir_all(&dir);
+
+        assert!(!ov.items.iter().any(|d| d.id == "open_ml"));
+        assert!(ov.items.iter().any(|d| d.id == "custom-stats"));
+        assert!(!ov.items.iter().any(|d| d.id == "bad-local"));
+        assert!(!ov.diagnostics.is_empty());
     }
 }

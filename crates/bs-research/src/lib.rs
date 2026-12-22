@@ -15,23 +15,47 @@ pub mod decompose;
 pub mod pipeline;
 pub mod render;
 pub mod rerank;
+pub mod router;
 pub mod sources;
 pub mod types;
+pub mod window;
 
-pub use bm25::{chunk_markdown_by_heading, compress_passages_bm25, estimate_tokens};
-pub use cite::{build_citations, detect_conflicts, extract_publication_date};
+pub use bm25::{
+    FIELD_WEIGHT_BODY, FIELD_WEIGHT_HEADING, FIELD_WEIGHT_TITLE, FIELD_WEIGHT_URL_SLUG,
+    HierarchicalChunk, chunk_markdown_by_heading, chunk_markdown_with_hierarchy,
+    compress_passages_bm25, compress_passages_bm25_with_mode, compute_idf, estimate_hapax_density,
+    estimate_tokens, extract_url_slug_tokens, format_breadcrumb, looks_like_code_query,
+    resolve_idf_mode,
+};
+pub use cite::{
+    build_citations, build_citations_with_time_filter, detect_conflicts, extract_publication_date,
+};
 pub use decompose::{
-    decompose_query, expand_queries_from_docs, extract_outbound_links, normalize_query,
-    tokenize_significant,
+    EntityHopSuggestion, decompose_query, expand_queries_from_docs, extract_outbound_links,
+    extract_top_entities_bm25, normalize_query, tokenize_significant,
 };
 pub use pipeline::ResearchEngine;
 pub use render::render_dossier_markdown;
-pub use rerank::{RankedBatch, derive_domain, fuse_with_domain_cap, normalize_doc_url};
+pub use rerank::{
+    MINHASH_PERMUTATIONS, RankedBatch, SHINGLE_WIDTH, derive_domain, exact_jaccard_5shingle,
+    fuse_with_domain_cap, fuse_with_domain_cap_and_diagnostics, minhash_signature,
+    minhash_similarity, normalize_doc_url, rerank_mmr, rrf_overlap_diagnostic, shingle_hashes_5,
+};
+pub use router::{
+    FallbackMeta, FreshnessWindow, ResearchIntent, RouteDecision, ScoredCandidate,
+    domain_authority_prior, evaluate_confidence_gate, parse_freshness, recency_decay_multiplier,
+    route_query, score_with_confidence,
+};
 pub use types::{
     AngleQuery, CitationEntry, CompressedPassage, ConflictFinding, ConflictKind,
-    DEFAULT_BUDGET_TOKENS, DEFAULT_DEPTH, DEFAULT_MAX_STEPS, DEFAULT_PER_DOMAIN,
-    DEFAULT_REFERENCE_YEAR, DEFAULT_RRF_K, DEFAULT_STALE_AFTER_YEARS, MAX_DEPTH, ResearchAngle,
-    ResearchConfig, ResearchDocument, ResearchDossier, ResearchError, ResearchResult, SourceKind,
+    DEFAULT_BUDGET_TOKENS, DEFAULT_DEDUP_THRESHOLD, DEFAULT_DEPTH, DEFAULT_MAX_STEPS,
+    DEFAULT_MMR_LAMBDA, DEFAULT_PER_DOMAIN, DEFAULT_REFERENCE_YEAR, DEFAULT_RRF_K,
+    DEFAULT_STALE_AFTER_YEARS, IdfMode, MAX_DEPTH, ResearchAngle, ResearchConfig, ResearchDocument,
+    ResearchDossier, ResearchError, ResearchResult, SourceKind,
+};
+pub use window::{
+    CivilDate, DEFAULT_RESEARCH_SOURCES, DateMatch, DateRange, DurationSpec, DurationUnit,
+    ResearchSource, TimeFilter,
 };
 
 #[cfg(test)]

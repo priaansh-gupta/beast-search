@@ -20,7 +20,7 @@ use bs_research::{ResearchConfig, ResearchEngine};
 use serde::Serialize;
 
 use crate::resolve::resolve_docs_target;
-use crate::wire::build_services;
+use crate::wire::{build_services, print_cli_text};
 
 struct ArcFetcher(Arc<dyn Fetcher>);
 
@@ -38,7 +38,7 @@ fn print_json_or_pretty<T: Serialize>(value: &T, as_json: bool, summary: &str) {
             serde_json::to_string_pretty(value).unwrap_or_default()
         );
     } else {
-        println!("{summary}");
+        print_cli_text(summary);
     }
 }
 
@@ -159,15 +159,93 @@ pub async fn run_research(
 }
 
 /// Executes `bs docs`.
+#[allow(clippy::too_many_arguments)]
 pub async fn run_docs(
     target: String,
     query: Option<String>,
     version: Option<String>,
     ecosystem: Option<String>,
+    llms: bool,
+    diff: Option<String>,
+    stackoverflow: Option<String>,
     max_chunks: usize,
     as_json: bool,
 ) -> Result<()> {
-    let svc = build_services(ecosystem.is_none())?;
+    let svc = build_services(ecosystem.is_none() && stackoverflow.is_none() && diff.is_none())?;
+    if let Some(so_query) = stackoverflow {
+        let res = bs_dev::docs::search_stackoverflow(
+            svc.fetcher.as_ref(),
+            &so_query,
+            None,
+            max_chunks.clamp(1, 20),
+        )
+        .await?;
+        let summary = res
+            .questions
+            .iter()
+            .enumerate()
+            .map(|(i, it)| format!("{}. [{}] {} ({})", i + 1, it.score, it.title, it.link))
+            .collect::<Vec<_>>()
+            .join("\n");
+        print_json_or_pretty(&res, as_json, &summary);
+        return Ok(());
+    }
+    if let Some(diff_spec) = diff {
+        let (pkg, v1, v2) = bs_dev::docs::parse_diff_spec(&diff_spec).ok_or_else(|| {
+            BeastError::Config(format!(
+                "invalid --diff spec '{diff_spec}' (expected <pkg>@<v1>..<v2>)"
+            ))
+        })?;
+        let cache = bs_dev::docs::DocsCache::default();
+        let eco = ecosystem.as_deref().and_then(parse_doc_ecosystem);
+        let res = bs_dev::docs::diff_docs_versions(
+            svc.fetcher.as_ref(),
+            &cache,
+            &pkg,
+            eco,
+            &v1,
+            &v2,
+            false,
+            false,
+        )
+        .await?;
+        let summary = format!(
+            "{} {}..{} (+{} / -{} lines)\n{}",
+            res.target,
+            res.from_version,
+            res.to_version,
+            res.added_lines,
+            res.removed_lines,
+            res.unified_diff
+        );
+        print_json_or_pretty(&res, as_json, &summary);
+        return Ok(());
+    }
+    if llms {
+        let cache = bs_dev::docs::DocsCache::default();
+        let base_url = if target.starts_with("http://") || target.starts_with("https://") {
+            target.clone()
+        } else {
+            resolve_docs_target(&target, svc.search.as_ref()).await?
+        };
+        if let Some((source_url, index, cache_hit)) =
+            bs_dev::docs::fetch_llms_first(svc.fetcher.as_ref(), &cache, &base_url, false, false)
+                .await
+        {
+            let payload = serde_json::json!({
+                "source_url": source_url,
+                "cache_hit": cache_hit,
+                "index": index,
+            });
+            let summary = format!(
+                "{} ({} entries, cache_hit={cache_hit})",
+                source_url,
+                index.entries.len()
+            );
+            print_json_or_pretty(&payload, as_json, &summary);
+            return Ok(());
+        }
+    }
     let resolved_target = if ecosystem.is_none() {
         resolve_docs_target(&target, svc.search.as_ref()).await?
     } else {
@@ -234,14 +312,50 @@ pub async fn run_dataset(
 }
 
 /// Executes `bs pkg`.
+#[allow(clippy::too_many_arguments)]
 pub async fn run_pkg(
     name: Option<String>,
     ecosystem: String,
     manifest: Option<PathBuf>,
+    latest: Vec<String>,
+    check_manifest: Option<PathBuf>,
+    upgrade_plan: Option<PathBuf>,
     advisories: bool,
     as_json: bool,
 ) -> Result<()> {
     let svc = build_services(false)?;
+    if !latest.is_empty() {
+        let eco = parse_pkg_ecosystem(&ecosystem).ok_or_else(|| {
+            BeastError::Config(format!("unknown package ecosystem '{ecosystem}'"))
+        })?;
+        let checks = bs_dev::pkg::check_latest_packages(svc.fetcher.as_ref(), eco, &latest).await;
+        let summary = checks
+            .iter()
+            .map(|c| {
+                let ver = c.latest_version.as_deref().unwrap_or("unknown");
+                format!("- {} ({:?}): latest={ver}", c.name, c.ecosystem)
+            })
+            .collect::<Vec<_>>()
+            .join("\n");
+        print_json_or_pretty(&checks, as_json, &summary);
+        return Ok(());
+    }
+    if let Some(path) = check_manifest.or(upgrade_plan) {
+        let plan =
+            bs_dev::pkg::check_manifest_updates(svc.fetcher.as_ref(), &path, advisories).await?;
+        let summary = plan
+            .checks
+            .iter()
+            .map(|c| {
+                let cur = c.declared_version.as_deref().unwrap_or("*");
+                let lat = c.latest_version.as_deref().unwrap_or("?");
+                format!("- {} {cur} -> {lat} [{:?}]", c.name, c.update_kind)
+            })
+            .collect::<Vec<_>>()
+            .join("\n");
+        print_json_or_pretty(&plan, as_json, &summary);
+        return Ok(());
+    }
     if let Some(path) = manifest {
         let scan = scan_manifest(svc.fetcher.as_ref(), &path, advisories).await?;
         let mut lines = Vec::new();
@@ -286,7 +400,7 @@ pub async fn run_pkg(
 /// Executes `bs osint` / `bs hunter`.
 #[allow(clippy::too_many_arguments)]
 pub async fn run_osint(
-    target: String,
+    target: Option<String>,
     handle: bool,
     rdap: bool,
     subdomains: bool,
@@ -377,6 +491,15 @@ pub async fn run_osint(
         print_json_or_pretty(&report, as_json, &summary);
         return Ok(());
     }
+
+    let target = target
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .ok_or_else(|| {
+            BeastError::Config(
+                "bs hunter requires <target> unless --ioc or --check-* is passed".to_string(),
+            )
+        })?;
 
     if handle {
         let mut opts = HandleCheckOptions::default();
@@ -486,4 +609,104 @@ pub async fn run_osint(
     }
     print_json_or_pretty(&report, as_json, &lines.join("\n"));
     Ok(())
+}
+
+/// Executes `bs skill-search <target>` (discovery, static security inspection, and optional pinning).
+pub async fn run_skill_search(
+    target: String,
+    pin: Option<PathBuf>,
+    verify_pin: Option<PathBuf>,
+    limit: usize,
+    as_json: bool,
+) -> Result<()> {
+    use bs_dev::skill_search::{
+        DiscoveryOptions, SkillTarget, discover_skills, inspect_mcp_json_file, inspect_skill_dir,
+        inspect_skill_zip, load_pin_file, parse_target, save_pin_file,
+    };
+    let baseline = match verify_pin.as_deref() {
+        Some(p) => Some(load_pin_file(p)?),
+        None => None,
+    };
+    let parsed = parse_target(&target);
+    match parsed {
+        SkillTarget::LocalDir(p) => {
+            let report = inspect_skill_dir(std::path::Path::new(&p), baseline.as_ref())?;
+            if let Some(pin_path) = pin.as_deref() {
+                save_pin_file(pin_path, &report.snapshot)?;
+            }
+            print_json_or_pretty(&report, as_json, &report.summary);
+            Ok(())
+        }
+        SkillTarget::ZipArchive(p) => {
+            let report = inspect_skill_zip(std::path::Path::new(&p), baseline.as_ref())?;
+            if let Some(pin_path) = pin.as_deref() {
+                save_pin_file(pin_path, &report.snapshot)?;
+            }
+            print_json_or_pretty(&report, as_json, &report.summary);
+            Ok(())
+        }
+        SkillTarget::McpJson(p) => {
+            let report = inspect_mcp_json_file(std::path::Path::new(&p), baseline.as_ref())?;
+            if let Some(pin_path) = pin.as_deref() {
+                save_pin_file(pin_path, &report.snapshot)?;
+            }
+            print_json_or_pretty(&report, as_json, &report.summary);
+            Ok(())
+        }
+        SkillTarget::Keywords(ref q) => {
+            let svc = build_services(false)?;
+            let opts = DiscoveryOptions {
+                limit: limit.clamp(1, 50),
+                ..Default::default()
+            };
+            let res = discover_skills(Some(svc.fetcher.as_ref()), q, &opts).await;
+            let summary = res
+                .candidates
+                .iter()
+                .enumerate()
+                .map(|(i, c)| {
+                    format!(
+                        "{}. [{:?}] {} (score={:.2}) — {}",
+                        i + 1,
+                        c.source,
+                        c.name,
+                        c.score,
+                        c.url
+                    )
+                })
+                .collect::<Vec<_>>()
+                .join("\n");
+            print_json_or_pretty(&res, as_json, &summary);
+            Ok(())
+        }
+        SkillTarget::OwnerRepo { owner, repo } => {
+            let svc = build_services(false)?;
+            let query = format!("{owner}/{repo}");
+            let opts = DiscoveryOptions {
+                limit: limit.clamp(1, 50),
+                ..Default::default()
+            };
+            let res = discover_skills(Some(svc.fetcher.as_ref()), &query, &opts).await;
+            let summary = format!(
+                "Skill target: {owner}/{repo} ({} candidate(s))",
+                res.candidates.len()
+            );
+            print_json_or_pretty(&res, as_json, &summary);
+            Ok(())
+        }
+        SkillTarget::Url(u) => {
+            let svc = build_services(false)?;
+            let opts = DiscoveryOptions {
+                limit: limit.clamp(1, 50),
+                ..Default::default()
+            };
+            let res = discover_skills(Some(svc.fetcher.as_ref()), &u, &opts).await;
+            let summary = format!(
+                "Skill target URL: {u} ({} candidate(s))",
+                res.candidates.len()
+            );
+            print_json_or_pretty(&res, as_json, &summary);
+            Ok(())
+        }
+    }
 }

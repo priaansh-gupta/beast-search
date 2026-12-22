@@ -1,9 +1,14 @@
 #![forbid(unsafe_code)]
-//! Startup launch directories and YC directory search (`bs startups`).
+//! Startup launch directories and YC directory search (`bs startups --mode launches`).
+//!
+//! Global funding, grants, awarded R&D precedent, launch directory indexes,
+//! `[profile]` eligibility scoring, and `.ics` export live in `grants.rs`.
 
+use std::path::Path;
 use std::sync::Arc;
 use std::time::Instant;
 
+use bs_core::overlay::{LoadedOverlay, OverlayEntry, load_overlay_dir, resolve_sources_dir};
 use bs_core::traits::Fetcher;
 use serde::{Deserialize, Serialize};
 use tokio::task::JoinSet;
@@ -13,6 +18,57 @@ use crate::util::{
     api_get, elapsed_ms, encode_param, error_to_diagnostic, fetch_json, fetch_text,
     parse_feed_entries, strip_html_tags, truncate_chars,
 };
+
+/// Overlay entry schema for user-defined `startups.toml` / `startups.json` (`[[sources]]`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StartupOverlayEntry {
+    /// Stable unique identifier (used for override and `disable` tombstones).
+    pub id: String,
+    /// Display name of the startup/grant directory or feed.
+    pub name: String,
+    /// Public directory or feed URL.
+    #[serde(default)]
+    pub url: String,
+    /// Optional ISO-2 country code or `"GLOBAL"`.
+    #[serde(default)]
+    pub country: String,
+    /// Optional source kind (`"directory"`, `"grant"`, `"rss"`, `"accelerator"`).
+    #[serde(default)]
+    pub kind: String,
+}
+
+impl OverlayEntry for StartupOverlayEntry {
+    fn id(&self) -> &str {
+        &self.id
+    }
+
+    fn urls(&self) -> Vec<&str> {
+        if self.url.trim().is_empty() {
+            Vec::new()
+        } else {
+            vec![self.url.as_str()]
+        }
+    }
+}
+
+/// Loads `startups.toml` / `startups.json` from the active sources directory (fail-safe).
+#[must_use]
+pub fn load_startups_overlay() -> LoadedOverlay<StartupOverlayEntry> {
+    match resolve_sources_dir() {
+        Some(dir) => load_startups_overlay_from(&dir),
+        None => LoadedOverlay {
+            items: Vec::new(),
+            disabled_ids: Vec::new(),
+            diagnostics: Vec::new(),
+        },
+    }
+}
+
+/// Loads `startups.toml` / `startups.json` from an explicit directory (fail-safe).
+#[must_use]
+pub fn load_startups_overlay_from(dir: &Path) -> LoadedOverlay<StartupOverlayEntry> {
+    load_overlay_dir(dir, "startups", "sources", Vec::new())
+}
 
 /// Startup directory source.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -105,9 +161,21 @@ pub async fn search_startups(
         query.directories.clone()
     };
     let limit = query.limit.clamp(1, 50);
+    let disabled = load_startups_overlay().disabled_ids;
     let mut set: JoinSet<(&'static str, SocialResult<Vec<StartupItem>>)> = JoinSet::new();
 
     for dir in dirs {
+        let slug = match dir {
+            StartupDirectory::YCombinator => "yc",
+            StartupDirectory::ShowHn => "show_hn",
+            StartupDirectory::ProductHunt => "product_hunt",
+        };
+        if disabled.iter().any(|id| {
+            id.eq_ignore_ascii_case(slug)
+                || (slug == "yc" && id.eq_ignore_ascii_case("y_combinator"))
+        }) {
+            continue;
+        }
         let f = Arc::clone(&fetcher);
         let q = trimmed.to_string();
         let batch = query.batch.clone();
