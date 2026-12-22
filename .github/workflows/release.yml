@@ -266,24 +266,8 @@ jobs:
           CARGO_REGISTRY_TOKEN: ${{ steps.auth.outputs.token }}
         run: |
           VERSION="${GITHUB_REF_NAME#v}"
-          # Always publish existing independent crates first.
-          for pkg in bs-core bs-extract bs-challenge bs-crawl bs-search bs-social bs-dev bs-local; do
-            cargo publish -p "$pkg" --no-verify
-            sleep 15
-          done
-          # Only publish bs-mcp and bs-cli automatically once the new crates exist on crates.io.
-          MISSING=""
-          for req in bs-jobs bs-research bs-osint bs-sdk; do
-            if ! curl -sf -H "User-Agent: beast-search-release" "https://crates.io/api/v1/crates/${req}/${VERSION}" >/dev/null; then
-              MISSING="${MISSING} ${req}"
-            fi
-          done
-          if [ -n "$MISSING" ]; then
-            echo "::notice::Skipping bs-mcp and bs-cli until new crates (${MISSING# }) are published at ${VERSION} on crates.io."
-            echo "Manual order: bs-jobs -> bs-research -> bs-osint -> bs-sdk -> bs-mcp -> bs-cli"
-            exit 0
-          fi
-          for pkg in bs-mcp bs-cli; do
+          # Publish all 14 workspace crates in dependency order.
+          for pkg in bs-core bs-extract bs-challenge bs-crawl bs-search bs-social bs-dev bs-local bs-jobs bs-research bs-osint bs-sdk bs-mcp bs-cli; do
             cargo publish -p "$pkg" --no-verify
             if [ "$pkg" != "bs-cli" ]; then
               sleep 15
