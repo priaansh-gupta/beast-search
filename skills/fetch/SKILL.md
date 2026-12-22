@@ -1,7 +1,7 @@
 ---
 name: fetch
 description: "Stealth TLS web fetching, Markdown extraction, CSS selectors, map, and crawl (bs fetch)."
-license: "MIT OR Apache-2.0"
+license: "AGPL-3.0-only"
 compatibility: "Requires bs binary or npx -y @priaansh-gupta/beast-search"
 ---
 

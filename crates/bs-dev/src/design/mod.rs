@@ -7,6 +7,7 @@
 pub mod cdp;
 pub mod css;
 pub mod synth;
+pub mod toolkit;
 
 use std::collections::BTreeMap;
 
@@ -18,6 +19,11 @@ use serde::{Deserialize, Serialize};
 
 pub use css::extract_static_design;
 pub use synth::synthesize_design_md;
+pub use toolkit::{
+    BreakpointEntry, DesignLintFinding, DesignLintReport, DesignLintSeverity, UxPattern,
+    export_css_vars, export_dtcg_json, export_tailwind_v4_theme, lint_design_md,
+    lookup_ux_patterns, merge_design_specs, responsive_breakpoints,
+};
 
 /// Confidence tier for extracted design tokens.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

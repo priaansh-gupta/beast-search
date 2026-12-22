@@ -44,10 +44,9 @@ pub(crate) async fn run_news(
     args: &Map<String, Value>,
     services: &McpServices,
 ) -> Result<String, String> {
-    let query = req_str(args, "query")?;
-    let mut q = NewsQuery::new(query);
+    let mut parsed_sources = Vec::new();
     if let Some(arr) = args.get("sources").and_then(Value::as_array) {
-        q.sources = arr
+        parsed_sources = arr
             .iter()
             .filter_map(Value::as_str)
             .filter_map(|s| match s.trim().to_ascii_lowercase().as_str() {
@@ -64,7 +63,16 @@ pub(crate) async fn run_news(
             })
             .collect();
     }
-    q.topic = opt_str(args, "topic").map(|s| s.to_ascii_lowercase());
+    let has_forexfactory = parsed_sources.contains(&NewsSource::ForexFactory);
+    let topic = opt_str(args, "topic").map(|s| s.to_ascii_lowercase());
+    let query = match opt_str(args, "query") {
+        Some(q) => q,
+        None if has_forexfactory || topic.is_some() => "",
+        None => return Err("query must be a non-empty string".to_string()),
+    };
+    let mut q = NewsQuery::new(query);
+    q.sources = parsed_sources;
+    q.topic = topic;
     q.currency = opt_str(args, "currency").map(|s| s.to_ascii_uppercase());
     q.impact = opt_str(args, "impact").map(str::to_string);
     q.limit = parse_number(args.get("limit"), DEFAULT_LIMIT).clamp(1, 50);
@@ -217,6 +225,8 @@ pub(crate) async fn run_media(
             "audio" | "sfx" => MediaKind::Audio,
             "video" | "videos" => MediaKind::Video,
             "icon" | "icons" | "svg" => MediaKind::Icon,
+            "gif" | "gifs" => MediaKind::Gif,
+            "3d" | "model3d" | "model_3d" | "glb" | "gltf" | "obj" | "stl" => MediaKind::Model3d,
             _ => MediaKind::All,
         };
     }
@@ -231,6 +241,10 @@ pub(crate) async fn run_media(
                 }
                 "archive" | "ia" | "internet_archive" => Some(MediaSource::InternetArchive),
                 "iconify" | "icons" => Some(MediaSource::Iconify),
+                "nasa" => Some(MediaSource::Nasa),
+                "met" | "metmuseum" | "met_museum" => Some(MediaSource::MetMuseum),
+                "artinstitute" | "artic" | "art_institute" => Some(MediaSource::ArtInstitute),
+                "polyhaven" | "poly_haven" => Some(MediaSource::PolyHaven),
                 _ => None,
             })
             .collect();
@@ -493,6 +507,30 @@ pub(crate) async fn run_local(
 ) -> Result<String, String> {
     if allow_local_roots.is_empty() {
         return Err("Unknown tool: local".to_string());
+    }
+
+    if args
+        .get("all_drives")
+        .and_then(Value::as_bool)
+        .unwrap_or(false)
+    {
+        return to_json(&bs_local::list_mounted_drives());
+    }
+    if let Some(props_path) = opt_str(args, "props") {
+        let info = bs_local::inspect_file_properties(
+            std::path::Path::new(props_path),
+            &bs_local::FilePropertiesOptions::default(),
+        )
+        .map_err(|e| e.to_string())?;
+        return to_json(&info);
+    }
+    if let Some(scan_path) = opt_str(args, "scan") {
+        let report = bs_local::scan_file_threats(
+            std::path::Path::new(scan_path),
+            &bs_local::ThreatScanOptions::default(),
+        )
+        .map_err(|e| e.to_string())?;
+        return to_json(&report);
     }
 
     let query = req_str(args, "query")?.to_string();

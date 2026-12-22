@@ -1,10 +1,18 @@
 {
   "name": "beast-search",
-  "version": "0.1.9",
-  "description": "Zero-dependency Rust stealth web search, fetch, HTML-to-Markdown extraction, crawler, and ultra-lean MCP plugin.",
-  "author": "Priaansh Gupta",
-  "license": "MIT OR Apache-2.0",
+  "displayName": "Beast Search",
+  "version": "0.2.0",
+  "description": "Zero-API-key Rust stealth web search, fetch, extraction, crawling, Hunter recon, news, books, UI/fonts/colors catalogs, and MCP plugin (bs).",
+  "logo": "assets/bs-logo.png",
+  "author": {
+    "name": "Priaansh Gupta",
+    "url": "https://github.com/priaansh-gupta"
+  },
+  "homepage": "https://github.com/priaansh-gupta/beast-search#readme",
   "repository": "https://github.com/priaansh-gupta/beast-search",
-  "skills": "./skills/",
-  "mcp": "./mcp_config.json"
+  "suggestedPrompts": [
+    "Run deep research on Rust HTTP/3 clients with cited sources",
+    "Search UI libraries, fonts, and an OKLCH shade scale for a dark dashboard",
+    "Check today's USD Forex Factory calendar and top Rust Reddit threads"
+  ]
 }

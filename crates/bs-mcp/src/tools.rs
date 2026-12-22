@@ -14,13 +14,15 @@ use serde_json::{Map, Value, json};
 use url::Url;
 
 use crate::cache::PageCache;
+use crate::discover::{discover_tool_definitions, run_call_tool, run_search_tools};
 use crate::domain_exec::{
     run_audit, run_design, run_doomscroll, run_git, run_intent, run_local, run_maps, run_media,
     run_news, run_papers, run_reddit, run_social, run_startups, run_youtube,
 };
 use crate::domain_ext_exec::{
-    ext_domain_tool_definitions, run_apis, run_books, run_colors, run_dataset, run_docs, run_fonts,
-    run_free, run_jobs, run_osint, run_pkg, run_research, run_ui,
+    ext_domain_tool_definitions, run_academia, run_apis, run_books, run_colors, run_communities,
+    run_dataset, run_deals, run_docs, run_fonts, run_free, run_investors, run_jobs, run_music,
+    run_osint, run_pkg, run_research, run_shop, run_skill_search, run_sponsors, run_ui, run_visas,
 };
 use crate::tools_exec::{
     run_batch_tool, run_extract, run_fetch, run_fetch_batch, run_map, run_search, run_search_batch,
@@ -53,6 +55,8 @@ pub enum McpMode {
     /// Default ultra-minimal 2-tool mode (`search` and `fetch` only, `<= 1,100` chars).
     #[default]
     Lean,
+    /// Progressive-discovery meta-router exposing `search_tools` and `call_tool` over all 32+ tools.
+    Discover,
     /// Full scraper mode adding `extract`, `fetch_batch`, `map`, `search_batch`, and `batch`.
     Full,
     /// Custom mode filtering exposed tools to an explicit allowlist (`--tools` / config).
@@ -167,6 +171,9 @@ pub fn tool_definitions_for_config(
     enabled_tools: &[String],
     allow_local_roots: &[PathBuf],
 ) -> Vec<Value> {
+    if mode == McpMode::Discover {
+        return discover_tool_definitions();
+    }
     let include_full_params = matches!(mode, McpMode::Full | McpMode::Custom);
     let mut fetch_props = json!({
         "url": {"type": "string", "description": "http or https URL"},
@@ -307,7 +314,8 @@ pub fn tool_definitions_for_config(
                                 "id": {"type": "string"},
                                 "tool": {"type": "string"},
                                 "args": {"type": "object"},
-                                "depends_on": {"type": "array", "items": {"type": "string"}}
+                                "depends_on": {"type": "array", "items": {"type": "string"}},
+                                "select": {"type": "array", "items": {"type": "string"}, "description": "Optional dot-path JSON fields to retain"}
                             },
                             "required": ["tool"]
                         }
@@ -332,7 +340,18 @@ pub fn tool_definitions_for_config(
         });
     }
 
+    sort_tools_alphabetically(&mut tools);
     tools
+}
+
+/// Deterministically sorts tool definitions alphabetically by `name` to keep
+/// LLM prompt-cache prefixes stable across calls and modes.
+pub(crate) fn sort_tools_alphabetically(tools: &mut [Value]) {
+    tools.sort_by(|a, b| {
+        let an = a.get("name").and_then(Value::as_str).unwrap_or("");
+        let bn = b.get("name").and_then(Value::as_str).unwrap_or("");
+        an.cmp(bn)
+    });
 }
 
 /// Formats a [`SearchResult`] into compact plain text (`MAX_SNIPPET = 500`, `…`).
@@ -469,7 +488,55 @@ pub async fn execute_tool_with_config(
     enabled_tools: &[String],
     allow_local_roots: &[PathBuf],
 ) -> std::result::Result<String, String> {
+    execute_tool_with_options(
+        name,
+        args,
+        services,
+        cache,
+        mode,
+        extended_params,
+        no_fallbacks,
+        enabled_tools,
+        allow_local_roots,
+        false,
+    )
+    .await
+}
+
+/// Executes an MCP tool call with full configuration including `compact_schemas` for `Discover` mode.
+#[allow(clippy::too_many_arguments)]
+pub async fn execute_tool_with_options(
+    name: &str,
+    args: &Map<String, Value>,
+    services: &McpServices,
+    cache: &PageCache,
+    mode: McpMode,
+    extended_params: bool,
+    no_fallbacks: bool,
+    enabled_tools: &[String],
+    allow_local_roots: &[PathBuf],
+    compact_schemas: bool,
+) -> std::result::Result<String, String> {
     let norm = normalize_tool_name(name);
+    if mode == McpMode::Discover {
+        return match norm.as_str() {
+            "search_tools" => run_search_tools(args, allow_local_roots, compact_schemas),
+            "call_tool" => {
+                run_call_tool(
+                    args,
+                    services,
+                    cache,
+                    no_fallbacks,
+                    allow_local_roots,
+                    compact_schemas,
+                )
+                .await
+            }
+            _ => Err(format!(
+                "Unknown tool: {name} (use search_tools and call_tool in discover mode)"
+            )),
+        };
+    }
     if mode == McpMode::Custom {
         let allow = resolved_custom_allowlist(enabled_tools);
         if !allow.contains(&norm) {
@@ -561,6 +628,15 @@ pub(crate) async fn execute_leaf_tool(
         "colors" if allow_extended_tools => run_colors(args).await,
         "apis" if allow_extended_tools => run_apis(args).await,
         "free" if allow_extended_tools => run_free(args).await,
+        "skill_search" if allow_extended_tools => run_skill_search(args, services).await,
+        "academia" if allow_extended_tools => run_academia(args, services).await,
+        "communities" if allow_extended_tools => run_communities(args, services).await,
+        "music" if allow_extended_tools => run_music(args, services).await,
+        "sponsors" if allow_extended_tools => run_sponsors(args, services).await,
+        "investors" if allow_extended_tools => run_investors(args, services).await,
+        "visas" if allow_extended_tools => run_visas(args, services).await,
+        "shop" if allow_extended_tools => run_shop(args, services).await,
+        "deals" if allow_extended_tools => run_deals(args, services).await,
         "local" if allow_extended_tools && !allow_local_roots.is_empty() => {
             run_local(args, allow_local_roots).await
         }
@@ -582,8 +658,7 @@ fn domain_tool_definitions(allow_local_roots: &[PathBuf]) -> Vec<Value> {
                     "currency": {"type": "string", "description": "Optional Forex Factory currency filter (e.g. USD, EUR)"},
                     "impact": {"type": "string", "description": "Optional Forex Factory impact filter (High, Medium, Low, Holiday)"},
                     "limit": {"type": "number", "description": "Maximum results (default 8, max 50)"}
-                },
-                "required": ["query"]
+                }
             },
             "annotations": {"readOnlyHint": true, "openWorldHint": true}
         }),
@@ -646,13 +721,13 @@ fn domain_tool_definitions(allow_local_roots: &[PathBuf]) -> Vec<Value> {
         }),
         json!({
             "name": "media",
-            "description": "Search Creative Commons and open-source media across Openverse, Wikimedia Commons, Internet Archive, and Iconify.",
+            "description": "Search Creative Commons and open-source media (Openverse, Wikimedia, Archive, Iconify, NASA, Met, Art Institute, Poly Haven).",
             "inputSchema": {
                 "type": "object",
                 "properties": {
                     "query": {"type": "string", "description": "Media search query"},
-                    "kind": {"type": "string", "description": "all (default), image, audio, video, or icon"},
-                    "sources": {"type": "array", "items": {"type": "string"}, "description": "Optional sources (openverse, wikimedia, archive, iconify)"},
+                    "kind": {"type": "string", "description": "all (default), image, audio, video, icon, gif, or 3d"},
+                    "sources": {"type": "array", "items": {"type": "string"}, "description": "Optional sources (openverse, wikimedia, archive, iconify, nasa, met, artinstitute, polyhaven)"},
                     "limit": {"type": "number", "description": "Maximum results (default 8, max 50)"}
                 },
                 "required": ["query"]
@@ -761,17 +836,19 @@ fn domain_tool_definitions(allow_local_roots: &[PathBuf]) -> Vec<Value> {
     if !allow_local_roots.is_empty() {
         defs.push(json!({
             "name": "local",
-            "description": "Search allowed local filesystem roots (fuzzy path, BM25 content, or AI session logs).",
+            "description": "Search allowed local filesystem roots (fuzzy path, BM25 content, AI session logs, and read-only file intel).",
             "inputSchema": {
                 "type": "object",
                 "properties": {
-                    "query": {"type": "string", "description": "Search query"},
+                    "query": {"type": "string", "description": "Search query (optional when props, all_drives, or scan is set)"},
                     "mode": {"type": "string", "description": "fuzzy, bm25, or hybrid (default hybrid)"},
                     "sessions": {"type": "boolean", "description": "Search local AI session logs (default false)"},
                     "roots": {"type": "array", "items": {"type": "string"}, "description": "Subset of allowed local roots"},
+                    "props": {"type": "string", "description": "Optional file path for read-only properties/SHA-256/MIME inspection"},
+                    "all_drives": {"type": "boolean", "description": "List mounted drives/volumes (read-only)"},
+                    "scan": {"type": "string", "description": "Optional file path for read-only threat/signature scan"},
                     "limit": {"type": "number", "description": "Maximum results (default 25, max 200)"}
-                },
-                "required": ["query"]
+                }
             },
             "annotations": {"readOnlyHint": true, "openWorldHint": false}
         }));

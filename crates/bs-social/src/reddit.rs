@@ -1,9 +1,11 @@
 #![forbid(unsafe_code)]
 //! Reddit subreddit/global search and `.json` thread + comment-tree extraction.
 
+use std::path::Path;
 use std::sync::Arc;
 use std::time::Instant;
 
+use bs_core::overlay::{LoadedOverlay, OverlayEntry, load_overlay_dir, resolve_sources_dir};
 use bs_core::traits::Fetcher;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -17,6 +19,63 @@ use crate::types::{
     AuthFallbackConfig, PlatformDiagnostic, SocialError, SocialResult, SocialSearchResponse,
 };
 use crate::util::{api_get, elapsed_ms, encode_param, fetch_json, truncate_chars};
+
+/// Overlay entry schema for user-defined `forums.toml` / `forums.json` (`[[sources]]`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ForumOverlayEntry {
+    /// Stable unique identifier (used for override and `disable` tombstones).
+    pub id: String,
+    /// Display name of the forum or community source.
+    pub name: String,
+    /// Public forum URL or RSS/JSON endpoint.
+    #[serde(default)]
+    pub url: String,
+    /// Optional source kind (`"reddit"`, `"rss"`, `"discourse"`, `"forum"`).
+    #[serde(default)]
+    pub kind: String,
+    /// Optional topic/community tags.
+    #[serde(default)]
+    pub tags: Vec<String>,
+}
+
+impl OverlayEntry for ForumOverlayEntry {
+    fn id(&self) -> &str {
+        &self.id
+    }
+
+    fn urls(&self) -> Vec<&str> {
+        if self.url.trim().is_empty() {
+            Vec::new()
+        } else {
+            vec![self.url.as_str()]
+        }
+    }
+}
+
+/// Loads `forums.toml` / `forums.json` from the active sources directory (fail-safe).
+#[must_use]
+pub fn load_forums_overlay() -> LoadedOverlay<ForumOverlayEntry> {
+    match resolve_sources_dir() {
+        Some(dir) => load_forums_overlay_from(&dir),
+        None => LoadedOverlay {
+            items: Vec::new(),
+            disabled_ids: Vec::new(),
+            diagnostics: Vec::new(),
+        },
+    }
+}
+
+/// Loads `forums.toml` / `forums.json` from an explicit directory (fail-safe).
+#[must_use]
+pub fn load_forums_overlay_from(dir: &Path) -> LoadedOverlay<ForumOverlayEntry> {
+    load_overlay_dir(dir, "forums", "sources", Vec::new())
+}
+
+/// Returns the set of disabled built-in forum/platform IDs from `forums.toml` / `forums.json`.
+#[must_use]
+pub fn disabled_forum_source_ids() -> Vec<String> {
+    load_forums_overlay().disabled_ids
+}
 
 /// Sort order for Reddit search queries.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]

@@ -1,8 +1,10 @@
 //! Open-source UI libraries, components, theme presets, and CRO/psychology frameworks (`bs ui`).
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashSet};
+use std::path::Path;
 use std::sync::OnceLock;
 
+use bs_core::overlay::{OverlayDiagnostic, OverlayEntry, load_overlay_dir, resolve_sources_dir};
 use serde::{Deserialize, Serialize};
 
 const UI_CATALOG_JSON: &str = include_str!("../../data/ui_catalog.json");
@@ -44,17 +46,33 @@ pub struct UiLibrary {
     /// Canonical repository or documentation URL.
     pub url: String,
     /// Category slug (e.g. `copy-paste-registry`, `headless-primitives`, `icons`).
+    #[serde(default)]
     pub category: String,
     /// Supported frameworks or runtimes.
+    #[serde(default)]
     pub frameworks: Vec<String>,
     /// Style/aesthetic tags.
+    #[serde(default)]
     pub styles: Vec<String>,
     /// License identifier.
+    #[serde(default)]
     pub license: String,
     /// Concise summary.
+    #[serde(default)]
     pub description: String,
     /// Notable components or patterns provided by the library.
+    #[serde(default)]
     pub components: Vec<String>,
+}
+
+impl OverlayEntry for UiLibrary {
+    fn id(&self) -> &str {
+        &self.id
+    }
+
+    fn urls(&self) -> Vec<&str> {
+        vec![self.url.as_str()]
+    }
 }
 
 /// Flat searchable entry combining libraries and derived component entries.
@@ -198,12 +216,85 @@ pub struct UiSearchResult {
     pub theme: Option<ThemePreset>,
 }
 
-/// Lazily loads and returns the embedded [`UiCatalog`].
+/// Loads the embedded [`UiCatalog`] merged with an optional `ui.toml` / `ui.json` overlay directory.
+///
+/// Missing directories yield zero diagnostics. Malformed entries or SSRF-rejected URLs emit
+/// warnings and are skipped without aborting.
+#[must_use]
+pub fn load_ui_catalog_from_dir(dir: Option<&Path>) -> (UiCatalog, Vec<OverlayDiagnostic>) {
+    let mut catalog: UiCatalog =
+        serde_json::from_str(UI_CATALOG_JSON).expect("embedded ui_catalog.json must be valid JSON");
+
+    let Some(dir) = dir else {
+        return (catalog, Vec::new());
+    };
+
+    let overlay = load_overlay_dir(dir, "ui", "libraries", catalog.libraries);
+    let disabled: HashSet<&str> = overlay.disabled_ids.iter().map(String::as_str).collect();
+    let changed = !overlay.disabled_ids.is_empty()
+        || !overlay.diagnostics.is_empty()
+        || overlay.items.len()
+            != catalog
+                .entries
+                .iter()
+                .filter(|e| e.kind == UiEntryKind::Library)
+                .count();
+
+    if !overlay.disabled_ids.is_empty() || changed {
+        let existing_lib_ids: HashSet<String> = catalog
+            .entries
+            .iter()
+            .filter(|e| e.kind == UiEntryKind::Library)
+            .map(|e| e.library_id.clone())
+            .collect();
+
+        let mut entries: Vec<UiCatalogEntry> = catalog
+            .entries
+            .into_iter()
+            .filter(|e| !disabled.contains(e.library_id.as_str()))
+            .collect();
+
+        for lib in &overlay.items {
+            if !existing_lib_ids.contains(&lib.id) {
+                entries.push(UiCatalogEntry {
+                    id: format!("lib:{}", lib.id),
+                    kind: UiEntryKind::Library,
+                    name: lib.name.clone(),
+                    library_id: lib.id.clone(),
+                    url: lib.url.clone(),
+                    category: lib.category.clone(),
+                    frameworks: lib.frameworks.clone(),
+                    styles: lib.styles.clone(),
+                    summary: lib.description.clone(),
+                });
+                for comp in &lib.components {
+                    let comp_slug = comp.trim().to_ascii_lowercase().replace(' ', "-");
+                    entries.push(UiCatalogEntry {
+                        id: format!("comp:{}:{comp_slug}", lib.id),
+                        kind: UiEntryKind::Component,
+                        name: comp.clone(),
+                        library_id: lib.id.clone(),
+                        url: lib.url.clone(),
+                        category: lib.category.clone(),
+                        frameworks: lib.frameworks.clone(),
+                        styles: lib.styles.clone(),
+                        summary: format!("{comp} from {}", lib.name),
+                    });
+                }
+            }
+        }
+        entries.sort_by(|a, b| a.id.cmp(&b.id));
+        catalog.entries = entries;
+    }
+
+    catalog.libraries = overlay.items;
+    (catalog, overlay.diagnostics)
+}
+
+/// Lazily loads and returns the embedded [`UiCatalog`] merged with `ui.toml` / `ui.json` overlays.
 #[must_use]
 pub fn load_ui_catalog() -> &'static UiCatalog {
-    UI_CATALOG.get_or_init(|| {
-        serde_json::from_str(UI_CATALOG_JSON).expect("embedded ui_catalog.json must be valid JSON")
-    })
+    UI_CATALOG.get_or_init(|| load_ui_catalog_from_dir(resolve_sources_dir().as_deref()).0)
 }
 
 /// Searches and filters the embedded UI catalog entries and optional theme preset.
@@ -477,5 +568,53 @@ mod tests {
             assert!(pair[0].id <= pair[1].id, "entries must be sorted by id");
         }
         assert!(cat.libraries.iter().all(|l| l.url.starts_with("https://")));
+    }
+
+    #[test]
+    fn ui_overlay_merges_disables_and_handles_missing_or_bad_entries() {
+        let base_missing =
+            std::env::temp_dir().join(format!("bs_dev_ui_missing_{}", std::process::id()));
+        let (default_cat, default_diags) = load_ui_catalog_from_dir(Some(&base_missing));
+        assert!(default_diags.is_empty());
+        let first_id = default_cat.libraries[0].id.clone();
+
+        let dir = std::env::temp_dir().join(format!("bs_dev_ui_overlay_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let toml = format!(
+            r#"
+disable = ["{first_id}"]
+
+[[libraries]]
+id = "custom-ui"
+name = "Custom UI"
+url = "https://example.org/custom-ui"
+category = "copy-paste-registry"
+frameworks = ["react"]
+components = ["Modal"]
+
+[[libraries]]
+id = "ssrf-ui"
+name = "Bad UI"
+url = "http://127.0.0.1/secret"
+"#
+        );
+        std::fs::write(dir.join("ui.toml"), toml).unwrap();
+
+        let (merged, diags) = load_ui_catalog_from_dir(Some(&dir));
+        let _ = std::fs::remove_dir_all(&dir);
+
+        assert!(!merged.libraries.iter().any(|l| l.id == first_id));
+        assert!(merged.libraries.iter().any(|l| l.id == "custom-ui"));
+        assert!(!merged.libraries.iter().any(|l| l.id == "ssrf-ui"));
+        assert!(merged.entries.iter().any(|e| e.id == "lib:custom-ui"));
+        assert!(
+            merged
+                .entries
+                .iter()
+                .any(|e| e.id == "comp:custom-ui:modal")
+        );
+        assert!(!merged.entries.iter().any(|e| e.library_id == first_id));
+        assert!(!diags.is_empty(), "expected SSRF warning for ssrf-ui");
     }
 }

@@ -1,5 +1,5 @@
 #![forbid(unsafe_code)]
-//! Release benchmark against `fixtures/bs_5000_nodes.html`.
+//! Release benchmark against `testdata/bs_5000_nodes.html`.
 //!
 //! Measures end-to-end HTML parsing + `.item` CSS selection + 5,000-node text
 //! extraction, verifying sub-millisecond performance (`< 1.0 ms`).
@@ -12,9 +12,9 @@ use bs_extract::selector::Selector;
 fn main() {
     let fixture = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("../..")
-        .join("fixtures")
+        .join("testdata")
         .join("bs_5000_nodes.html");
-    let html = std::fs::read_to_string(&fixture).expect("read fixtures/bs_5000_nodes.html");
+    let html = std::fs::read_to_string(&fixture).expect("read testdata/bs_5000_nodes.html");
 
     // Warm-up passes (fewer under unoptimized debug `cargo test --all-targets`).
     let warmup = if cfg!(debug_assertions) { 1 } else { 5 };

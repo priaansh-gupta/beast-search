@@ -197,6 +197,49 @@ pub(crate) fn tokenize_query(query: &str) -> Vec<String> {
         .collect()
 }
 
+/// Auto-fetches `/llms-full.txt` first and falls back to `/llms.txt` using [`super::DocsCache`].
+pub async fn fetch_llms_first(
+    fetcher: &dyn bs_core::traits::Fetcher,
+    cache: &super::DocsCache,
+    base_url: &str,
+    refresh: bool,
+    cache_only: bool,
+) -> Option<(String, LlmsIndex, bool)> {
+    let base = Url::parse(base_url.trim()).ok()?;
+    if !matches!(base.scheme(), "http" | "https") {
+        return None;
+    }
+    for path in ["/llms-full.txt", "/llms.txt"] {
+        let Ok(candidate) = base.join(path) else {
+            continue;
+        };
+        let url_str = candidate.to_string();
+        let key = super::DocsCache::version_key("llms", base_url, None, &url_str);
+        if let Ok(fetched) = super::fetch_cached(
+            fetcher,
+            cache,
+            &key,
+            &url_str,
+            refresh,
+            cache_only,
+            super::DEFAULT_DOCS_CACHE_TTL,
+        )
+        .await
+        {
+            let text = String::from_utf8_lossy(&fetched.body).into_owned();
+            if text.trim().is_empty() {
+                continue;
+            }
+            let mut idx = parse_llms_txt(&text, Some(&url_str));
+            if path == "/llms-full.txt" {
+                idx.is_full_text = true;
+            }
+            return Some((url_str, idx, fetched.cache_hit));
+        }
+    }
+    None
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

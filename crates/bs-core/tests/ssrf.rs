@@ -1,5 +1,5 @@
 #![forbid(unsafe_code)]
-//! SSRF guard and IP-pinning integration tests against `fixtures/ssrf_cases.json`.
+//! SSRF guard and IP-pinning integration tests against `testdata/ssrf_cases.json`.
 
 use std::{
     net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr},
@@ -30,7 +30,7 @@ struct LinkCountFixture {
 }
 
 fn load_cases() -> SsrfCases {
-    let raw = include_str!("../../../fixtures/ssrf_cases.json");
+    let raw = include_str!("../../../testdata/ssrf_cases.json");
     serde_json::from_str(raw).expect("valid ssrf_cases.json fixture")
 }
 

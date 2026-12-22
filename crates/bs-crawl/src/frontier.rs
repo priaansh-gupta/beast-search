@@ -10,7 +10,6 @@ use bs_core::error::Result;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use tokio::sync::Mutex;
-use url::Url;
 
 use crate::frontier_store::{QueuedItem, RedbFrontierStore};
 
@@ -37,30 +36,7 @@ pub struct FrontierEntry {
 /// `keep_fragment` is `true`, and sorts query parameters lexicographically.
 #[must_use]
 pub fn canonicalize_url(raw: &str, keep_fragment: bool) -> Option<String> {
-    let mut parsed = Url::parse(raw.trim()).ok()?;
-    if !matches!(parsed.scheme(), "http" | "https") {
-        return None;
-    }
-    if parsed.host_str().is_none_or(str::is_empty) {
-        return None;
-    }
-    if !keep_fragment {
-        parsed.set_fragment(None);
-    }
-    let mut pairs: Vec<(String, String)> = parsed
-        .query_pairs()
-        .map(|(k, v)| (k.into_owned(), v.into_owned()))
-        .collect();
-    if !pairs.is_empty() {
-        pairs.sort();
-        let mut serializer = parsed.query_pairs_mut();
-        serializer.clear();
-        for (k, v) in pairs {
-            serializer.append_pair(&k, &v);
-        }
-        drop(serializer);
-    }
-    Some(parsed.into())
+    bs_core::url_norm::canonicalize_url(raw, keep_fragment)
 }
 
 /// Computes the 32-byte SHA-256 digest of `canonical_url`.

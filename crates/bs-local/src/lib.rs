@@ -4,23 +4,44 @@
 
 pub mod error;
 pub mod fast_path;
+pub mod frecency;
 pub mod fuzzy;
 pub mod index;
+pub mod intel;
 pub mod security;
 pub mod sessions;
+pub mod usage;
 pub mod walk;
 pub mod watch;
 
 pub use error::{LocalError, Result};
 pub use fast_path::{FastPathBackend, FastPathProbe, probe_fast_path, try_fast_path_paths};
-pub use fuzzy::{FuzzyMatch, FuzzyMatcher};
+pub use frecency::{
+    FrecencyEntry, SECS_PER_DAY, SECS_PER_HOUR, SECS_PER_MONTH, SECS_PER_WEEK,
+    frecency_decay_weight, frecency_score, rank_with_frecency,
+};
+pub use fuzzy::{ExtendedQuery, FuzzyMatch, FuzzyMatcher, QueryClause, QueryTerm, QueryTermKind};
 pub use index::{ContentHit, DEFAULT_MAX_INDEX_FILE_BYTES, IndexStats, LocalContentIndex};
+pub use intel::{
+    ActionConfirmToken, ArchiveEntry, ArchiveFormat, ArchiveListing, AvailableAvScanner,
+    CustomRule, DEFAULT_MAX_ARCHIVE_ENTRIES, DEFAULT_MAX_DUPLICATE_FILE_BYTES,
+    DEFAULT_MAX_DUPLICATE_FILES, DEFAULT_MAX_HASH_BYTES, DEFAULT_MAX_SCAN_BYTES,
+    DEFAULT_PREVIEW_BYTES, DriveInfo, DuplicateGroup, DuplicateOptions, DuplicateReport,
+    FileActionKind, FileActionPlan, FileFlags, FileProperties, FilePropertiesOptions,
+    FileTimestamp, MagicDetection, RulePattern, ThreatFinding, ThreatScanOptions, ThreatScanReport,
+    ThreatSeverity, check_extension_spoof, check_suspicious_archive_path,
+    detect_available_av_scanners, detect_magic_bytes, find_duplicates, format_unix_iso8601_utc,
+    git_status_badge, inspect_file_properties, list_archive_entries, list_mounted_drives,
+    load_custom_rules_from_dir, parse_yara_like_rules, read_bounded_utf8_preview,
+    scan_file_threats, sha256_file_hex,
+};
 pub use security::{SecurityPolicy, is_sensitive_path};
 pub use sessions::{
     DiscoveredSessionFile, SessionProvider, SessionRoot, SessionSearchConfig, SessionSearchReport,
     SessionSearchResult, SessionWalkPolicy, SessionWarning, WarningStage, default_session_roots,
     discover_session_files, search_sessions,
 };
+pub use usage::{SessionUsage, UsageTotals, aggregate_usage, parse_session_usage_jsonl};
 pub use walk::{WalkOptions, WalkResult, walk_parallel, walk_root};
 pub use watch::{LocalWatcher, WatchEvent, WatchEventKind};
 

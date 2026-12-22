@@ -7,10 +7,17 @@
 //! (filtered to free ebooks).
 
 use std::collections::HashMap;
+use std::path::Path;
 use std::sync::Arc;
 use std::time::Instant;
 
+use bs_core::overlay::{LoadedOverlay, OverlayEntry, load_overlay_dir, resolve_sources_dir};
 use bs_core::traits::Fetcher;
+
+pub use crate::papers::{
+    MAX_OA_DOC_BYTES, OaDocResult, download_oa_doc, fetch_and_extract_oa_doc, fetch_oa_bytes,
+    sanitize_oa_filename,
+};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use tokio::task::JoinSet;
@@ -20,6 +27,61 @@ use crate::util::{
     api_get, canonicalize_url, elapsed_ms, encode_param, error_to_diagnostic, fetch_json,
     strip_html_tags, truncate_chars,
 };
+
+/// Overlay entry schema for user-defined `books.toml` / `books.json` (`[[sources]]`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BookOverlayEntry {
+    /// Stable unique identifier (used for override and `disable` tombstones).
+    pub id: String,
+    /// Display name of the open-access book catalog or OPDS feed.
+    pub name: String,
+    /// Public API or OPDS catalog URL.
+    #[serde(default)]
+    pub url: String,
+    /// Optional source kind (`"api"`, `"opds"`, `"rss"`).
+    #[serde(default)]
+    pub kind: String,
+    /// Optional environment variable name supplying an API key (never a raw secret).
+    #[serde(default)]
+    pub api_key_env: Option<String>,
+}
+
+impl OverlayEntry for BookOverlayEntry {
+    fn id(&self) -> &str {
+        &self.id
+    }
+
+    fn urls(&self) -> Vec<&str> {
+        if self.url.trim().is_empty() {
+            Vec::new()
+        } else {
+            vec![self.url.as_str()]
+        }
+    }
+
+    fn api_key_env(&self) -> Option<&str> {
+        self.api_key_env.as_deref()
+    }
+}
+
+/// Loads `books.toml` / `books.json` from the active sources directory (fail-safe).
+#[must_use]
+pub fn load_books_overlay() -> LoadedOverlay<BookOverlayEntry> {
+    match resolve_sources_dir() {
+        Some(dir) => load_books_overlay_from(&dir),
+        None => LoadedOverlay {
+            items: Vec::new(),
+            disabled_ids: Vec::new(),
+            diagnostics: Vec::new(),
+        },
+    }
+}
+
+/// Loads `books.toml` / `books.json` from an explicit directory (fail-safe).
+#[must_use]
+pub fn load_books_overlay_from(dir: &Path) -> LoadedOverlay<BookOverlayEntry> {
+    load_overlay_dir(dir, "books", "sources", Vec::new())
+}
 
 /// Legal open-access book index sources.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -154,8 +216,15 @@ pub async fn search_books(
         query.sources.clone()
     };
 
+    let disabled = load_books_overlay().disabled_ids;
     let mut set: JoinSet<(&'static str, f64, SocialResult<Vec<BookItem>>)> = JoinSet::new();
     for src in sources {
+        if disabled
+            .iter()
+            .any(|id| id.eq_ignore_ascii_case(src.as_str()))
+        {
+            continue;
+        }
         let f = Arc::clone(&fetcher);
         let q = trimmed.to_string();
         match src {

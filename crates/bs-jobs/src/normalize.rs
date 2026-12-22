@@ -88,7 +88,11 @@ fn detect_currency(token: Option<&str>, haystack: &str) -> String {
 
 fn parse_number_u64(raw: &str) -> Option<u64> {
     let cleaned = raw.replace(',', "").trim().to_string();
-    cleaned.parse::<f64>().ok().map(|v| v.round() as u64)
+    cleaned
+        .parse::<f64>()
+        .ok()
+        .filter(|v| v.is_finite() && *v >= 0.0)
+        .map(|v| v.round() as u64)
 }
 
 fn parse_k_u64(raw: &str) -> Option<u64> {
@@ -96,6 +100,7 @@ fn parse_k_u64(raw: &str) -> Option<u64> {
     cleaned
         .parse::<f64>()
         .ok()
+        .filter(|v| v.is_finite() && *v >= 0.0)
         .map(|v| (v * 1_000.0).round() as u64)
 }
 
@@ -109,6 +114,9 @@ pub fn parse_salary(text: &str) -> Option<ParsedSalary> {
     if let Some(cap) = RE_RANGE_LPA.captures(text) {
         let lo = cap.get(1)?.as_str().parse::<f64>().ok()?;
         let hi = cap.get(2)?.as_str().parse::<f64>().ok()?;
+        if !lo.is_finite() || !hi.is_finite() || lo < 0.0 || hi < 0.0 {
+            return None;
+        }
         return Some(ParsedSalary {
             min: Some((lo * 100_000.0).round() as u64),
             max: Some((hi * 100_000.0).round() as u64),
@@ -367,17 +375,17 @@ pub fn matches_query_tokens(
 ) -> bool {
     let tokens: Vec<String> = query
         .split_whitespace()
-        .map(|t| t.to_ascii_lowercase())
-        .filter(|t| t.len() >= 2)
+        .map(str::to_lowercase)
+        .filter(|t| t.chars().count() >= 2)
         .collect();
     if tokens.is_empty() {
         return true;
     }
     let haystack = format!(
         "{} {} {}",
-        title.to_ascii_lowercase(),
-        company.to_ascii_lowercase(),
-        snippet.unwrap_or("").to_ascii_lowercase()
+        title.to_lowercase(),
+        company.to_lowercase(),
+        snippet.unwrap_or("").to_lowercase()
     );
     let matched = tokens
         .iter()

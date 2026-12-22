@@ -7,12 +7,37 @@ use base64::{
     Engine as _,
     engine::general_purpose::{STANDARD, STANDARD_NO_PAD, URL_SAFE, URL_SAFE_NO_PAD},
 };
+use bs_core::traits::SearchHit;
 use percent_encoding::percent_decode_str;
 use url::Url;
 
 const TRACKING_PARAMS: &[&str] = &[
-    "fbclid", "gclid", "gbraid", "wbraid", "mc_cid", "mc_eid", "msclkid", "yclid", "ref_src",
-    "_hsenc", "_hsmi", "igshid", "srsltid",
+    "fbclid",
+    "gclid",
+    "dclid",
+    "gbraid",
+    "wbraid",
+    "mc_cid",
+    "mc_eid",
+    "msclkid",
+    "yclid",
+    "twclid",
+    "ref_src",
+    "ref_url",
+    "mkt_tok",
+    "_hsenc",
+    "_hsmi",
+    "igshid",
+    "srsltid",
+    "oly_anon_id",
+    "oly_enc_id",
+    "s_kwcid",
+    "sc_cid",
+    "_openstat",
+    "rb_clickid",
+    "wickedid",
+    "vero_id",
+    "vero_conv",
 ];
 
 /// Unwraps search-engine tracking redirect URLs (Bing `u=`, DuckDuckGo `uddg=`,
@@ -104,22 +129,19 @@ pub fn unwrap_tracking_url(raw: &str, base_url: &str) -> Option<String> {
     }
 }
 
-/// Canonicalizes a destination URL by stripping tracking query parameters
-/// (`utm_*`, `fbclid`, `gclid`, etc.), normalizing default ports, and
-/// normalizing trailing slashes on non-root paths.
+/// Removes outbound tracking query parameters (`utm_*`, `mtm_*`, `pk_*`,
+/// `fbclid`, `gclid`, `msclkid`, `mc_cid`, `mc_eid`, `ref_src`, `igshid`, etc.)
+/// while preserving meaningful query parameters and fragments.
 ///
-/// Returns `None` if `raw` is not a valid `http`/`https` URL.
+/// Non-HTTP(S) or unparseable inputs are returned unchanged.
 #[must_use]
-pub fn canonicalize_url(raw: &str) -> Option<String> {
-    let mut parsed = Url::parse(raw.trim()).ok()?;
-    if !matches!(parsed.scheme(), "http" | "https") {
-        return None;
-    }
-    parsed.host_str()?;
-
-    // Remove empty fragment or tracking query parameters.
-    if parsed.fragment() == Some("") {
-        parsed.set_fragment(None);
+pub fn strip_tracker_params(raw: &str) -> String {
+    let trimmed = raw.trim();
+    let Ok(mut parsed) = Url::parse(trimmed) else {
+        return raw.to_string();
+    };
+    if !matches!(parsed.scheme(), "http" | "https") || parsed.host_str().is_none() {
+        return raw.to_string();
     }
 
     let kept_pairs: Vec<(String, String)> = parsed
@@ -138,14 +160,34 @@ pub fn canonicalize_url(raw: &str) -> Option<String> {
         }
     }
 
-    let path = parsed.path().to_string();
-    if path.len() > 1 && path.ends_with('/') {
-        let trimmed = path.trim_end_matches('/');
-        let next_path = if trimmed.is_empty() { "/" } else { trimmed };
-        parsed.set_path(next_path);
-    }
+    parsed.into()
+}
 
-    Some(parsed.into())
+/// Canonicalizes a destination URL by stripping tracking query parameters
+/// (`utm_*`, `fbclid`, `gclid`, etc.), normalizing default ports, and
+/// normalizing trailing slashes on non-root paths.
+///
+/// Returns `None` if `raw` is not a valid `http`/`https` URL.
+#[must_use]
+pub fn canonicalize_url(raw: &str) -> Option<String> {
+    let parsed = Url::parse(raw.trim()).ok()?;
+    if !matches!(parsed.scheme(), "http" | "https") {
+        return None;
+    }
+    parsed.host_str()?;
+
+    let non_empty_fragment = parsed
+        .fragment()
+        .filter(|f| !f.is_empty())
+        .map(str::to_string);
+
+    let stripped = strip_tracker_params(parsed.as_str());
+    let mut normalized = bs_core::url_norm::normalize_url_strip_tracking(&stripped)?;
+    if let Some(frag) = non_empty_fragment {
+        normalized.push('#');
+        normalized.push_str(&frag);
+    }
+    Some(normalized)
 }
 
 /// Extracts the normalized host (stripping leading `www.`) for domain checks.
@@ -256,13 +298,121 @@ pub fn matches_any_site_filter(raw_url: &str, filters: &[SiteFilter]) -> bool {
     filters.is_empty() || filters.iter().any(|f| matches_site_filter(raw_url, f))
 }
 
+/// Returns `true` if `raw_url` matches a domain rule supporting exact domains
+/// (`example.com`), subdomain wildcards (`*.example.com`), and optional path
+/// prefixes (`example.com/docs`, `*.example.com/api/v1`).
+///
+/// Plain domains (`example.com`) match both the apex domain and its subdomains.
+/// Wildcard rules (`*.example.com`) match subdomains only (not the bare apex).
+/// Leading `http://`, `https://`, `www.`, and trailing `.` are normalized away.
+#[must_use]
+pub fn matches_domain_rule(raw_url: &str, rule: &str) -> bool {
+    let trimmed_rule = rule.trim();
+    if trimmed_rule.is_empty() {
+        return false;
+    }
+
+    let Ok(parsed) = Url::parse(raw_url.trim()) else {
+        return false;
+    };
+    if !matches!(parsed.scheme(), "http" | "https") {
+        return false;
+    }
+    let Some(raw_host) = parsed.host_str() else {
+        return false;
+    };
+    let lower_host = raw_host.to_ascii_lowercase();
+    let host = lower_host.trim_end_matches('.');
+    let host_no_www = host.strip_prefix("www.").unwrap_or(host);
+
+    let stripped = trimmed_rule
+        .strip_prefix("https://")
+        .or_else(|| trimmed_rule.strip_prefix("http://"))
+        .unwrap_or(trimmed_rule);
+    let (raw_domain, raw_path) = match stripped.split_once('/') {
+        Some((d, p)) => (d, Some(p)),
+        None => (stripped, None),
+    };
+
+    let lower_domain = raw_domain.trim().to_ascii_lowercase();
+    let lower_domain = lower_domain.trim_end_matches('.');
+    if lower_domain.is_empty() {
+        return false;
+    }
+
+    let domain_matches = if let Some(base) = lower_domain.strip_prefix("*.") {
+        let base = base.strip_prefix("www.").unwrap_or(base);
+        !base.is_empty()
+            && host
+                .strip_suffix(base)
+                .is_some_and(|prefix| prefix.ends_with('.'))
+    } else {
+        let base = lower_domain.strip_prefix("www.").unwrap_or(lower_domain);
+        !base.is_empty()
+            && (host_no_www == base
+                || host_no_www
+                    .strip_suffix(base)
+                    .is_some_and(|prefix| prefix.ends_with('.')))
+    };
+
+    if !domain_matches {
+        return false;
+    }
+
+    if let Some(p) = raw_path {
+        let clean = p.split(['?', '#']).next().unwrap_or(p).trim_matches('/');
+        if !clean.is_empty() {
+            let required_prefix = format!("/{}", clean.to_ascii_lowercase());
+            let path = parsed.path().to_ascii_lowercase();
+            return path == required_prefix
+                || path
+                    .strip_prefix(required_prefix.as_str())
+                    .is_some_and(|rest| rest.starts_with('/'));
+        }
+    }
+
+    true
+}
+
+/// Filters `hits` using `include_domains` and `exclude_domains` rules parsed by
+/// [`matches_domain_rule`].
+///
+/// When `include_domains` is non-empty, a hit must match at least one include
+/// rule. Any hit matching an exclude rule is always removed (exclude wins).
+#[must_use]
+pub fn filter_results_by_domains<S: AsRef<str>>(
+    hits: &[SearchHit],
+    include_domains: &[S],
+    exclude_domains: &[S],
+) -> Vec<SearchHit> {
+    let has_includes = include_domains
+        .iter()
+        .any(|r| !r.as_ref().trim().is_empty());
+    hits.iter()
+        .filter(|hit| {
+            let included = !has_includes
+                || include_domains
+                    .iter()
+                    .any(|rule| matches_domain_rule(&hit.url, rule.as_ref()));
+            let excluded = exclude_domains
+                .iter()
+                .any(|rule| matches_domain_rule(&hit.url, rule.as_ref()));
+            included && !excluded
+        })
+        .cloned()
+        .collect()
+}
+
 fn is_tracking_param(key: &str) -> bool {
     let lower: Cow<'_, str> = if key.bytes().any(|b| b.is_ascii_uppercase()) {
         Cow::Owned(key.to_ascii_lowercase())
     } else {
         Cow::Borrowed(key)
     };
-    lower.starts_with("utm_") || TRACKING_PARAMS.contains(&lower.as_ref())
+    lower.starts_with("utm_")
+        || lower.starts_with("mtm_")
+        || lower.starts_with("pk_")
+        || TRACKING_PARAMS.contains(&lower.as_ref())
 }
 
 fn decode_bing_u(val: &str) -> Option<String> {
@@ -406,5 +556,102 @@ mod tests {
             "https://geeksforgeeks.org/rust",
             &or_filters
         ));
+    }
+
+    #[test]
+    fn strip_tracker_params_preserves_meaningful_query_and_fragment() {
+        let cleaned = strip_tracker_params(
+            "https://example.com/search?q=rust&utm_source=news&UTM_CAMPAIGN=fall&fbclid=1&gclid=2&msclkid=3&mc_cid=4&mc_eid=5&ref_src=tw&igshid=6&page=2#results",
+        );
+        assert_eq!(cleaned, "https://example.com/search?q=rust&page=2#results");
+
+        // All-tracking query drops the '?' cleanly.
+        assert_eq!(
+            strip_tracker_params("https://example.com/post?utm_medium=cpc&fbclid=abc"),
+            "https://example.com/post"
+        );
+
+        // Non-HTTP(S) / invalid input passes through untouched.
+        assert_eq!(strip_tracker_params("not a url"), "not a url");
+        assert_eq!(
+            strip_tracker_params("mailto:test@example.com?utm_source=x"),
+            "mailto:test@example.com?utm_source=x"
+        );
+    }
+
+    #[test]
+    fn domain_rules_support_wildcards_and_path_prefixes() {
+        // Wildcard matches subdomains only, not apex or suffix lookalikes.
+        assert!(matches_domain_rule(
+            "https://docs.example.com/guide",
+            "*.example.com"
+        ));
+        assert!(matches_domain_rule(
+            "https://a.b.example.com/",
+            "*.example.com"
+        ));
+        assert!(!matches_domain_rule(
+            "https://example.com/guide",
+            "*.example.com"
+        ));
+        assert!(!matches_domain_rule(
+            "https://evil-example.com/guide",
+            "*.example.com"
+        ));
+
+        // Wildcard + path prefix boundary safety.
+        assert!(matches_domain_rule(
+            "https://api.example.com/v2/users",
+            "*.example.com/v2"
+        ));
+        assert!(!matches_domain_rule(
+            "https://api.example.com/v20/users",
+            "*.example.com/v2"
+        ));
+
+        // Plain domain matches apex and subdomains.
+        assert!(matches_domain_rule(
+            "https://example.com/docs",
+            "example.com/docs"
+        ));
+        assert!(matches_domain_rule(
+            "https://www.example.com/docs/intro",
+            "example.com/docs"
+        ));
+        assert!(!matches_domain_rule(
+            "https://example.com/blog",
+            "example.com/docs"
+        ));
+    }
+
+    #[test]
+    fn filter_results_by_domains_applies_include_and_exclude() {
+        let mk = |url: &str| SearchHit {
+            title: url.to_string(),
+            url: url.to_string(),
+            snippet: String::new(),
+            engine: "test".to_string(),
+            score: 1.0,
+        };
+        let hits = vec![
+            mk("https://docs.rust-lang.org/std/"),
+            mk("https://docs.rust-lang.org/nightly/"),
+            mk("https://github.com/rust-lang/rust"),
+            mk("https://spam.example.com/rust"),
+        ];
+
+        let filtered = filter_results_by_domains(
+            &hits,
+            &["*.rust-lang.org", "github.com/rust-lang"],
+            &["docs.rust-lang.org/nightly"],
+        );
+        let urls: Vec<&str> = filtered.iter().map(|h| h.url.as_str()).collect();
+        assert_eq!(
+            urls,
+            vec![
+                "https://docs.rust-lang.org/std/",
+                "https://github.com/rust-lang/rust",
+            ]
+        );
     }
 }

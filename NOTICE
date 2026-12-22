@@ -1,0 +1,14 @@
+# Third-Party Notices & Attributions
+
+Beast Search (`bs`) is licensed under the **GNU Affero General Public License v3.0 only (`AGPL-3.0-only`)**. See [`LICENSE`](LICENSE) for the full license text and [`CLA.md`](CLA.md) for contributor terms and commercial dual-licensing.
+
+## Data & Catalog Attributions (`CC BY 4.0`)
+
+The following community-maintained datasets inform Beast Search's curated startup credit and launch-directory catalogs and are attributed under the **Creative Commons Attribution 4.0 International (`CC BY 4.0`)** license:
+
+- **`startupcredits.fyi`** — Startup cloud, AI, and developer credit program catalog (`bs free` startup credits).
+  - License: [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)
+  - Changes: Normalized into Beast Search's structured embedded catalog format; individual vendor limits and URLs may be updated or verified independently.
+- **`victor-studios/launch-directories`** — Curated startup launch directory listings (`bs startups --mode launch` / `--mode launches`).
+  - License: [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)
+  - Changes: Normalized into Beast Search's structured catalog format with added metadata and filtering fields.

@@ -1,9 +1,20 @@
 #![forbid(unsafe_code)]
 //! Deterministic zero-LLM multi-angle query decomposition and depth expansion.
 
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 use crate::types::{AngleQuery, ResearchAngle, ResearchDocument};
+
+/// A zero-LLM Pass-2 expansion suggestion produced by BM25 entity chaining over Pass-1 docs.
+#[derive(Debug, Clone, PartialEq)]
+pub struct EntityHopSuggestion {
+    /// Extracted entity or technical keyword.
+    pub entity: String,
+    /// BM25-weighted salience score across Pass-1 documents.
+    pub score: f64,
+    /// Proposed Pass-2 search query combining the original query and `entity`.
+    pub query: String,
+}
 
 const STOPWORDS: &[&str] = &[
     "a", "an", "and", "are", "as", "at", "be", "by", "for", "from", "how", "in", "is", "it", "of",
@@ -119,6 +130,100 @@ pub fn expand_queries_from_docs(
     }
 
     expanded
+}
+
+/// Extracts top Pass-1 entities/keywords using lightweight BM25 weighting (zero LLM)
+/// to chain into Pass-2 query suggestions.
+#[must_use]
+pub fn extract_top_entities_bm25(
+    original_query: &str,
+    docs: &[ResearchDocument],
+    max_entities: usize,
+) -> Vec<EntityHopSuggestion> {
+    if max_entities == 0 || docs.is_empty() {
+        return Vec::new();
+    }
+    let base = normalize_query(original_query);
+    let base_tokens: HashSet<String> = tokenize_significant(&base).into_iter().collect();
+    let sample: Vec<&ResearchDocument> = docs.iter().take(12).collect();
+    let n_docs = sample.len() as f64;
+
+    let mut per_doc_tf: Vec<HashMap<String, f64>> = Vec::with_capacity(sample.len());
+    let mut df: HashMap<String, usize> = HashMap::new();
+    let mut display_form: BTreeMap<String, String> = BTreeMap::new();
+
+    for doc in &sample {
+        let mut tf: HashMap<String, f64> = HashMap::new();
+        let body_slice = if doc.body.is_empty() {
+            ""
+        } else {
+            &doc.body[..doc.body.len().min(1_500)]
+        };
+
+        let mut add_terms = |text: &str, field_boost: f64| {
+            for raw in extract_salient_terms(text) {
+                let lower = raw.to_ascii_lowercase();
+                if base_tokens.contains(&lower)
+                    || lower.len() < 4
+                    || STOPWORDS.contains(&lower.as_str())
+                {
+                    continue;
+                }
+                display_form.entry(lower.clone()).or_insert(raw);
+                *tf.entry(lower).or_insert(0.0) += field_boost;
+            }
+        };
+
+        add_terms(&doc.title, 2.5);
+        add_terms(&doc.snippet, 1.5);
+        add_terms(body_slice, 1.0);
+
+        for term in tf.keys() {
+            *df.entry(term.clone()).or_insert(0) += 1;
+        }
+        per_doc_tf.push(tf);
+    }
+
+    let avg_dl = per_doc_tf
+        .iter()
+        .map(|m| m.values().sum::<f64>())
+        .sum::<f64>()
+        / n_docs.max(1.0);
+    if avg_dl <= 0.0 {
+        return Vec::new();
+    }
+
+    let k1 = 1.2;
+    let b = 0.75;
+    let mut total_score: BTreeMap<String, f64> = BTreeMap::new();
+    for (rank, tf) in per_doc_tf.iter().enumerate() {
+        let dl: f64 = tf.values().sum();
+        let rank_boost = 1.0 + 1.0 / (rank as f64 + 2.0);
+        for (term, &freq) in tf {
+            let n_q = *df.get(term).unwrap_or(&0) as f64;
+            let idf = ((n_docs - n_q + 0.5) / (n_q + 0.5) + 1.0).ln();
+            let norm = k1 * (1.0 - b + b * (dl / avg_dl));
+            let bm25 = idf * (freq * (k1 + 1.0)) / (freq + norm);
+            *total_score.entry(term.clone()).or_insert(0.0) += bm25 * rank_boost;
+        }
+    }
+
+    let mut ranked: Vec<(String, f64)> = total_score.into_iter().collect();
+    ranked.sort_by(|a, b| b.1.total_cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+
+    ranked
+        .into_iter()
+        .take(max_entities)
+        .map(|(lower, score)| {
+            let entity = display_form.get(&lower).cloned().unwrap_or(lower.clone());
+            let query = format!("{base} {lower}");
+            EntityHopSuggestion {
+                entity,
+                score,
+                query,
+            }
+        })
+        .collect()
 }
 
 /// Extracts candidate outbound HTTP(S) URLs from raw Markdown or plain text.
@@ -238,6 +343,51 @@ mod tests {
                 .all(|a| a.angle == ResearchAngle::Expansion && a.depth == 2)
         );
         assert!(expanded.iter().any(|a| a.query.contains("componentmodel")));
+    }
+
+    #[test]
+    fn extracts_two_hop_bm25_entity_suggestions() {
+        let docs = vec![
+            ResearchDocument {
+                url: "https://a.example/1".to_string(),
+                domain: "a.example".to_string(),
+                title: "Wasmtime ComponentModel Runtime".to_string(),
+                snippet: "Evaluating Wasmtime sandboxing overhead and Cranelift compilation."
+                    .to_string(),
+                body: "Cranelift codegen reduces startup latency in Wasmtime deployments."
+                    .to_string(),
+                source_kind: SourceKind::Web,
+                engine: "test".to_string(),
+                published_year: Some(2026),
+                published_date: Some("2026-02-01".to_string()),
+                rrf_score: 0.9,
+                depth: 1,
+                origin_angle: ResearchAngle::Overview,
+                outbound_links: Vec::new(),
+            },
+            ResearchDocument {
+                url: "https://b.example/2".to_string(),
+                domain: "b.example".to_string(),
+                title: "Cranelift Performance Study".to_string(),
+                snippet: "Comparing Cranelift and LLVM backends for WebAssembly.".to_string(),
+                body: String::new(),
+                source_kind: SourceKind::Web,
+                engine: "test".to_string(),
+                published_year: Some(2026),
+                published_date: Some("2026-03-01".to_string()),
+                rrf_score: 0.8,
+                depth: 1,
+                origin_angle: ResearchAngle::Benchmarks,
+                outbound_links: Vec::new(),
+            },
+        ];
+        let hops = extract_top_entities_bm25("WebAssembly", &docs, 3);
+        assert_eq!(hops.len(), 3);
+        assert!(hops.iter().all(|h| h.score > 0.0));
+        assert!(
+            hops.iter()
+                .any(|h| h.query.contains("cranelift") || h.query.contains("wasmtime"))
+        );
     }
 
     #[test]

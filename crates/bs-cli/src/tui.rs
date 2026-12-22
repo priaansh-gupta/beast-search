@@ -18,6 +18,37 @@ pub const BOLD: &str = "\x1b[1m";
 /// ANSI reset sequence.
 pub const RESET: &str = "\x1b[0m";
 
+/// Returns `true` when ANSI color output is permitted (honors `NO_COLOR` and `TERM=dumb`).
+#[must_use]
+pub fn colors_enabled() -> bool {
+    let no_color = std::env::var_os("NO_COLOR").is_some_and(|v| !v.is_empty());
+    !no_color && !is_dumb_terminal()
+}
+
+/// Returns `true` when the terminal advertises itself as `dumb`.
+#[must_use]
+pub fn is_dumb_terminal() -> bool {
+    std::env::var("TERM")
+        .ok()
+        .is_some_and(|t| t.trim().eq_ignore_ascii_case("dumb"))
+}
+
+fn paint(use_color: bool, code: &str, text: &str) -> String {
+    if use_color {
+        format!("{code}{text}{RESET}")
+    } else {
+        text.to_string()
+    }
+}
+
+fn paint_bold(use_color: bool, code: &str, text: &str) -> String {
+    if use_color {
+        format!("{code}{BOLD}{text}{RESET}")
+    } else {
+        text.to_string()
+    }
+}
+
 /// A selectable row in a single-select or multi-select TUI list.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SelectItem {
@@ -60,6 +91,8 @@ pub enum KeyAction {
     Toggle,
     /// Toggle all items (`a`).
     ToggleAll,
+    /// Toggle visibility of secondary/undetected items (`s`).
+    ToggleShowAll,
     /// Confirm selection (`Enter`).
     Confirm,
     /// Cancel prompt (`Esc` / `q` / `Ctrl+C`).
@@ -163,47 +196,60 @@ impl MultiSelectState {
                 self.toggle_all();
                 StepOutcome::Continue
             }
+            KeyAction::ToggleShowAll => StepOutcome::Continue,
             KeyAction::Confirm => StepOutcome::Confirmed(self.selected_ids()),
             KeyAction::Cancel => StepOutcome::Cancelled,
         }
     }
 
-    /// Renders the multi-select widget as a string styled with the Rusty Theme.
+    /// Renders the multi-select widget as a string styled with the Rusty Theme
+    /// (honoring `NO_COLOR` and `TERM=dumb`).
     #[must_use]
     pub fn render(&self) -> String {
+        self.render_with_style(colors_enabled(), is_dumb_terminal())
+    }
+
+    /// Renders the multi-select widget with explicit color and ASCII-fallback flags.
+    #[must_use]
+    pub fn render_with_style(&self, use_color: bool, plain_ascii: bool) -> String {
+        let sep = if plain_ascii { "-" } else { "—" };
+        let hint = if plain_ascii {
+            "  up/down move | Space toggle | a toggle all | Enter confirm | Esc cancel"
+        } else {
+            "  ↑/↓ move · Space toggle · a toggle all · Enter confirm · Esc cancel"
+        };
         let mut out = String::new();
-        out.push_str(&format!("{RUST_GOLD}{BOLD}{}{RESET}\r\n", self.title));
+        out.push_str(&format!(
+            "{}\r\n",
+            paint_bold(use_color, RUST_GOLD, &self.title)
+        ));
         for (idx, item) in self.items.iter().enumerate() {
             let active = idx == self.cursor;
             let pointer = if active {
-                format!("{RUST_PRIMARY}{BOLD}>{RESET}")
+                paint_bold(use_color, RUST_PRIMARY, ">")
             } else {
                 " ".to_string()
             };
             let checkbox = if item.selected {
-                format!("{RUST_PRIMARY}[x]{RESET}")
+                paint(use_color, RUST_PRIMARY, "[x]")
             } else {
-                format!("{RUST_SAGE}[ ]{RESET}")
+                paint(use_color, RUST_SAGE, "[ ]")
             };
             let label = if active {
-                format!("{RUST_GOLD}{BOLD}{}{RESET}", item.label)
+                paint_bold(use_color, RUST_GOLD, &item.label)
             } else if item.selected {
-                format!("{RUST_GOLD}{}{RESET}", item.label)
+                paint(use_color, RUST_GOLD, &item.label)
             } else {
                 item.label.clone()
             };
             if item.description.is_empty() {
                 out.push_str(&format!("  {pointer} {checkbox} {label}\r\n"));
             } else {
-                out.push_str(&format!(
-                    "  {pointer} {checkbox} {label} {RUST_SAGE}— {}{RESET}\r\n",
-                    item.description
-                ));
+                let desc = paint(use_color, RUST_SAGE, &format!("{sep} {}", item.description));
+                out.push_str(&format!("  {pointer} {checkbox} {label} {desc}\r\n"));
             }
         }
-        out.push_str(&format!(
-            "{RUST_SAGE}  ↑/↓ move · Space toggle · a toggle all · Enter confirm · Esc cancel{RESET}\r\n"
-        ));
+        out.push_str(&format!("{}\r\n", paint(use_color, RUST_SAGE, hint)));
         out
     }
 }
@@ -277,44 +323,58 @@ impl SingleSelectState {
                 None => StepOutcome::Cancelled,
             },
             KeyAction::Cancel => StepOutcome::Cancelled,
-            KeyAction::Toggle | KeyAction::ToggleAll => StepOutcome::Continue,
+            KeyAction::Toggle | KeyAction::ToggleAll | KeyAction::ToggleShowAll => {
+                StepOutcome::Continue
+            }
         }
     }
 
-    /// Renders the single-select widget styled with the Rusty Theme.
+    /// Renders the single-select widget styled with the Rusty Theme
+    /// (honoring `NO_COLOR` and `TERM=dumb`).
     #[must_use]
     pub fn render(&self) -> String {
+        self.render_with_style(colors_enabled(), is_dumb_terminal())
+    }
+
+    /// Renders the single-select widget with explicit color and ASCII-fallback flags.
+    #[must_use]
+    pub fn render_with_style(&self, use_color: bool, plain_ascii: bool) -> String {
+        let sep = if plain_ascii { "-" } else { "—" };
+        let hint = if plain_ascii {
+            "  up/down move | Enter confirm | Esc cancel"
+        } else {
+            "  ↑/↓ move · Enter confirm · Esc cancel"
+        };
         let mut out = String::new();
-        out.push_str(&format!("{RUST_GOLD}{BOLD}{}{RESET}\r\n", self.title));
+        out.push_str(&format!(
+            "{}\r\n",
+            paint_bold(use_color, RUST_GOLD, &self.title)
+        ));
         for (idx, item) in self.items.iter().enumerate() {
             let active = idx == self.cursor;
             let pointer = if active {
-                format!("{RUST_PRIMARY}{BOLD}>{RESET}")
+                paint_bold(use_color, RUST_PRIMARY, ">")
             } else {
                 " ".to_string()
             };
             let bullet = if active {
-                format!("{RUST_PRIMARY}(*){RESET}")
+                paint(use_color, RUST_PRIMARY, "(*)")
             } else {
-                format!("{RUST_SAGE}( ){RESET}")
+                paint(use_color, RUST_SAGE, "( )")
             };
             let label = if active {
-                format!("{RUST_GOLD}{BOLD}{}{RESET}", item.label)
+                paint_bold(use_color, RUST_GOLD, &item.label)
             } else {
                 item.label.clone()
             };
             if item.description.is_empty() {
                 out.push_str(&format!("  {pointer} {bullet} {label}\r\n"));
             } else {
-                out.push_str(&format!(
-                    "  {pointer} {bullet} {label} {RUST_SAGE}— {}{RESET}\r\n",
-                    item.description
-                ));
+                let desc = paint(use_color, RUST_SAGE, &format!("{sep} {}", item.description));
+                out.push_str(&format!("  {pointer} {bullet} {label} {desc}\r\n"));
             }
         }
-        out.push_str(&format!(
-            "{RUST_SAGE}  ↑/↓ move · Enter confirm · Esc cancel{RESET}\r\n"
-        ));
+        out.push_str(&format!("{}\r\n", paint(use_color, RUST_SAGE, hint)));
         out
     }
 }
@@ -352,6 +412,7 @@ fn read_key_action() -> Result<Option<KeyAction>> {
         KeyCode::Down | KeyCode::Char('j') => Some(KeyAction::Down),
         KeyCode::Char(' ') => Some(KeyAction::Toggle),
         KeyCode::Char('a') | KeyCode::Char('A') => Some(KeyAction::ToggleAll),
+        KeyCode::Char('s') | KeyCode::Char('S') => Some(KeyAction::ToggleShowAll),
         KeyCode::Enter => Some(KeyAction::Confirm),
         KeyCode::Esc | KeyCode::Char('q') => Some(KeyAction::Cancel),
         _ => None,
@@ -376,6 +437,259 @@ pub fn multi_select(title: &str, items: Vec<SelectItem>) -> Result<Vec<String>> 
     let _guard = RawModeGuard::enter()?;
     let mut stdout = io::stdout();
     let mut state = MultiSelectState::new(title, items);
+    let mut prev_lines = 0;
+
+    loop {
+        let frame = state.render();
+        prev_lines = draw_frame(&mut stdout, &frame, prev_lines)?;
+        let Some(action) = read_key_action()? else {
+            continue;
+        };
+        match state.handle_key(action) {
+            StepOutcome::Continue => {}
+            StepOutcome::Confirmed(ids) => {
+                writeln!(stdout)?;
+                stdout.flush()?;
+                return Ok(ids);
+            }
+            StepOutcome::Cancelled => {
+                writeln!(stdout)?;
+                stdout.flush()?;
+                return Err(BeastError::Config("interactive selection cancelled".into()));
+            }
+        }
+    }
+}
+
+/// A filterable entry in [`FilterableMultiSelectState`] (e.g. detected vs all clients).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FilterableItem {
+    /// Underlying selectable row.
+    pub item: SelectItem,
+    /// `true` when visible in the default filtered view (e.g. installed on this machine).
+    pub primary: bool,
+}
+
+/// Multi-select widget that hides secondary items until the user toggles `"Show all"`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FilterableMultiSelectState {
+    /// Prompt title.
+    pub title: String,
+    /// All candidate rows (primary + secondary).
+    pub entries: Vec<FilterableItem>,
+    /// Whether secondary rows are currently shown.
+    pub show_all: bool,
+    /// Current cursor row index (may point at the trailing `"Show all"` toggle row).
+    pub cursor: usize,
+    /// Label for the toggle row when secondary rows are hidden.
+    pub show_all_label: String,
+    /// Label for the toggle row when secondary rows are visible.
+    pub hide_label: String,
+}
+
+impl FilterableMultiSelectState {
+    /// Creates a new filterable multi-select state, starting with `show_all = false`
+    /// unless there are zero primary items.
+    #[must_use]
+    pub fn new(title: impl Into<String>, entries: Vec<FilterableItem>) -> Self {
+        let has_primary = entries.iter().any(|e| e.primary);
+        Self {
+            title: title.into(),
+            entries,
+            show_all: !has_primary,
+            cursor: 0,
+            show_all_label: "Show all clients".to_string(),
+            hide_label: "Show installed clients only".to_string(),
+        }
+    }
+
+    fn has_hidden_toggle(&self) -> bool {
+        self.entries.iter().any(|e| !e.primary) && self.entries.iter().any(|e| e.primary)
+    }
+
+    /// Indices into `self.entries` that are currently visible.
+    #[must_use]
+    pub fn visible_indices(&self) -> Vec<usize> {
+        self.entries
+            .iter()
+            .enumerate()
+            .filter_map(|(idx, e)| (self.show_all || e.primary).then_some(idx))
+            .collect()
+    }
+
+    fn row_count(&self) -> usize {
+        self.visible_indices().len() + usize::from(self.has_hidden_toggle())
+    }
+
+    /// Returns IDs of all selected items across visible and hidden entries.
+    #[must_use]
+    pub fn selected_ids(&self) -> Vec<String> {
+        self.entries
+            .iter()
+            .filter(|e| e.item.selected)
+            .map(|e| e.item.id.clone())
+            .collect()
+    }
+
+    /// Flips `show_all` and keeps cursor in bounds.
+    pub fn toggle_show_all(&mut self) {
+        if !self.has_hidden_toggle() {
+            return;
+        }
+        self.show_all = !self.show_all;
+        let max_rows = self.row_count();
+        if max_rows == 0 {
+            self.cursor = 0;
+        } else if self.cursor >= max_rows {
+            self.cursor = max_rows - 1;
+        }
+    }
+
+    /// Applies one [`KeyAction`] to the filterable multi-select state.
+    pub fn handle_key(&mut self, action: KeyAction) -> StepOutcome<Vec<String>> {
+        let rows = self.row_count();
+        let vis = self.visible_indices();
+        let on_toggle_row = self.has_hidden_toggle() && self.cursor == vis.len();
+        match action {
+            KeyAction::Up => {
+                if rows > 0 {
+                    self.cursor = if self.cursor == 0 {
+                        rows - 1
+                    } else {
+                        self.cursor - 1
+                    };
+                }
+                StepOutcome::Continue
+            }
+            KeyAction::Down => {
+                if rows > 0 {
+                    self.cursor = (self.cursor + 1) % rows;
+                }
+                StepOutcome::Continue
+            }
+            KeyAction::Toggle => {
+                if on_toggle_row {
+                    self.toggle_show_all();
+                } else if let Some(&entry_idx) = vis.get(self.cursor)
+                    && let Some(entry) = self.entries.get_mut(entry_idx)
+                {
+                    entry.item.selected = !entry.item.selected;
+                }
+                StepOutcome::Continue
+            }
+            KeyAction::ToggleAll => {
+                let all_vis_selected = !vis.is_empty()
+                    && vis
+                        .iter()
+                        .all(|&idx| self.entries.get(idx).is_some_and(|e| e.item.selected));
+                for idx in vis {
+                    if let Some(entry) = self.entries.get_mut(idx) {
+                        entry.item.selected = !all_vis_selected;
+                    }
+                }
+                StepOutcome::Continue
+            }
+            KeyAction::ToggleShowAll => {
+                self.toggle_show_all();
+                StepOutcome::Continue
+            }
+            KeyAction::Confirm => {
+                if on_toggle_row {
+                    self.toggle_show_all();
+                    StepOutcome::Continue
+                } else {
+                    StepOutcome::Confirmed(self.selected_ids())
+                }
+            }
+            KeyAction::Cancel => StepOutcome::Cancelled,
+        }
+    }
+
+    /// Renders the filterable multi-select widget styled with the Rusty Theme
+    /// (honoring `NO_COLOR` and `TERM=dumb`).
+    #[must_use]
+    pub fn render(&self) -> String {
+        self.render_with_style(colors_enabled(), is_dumb_terminal())
+    }
+
+    /// Renders the filterable multi-select widget with explicit color and ASCII-fallback flags.
+    #[must_use]
+    pub fn render_with_style(&self, use_color: bool, plain_ascii: bool) -> String {
+        let sep = if plain_ascii { "-" } else { "—" };
+        let hint = if plain_ascii {
+            "  up/down move | Space toggle | a toggle all | s show all | Enter confirm | Esc cancel"
+        } else {
+            "  ↑/↓ move · Space toggle · a toggle all · s show all · Enter confirm · Esc cancel"
+        };
+        let mut out = String::new();
+        out.push_str(&format!(
+            "{}\r\n",
+            paint_bold(use_color, RUST_GOLD, &self.title)
+        ));
+        let vis = self.visible_indices();
+        for (row, &entry_idx) in vis.iter().enumerate() {
+            let Some(entry) = self.entries.get(entry_idx) else {
+                continue;
+            };
+            let item = &entry.item;
+            let active = row == self.cursor;
+            let pointer = if active {
+                paint_bold(use_color, RUST_PRIMARY, ">")
+            } else {
+                " ".to_string()
+            };
+            let checkbox = if item.selected {
+                paint(use_color, RUST_PRIMARY, "[x]")
+            } else {
+                paint(use_color, RUST_SAGE, "[ ]")
+            };
+            let label = if active {
+                paint_bold(use_color, RUST_GOLD, &item.label)
+            } else if item.selected {
+                paint(use_color, RUST_GOLD, &item.label)
+            } else {
+                item.label.clone()
+            };
+            if item.description.is_empty() {
+                out.push_str(&format!("  {pointer} {checkbox} {label}\r\n"));
+            } else {
+                let desc = paint(use_color, RUST_SAGE, &format!("{sep} {}", item.description));
+                out.push_str(&format!("  {pointer} {checkbox} {label} {desc}\r\n"));
+            }
+        }
+        if self.has_hidden_toggle() {
+            let hidden_count = self.entries.iter().filter(|e| !e.primary).count();
+            let active = self.cursor == vis.len();
+            let pointer = if active {
+                paint_bold(use_color, RUST_PRIMARY, ">")
+            } else {
+                " ".to_string()
+            };
+            let text = if self.show_all {
+                self.hide_label.clone()
+            } else {
+                format!("{} (+{hidden_count} not found)", self.show_all_label)
+            };
+            let styled = if active {
+                paint_bold(use_color, RUST_GOLD, &format!("[s] {text}"))
+            } else {
+                paint(use_color, RUST_SAGE, &format!("[s] {text}"))
+            };
+            out.push_str(&format!("  {pointer} {styled}\r\n"));
+        }
+        out.push_str(&format!("{}\r\n", paint(use_color, RUST_SAGE, hint)));
+        out
+    }
+}
+
+/// Runs an interactive filterable multi-select prompt (defaults to primary items only).
+pub fn multi_select_filterable(title: &str, entries: Vec<FilterableItem>) -> Result<Vec<String>> {
+    if entries.is_empty() {
+        return Ok(Vec::new());
+    }
+    let _guard = RawModeGuard::enter()?;
+    let mut stdout = io::stdout();
+    let mut state = FilterableMultiSelectState::new(title, entries);
     let mut prev_lines = 0;
 
     loop {
@@ -487,7 +801,7 @@ mod tests {
     #[test]
     fn multi_select_render_uses_rusty_theme_and_checkboxes() {
         let state = MultiSelectState::new("Step 2: Tools", sample_items());
-        let rendered = state.render();
+        let rendered = state.render_with_style(true, false);
         assert!(rendered.contains("[x]"));
         assert!(rendered.contains("[ ]"));
         assert!(rendered.contains("199;77;51"));
@@ -508,5 +822,17 @@ mod tests {
         let rendered = state.render();
         assert!(rendered.contains("(*)"));
         assert!(rendered.contains("( )"));
+    }
+
+    #[test]
+    fn render_with_no_color_and_plain_ascii_omits_ansi_and_unicode() {
+        let state = MultiSelectState::new("Plain menu", sample_items());
+        let plain = state.render_with_style(false, true);
+        assert!(!plain.contains("\x1b["));
+        assert!(!plain.contains('↑'));
+        assert!(!plain.contains('—'));
+        assert!(plain.contains("up/down move"));
+        assert!(plain.contains("[x]"));
+        assert!(plain.contains("[ ]"));
     }
 }

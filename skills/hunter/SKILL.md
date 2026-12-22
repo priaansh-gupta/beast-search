@@ -1,11 +1,11 @@
 ---
 name: hunter
 description: "Handle lookup across 480+ sites, RDAP, CT subdomains, and tech-stack fingerprinting."
-license: "MIT OR Apache-2.0"
+license: "AGPL-3.0-only"
 compatibility: "Requires bs binary or npx -y @priaansh-gupta/beast-search"
 ---
 
-# Beast Search — `/hunter` (`bs hunter`, alias `bs osint`)
+# Beast Search — Identity Lookup (`/hunter`, `bs hunter`, alias `bs osint`)
 
 Passive reconnaissance and domain/identity lookup: username checks across 480 declarative site signatures, IANA RDAP domain registration records, Certificate Transparency subdomain discovery (`crt.sh` with CertSpotter and HackerTarget fallbacks), and Wappalyzer-compatible technology stack fingerprinting.
 

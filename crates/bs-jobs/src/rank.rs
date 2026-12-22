@@ -12,10 +12,10 @@ pub const RRF_K: f64 = 60.0;
 /// Computes a deterministic relevance score for a single job record against `query`.
 #[must_use]
 pub fn score_job(job: &JobRecord, query: &JobQuery) -> f64 {
-    let q_lower = query.query.trim().to_ascii_lowercase();
-    let title_lower = job.title.to_ascii_lowercase();
-    let company_lower = job.company.to_ascii_lowercase();
-    let snippet_lower = job.snippet.as_deref().unwrap_or("").to_ascii_lowercase();
+    let q_lower = query.query.trim().to_lowercase();
+    let title_lower = job.title.to_lowercase();
+    let company_lower = job.company.to_lowercase();
+    let snippet_lower = job.snippet.as_deref().unwrap_or("").to_lowercase();
 
     let mut score = 0.0_f64;
 
@@ -23,7 +23,10 @@ pub fn score_job(job: &JobRecord, query: &JobQuery) -> f64 {
         score += 4.0;
     }
 
-    for token in q_lower.split_whitespace().filter(|t| t.len() >= 2) {
+    for token in q_lower
+        .split_whitespace()
+        .filter(|t| t.chars().count() >= 2)
+    {
         if title_lower.contains(token) {
             score += 2.0;
         } else if company_lower.contains(token) {

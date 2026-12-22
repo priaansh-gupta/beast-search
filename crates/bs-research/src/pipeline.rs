@@ -8,19 +8,24 @@ use std::time::Instant;
 use bs_core::traits::{Fetcher, SearchProvider};
 use bs_search::MetaSearchEngine;
 
-use crate::bm25::compress_passages_bm25;
-use crate::cite::{build_citations, detect_conflicts};
-use crate::decompose::{decompose_query, expand_queries_from_docs, normalize_query};
+use crate::bm25::compress_passages_bm25_with_mode;
+use crate::cite::{build_citations_with_time_filter, detect_conflicts};
+use crate::decompose::{
+    decompose_query, expand_queries_from_docs, extract_top_entities_bm25, normalize_query,
+};
 use crate::render::render_dossier_markdown;
-use crate::rerank::{RankedBatch, fuse_with_domain_cap};
+use crate::rerank::{
+    RankedBatch, fuse_with_domain_cap, fuse_with_domain_cap_and_diagnostics, rerank_mmr,
+};
 use crate::sources::{
-    fan_out_web, fetch_academic_batch, fetch_local_batch, hydrate_outbound_links,
-    hydrate_selected_bodies,
+    fan_out_web, fetch_academic_batch, fetch_hn_batch, fetch_local_batch, fetch_news_batch,
+    fetch_polymarket_batch, fetch_reddit_batch, hydrate_outbound_links, hydrate_selected_bodies,
 };
 use crate::types::{
     AngleQuery, MAX_DEPTH, ResearchAngle, ResearchConfig, ResearchDossier, ResearchError,
     ResearchResult,
 };
+use crate::window::{CivilDate, DateMatch, DateRange, ResearchSource};
 
 const MAX_EXPANSION_LINKS_FETCHED: usize = 3;
 
@@ -72,6 +77,9 @@ impl ResearchEngine {
         }
 
         let started = Instant::now();
+        let active_range = self.config.time_filter.resolve(CivilDate::today_utc())?;
+        let time_filter_active = active_range.is_some();
+        let run_web = self.source_enabled(ResearchSource::Web);
         let target_depth = self.config.depth.clamp(1, MAX_DEPTH);
         let max_steps = self.config.max_steps.max(1);
         let mut steps_used = 0usize;
@@ -83,10 +91,14 @@ impl ResearchEngine {
         let mut warnings: Vec<String> = Vec::new();
         let mut total_candidates = 0usize;
 
+        if let Some(ref r) = active_range {
+            warnings.push(format!("time_filter active: {}", r.label));
+        }
+
         let initial_angles = decompose_query(&normalized, self.config.reference_year);
         let mut pending: Vec<AngleQuery> = initial_angles.into_iter().take(max_steps).collect();
         for a in &pending {
-            seen_queries.insert(a.query.to_ascii_lowercase());
+            seen_queries.insert(a.query.to_lowercase());
         }
 
         for depth in 1..=target_depth {
@@ -99,19 +111,22 @@ impl ResearchEngine {
             steps_used += round_queries.len();
             all_angles.extend(round_queries.clone());
 
-            let (web_batches, web_warnings, web_count) = fan_out_web(
-                Arc::clone(&self.search_provider),
-                &round_queries,
-                self.config.hits_per_query,
-            )
-            .await;
-            total_candidates += web_count;
-            batches.extend(web_batches);
-            warnings.extend(web_warnings);
+            if run_web {
+                let (web_batches, web_warnings, web_count) = fan_out_web(
+                    Arc::clone(&self.search_provider),
+                    &round_queries,
+                    self.config.hits_per_query,
+                )
+                .await;
+                total_candidates += web_count;
+                batches.extend(web_batches);
+                warnings.extend(web_warnings);
+            }
 
             if depth == 1 {
                 self.run_depth_one_extras(
                     &normalized,
+                    active_range.as_ref(),
                     &mut batches,
                     &mut warnings,
                     &mut total_candidates,
@@ -152,17 +167,34 @@ impl ResearchEngine {
                     max_new,
                 );
                 for a in &pending {
-                    seen_queries.insert(a.query.to_ascii_lowercase());
+                    seen_queries.insert(a.query.to_lowercase());
                 }
             }
         }
 
-        let mut selected = fuse_with_domain_cap(
+        if let Some(ref range) = active_range {
+            filter_batches_by_date_range(&mut batches, range);
+        }
+
+        let (fused_selected, rrf_diags) = fuse_with_domain_cap_and_diagnostics(
             &batches,
             self.config.rrf_k,
             self.config.per_domain,
             self.config.max_sources,
         );
+        warnings.extend(rrf_diags);
+
+        let (mut selected, dropped_dups) = rerank_mmr(
+            fused_selected,
+            self.config.mmr_lambda,
+            self.config.dedup_threshold,
+            self.config.max_sources,
+        );
+        if dropped_dups > 0 {
+            warnings.push(format!(
+                "minhash/mmr dedup: dropped {dropped_dups} near-duplicate sources"
+            ));
+        }
 
         if self.config.fetch_pages && !selected.is_empty() {
             hydrate_selected_bodies(
@@ -174,13 +206,22 @@ impl ResearchEngine {
             .await;
         }
 
-        let (citations, stale_citations) = build_citations(
+        let (citations, stale_citations) = build_citations_with_time_filter(
             &selected,
             self.config.reference_year,
             self.config.stale_after_years,
+            time_filter_active,
         );
-        let (passages, tokens_used) =
-            compress_passages_bm25(&normalized, &selected, self.config.budget_tokens);
+        let (passages, tokens_used) = compress_passages_bm25_with_mode(
+            &normalized,
+            &selected,
+            self.config.budget_tokens,
+            self.config.idf_mode,
+        );
+        let follow_up_queries = extract_top_entities_bm25(&normalized, &selected, 4)
+            .into_iter()
+            .map(|h| h.query)
+            .collect();
         let conflicts = detect_conflicts(&passages);
         let summary_markdown = render_dossier_markdown(
             &normalized,
@@ -202,23 +243,39 @@ impl ResearchEngine {
             token_budget: self.config.budget_tokens,
             tokens_used,
             warnings,
-            elapsed_ms: started.elapsed().as_millis() as u64,
+            elapsed_ms: u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX),
             citations,
             passages,
             conflicts,
             stale_citations,
+            follow_up_queries,
             summary_markdown,
         })
+    }
+
+    fn source_enabled(&self, source: ResearchSource) -> bool {
+        match &self.config.sources {
+            Some(list) => list.contains(&source),
+            None => match source {
+                ResearchSource::Web => true,
+                ResearchSource::Arxiv => self.config.include_academic,
+                ResearchSource::Hn
+                | ResearchSource::Reddit
+                | ResearchSource::News
+                | ResearchSource::Polymarket => false,
+            },
+        }
     }
 
     async fn run_depth_one_extras(
         &self,
         query: &str,
+        active_range: Option<&DateRange>,
         batches: &mut Vec<RankedBatch>,
         warnings: &mut Vec<String>,
         total_candidates: &mut usize,
     ) {
-        if self.config.include_academic {
+        if self.source_enabled(ResearchSource::Arxiv) {
             match fetch_academic_batch(Arc::clone(&self.fetcher), query, self.config.hits_per_query)
                 .await
             {
@@ -230,6 +287,75 @@ impl ResearchEngine {
                     warnings.extend(acad_warnings);
                 }
                 Err(err) => warnings.push(format!("academic: {err}")),
+            }
+        }
+
+        if self.source_enabled(ResearchSource::Hn) {
+            match fetch_hn_batch(Arc::clone(&self.fetcher), query, self.config.hits_per_query).await
+            {
+                Ok((hn_batch, hn_warnings)) => {
+                    *total_candidates += hn_batch.docs.len();
+                    if !hn_batch.docs.is_empty() {
+                        batches.push(hn_batch);
+                    }
+                    warnings.extend(hn_warnings);
+                }
+                Err(err) => warnings.push(format!("hn: {err}")),
+            }
+        }
+
+        if self.source_enabled(ResearchSource::News) {
+            match fetch_news_batch(Arc::clone(&self.fetcher), query, self.config.hits_per_query)
+                .await
+            {
+                Ok((news_batch, news_warnings)) => {
+                    *total_candidates += news_batch.docs.len();
+                    if !news_batch.docs.is_empty() {
+                        batches.push(news_batch);
+                    }
+                    warnings.extend(news_warnings);
+                }
+                Err(err) => warnings.push(format!("news: {err}")),
+            }
+        }
+
+        if self.source_enabled(ResearchSource::Reddit) {
+            let hint = active_range.map_or("all", DateRange::reddit_time_hint);
+            match fetch_reddit_batch(
+                Arc::clone(&self.fetcher),
+                query,
+                self.config.hits_per_query,
+                hint,
+            )
+            .await
+            {
+                Ok((reddit_batch, reddit_warnings)) => {
+                    *total_candidates += reddit_batch.docs.len();
+                    if !reddit_batch.docs.is_empty() {
+                        batches.push(reddit_batch);
+                    }
+                    warnings.extend(reddit_warnings);
+                }
+                Err(err) => warnings.push(format!("reddit: {err}")),
+            }
+        }
+
+        if self.source_enabled(ResearchSource::Polymarket) {
+            match fetch_polymarket_batch(
+                Arc::clone(&self.fetcher),
+                query,
+                self.config.hits_per_query,
+            )
+            .await
+            {
+                Ok((pm_batch, pm_warnings)) => {
+                    *total_candidates += pm_batch.docs.len();
+                    if !pm_batch.docs.is_empty() {
+                        batches.push(pm_batch);
+                    }
+                    warnings.extend(pm_warnings);
+                }
+                Err(err) => warnings.push(format!("polymarket: {err}")),
             }
         }
 
@@ -247,5 +373,16 @@ impl ResearchEngine {
                 Err(err) => warnings.push(format!("local: {err}")),
             }
         }
+    }
+}
+
+fn filter_batches_by_date_range(batches: &mut [RankedBatch], range: &DateRange) {
+    for batch in batches.iter_mut() {
+        batch.docs.retain(|doc| {
+            matches!(
+                range.matches_doc(doc.published_date.as_deref(), doc.published_year),
+                DateMatch::InRange | DateMatch::Undated
+            )
+        });
     }
 }

@@ -1,11 +1,17 @@
 #![forbid(unsafe_code)]
-//! Domain-diversity Reciprocal Rank Fusion (RRF) reranking for `bs-research`.
+//! Domain-diversity Reciprocal Rank Fusion (RRF), zero-overlap diagnostics,
+//! MinHash / 5-shingle Jaccard deduplication, and MMR diversity reranking.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use bs_search::url_norm::{canonicalize_url, normalized_host};
 
 use crate::types::{ResearchDocument, SourceKind};
+
+/// Number of MinHash permutations used for fast near-duplicate similarity estimation.
+pub const MINHASH_PERMUTATIONS: usize = 64;
+/// Word shingle width for MinHash / Jaccard near-duplicate detection.
+pub const SHINGLE_WIDTH: usize = 5;
 
 /// A ranked batch of candidate documents produced by one `(angle, source)` run.
 #[derive(Debug, Clone)]
@@ -26,8 +32,27 @@ pub fn fuse_with_domain_cap(
     per_domain: usize,
     max_sources: usize,
 ) -> Vec<ResearchDocument> {
+    let (selected, _diagnostics) =
+        fuse_with_domain_cap_and_diagnostics(batches, k, per_domain, max_sources);
+    selected
+}
+
+/// Like [`fuse_with_domain_cap`], but also returns non-fatal fusion diagnostics
+/// (including the `1/k` zero-overlap warning when fused lists share no canonical URLs).
+#[must_use]
+pub fn fuse_with_domain_cap_and_diagnostics(
+    batches: &[RankedBatch],
+    k: f64,
+    per_domain: usize,
+    max_sources: usize,
+) -> (Vec<ResearchDocument>, Vec<String>) {
     let k = if k.is_finite() && k > 0.0 { k } else { 60.0 };
     let cap = per_domain.max(1);
+    let mut diagnostics = Vec::new();
+    if let Some(warn) = rrf_overlap_diagnostic(batches, k) {
+        diagnostics.push(warn);
+    }
+
     let mut by_url: HashMap<String, usize> = HashMap::new();
     let mut fused: Vec<(ResearchDocument, usize)> = Vec::new();
 
@@ -81,7 +106,240 @@ pub fn fuse_with_domain_cap(
         selected.push(doc);
     }
 
-    selected
+    (selected, diagnostics)
+}
+
+/// Checks whether non-empty fused batches have zero canonical URL overlap.
+///
+/// With zero overlap, RRF degenerates to `1/(k + rank)` interleaving where ranking
+/// is driven purely by batch weight and the smoothing constant `k`.
+#[must_use]
+pub fn rrf_overlap_diagnostic(batches: &[RankedBatch], k: f64) -> Option<String> {
+    let k = if k.is_finite() && k > 0.0 { k } else { 60.0 };
+    let mut non_empty_batches = 0usize;
+    let mut url_batch_count: HashMap<String, usize> = HashMap::new();
+
+    for batch in batches {
+        let mut local_urls: HashSet<String> = HashSet::new();
+        for doc in &batch.docs {
+            let norm = normalize_doc_url(&doc.url, doc.source_kind);
+            if !norm.is_empty() {
+                local_urls.insert(norm);
+            }
+        }
+        if !local_urls.is_empty() {
+            non_empty_batches += 1;
+            for url in local_urls {
+                *url_batch_count.entry(url).or_insert(0) += 1;
+            }
+        }
+    }
+
+    if non_empty_batches < 2 {
+        return None;
+    }
+    let overlapping = url_batch_count.values().filter(|&&c| c >= 2).count();
+    if overlapping == 0 {
+        let top_gap = (1.0 / (k + 1.0)) - (1.0 / (k + 2.0));
+        return Some(format!(
+            "rrf zero-overlap: {non_empty_batches} result lists share 0 canonical URLs; fusion degrades to 1/k interleaving (k={k:.0}, rank1-2 delta={top_gap:.5})"
+        ));
+    }
+    None
+}
+
+/// Computes normalized 5-shingle hash set from text (word 5-shingles, falling back to
+/// character 5-shingles for very short texts).
+#[must_use]
+pub fn shingle_hashes_5(text: &str) -> HashSet<u64> {
+    let words: Vec<String> = text
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|w| !w.is_empty())
+        .map(str::to_ascii_lowercase)
+        .collect();
+    let mut set = HashSet::new();
+    if words.len() >= SHINGLE_WIDTH {
+        for win in words.windows(SHINGLE_WIDTH) {
+            let joined = win.join(" ");
+            set.insert(fnv1a_64(joined.as_bytes()));
+        }
+    } else {
+        let compact = words.join(" ");
+        let chars: Vec<char> = compact.chars().collect();
+        if chars.len() >= SHINGLE_WIDTH {
+            for win in chars.windows(SHINGLE_WIDTH) {
+                let s: String = win.iter().collect();
+                set.insert(fnv1a_64(s.as_bytes()));
+            }
+        } else if !compact.is_empty() {
+            set.insert(fnv1a_64(compact.as_bytes()));
+        }
+    }
+    set
+}
+
+/// Computes exact Jaccard similarity over 5-shingles (`|A ∩ B| / |A ∪ B|`).
+#[must_use]
+pub fn exact_jaccard_5shingle(a: &str, b: &str) -> f64 {
+    let sa = shingle_hashes_5(a);
+    let sb = shingle_hashes_5(b);
+    if sa.is_empty() && sb.is_empty() {
+        return 0.0;
+    }
+    let inter = sa.intersection(&sb).count();
+    let union = sa.union(&sb).count();
+    if union == 0 {
+        0.0
+    } else {
+        inter as f64 / union as f64
+    }
+}
+
+/// Computes a deterministic 64-hash MinHash signature over 5-shingles.
+#[must_use]
+pub fn minhash_signature(text: &str) -> [u64; MINHASH_PERMUTATIONS] {
+    let shingles = shingle_hashes_5(text);
+    let mut sig = [u64::MAX; MINHASH_PERMUTATIONS];
+    if shingles.is_empty() {
+        return sig;
+    }
+    for (i, slot) in sig.iter_mut().enumerate() {
+        let seed = splitmix64((i as u64).wrapping_add(0x9E37_79B9_7F4A_7C15));
+        let mut best = u64::MAX;
+        for &h in &shingles {
+            let permuted = splitmix64(h ^ seed);
+            if permuted < best {
+                best = permuted;
+            }
+        }
+        *slot = best;
+    }
+    sig
+}
+
+/// Estimates Jaccard similarity from two MinHash signatures.
+#[must_use]
+pub fn minhash_similarity(a: &[u64; MINHASH_PERMUTATIONS], b: &[u64; MINHASH_PERMUTATIONS]) -> f64 {
+    let matches = a
+        .iter()
+        .zip(b.iter())
+        .filter(|&(x, y)| x != &u64::MAX && x == y)
+        .count();
+    matches as f64 / MINHASH_PERMUTATIONS as f64
+}
+
+/// Reranks candidate documents using Maximal Marginal Relevance
+/// (`λ * Rel(d) - (1 - λ) * max Sim(d, s)`) while dropping syndicated near-duplicates
+/// whose MinHash / 5-shingle Jaccard similarity meets or exceeds `dup_threshold`.
+#[must_use]
+pub fn rerank_mmr(
+    docs: Vec<ResearchDocument>,
+    lambda: f64,
+    dup_threshold: f64,
+    max_sources: usize,
+) -> (Vec<ResearchDocument>, usize) {
+    if docs.is_empty() {
+        return (Vec::new(), 0);
+    }
+    let lam = lambda.clamp(0.0, 1.0);
+    let thresh = dup_threshold.clamp(0.0, 1.0);
+    let limit = if max_sources == 0 {
+        docs.len()
+    } else {
+        max_sources.min(docs.len())
+    };
+
+    let max_rel = docs
+        .iter()
+        .map(|d| d.rrf_score)
+        .fold(0.0_f64, f64::max)
+        .max(1e-12);
+
+    let texts: Vec<String> = docs.iter().map(doc_dedup_text).collect();
+    let sigs: Vec<[u64; MINHASH_PERMUTATIONS]> =
+        texts.iter().map(|t| minhash_signature(t)).collect();
+
+    let mut remaining: Vec<usize> = (0..docs.len()).collect();
+    let mut selected_indices: Vec<usize> = Vec::with_capacity(limit);
+    let mut dropped_dups = 0usize;
+
+    while !remaining.is_empty() && selected_indices.len() < limit {
+        let mut best_pos = 0usize;
+        let mut best_mmr = f64::NEG_INFINITY;
+        let mut drop_positions = Vec::new();
+
+        for (pos, &cand_idx) in remaining.iter().enumerate() {
+            let mut max_sim = 0.0_f64;
+            let mut is_dup = false;
+            for &sel_idx in &selected_indices {
+                let est = minhash_similarity(&sigs[cand_idx], &sigs[sel_idx]);
+                // Confirm borderline MinHash hits with exact 5-shingle Jaccard to prevent false drops.
+                let sim = if est >= (thresh - 0.15).max(0.0) {
+                    exact_jaccard_5shingle(&texts[cand_idx], &texts[sel_idx])
+                } else {
+                    est
+                };
+                if sim >= thresh && thresh > 0.0 {
+                    is_dup = true;
+                    break;
+                }
+                if sim > max_sim {
+                    max_sim = sim;
+                }
+            }
+            if is_dup {
+                drop_positions.push(pos);
+                continue;
+            }
+            let rel = (docs[cand_idx].rrf_score / max_rel).clamp(0.0, 1.0);
+            let mmr = lam * rel - (1.0 - lam) * max_sim;
+            if mmr > best_mmr {
+                best_mmr = mmr;
+                best_pos = pos;
+            }
+        }
+
+        if !drop_positions.is_empty() {
+            for pos in drop_positions.into_iter().rev() {
+                remaining.remove(pos);
+                dropped_dups += 1;
+            }
+            continue;
+        }
+
+        let chosen = remaining.remove(best_pos);
+        selected_indices.push(chosen);
+    }
+
+    let ordered = selected_indices
+        .into_iter()
+        .map(|i| docs[i].clone())
+        .collect();
+    (ordered, dropped_dups)
+}
+
+fn doc_dedup_text(doc: &ResearchDocument) -> String {
+    if !doc.body.trim().is_empty() {
+        format!("{} {}", doc.title, &doc.body[..doc.body.len().min(2000)])
+    } else {
+        format!("{} {}", doc.title, doc.snippet)
+    }
+}
+
+fn fnv1a_64(bytes: &[u8]) -> u64 {
+    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
+    for &b in bytes {
+        hash ^= u64::from(b);
+        hash = hash.wrapping_mul(0x0100_0000_01b3);
+    }
+    hash
+}
+
+fn splitmix64(mut x: u64) -> u64 {
+    x = x.wrapping_add(0x9e37_79b9_7f4a_7c15);
+    x = (x ^ (x >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+    x = (x ^ (x >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
+    x ^ (x >> 31)
 }
 
 /// Normalizes a document URL while preserving `file://` local URIs.
@@ -203,10 +461,64 @@ mod tests {
                 ),
             ],
         };
-        let out = fuse_with_domain_cap(&[b1, b2], 60.0, 2, 10);
+        let (out, diags) = fuse_with_domain_cap_and_diagnostics(&[b1, b2], 60.0, 2, 10);
         assert_eq!(out.len(), 3);
+        assert!(diags.is_empty());
         assert_eq!(out[0].url, "https://www.rust-lang.org/");
         assert!((out[0].rrf_score - (2.0 / 62.0)).abs() < 1e-12);
         assert_eq!(out[0].snippet, "Safe fast systems language.");
+    }
+
+    #[test]
+    fn emits_zero_overlap_rrf_diagnostic_warning() {
+        let b1 = RankedBatch {
+            weight: 1.0,
+            docs: vec![mk_doc("https://a.example/1", "a.example", "A", "alpha")],
+        };
+        let b2 = RankedBatch {
+            weight: 1.0,
+            docs: vec![mk_doc("https://b.example/2", "b.example", "B", "beta")],
+        };
+        let (_out, diags) = fuse_with_domain_cap_and_diagnostics(&[b1, b2], 60.0, 2, 10);
+        assert_eq!(diags.len(), 1);
+        assert!(diags[0].contains("rrf zero-overlap"));
+        assert!(diags[0].contains("1/k"));
+    }
+
+    #[test]
+    fn minhash_mmr_drops_syndicated_duplicates_and_prefers_diversity() {
+        let syndicated = "Rust async runtime achieves low tail latency and predictable throughput across distributed production clusters.";
+        let mut d1 = mk_doc(
+            "https://primary.example/1",
+            "primary.example",
+            "Rust Async",
+            syndicated,
+        );
+        d1.rrf_score = 0.90;
+        let mut d2 = mk_doc(
+            "https://syndicate.example/repost",
+            "syndicate.example",
+            "Rust Async",
+            syndicated,
+        );
+        d2.rrf_score = 0.85;
+        let mut d3 = mk_doc(
+            "https://security.example/audit",
+            "security.example",
+            "Memory Safety Audit",
+            "Formal verification highlights borrow checker guarantees and zero-cost abstraction audits.",
+        );
+        d3.rrf_score = 0.70;
+
+        let sig1 = minhash_signature(syndicated);
+        let sig2 = minhash_signature(syndicated);
+        assert!((minhash_similarity(&sig1, &sig2) - 1.0).abs() < 1e-9);
+        assert!(exact_jaccard_5shingle(syndicated, syndicated) > 0.99);
+
+        let (selected, dropped) = rerank_mmr(vec![d1, d2, d3], 0.7, 0.85, 5);
+        assert_eq!(dropped, 1);
+        assert_eq!(selected.len(), 2);
+        assert_eq!(selected[0].url, "https://primary.example/1");
+        assert_eq!(selected[1].url, "https://security.example/audit");
     }
 }

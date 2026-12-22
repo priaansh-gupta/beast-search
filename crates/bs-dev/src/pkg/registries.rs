@@ -63,6 +63,7 @@ pub async fn fetch_package(
         method: HttpMethod::Get,
         allow_fallbacks: false,
         solve_challenges: false,
+        max_bytes: 4 * 1024 * 1024,
         headers: vec![
             ("Accept".to_string(), "application/json".to_string()),
             ("User-Agent".to_string(), "beast-search/0.1".to_string()),

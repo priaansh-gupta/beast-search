@@ -118,22 +118,21 @@ impl Coalescer {
         F: FnOnce() -> Fut,
         Fut: Future<Output = Result<FetchResponse>>,
     {
-        let (tx, mut rx, is_leader) = {
+        let tx_opt = {
             let mut guard = self.in_flight.lock().await;
             if let Some(existing_rx) = guard.get(&key) {
-                (None, existing_rx.clone(), false)
+                (None, existing_rx.clone())
             } else {
                 let (tx, rx) = watch::channel(None);
                 guard.insert(key.clone(), rx.clone());
-                (Some(tx), rx, true)
+                (Some(tx), rx)
             }
         };
+        let (tx, mut rx) = tx_opt;
 
-        if !is_leader {
+        let Some(tx) = tx else {
             return wait_for_outcome(&mut rx).await;
-        }
-
-        let tx = tx.expect("leader always holds watch sender");
+        };
         let mut guard = InFlightGuard {
             in_flight: &self.in_flight,
             key: Some(key),

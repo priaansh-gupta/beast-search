@@ -13,6 +13,8 @@ use serde::Serialize;
 use crate::{links::has_ignored_extension, robots::RobotsRules};
 
 const MAP_USER_AGENT: &str = "BeastSearchBot/0.1";
+const MAX_SITEMAPS: usize = 64;
+const MAX_LOCS_PER_SITEMAP: usize = 5_000;
 
 /// Configuration for [`map_site`] site structure discovery.
 #[derive(Debug, Clone)]
@@ -93,6 +95,9 @@ pub async fn map_site(fetcher: &dyn Fetcher, config: &MapConfig) -> Result<MapRe
     if let Some(robots_raw) = robots_body {
         let rules = RobotsRules::parse(&robots_raw, MAP_USER_AGENT);
         for sm in rules.sitemaps() {
+            if visited_sitemaps.len() >= MAX_SITEMAPS {
+                break;
+            }
             if let Some(valid_sm) = validate_same_host(sm, &seed_host)
                 && visited_sitemaps.insert(valid_sm.clone())
             {
@@ -121,6 +126,9 @@ pub async fn map_site(fetcher: &dyn Fetcher, config: &MapConfig) -> Result<MapRe
         if is_sitemap_index(&xml) {
             if depth < config.max_sitemap_depth {
                 for loc in locs {
+                    if visited_sitemaps.len() >= MAX_SITEMAPS {
+                        break;
+                    }
                     if let Some(child_sm) = validate_same_host(&loc, &seed_host)
                         && visited_sitemaps.insert(child_sm.clone())
                     {
@@ -236,11 +244,7 @@ async fn fetch_text_non_html(fetcher: &dyn Fetcher, url: &str, timeout_ms: u64) 
 }
 
 fn is_html_soft_404(body: &[u8]) -> bool {
-    let text = String::from_utf8_lossy(body);
-    let trimmed = text.trim_start_matches('\u{feff}').trim_start();
-    let prefix: String = trimmed.chars().take(16).collect();
-    let lower = prefix.to_ascii_lowercase();
-    lower.starts_with("<!doctype") || lower.starts_with("<html")
+    bs_core::md_sanitize::looks_like_html_prefix(body)
 }
 
 fn looks_like_sitemap_xml(xml: &str) -> bool {
@@ -257,7 +261,9 @@ fn extract_xml_locs(xml: &str) -> Vec<String> {
     let mut out = Vec::new();
     let mut cursor = 0_usize;
 
-    while let Some(rel_start) = lower[cursor..].find("<loc") {
+    while out.len() < MAX_LOCS_PER_SITEMAP
+        && let Some(rel_start) = lower[cursor..].find("<loc")
+    {
         let tag_start = cursor + rel_start;
         let Some(rel_gt) = lower[tag_start..].find('>') else {
             break;

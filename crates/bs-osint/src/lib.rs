@@ -8,6 +8,7 @@
 //! 4. **Wappalyzer-compatible technology stack fingerprinting** ([`tech`])
 //! 5. **Public Threat-Intel IOC feed & lookup** ([`ioc`])
 
+pub mod analysis;
 pub mod ct;
 pub mod error;
 pub mod ioc;
@@ -20,6 +21,14 @@ use std::sync::Arc;
 
 use bs_core::Fetcher;
 use serde::{Deserialize, Serialize};
+
+pub use analysis::{
+    BioPivots, ConfidenceScore, ConfidenceSignals, ConfidenceVerdict, DeclarativeMatcher,
+    InvestigationSnapshot, MatcherCondition, MatcherInput, MatcherKind, PageBaseline,
+    Soft404Comparison, compare_against_baseline, encode_base64_wrapped, evaluate_matcher,
+    evaluate_matchers, extract_bio_pivots, extract_html_title, extract_recursive_pivots,
+    favicon_hash_mmh3, is_login_redirect_url, murmurhash3_x86_32, score_handle_confidence,
+};
 
 pub use ct::{
     CERTSPOTTER_BASE_URL, CRT_SH_BASE_URL, CtReport, CtSubdomain, HACKERTARGET_BASE_URL,

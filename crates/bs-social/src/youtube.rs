@@ -148,6 +148,169 @@ pub async fn watch_channel_rss(
         .collect())
 }
 
+/// Supported European language codes for the optional `compact_stt` sidecar hook.
+///
+/// Public YouTube timedtext/subtitle tracks cover all available languages at 0 MB cost
+/// and are always fetched first. The optional local `compact_stt` hook is OFF by default,
+/// bundles zero model weights, and is limited to these 7 European languages.
+pub const COMPACT_STT_SUPPORTED_LANGUAGES: &[&str] = &["en", "es", "fr", "de", "it", "pt", "nl"];
+
+/// Metadata describing an available YouTube timedtext/subtitle track.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CaptionTrack {
+    /// BCP-47 language code (e.g. `"en"`, `"en-US"`, `"es"`, `"ja"`).
+    pub language_code: String,
+    /// Human-readable track name if present.
+    pub name: Option<String>,
+    /// `true` when the track is auto-generated speech recognition (`kind == "asr"`).
+    pub is_asr: bool,
+    /// Direct timedtext XML endpoint URL.
+    pub base_url: String,
+}
+
+/// Configuration for the optional `compact_stt` local audio sidecar hook.
+///
+/// Disabled by default (`enabled = false`). Zero model weights or C FFI libraries are
+/// bundled in `bs-social`. Only the 7 European languages in
+/// [`COMPACT_STT_SUPPORTED_LANGUAGES`] are supported when a caller enables an external
+/// sidecar binary on a user-provided local audio file.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CompactSttConfig {
+    /// Opt-in flag (defaults to `false`).
+    pub enabled: bool,
+    /// Path to a user-provided local audio file.
+    pub audio_path: Option<String>,
+    /// Optional language code (must be one of [`COMPACT_STT_SUPPORTED_LANGUAGES`]).
+    pub language: Option<String>,
+}
+
+/// Returns `true` if `lang` (or its base subtag, e.g. `"en-US"`) is supported by
+/// the optional `compact_stt` sidecar hook.
+#[must_use]
+pub fn is_compact_stt_language_supported(lang: &str) -> bool {
+    let base = lang.trim().to_ascii_lowercase();
+    let primary = base.split(['-', '_']).next().unwrap_or("");
+    COMPACT_STT_SUPPORTED_LANGUAGES.contains(&primary)
+}
+
+/// Optional `compact_stt` sidecar hook stub for user-provided local audio files.
+///
+/// Always prefers public YouTube timedtext captions first (0 MB, instant, all languages).
+/// When invoked explicitly, this function validates configuration and returns a clear
+/// diagnostic because no STT weights are bundled in Beast Search.
+pub fn compact_stt_hook(config: &CompactSttConfig) -> SocialResult<YouTubeTranscript> {
+    if !config.enabled {
+        return Err(SocialError::InvalidInput(
+            "compact_stt hook is disabled by default; public timedtext captions are fetched first"
+                .to_string(),
+        ));
+    }
+    let audio_path = config
+        .audio_path
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .ok_or_else(|| {
+            SocialError::InvalidInput(
+                "compact_stt requires a user-provided local audio_path".to_string(),
+            )
+        })?;
+    if let Some(lang) = config
+        .language
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        && !is_compact_stt_language_supported(lang)
+    {
+        return Err(SocialError::InvalidInput(format!(
+            "compact_stt only supports 7 European languages ({}); got '{lang}'",
+            COMPACT_STT_SUPPORTED_LANGUAGES.join(", ")
+        )));
+    }
+    Err(SocialError::SchemaChanged {
+        platform: "youtube_compact_stt".to_string(),
+        detail: format!(
+            "no STT weights bundled for sidecar hook on '{audio_path}'; provide an external compact_stt binary or use public timedtext captions"
+        ),
+    })
+}
+
+/// Lists all public timedtext/subtitle tracks exposed by a YouTube watch page (0 MB, instant).
+pub async fn list_caption_tracks(
+    fetcher: Arc<dyn Fetcher>,
+    video_id_or_url: &str,
+) -> SocialResult<Vec<CaptionTrack>> {
+    let video_id = extract_video_id(video_id_or_url)
+        .ok_or_else(|| SocialError::InvalidInput("invalid YouTube video ID or URL".to_string()))?;
+    let watch_url = format!("https://www.youtube.com/watch?v={video_id}");
+    let html = fetch_text(&*fetcher, public_html_get(watch_url), "youtube").await?;
+    let player = extract_embedded_json(&html, "ytInitialPlayerResponse").ok_or_else(|| {
+        SocialError::SchemaChanged {
+            platform: "youtube".to_string(),
+            detail: "ytInitialPlayerResponse not found on watch page".to_string(),
+        }
+    })?;
+    Ok(parse_caption_tracks(&player))
+}
+
+fn parse_caption_tracks(player: &Value) -> Vec<CaptionTrack> {
+    let Some(tracks) = player
+        .pointer("/captions/playerCaptionsTracklistRenderer/captionTracks")
+        .and_then(Value::as_array)
+    else {
+        return Vec::new();
+    };
+    tracks
+        .iter()
+        .filter_map(|t| {
+            let base_url = t.get("baseUrl").and_then(Value::as_str)?.to_string();
+            let language_code = t
+                .get("languageCode")
+                .and_then(Value::as_str)
+                .unwrap_or("und")
+                .to_string();
+            let is_asr = t.get("kind").and_then(Value::as_str) == Some("asr");
+            let name = t.get("name").and_then(extract_runs_text);
+            Some(CaptionTrack {
+                language_code,
+                name,
+                is_asr,
+                base_url,
+            })
+        })
+        .collect()
+}
+
+fn select_best_caption_track<'a>(
+    tracks: &'a [CaptionTrack],
+    preferred_lang: &str,
+) -> Option<&'a CaptionTrack> {
+    let pref = preferred_lang.trim().to_ascii_lowercase();
+    let pref_primary = pref.split(['-', '_']).next().unwrap_or(pref.as_str());
+    tracks
+        .iter()
+        .find(|t| t.language_code.eq_ignore_ascii_case(&pref) && !t.is_asr)
+        .or_else(|| {
+            tracks
+                .iter()
+                .find(|t| t.language_code.eq_ignore_ascii_case(&pref))
+        })
+        .or_else(|| {
+            tracks.iter().find(|t| {
+                let lc = t.language_code.to_ascii_lowercase();
+                (lc == pref_primary || lc.starts_with(&format!("{pref_primary}-"))) && !t.is_asr
+            })
+        })
+        .or_else(|| {
+            tracks.iter().find(|t| {
+                let lc = t.language_code.to_ascii_lowercase();
+                lc == pref_primary || lc.starts_with(&format!("{pref_primary}-"))
+            })
+        })
+        .or_else(|| tracks.iter().find(|t| !t.is_asr))
+        .or_else(|| tracks.first())
+}
+
 /// Extracts `--transcript` captions for a video and optionally searches for timestamped quotes.
 pub async fn fetch_transcript(
     fetcher: Arc<dyn Fetcher>,
@@ -166,46 +329,23 @@ pub async fn fetch_transcript(
         }
     })?;
 
-    let tracks = player
-        .pointer("/captions/playerCaptionsTracklistRenderer/captionTracks")
-        .and_then(Value::as_array)
-        .ok_or_else(|| SocialError::SchemaChanged {
+    let tracks = parse_caption_tracks(&player);
+    if tracks.is_empty() {
+        return Err(SocialError::SchemaChanged {
             platform: "youtube".to_string(),
             detail: "captionTracks missing (video may have no captions)".to_string(),
-        })?;
+        });
+    }
 
     let lang = preferred_lang.unwrap_or("en");
-    let chosen = tracks
-        .iter()
-        .find(|t| {
-            t.get("languageCode").and_then(Value::as_str) == Some(lang)
-                && t.get("kind").and_then(Value::as_str) != Some("asr")
-        })
-        .or_else(|| {
-            tracks
-                .iter()
-                .find(|t| t.get("languageCode").and_then(Value::as_str) == Some(lang))
-        })
-        .or_else(|| tracks.first())
-        .ok_or_else(|| SocialError::SchemaChanged {
+    let chosen =
+        select_best_caption_track(&tracks, lang).ok_or_else(|| SocialError::SchemaChanged {
             platform: "youtube".to_string(),
             detail: "no caption track available".to_string(),
         })?;
 
-    let base_url = chosen
-        .get("baseUrl")
-        .and_then(Value::as_str)
-        .ok_or_else(|| SocialError::SchemaChanged {
-            platform: "youtube".to_string(),
-            detail: "caption track missing baseUrl".to_string(),
-        })?;
-    let actual_lang = chosen
-        .get("languageCode")
-        .and_then(Value::as_str)
-        .unwrap_or(lang)
-        .to_string();
-
-    let xml = fetch_text(&*fetcher, api_get(base_url), "youtube_captions").await?;
+    let actual_lang = chosen.language_code.clone();
+    let xml = fetch_text(&*fetcher, api_get(&chosen.base_url), "youtube_captions").await?;
     let segments = parse_timedtext_xml(&xml);
     let quotes = quote_query
         .map(str::trim)
@@ -228,13 +368,13 @@ pub fn search_transcript_quotes(
     segments: &[TranscriptSegment],
     query: &str,
 ) -> Vec<TimestampQuote> {
-    let needle = query.trim().to_ascii_lowercase();
+    let needle = query.trim().to_lowercase();
     if needle.is_empty() {
         return Vec::new();
     }
     segments
         .iter()
-        .filter(|s| s.text.to_ascii_lowercase().contains(&needle))
+        .filter(|s| s.text.to_lowercase().contains(&needle))
         .map(|s| {
             let secs = s.start_secs.max(0.0).floor() as u64;
             TimestampQuote {
@@ -542,5 +682,44 @@ mod tests {
         assert_eq!(tr.quotes.len(), 1);
         assert_eq!(tr.quotes[0].timestamp, "01:15");
         assert!(tr.quotes[0].url.ends_with("&t=75s"));
+    }
+
+    #[tokio::test]
+    async fn lists_tracks_and_prefers_manual_region_match() {
+        let watch_html = r#"<html><script>var ytInitialPlayerResponse = {"captions":{"playerCaptionsTracklistRenderer":{"captionTracks":[{"baseUrl":"https://www.youtube.com/api/timedtext?lang=en-asr","languageCode":"en","kind":"asr","name":{"simpleText":"English (auto)"}},{"baseUrl":"https://www.youtube.com/api/timedtext?lang=en-GB","languageCode":"en-GB","name":{"simpleText":"English (UK)"}},{"baseUrl":"https://www.youtube.com/api/timedtext?lang=ja","languageCode":"ja","name":{"simpleText":"Japanese"}}]}}};</script></html>"#;
+        let mock = Arc::new(MockFetcher::new().with_html("youtube.com/watch", watch_html));
+        let tracks = list_caption_tracks(mock, "abc12345678")
+            .await
+            .expect("tracks");
+        assert_eq!(tracks.len(), 3);
+        let picked = select_best_caption_track(&tracks, "en-US").expect("best");
+        assert_eq!(picked.language_code, "en-GB");
+        assert!(!picked.is_asr);
+    }
+
+    #[test]
+    fn compact_stt_hook_is_opt_in_and_validates_languages() {
+        assert!(!CompactSttConfig::default().enabled);
+        assert!(compact_stt_hook(&CompactSttConfig::default()).is_err());
+
+        assert!(is_compact_stt_language_supported("en"));
+        assert!(is_compact_stt_language_supported("de-DE"));
+        assert!(!is_compact_stt_language_supported("ja"));
+
+        let unsupported = CompactSttConfig {
+            enabled: true,
+            audio_path: Some("sample.wav".to_string()),
+            language: Some("ja".to_string()),
+        };
+        let err = compact_stt_hook(&unsupported).expect_err("ja unsupported");
+        assert!(err.to_string().contains("7 European languages"));
+
+        let enabled = CompactSttConfig {
+            enabled: true,
+            audio_path: Some("sample.wav".to_string()),
+            language: Some("fr".to_string()),
+        };
+        let err = compact_stt_hook(&enabled).expect_err("no weights bundled");
+        assert!(err.to_string().contains("no STT weights bundled"));
     }
 }

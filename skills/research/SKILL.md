@@ -1,37 +1,39 @@
 ---
 name: research
-description: "Zero-LLM multi-hop deep research with RRF diversity, BM25 compression, and citations."
-license: "MIT OR Apache-2.0"
+description: "Zero-LLM deep research with 4-stage routing, freshness decay, corroboration, and citations."
+license: "AGPL-3.0-only"
 compatibility: "Requires bs binary or npx -y @priaansh-gupta/beast-search"
 ---
 
 # Beast Search — `/research` (`bs research`)
 
-Deterministic, zero-LLM deep research pipeline: 5-angle query decomposition (`overview`, `benchmarks`, `critiques`, `papers`, `recency`), recursive depth expansion (`1..=3`), RRF fusion with per-domain diversity caps, code-fence-safe Okapi BM25 passage compression, `[1]..[N]` inline citations, staleness flags, and numeric/year conflict detection.
+## 1. Scope
+- **Use when:** Building a cited, token-budgeted dossier with automatic intent routing (`CodeSdkError`, `Scientific`, `ProductSentiment`, `EntityThreat`, `FundingSponsorsAcademia`, `General`), freshness decay (`24h`..`5y`), cross-backend corroboration, and conflict checks.
+- **Do NOT use when:** You only need one quick web search (`bs search`) or one known page (`bs fetch`).
 
-## When to Use
+## 2. Intent Decision Table
 
-- Building a cited research dossier on a technical, scientific, or market topic
-- Gathering balanced viewpoints (benchmarks, critiques, academic papers, recent updates)
-- Staying strictly within a token budget for downstream LLM synthesis
+| Intent | CLI | MCP |
+| :--- | :--- | :--- |
+| Cited technical/market dossier | `bs research "<query>" --depth 2 --json` | `research(query, depth?, budget_tokens?)` |
+| Fast single-pass brief | `bs research "<query>" --depth 1 --json` | `research(query, depth: 1)` |
+| Skip academic paper fan-out | `bs research "<query>" --no-academic --json` | `research(query, no_academic: true)` |
+| Tight diversity cap per site | `bs research "<query>" --per-domain 2 --json` | `research(query, per_domain: 2)` |
 
-## CLI Usage
+## 3. Canonical `--json` Commands
 
 ```bash
-# Multi-hop research with token budget and JSON output
 bs research "speculative decoding benchmarks" --depth 2 --budget-tokens 6000 --json
-
-# Limit sources per domain and skip academic fan-out
 bs research "postgres vs sqlite concurrency" --per-domain 2 --no-academic --json
+bs research "open source rust funding sponsors" --depth 1 --budget-tokens 4000 --json
+bs research "CVE-2026 example remediation" --depth 2 --json
 ```
 
-## MCP Usage
+## 4. Error-Recovery Table
 
-- **Full / custom mode:** `research(query, depth?, budget_tokens?, per_domain?, no_academic?)`
-
-## Notes
-
-- Zero API keys and zero external LLM calls required.
-- Use `--depth 1` for fast dossiers or `--depth 2`/`3` for broader recursive exploration.
-- Academic fan-out queries arXiv, Europe PMC, and OpenAlex automatically unless `--no-academic` is passed.
-- Cross-reference: `/search`, `/papers`, `/fetch`, `/news`.
+| Symptom | Exact Fix |
+| :--- | :--- |
+| Empty or low-confidence results | Check `warnings[]`, `gaps[]`, and `broadening_suggestions[]` in JSON output |
+| Context budget exceeded | Lower `--budget-tokens 3000` or pass `--depth 1` |
+| Too many results from one host | Pass `--per-domain 1` or `--per-domain 2` |
+| Slow academic fan-out | Pass `--no-academic` for web-only speed |

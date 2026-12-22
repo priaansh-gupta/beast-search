@@ -1,0 +1,309 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/priaansh-gupta/beast-search/schema/beast-v1.json",
+  "title": "Beast Search v1 SDK Contract",
+  "description": "Frozen v1 request, response, self-healing error envelope, config, local AI tier/model, and webhook hook event schema shared across all Beast Search SDKs (Rust, Python, TypeScript, Go).",
+  "type": "object",
+  "properties": {
+    "schema_version": {
+      "const": "1.0.0"
+    },
+    "request": {
+      "$ref": "#/$defs/Request"
+    },
+    "response": {
+      "$ref": "#/$defs/Response"
+    },
+    "error_envelope": {
+      "$ref": "#/$defs/ErrorEnvelope"
+    },
+    "config": {
+      "$ref": "#/$defs/Config"
+    },
+    "local_ai": {
+      "$ref": "#/$defs/LocalAi"
+    },
+    "hook_event": {
+      "$ref": "#/$defs/HookEvent"
+    }
+  },
+  "additionalProperties": false,
+  "$defs": {
+    "Request": {
+      "title": "Command Request",
+      "type": "object",
+      "required": ["command", "args"],
+      "properties": {
+        "command": {
+          "type": "string",
+          "enum": [
+            "search",
+            "fetch",
+            "extract",
+            "docs",
+            "research",
+            "jobs",
+            "papers",
+            "audit",
+            "hunter",
+            "local",
+            "colors",
+            "pkg",
+            "git",
+            "config"
+          ]
+        },
+        "args": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "timeout_ms": {
+          "type": ["integer", "null"],
+          "minimum": 1
+        }
+      },
+      "additionalProperties": false
+    },
+    "Response": {
+      "title": "Command Response",
+      "type": "object",
+      "required": ["command", "args", "stdout", "stderr", "exit_code", "elapsed_ms"],
+      "properties": {
+        "command": {
+          "type": "string"
+        },
+        "args": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "stdout": {
+          "type": "string"
+        },
+        "stderr": {
+          "type": "string"
+        },
+        "exit_code": {
+          "type": "integer"
+        },
+        "elapsed_ms": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "json": {
+          "description": "Parsed stdout JSON payload when --json was requested."
+        }
+      },
+      "additionalProperties": false
+    },
+    "ErrorEnvelope": {
+      "title": "Self-Healing Error Envelope",
+      "description": "Structured actionable error envelope emitted on CLI failure.",
+      "type": "object",
+      "required": ["error", "why", "suggestion", "example"],
+      "properties": {
+        "error": {
+          "type": "string",
+          "minLength": 1
+        },
+        "why": {
+          "type": "string",
+          "minLength": 1
+        },
+        "suggestion": {
+          "type": "string",
+          "minLength": 1
+        },
+        "example": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "additionalProperties": false
+    },
+    "McpMode": {
+      "type": "string",
+      "enum": ["lean", "full", "custom"]
+    },
+    "LocalAiTier": {
+      "title": "Local AI Compute Tier",
+      "description": "Controls compact extraction layer-slicing depth and vision/OCR packs.",
+      "type": "string",
+      "enum": ["off", "low", "medium", "high"],
+      "default": "off"
+    },
+    "CompactSliceProfile": {
+      "title": "Compact Extract Slice Profile",
+      "type": "object",
+      "required": ["model_name", "min_layers", "max_layers", "approx_size_mb_min", "approx_size_mb_max"],
+      "properties": {
+        "model_name": {
+          "const": "compact_extract"
+        },
+        "min_layers": {
+          "type": "integer",
+          "enum": [2, 10, 20]
+        },
+        "max_layers": {
+          "type": "integer",
+          "enum": [4, 16, 20]
+        },
+        "approx_size_mb_min": {
+          "type": "number",
+          "minimum": 0
+        },
+        "approx_size_mb_max": {
+          "type": "number",
+          "minimum": 0
+        }
+      },
+      "additionalProperties": false
+    },
+    "VisionPack": {
+      "title": "Standardized Vision / OCR Pack",
+      "description": "Standard mobile ONNX OCR pack for dedicated OCR, plus optional vision pack on high tier.",
+      "type": "object",
+      "required": ["name", "format", "approx_size_mb"],
+      "properties": {
+        "name": {
+          "type": "string",
+          "enum": ["fast-tiny-ocr", "ocr_mobile", "vision_model"]
+        },
+        "format": {
+          "type": "string",
+          "enum": ["onnx", "cact"]
+        },
+        "approx_size_mb": {
+          "type": "number",
+          "minimum": 0
+        }
+      },
+      "additionalProperties": false
+    },
+    "LocalAi": {
+      "title": "Local AI Configuration",
+      "type": "object",
+      "required": ["tier"],
+      "properties": {
+        "tier": {
+          "$ref": "#/$defs/LocalAiTier"
+        },
+        "extract_model_path": {
+          "type": ["string", "null"]
+        },
+        "vision_model_path": {
+          "type": ["string", "null"]
+        },
+        "ocr_fallback": {
+          "type": "boolean",
+          "default": false
+        },
+        "ocr_standard": {
+          "const": "ocr_mobile"
+        },
+        "compact_slices": {
+          "description": "Canonical compact extract slice depths per enabled tier.",
+          "type": "object",
+          "properties": {
+            "low": { "$ref": "#/$defs/CompactSliceProfile" },
+            "medium": { "$ref": "#/$defs/CompactSliceProfile" },
+            "high": { "$ref": "#/$defs/CompactSliceProfile" }
+          },
+          "additionalProperties": false
+        },
+        "vision_packs": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/VisionPack"
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "Config": {
+      "title": "Persistent Beast Search Configuration",
+      "type": "object",
+      "properties": {
+        "mcp_mode": {
+          "$ref": "#/$defs/McpMode"
+        },
+        "enabled_tools": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "allow_local_roots": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "json": { "type": "boolean" },
+            "lean": { "type": "boolean" },
+            "ansi": { "type": "boolean" }
+          },
+          "additionalProperties": false
+        },
+        "hooks": {
+          "type": "object",
+          "properties": {
+            "webhook_url": {
+              "type": ["string", "null"],
+              "format": "uri",
+              "description": "SSRF-validated public HTTP(S) webhook URL. Localhost, RFC 1918 private, link-local, and metadata IPs are rejected."
+            }
+          },
+          "additionalProperties": false
+        },
+        "local_ai": {
+          "$ref": "#/$defs/LocalAi"
+        }
+      },
+      "additionalProperties": true
+    },
+    "HookEvent": {
+      "title": "Lifecycle Hook Event",
+      "type": "object",
+      "required": ["schema_version", "event", "command", "args"],
+      "properties": {
+        "schema_version": {
+          "const": "1.0.0"
+        },
+        "event": {
+          "type": "string",
+          "enum": ["before_call", "after_call", "on_error"]
+        },
+        "command": {
+          "type": "string"
+        },
+        "args": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "elapsed_ms": {
+          "type": ["integer", "null"],
+          "minimum": 0
+        },
+        "exit_code": {
+          "type": ["integer", "null"]
+        },
+        "error": {
+          "anyOf": [
+            { "$ref": "#/$defs/ErrorEnvelope" },
+            { "type": "null" }
+          ]
+        }
+      },
+      "additionalProperties": false
+    }
+  }
+}

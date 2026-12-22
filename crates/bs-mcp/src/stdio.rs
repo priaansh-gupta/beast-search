@@ -72,29 +72,124 @@ pub async fn serve_stdio(server: McpServer) -> io::Result<()> {
 /// assert!(buf.contains("\"result\":{}"));
 /// # });
 /// ```
+/// Maximum single JSON-RPC line accepted over `stdio` (`1 MiB`).
+pub const MAX_STDIO_LINE_BYTES: usize = 1 << 20;
+
+/// Maximum concurrent in-flight JSON-RPC tasks spawned by `serve_stdio_rw`.
+pub const MAX_IN_FLIGHT_REQUESTS: usize = 64;
+
+enum ReadLineOutcome {
+    Line(String),
+    TooLong,
+    InvalidUtf8,
+    Eof,
+}
+
+async fn read_bounded_line<R: AsyncRead + Unpin>(
+    reader: &mut BufReader<R>,
+    max_bytes: usize,
+) -> io::Result<ReadLineOutcome> {
+    let mut buf = Vec::new();
+    let mut overflow = false;
+    loop {
+        let available = reader.fill_buf().await?;
+        if available.is_empty() {
+            if buf.is_empty() && !overflow {
+                return Ok(ReadLineOutcome::Eof);
+            }
+            break;
+        }
+        if let Some(pos) = available.iter().position(|&b| b == b'\n') {
+            if !overflow {
+                let remaining = max_bytes.saturating_sub(buf.len());
+                if pos > remaining {
+                    overflow = true;
+                    buf.clear();
+                } else {
+                    buf.extend_from_slice(&available[..pos]);
+                }
+            }
+            reader.consume(pos + 1);
+            break;
+        }
+        let len = available.len();
+        if !overflow {
+            let remaining = max_bytes.saturating_sub(buf.len());
+            if len > remaining {
+                overflow = true;
+                buf.clear();
+            } else {
+                buf.extend_from_slice(available);
+            }
+        }
+        reader.consume(len);
+    }
+    if overflow {
+        return Ok(ReadLineOutcome::TooLong);
+    }
+    if buf.last() == Some(&b'\r') {
+        buf.pop();
+    }
+    match String::from_utf8(buf) {
+        Ok(line) => Ok(ReadLineOutcome::Line(line)),
+        Err(_) => Ok(ReadLineOutcome::InvalidUtf8),
+    }
+}
+
+async fn write_json_line<W: AsyncWrite + Unpin>(writer: &Arc<Mutex<BufWriter<W>>>, payload: &str) {
+    let mut guard = writer.lock().await;
+    let _ = guard.write_all(payload.as_bytes()).await;
+    let _ = guard.write_all(b"\n").await;
+    let _ = guard.flush().await;
+}
+
 pub async fn serve_stdio_rw<R, W>(server: McpServer, reader: R, writer: W) -> io::Result<()>
 where
     R: AsyncRead + Unpin,
     W: AsyncWrite + Unpin + Send + 'static,
 {
-    let mut lines = BufReader::new(reader).lines();
+    let mut reader = BufReader::new(reader);
     let writer = Arc::new(Mutex::new(BufWriter::new(writer)));
     let mut tasks = JoinSet::new();
 
-    while let Some(line) = lines.next_line().await? {
+    loop {
+        let line = match read_bounded_line(&mut reader, MAX_STDIO_LINE_BYTES).await? {
+            ReadLineOutcome::Eof => break,
+            ReadLineOutcome::TooLong => {
+                write_json_line(
+                    &writer,
+                    r#"{"jsonrpc":"2.0","id":null,"error":{"code":-32600,"message":"Request payload too large"}}"#,
+                )
+                .await;
+                continue;
+            }
+            ReadLineOutcome::InvalidUtf8 => {
+                write_json_line(
+                    &writer,
+                    r#"{"jsonrpc":"2.0","id":null,"error":{"code":-32700,"message":"Parse error"}}"#,
+                )
+                .await;
+                continue;
+            }
+            ReadLineOutcome::Line(line) => line,
+        };
         if line.trim().is_empty() {
             continue;
+        }
+        // Apply backpressure if a client bursts more than MAX_IN_FLIGHT_REQUESTS lines.
+        if tasks.len() >= MAX_IN_FLIGHT_REQUESTS
+            && let Some(res) = tasks.join_next().await
+            && let Err(err) = res
+        {
+            eprintln!("bs-mcp stdio task error: {err}");
         }
         let srv = server.clone();
         let out = Arc::clone(&writer);
         tasks.spawn(async move {
             if let Some(outcome) = srv.handle_line(&line).await
-                && let Ok(mut encoded) = serde_json::to_string(&outcome.payload)
+                && let Ok(encoded) = serde_json::to_string(&outcome.payload)
             {
-                encoded.push('\n');
-                let mut guard = out.lock().await;
-                let _ = guard.write_all(encoded.as_bytes()).await;
-                let _ = guard.flush().await;
+                write_json_line(&out, &encoded).await;
             }
         });
     }

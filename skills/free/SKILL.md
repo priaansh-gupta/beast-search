@@ -1,7 +1,7 @@
 ---
 name: free
 description: "Find free tiers and credits for devs, students, startups, OSS, and designers."
-license: "MIT OR Apache-2.0"
+license: "AGPL-3.0-only"
 compatibility: "Requires bs binary or npx -y @priaansh-gupta/beast-search"
 ---
 

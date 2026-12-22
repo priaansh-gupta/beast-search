@@ -1,7 +1,7 @@
 ---
 name: colors
 description: "Pure-Rust color conversion, WCAG contrast, OKLab diff/mix, harmony, shades, and palettes."
-license: "MIT OR Apache-2.0"
+license: "AGPL-3.0-only"
 compatibility: "Requires bs binary or npx -y @priaansh-gupta/beast-search"
 ---
 

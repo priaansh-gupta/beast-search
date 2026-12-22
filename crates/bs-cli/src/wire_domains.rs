@@ -10,8 +10,11 @@ use bs_dev::{
     RepoDiagramRequest, RepoIngestRequest, RepoWikiRequest, cro_checklist, evaluate_cro,
 };
 use bs_local::{
-    LocalSearchConfig, LocalSearchEngine, LocalSearchMode, LocalWatcher, SecurityPolicy,
-    SessionSearchConfig, search_sessions,
+    DEFAULT_MAX_ARCHIVE_ENTRIES, DuplicateOptions, FilePropertiesOptions, LocalSearchConfig,
+    LocalSearchEngine, LocalSearchMode, LocalWatcher, SecurityPolicy, SessionSearchConfig,
+    ThreatScanOptions, detect_available_av_scanners, find_duplicates, git_status_badge,
+    inspect_file_properties, list_archive_entries, list_mounted_drives, scan_file_threats,
+    search_sessions,
 };
 use bs_mcp::{
     PageCache,
@@ -30,7 +33,7 @@ use crate::config::BsConfig;
 use crate::resolve::{
     normalize_x_target, resolve_git_target, resolve_reddit_target, resolve_target_url,
 };
-use crate::wire::build_services;
+use crate::wire::{build_services, print_cli_text};
 
 fn parse_cookie_file_contents(raw: &str) -> Vec<(String, String)> {
     let trimmed = raw.trim();
@@ -164,7 +167,7 @@ fn print_social_response<T: Serialize>(
         eprintln!("{}", format_diagnostic(w));
     }
     if !lines.is_empty() {
-        println!("{}", lines.join("\n"));
+        print_cli_text(&lines.join("\n"));
     }
 }
 
@@ -175,7 +178,7 @@ fn print_json_or_pretty<T: Serialize>(value: &T, as_json: bool, summary: &str) {
             serde_json::to_string_pretty(value).unwrap_or_default()
         );
     } else {
-        println!("{summary}");
+        print_cli_text(summary);
     }
 }
 
@@ -189,7 +192,7 @@ fn local_err(err: impl std::fmt::Display) -> BeastError {
 
 /// Executes `bs news`.
 pub async fn run_news(
-    query: String,
+    query: Option<String>,
     sources: Vec<String>,
     feed_urls: Vec<String>,
     limit: usize,
@@ -204,7 +207,7 @@ pub async fn run_news(
 /// Executes `bs news` with optional Google News country/topic, Forex Factory currency/impact, and local country.
 #[allow(clippy::too_many_arguments)]
 pub async fn run_news_with_options(
-    query: String,
+    query: Option<String>,
     sources: Vec<String>,
     feed_urls: Vec<String>,
     country: Option<String>,
@@ -239,9 +242,22 @@ pub async fn run_news_with_options(
             _ => None,
         })
         .collect();
+    let has_forexfactory = parsed_sources.contains(&NewsSource::ForexFactory);
+    let query_text = query.unwrap_or_default();
+    if query_text.trim().is_empty()
+        && !has_forexfactory
+        && topic.is_none()
+        && feed_urls.is_empty()
+        && !local
+        && effective_country.is_none()
+    {
+        return Err(BeastError::Config(
+            "bs news requires <query> unless --source forexfactory, --topic, --feed, --country, or --local is set".to_string(),
+        ));
+    }
     let res = social
         .news(NewsQuery {
-            query,
+            query: query_text,
             sources: parsed_sources,
             feed_urls,
             country: effective_country,
@@ -431,17 +447,56 @@ pub async fn run_reddit_with_auth(
 }
 
 /// Executes `bs youtube`.
+#[allow(clippy::too_many_arguments)]
 pub async fn run_youtube(
     query: String,
     transcript: bool,
     rss: bool,
+    list_tracks: bool,
+    stt_sidecar: bool,
     lang: Option<String>,
     quote: Option<String>,
     limit: usize,
     as_json: bool,
 ) -> Result<()> {
+    if stt_sidecar {
+        let cfg = bs_social::youtube::CompactSttConfig {
+            enabled: true,
+            audio_path: Some(query),
+            language: lang,
+        };
+        let err_msg = bs_social::youtube::compact_stt_hook(&cfg)
+            .err()
+            .map(|e| e.to_string())
+            .unwrap_or_else(|| "compact_stt sidecar hook invoked".to_string());
+        let note = serde_json::json!({
+            "stt_sidecar": "optional_stub",
+            "supported_languages": bs_social::youtube::COMPACT_STT_SUPPORTED_LANGUAGES,
+            "weights_bundled": false,
+            "note": err_msg,
+        });
+        print_json_or_pretty(&note, as_json, &err_msg);
+        return Ok(());
+    }
     let svc = build_services(false)?;
     let social = SocialService::new(svc.fetcher);
+    if list_tracks {
+        let tracks = bs_social::youtube::list_caption_tracks(social.fetcher().clone(), &query)
+            .await
+            .map_err(social_err)?;
+        let summary = tracks
+            .iter()
+            .enumerate()
+            .map(|(i, t)| {
+                let kind = if t.is_asr { "auto" } else { "manual" };
+                let label = t.name.as_deref().unwrap_or(&t.language_code);
+                format!("{}. [{}] {} ({kind})", i + 1, t.language_code, label)
+            })
+            .collect::<Vec<_>>()
+            .join("\n");
+        print_json_or_pretty(&tracks, as_json, &summary);
+        return Ok(());
+    }
     if transcript {
         let tr = social
             .youtube_transcript(&query, lang.as_deref(), quote.as_deref())
@@ -596,6 +651,8 @@ pub async fn run_media(
         "audio" | "sfx" => MediaKind::Audio,
         "video" | "videos" => MediaKind::Video,
         "icon" | "icons" | "svg" => MediaKind::Icon,
+        "gif" | "gifs" => MediaKind::Gif,
+        "3d" | "model3d" | "model_3d" | "glb" | "gltf" | "obj" | "stl" => MediaKind::Model3d,
         _ => MediaKind::All,
     };
     let parsed_sources: Vec<MediaSource> = sources
@@ -605,6 +662,10 @@ pub async fn run_media(
             "wikimedia" | "commons" | "wikimedia_commons" => Some(MediaSource::WikimediaCommons),
             "archive" | "ia" | "internet_archive" => Some(MediaSource::InternetArchive),
             "iconify" | "icons" => Some(MediaSource::Iconify),
+            "nasa" => Some(MediaSource::Nasa),
+            "met" | "metmuseum" | "met_museum" => Some(MediaSource::MetMuseum),
+            "artinstitute" | "artic" | "art_institute" => Some(MediaSource::ArtInstitute),
+            "polyhaven" | "poly_haven" => Some(MediaSource::PolyHaven),
             _ => None,
         })
         .collect();
@@ -636,7 +697,20 @@ pub async fn run_papers(
     limit: usize,
     as_json: bool,
 ) -> Result<()> {
+    run_papers_with_opts(query, sources, limit, false, None, as_json).await
+}
+
+/// Executes `bs papers` with optional legal OA PDF/EPUB extraction and download.
+pub async fn run_papers_with_opts(
+    query: String,
+    sources: Vec<String>,
+    limit: usize,
+    extract: bool,
+    download: Option<PathBuf>,
+    as_json: bool,
+) -> Result<()> {
     let svc = build_services(false)?;
+    let fetcher = svc.fetcher.clone();
     let social = SocialService::new(svc.fetcher);
     let parsed_sources: Vec<PaperSource> = sources
         .iter()
@@ -656,12 +730,36 @@ pub async fn run_papers(
         })
         .await
         .map_err(social_err)?;
-    let lines: Vec<String> = res
+    let mut lines: Vec<String> = res
         .items
         .iter()
         .enumerate()
         .map(|(i, p)| format!("{}. [{:?}] {} ({})", i + 1, p.source, p.title, p.url))
         .collect();
+    if (extract || download.is_some())
+        && let Some(first) = res.items.iter().find(|p| p.pdf_url.is_some())
+        && let Some(pdf_url) = first.pdf_url.as_deref()
+    {
+        match crate::sources_cli::download_or_extract_oa_doc(
+            fetcher.as_ref(),
+            pdf_url,
+            &first.title,
+            download.as_deref(),
+            extract,
+        )
+        .await
+        {
+            Ok((saved, md)) => {
+                if let Some(p) = saved {
+                    lines.push(format!("saved: {}", p.display()));
+                }
+                if let Some(m) = md {
+                    lines.push(format!("\n--- extracted markdown ---\n{m}"));
+                }
+            }
+            Err(e) => eprintln!("warn [papers:oa] {e}"),
+        }
+    }
     print_social_response(&res, as_json, &lines, &res.warnings);
     Ok(())
 }
@@ -716,25 +814,156 @@ pub async fn run_startups(
     limit: usize,
     as_json: bool,
 ) -> Result<()> {
+    run_startups_with_opts(
+        query,
+        "launches".to_string(),
+        batch,
+        None,
+        None,
+        false,
+        false,
+        None,
+        limit,
+        as_json,
+    )
+    .await
+}
+
+/// Executes `bs startups` with `--mode launches|funding|funded|launch` and grant filters.
+#[allow(clippy::too_many_arguments)]
+pub async fn run_startups_with_opts(
+    query: String,
+    mode: String,
+    batch: Option<String>,
+    country: Option<String>,
+    program_type: Option<String>,
+    open_only: bool,
+    equity_free: bool,
+    ics_out: Option<PathBuf>,
+    limit: usize,
+    as_json: bool,
+) -> Result<()> {
+    use bs_social::grants::{
+        FundedQuery, FundingQuery, export_opportunities_ics, search_accelerators,
+        search_funded_precedents, search_funding, search_launch_directories,
+    };
+
+    let mode_norm = mode.trim().to_ascii_lowercase();
+    if mode_norm == "sponsors" {
+        return crate::wire_e3::run_sponsors(query, None, None, limit, as_json).await;
+    }
+    if mode_norm == "investors" {
+        return crate::wire_e3::run_investors(query, None, None, country, limit, as_json).await;
+    }
     let svc = build_services(false)?;
-    let social = SocialService::new(svc.fetcher);
-    let res = social
-        .startups(StartupQuery {
-            query,
-            batch,
-            directories: Vec::new(),
-            limit,
-        })
-        .await
-        .map_err(social_err)?;
-    let lines: Vec<String> = res
-        .items
-        .iter()
-        .enumerate()
-        .map(|(i, s)| format!("{}. [{:?}] {} ({})", i + 1, s.directory, s.name, s.url))
-        .collect();
-    print_social_response(&res, as_json, &lines, &res.warnings);
-    Ok(())
+    match mode_norm.as_str() {
+        "launches" => {
+            let social = SocialService::new(svc.fetcher);
+            let res = social
+                .startups(StartupQuery {
+                    query,
+                    batch,
+                    directories: Vec::new(),
+                    limit,
+                })
+                .await
+                .map_err(social_err)?;
+            let lines: Vec<String> = res
+                .items
+                .iter()
+                .enumerate()
+                .map(|(i, s)| format!("{}. [{:?}] {} ({})", i + 1, s.directory, s.name, s.url))
+                .collect();
+            print_social_response(&res, as_json, &lines, &res.warnings);
+            Ok(())
+        }
+        "funding" => {
+            let mut fq = FundingQuery::new(query);
+            fq.country = country;
+            fq.open_only = open_only;
+            fq.equity_free_only = equity_free;
+            fq.limit = limit.clamp(1, 50);
+            let mut res = search_funding(svc.fetcher, fq).await.map_err(social_err)?;
+            if let Some(ref pt) = program_type {
+                let pt_l = pt.trim().to_ascii_lowercase();
+                res.items
+                    .retain(|o| o.program_type.to_ascii_lowercase().contains(&pt_l));
+            }
+            if let Some(ref path) = ics_out {
+                let ics = export_opportunities_ics(&res.items, "Beast Search Funding");
+                bs_core::fs_atomic::atomic_write_with_backup(path, &ics)?;
+                if !as_json {
+                    println!(
+                        "wrote {} funding event(s) to {}",
+                        res.items.len(),
+                        path.display()
+                    );
+                }
+            }
+            let lines: Vec<String> = res
+                .items
+                .iter()
+                .enumerate()
+                .map(|(i, o)| {
+                    format!(
+                        "{}. [{}] {} ({}) — {}",
+                        i + 1,
+                        o.country.as_deref().unwrap_or("GLOBAL"),
+                        o.title,
+                        o.program_type,
+                        o.source_url
+                    )
+                })
+                .collect();
+            print_social_response(&res, as_json, &lines, &res.warnings);
+            Ok(())
+        }
+        "funded" => {
+            let mut fq = FundedQuery::new(query);
+            fq.limit = limit.clamp(1, 50);
+            let res = search_funded_precedents(svc.fetcher, fq)
+                .await
+                .map_err(social_err)?;
+            let lines: Vec<String> = res
+                .items
+                .iter()
+                .enumerate()
+                .map(|(i, o)| {
+                    format!(
+                        "{}. [{}] {} — {}",
+                        i + 1,
+                        o.country.as_deref().unwrap_or("GLOBAL"),
+                        o.title,
+                        o.source_url
+                    )
+                })
+                .collect();
+            print_social_response(&res, as_json, &lines, &res.warnings);
+            Ok(())
+        }
+        "launch" => {
+            let dirs = search_launch_directories(&query, program_type.as_deref());
+            let accels = search_accelerators(&query, country.as_deref(), equity_free);
+            let payload = serde_json::json!({
+                "attribution": bs_social::CC_BY_4_ATTRIBUTION,
+                "launch_directories": dirs,
+                "accelerators": accels,
+            });
+            let mut lines = Vec::new();
+            for (i, d) in dirs.iter().enumerate() {
+                lines.push(format!("{}. [dir] {} — {}", i + 1, d.name, d.url));
+            }
+            for (i, a) in accels.iter().enumerate() {
+                lines.push(format!("{}. [accel] {} — {}", i + 1, a.name, a.url));
+            }
+            lines.push(bs_social::CC_BY_4_ATTRIBUTION.to_string());
+            print_json_or_pretty(&payload, as_json, &lines.join("\n"));
+            Ok(())
+        }
+        other => Err(BeastError::Config(format!(
+            "invalid --mode '{other}' for bs startups (expected launches, funding, funded, or launch)"
+        ))),
+    }
 }
 
 /// Executes `bs maps`.
@@ -767,11 +996,37 @@ pub async fn run_maps_with_auth(
     } else {
         MapBackend::Osm
     };
+    let effective_overpass = if let Some(preset_name) = overpass_ql
+        .as_deref()
+        .and_then(|s| s.strip_prefix("preset:"))
+        && let Some(preset) = bs_social::MapPreset::parse(preset_name)
+    {
+        let geo = social
+            .maps(MapsQuery {
+                query: query.clone(),
+                backend: MapBackend::Osm,
+                overpass_ql: None,
+                limit: 1,
+                auth: auth.clone(),
+            })
+            .await
+            .map_err(social_err)?;
+        if let Some((lat, lon)) = geo.items.first().and_then(|p| p.lat.zip(p.lon)) {
+            Some(bs_social::build_preset_overpass_ql(preset, lat, lon, 5_000))
+        } else {
+            return Err(BeastError::Config(format!(
+                "could not geocode '{query}' for maps --preset {}",
+                preset.as_str()
+            )));
+        }
+    } else {
+        overpass_ql
+    };
     let res = social
         .maps(MapsQuery {
             query,
             backend,
-            overpass_ql,
+            overpass_ql: effective_overpass,
             limit,
             auth,
         })
@@ -850,6 +1105,9 @@ pub async fn run_git(
     compress: bool,
     diagram: bool,
     wiki: bool,
+    arch: bool,
+    budget_tokens: Option<usize>,
+    advise: bool,
     search: Option<String>,
     awesome: bool,
     branch: Option<String>,
@@ -857,6 +1115,15 @@ pub async fn run_git(
     limit: usize,
     as_json: bool,
 ) -> Result<()> {
+    if advise {
+        let req = bs_dev::git::ArchAdvisorRequest {
+            system: target,
+            ..Default::default()
+        };
+        let report = bs_dev::git::advise_architecture(&req);
+        print_json_or_pretty(&report, as_json, &report.adr_markdown);
+        return Ok(());
+    }
     let need_search = !awesome && search.is_none();
     let svc = build_services(need_search)?;
     let dev = DevService::new(svc.fetcher);
@@ -927,6 +1194,11 @@ pub async fn run_git(
     req.subpath = subpath;
     req.compress = compress;
     let digest = dev.ingest_repo(&req).await?;
+    if arch {
+        let report = bs_dev::git::build_arch_map(&digest, budget_tokens.unwrap_or(2_000));
+        print_json_or_pretty(&report, as_json, &report.rendered_markdown);
+        return Ok(());
+    }
     let summary = format!(
         "{}\n\n{}\n\n{}",
         digest.summary, digest.tree, digest.content
@@ -936,13 +1208,45 @@ pub async fn run_git(
 }
 
 /// Executes `bs design <url>`.
+#[allow(clippy::too_many_arguments)]
 pub async fn run_design(
     url: String,
     cdp_url: Option<String>,
     width: u32,
     height: u32,
+    lint: Option<PathBuf>,
+    export: Option<String>,
+    patterns: Option<String>,
+    breakpoints: bool,
     as_json: bool,
 ) -> Result<()> {
+    if breakpoints {
+        let bps = bs_dev::design::responsive_breakpoints();
+        let summary = bps
+            .iter()
+            .map(|b| format!("- {} ({}px): {}", b.token, b.min_width_px, b.target_device))
+            .collect::<Vec<_>>()
+            .join("\n");
+        print_json_or_pretty(&bps, as_json, &summary);
+        return Ok(());
+    }
+    if let Some(q) = patterns {
+        let hits = bs_dev::design::lookup_ux_patterns(&q);
+        let summary = hits
+            .iter()
+            .map(|p| format!("- {} [{}]: {}", p.name, p.category, p.problem))
+            .collect::<Vec<_>>()
+            .join("\n");
+        print_json_or_pretty(&hits, as_json, &summary);
+        return Ok(());
+    }
+    if let Some(path) = lint {
+        let md = std::fs::read_to_string(&path)
+            .map_err(|e| BeastError::Config(format!("failed to read {}: {e}", path.display())))?;
+        let report = bs_dev::design::lint_design_md(&md);
+        print_json_or_pretty(&report, as_json, &report.summary);
+        return Ok(());
+    }
     let svc = build_services(true)?;
     let resolved_url = resolve_target_url(&url, svc.search.as_ref()).await?;
     let dev = DevService::new(svc.fetcher);
@@ -951,14 +1255,43 @@ pub async fn run_design(
     req.viewport_width = width;
     req.viewport_height = height;
     let spec = dev.extract_design(&req).await?;
+    if let Some(fmt) = export {
+        match fmt.trim().to_ascii_lowercase().as_str() {
+            "dtcg" | "json" => {
+                let val = bs_dev::design::export_dtcg_json(&spec);
+                let text = serde_json::to_string_pretty(&val).unwrap_or_default();
+                print_cli_text(&text);
+                return Ok(());
+            }
+            "css" | "vars" => {
+                let css = bs_dev::design::export_css_vars(&spec);
+                let payload = serde_json::json!({ "format": "css", "output": css });
+                print_json_or_pretty(&payload, as_json, &css);
+                return Ok(());
+            }
+            "tailwind" | "tw" | "tailwind-v4" => {
+                let tw = bs_dev::design::export_tailwind_v4_theme(&spec);
+                let payload = serde_json::json!({ "format": "tailwind", "output": tw });
+                print_json_or_pretty(&payload, as_json, &tw);
+                return Ok(());
+            }
+            other => {
+                return Err(BeastError::Config(format!(
+                    "unsupported --export format '{other}' (expected dtcg, css, or tailwind)"
+                )));
+            }
+        }
+    }
     print_json_or_pretty(&spec, as_json, &spec.design_md);
     Ok(())
 }
 
 /// Executes `bs audit <url>` (alias `seo`).
+#[allow(clippy::too_many_arguments)]
 pub async fn run_audit(
     url: String,
     keywords: bool,
+    a11y: bool,
     cro: bool,
     max_graph_pages: usize,
     graph_db: Option<PathBuf>,
@@ -974,8 +1307,54 @@ pub async fn run_audit(
         print_json_or_pretty(&list, as_json, &summary);
         return Ok(());
     }
+    if keywords && !url.starts_with("http://") && !url.starts_with("https://") && !url.contains('.')
+    {
+        let svc = build_services(false)?;
+        let report = bs_dev::audit::discover_keywords(
+            Some(svc.fetcher.as_ref()),
+            &url,
+            &bs_dev::audit::KeywordDiscoveryOptions::default(),
+        )
+        .await;
+        let summary = report
+            .keywords
+            .iter()
+            .enumerate()
+            .map(|(i, k)| format!("{}. {}", i + 1, k.keyword))
+            .collect::<Vec<_>>()
+            .join("\n");
+        print_json_or_pretty(&report, as_json, &summary);
+        return Ok(());
+    }
     let svc = build_services(true)?;
     let resolved_url = resolve_target_url(&url, svc.search.as_ref()).await?;
+    if a11y {
+        let fetch_req = bs_core::traits::FetchRequest {
+            url: resolved_url.clone(),
+            method: bs_core::traits::HttpMethod::Get,
+            ..Default::default()
+        };
+        let resp = svc.fetcher.fetch(fetch_req).await?;
+        let html = String::from_utf8_lossy(&resp.body);
+        let sel = bs_extract::Selector::parse(&html, &resolved_url);
+        let report = bs_dev::audit::check_a11y(&sel);
+        let summary = if report.is_clean() {
+            format!("A11y Audit: {resolved_url} — clean (0 issues)")
+        } else {
+            let lines: Vec<String> = report
+                .findings
+                .iter()
+                .map(|f| format!("- [{:?}] {} — {}", f.kind, f.element, f.message))
+                .collect();
+            format!(
+                "A11y Audit: {resolved_url} ({} finding(s))\n{}",
+                report.findings.len(),
+                lines.join("\n")
+            )
+        };
+        print_json_or_pretty(&report, as_json, &summary);
+        return Ok(());
+    }
     if cro {
         let fetch_req = bs_core::traits::FetchRequest {
             url: resolved_url.clone(),
@@ -1028,6 +1407,7 @@ pub async fn run_audit(
 }
 
 /// Executes `bs local`.
+#[allow(clippy::too_many_arguments)]
 pub async fn run_local(
     query: Option<String>,
     sessions: bool,
@@ -1035,8 +1415,100 @@ pub async fn run_local(
     watch: bool,
     mode: String,
     limit: usize,
+    props: Option<PathBuf>,
+    all_drives: bool,
+    list_archive: Option<PathBuf>,
+    duplicates: bool,
+    scan: Option<PathBuf>,
+    check_scanners: bool,
+    git_status: Option<PathBuf>,
     as_json: bool,
 ) -> Result<()> {
+    if check_scanners {
+        let scanners = detect_available_av_scanners();
+        let summary = scanners
+            .iter()
+            .map(|s| format!("- {}: available ({})", s.name, s.executable.display()))
+            .collect::<Vec<_>>()
+            .join("\n");
+        print_json_or_pretty(&scanners, as_json, &summary);
+        return Ok(());
+    }
+    if all_drives {
+        let drives = list_mounted_drives();
+        let summary = drives
+            .iter()
+            .map(|d| {
+                format!(
+                    "- {} [{}] {}",
+                    d.path.display(),
+                    d.kind,
+                    d.label.as_deref().unwrap_or("")
+                )
+            })
+            .collect::<Vec<_>>()
+            .join("\n");
+        print_json_or_pretty(&drives, as_json, &summary);
+        return Ok(());
+    }
+    if let Some(target) = props {
+        let info = inspect_file_properties(&target, &FilePropertiesOptions::default())
+            .map_err(local_err)?;
+        let summary = format!(
+            "{} ({} bytes, mime={}, sha256={})",
+            info.path.display(),
+            info.size_bytes,
+            info.detected_magic
+                .as_ref()
+                .map(|m| m.mime.as_str())
+                .unwrap_or("unknown"),
+            info.sha256.as_deref().unwrap_or("skipped")
+        );
+        print_json_or_pretty(&info, as_json, &summary);
+        return Ok(());
+    }
+    if let Some(archive) = list_archive {
+        let listing =
+            list_archive_entries(&archive, DEFAULT_MAX_ARCHIVE_ENTRIES).map_err(local_err)?;
+        let summary = listing
+            .entries
+            .iter()
+            .map(|e| format!("- {} ({} bytes)", e.name, e.size_bytes))
+            .collect::<Vec<_>>()
+            .join("\n");
+        print_json_or_pretty(&listing, as_json, &summary);
+        return Ok(());
+    }
+    if let Some(target) = scan {
+        let report =
+            scan_file_threats(&target, &ThreatScanOptions::default()).map_err(local_err)?;
+        let summary = if report.findings.is_empty() {
+            format!("CLEAN: {} (0 findings)", target.display())
+        } else {
+            report
+                .findings
+                .iter()
+                .map(|f| format!("[{:?}] {} — {}", f.severity, f.rule_id, f.description))
+                .collect::<Vec<_>>()
+                .join("\n")
+        };
+        print_json_or_pretty(&report, as_json, &summary);
+        return Ok(());
+    }
+    if let Some(target) = git_status {
+        let badge = git_status_badge(&target);
+        let payload = serde_json::json!({
+            "path": target.display().to_string(),
+            "git_status": badge,
+        });
+        let summary = format!(
+            "{}: {}",
+            target.display(),
+            badge.as_deref().unwrap_or("none")
+        );
+        print_json_or_pretty(&payload, as_json, &summary);
+        return Ok(());
+    }
     if sessions {
         let q = query.unwrap_or_default();
         let report = search_sessions(&q, &SessionSearchConfig::default()).map_err(local_err)?;
@@ -1064,6 +1536,38 @@ pub async fn run_local(
         && let Ok(cfg) = BsConfig::load()
     {
         roots = cfg.allow_local_roots;
+    }
+
+    if duplicates {
+        if roots.is_empty() {
+            return Err(BeastError::Config(
+                "bs local --duplicates requires at least one --allow-local-root / --root".into(),
+            ));
+        }
+        let report = find_duplicates(&roots, &DuplicateOptions::default()).map_err(local_err)?;
+        let summary = if report.duplicate_groups.is_empty() {
+            format!(
+                "No duplicate files found across {} scanned file(s).",
+                report.scanned_files
+            )
+        } else {
+            report
+                .duplicate_groups
+                .iter()
+                .map(|g| {
+                    format!(
+                        "- {} ({} bytes x {}, wasted {} bytes)",
+                        g.sha256,
+                        g.size_bytes,
+                        g.paths.len(),
+                        g.wasted_bytes
+                    )
+                })
+                .collect::<Vec<_>>()
+                .join("\n")
+        };
+        print_json_or_pretty(&report, as_json, &summary);
+        return Ok(());
     }
 
     if watch {

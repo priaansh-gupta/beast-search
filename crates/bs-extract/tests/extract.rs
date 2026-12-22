@@ -28,14 +28,14 @@ struct MarkdownCase {
 fn fixture_path(rel: &str) -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("../..")
-        .join("fixtures")
+        .join("testdata")
         .join(rel)
 }
 
 #[test]
 fn markdown_cases_parity_8_of_8() {
     let raw = std::fs::read_to_string(fixture_path("markdown_cases.json"))
-        .expect("read fixtures/markdown_cases.json");
+        .expect("read testdata/markdown_cases.json");
     let cases: Vec<MarkdownCase> = serde_json::from_str(&raw).expect("parse markdown_cases.json");
     assert_eq!(cases.len(), 8, "expected 8 Markdown fixture cases");
 

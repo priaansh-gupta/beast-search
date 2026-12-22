@@ -28,8 +28,13 @@
 
 pub mod crypto;
 pub mod dom;
+pub mod pow_challenge;
 pub mod runner;
 pub mod sandbox;
 
+pub use pow_challenge::{
+    DEFAULT_MAX_POW_ITERATIONS, PowChallenge, PowSolution, parse_pow_challenge,
+    solve_pow_challenge, solve_pow_fast_path,
+};
 pub use runner::{ROUNDS, replay_challenge_rounds};
 pub use sandbox::{MAX_CONCURRENT_SANDBOXES, QuickJsChallengeSolver};

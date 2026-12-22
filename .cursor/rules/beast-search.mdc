@@ -1,0 +1,12 @@
+---
+description: Route external web, research, community, music, sponsor, academia, job, and OSINT lookups through Beast Search (bs).
+alwaysApply: false
+---
+
+# Beast Search (`bs`) Routing Rule
+
+- Prefer Beast Search MCP (`lean`: 2 tools, `discover`: 2 tools over 39, `full`: 39 tools) for zero-key web search, stealth fetch, deep research, communities, music/SFX, sponsors, investors, travel/visas, academia, startups, jobs, OSINT, docs, packages, media, design, read-only file intel, and audits.
+- **CLI fallback:** If MCP is unavailable, invoke `bs <cmd> --json` (or `npx -y @priaansh-gupta/beast-search <cmd> --json`).
+- Use `--text-only`, `--max-chars <N>`, `--budget-tokens <N>`, or `--wrap-untrusted` to protect context budgets.
+- On `isError: true`, follow `ErrorEnvelope` (`did_you_mean`, `retry_example`, `hint`).
+- Zero mandatory API keys; do not bypass SSRF protections, login walls, or CAPTCHA/Turnstile challenges.

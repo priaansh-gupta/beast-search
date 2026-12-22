@@ -167,8 +167,8 @@ fn has_negative_attr(el: &ElementData) -> bool {
             .any(|tok| {
                 NEGATIVE_ATTR_TOKENS.iter().any(|&neg| {
                     tok == neg
-                        || tok.starts_with(&format!("{neg}-"))
-                        || tok.ends_with(&format!("-{neg}"))
+                        || tok.strip_prefix(neg).is_some_and(|r| r.starts_with('-'))
+                        || tok.strip_suffix(neg).is_some_and(|l| l.ends_with('-'))
                 })
             })
     };

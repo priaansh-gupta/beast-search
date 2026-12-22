@@ -67,9 +67,12 @@ pub fn render_dossier_markdown(
     out.push_str("| # | Source | Domain | Year | Kind | Stale |\n");
     out.push_str("|---|---|---|---|---|---|\n");
     for c in citations {
-        let yr = c
-            .published_year
-            .map_or_else(|| "—".to_string(), |y| y.to_string());
+        let yr = if c.undated {
+            "[undated]".to_string()
+        } else {
+            c.published_year
+                .map_or_else(|| "—".to_string(), |y| y.to_string())
+        };
         let stale_flag = if c.stale { "yes" } else { "no" };
         let title = c.title.replace('|', "\\|");
         out.push_str(&format!(

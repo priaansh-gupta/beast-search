@@ -3,7 +3,9 @@
 //! `requirements.txt`, `pyproject.toml`, `go.mod`, `Gemfile`, `Gemfile.lock`,
 //! `composer.json`, `pom.xml`, `pubspec.yaml`, and `*.csproj`.
 
+use std::io::Read;
 use std::path::Path;
+use std::sync::LazyLock;
 
 use bs_core::{BeastError, Result};
 use regex::Regex;
@@ -11,6 +13,39 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use super::PkgEcosystem;
+
+/// Maximum manifest/lockfile bytes read from disk (16 MiB).
+const MAX_MANIFEST_BYTES: usize = 16 * 1024 * 1024;
+
+static RE_CARGO_VERSION: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r#"version\s*=\s*"([^"]+)""#).expect("cargo version regex"));
+static RE_REQUIREMENTS: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"^([A-Za-z0-9._-]+)(?:\[[^\]]*\])?\s*(?:==|~=|>=|<=|!=|>|<)?\s*([A-Za-z0-9.*+-]*)")
+        .expect("requirements regex")
+});
+static RE_PYPROJECT_DEP: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r#""([A-Za-z0-9._-]+)(?:\[[^\]]*\])?(?:==|~=|>=|<=|>|<)?([^";,]*)""#)
+        .expect("pyproject dep regex")
+});
+static RE_GEMFILE: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r#"gem\s+['"]([^'"]+)['"](?:\s*,\s*['"]([^'"]+)['"])?"#).expect("gemfile regex")
+});
+static RE_GEMFILE_LOCK: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"^\s{4}([A-Za-z0-9._-]+)\s+\(([^)]+)\)").expect("gemfile lock regex")
+});
+static RE_POM_DEP: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?s)<dependency>(.*?)</dependency>").expect("pom dep regex"));
+static RE_POM_GROUP: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"<groupId>\s*([^<\s]+)\s*</groupId>").expect("pom group regex"));
+static RE_POM_ARTIFACT: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"<artifactId>\s*([^<\s]+)\s*</artifactId>").expect("pom artifact regex")
+});
+static RE_POM_VERSION: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"<version>\s*([^<\s]+)\s*</version>").expect("pom version regex"));
+static RE_CSPROJ_PKG: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r#"<PackageReference\s+[^>]*Include="([^"]+)"(?:\s+Version="([^"]+)")?"#)
+        .expect("csproj pkg regex")
+});
 
 /// A dependency parsed from a manifest or lockfile.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -41,8 +76,26 @@ pub fn scan_manifest_file(path: &Path) -> Result<Vec<ManifestDep>> {
         .file_name()
         .and_then(|n| n.to_str())
         .ok_or_else(|| BeastError::ExtractionFailed("invalid manifest path".to_string()))?;
-    let content = std::fs::read_to_string(path).map_err(|e| {
+    let file = std::fs::File::open(path).map_err(|e| {
         BeastError::ExtractionFailed(format!("failed to read manifest {}: {e}", path.display()))
+    })?;
+    let mut bytes = Vec::new();
+    file.take((MAX_MANIFEST_BYTES as u64).saturating_add(1))
+        .read_to_end(&mut bytes)
+        .map_err(|e| {
+            BeastError::ExtractionFailed(format!("failed to read manifest {}: {e}", path.display()))
+        })?;
+    if bytes.len() > MAX_MANIFEST_BYTES {
+        return Err(BeastError::ExtractionFailed(format!(
+            "manifest {} exceeds {MAX_MANIFEST_BYTES} byte limit",
+            path.display()
+        )));
+    }
+    let content = String::from_utf8(bytes).map_err(|e| {
+        BeastError::ExtractionFailed(format!(
+            "manifest {} is not valid UTF-8: {e}",
+            path.display()
+        ))
     })?;
     parse_manifest_by_name(file_name, &content)
 }
@@ -76,7 +129,7 @@ pub fn parse_manifest_by_name(file_name: &str, content: &str) -> Result<Vec<Mani
 fn parse_cargo_toml(content: &str) -> Vec<ManifestDep> {
     let mut deps = Vec::new();
     let mut in_deps = false;
-    let ver_re = Regex::new(r#"version\s*=\s*"([^"]+)""#).ok();
+    let ver_re = Some(&*RE_CARGO_VERSION);
     for raw in content.lines() {
         let line = raw.split('#').next().unwrap_or("").trim();
         if line.is_empty() {
@@ -208,17 +261,13 @@ fn parse_package_lock_json(content: &str) -> Vec<ManifestDep> {
 }
 
 fn parse_requirements_txt(content: &str) -> Vec<ManifestDep> {
-    let re = Regex::new(
-        r"^([A-Za-z0-9._-]+)(?:\[[^\]]*\])?\s*(?:==|~=|>=|<=|!=|>|<)?\s*([A-Za-z0-9.*+-]*)",
-    )
-    .unwrap();
     let mut deps = Vec::new();
     for raw in content.lines() {
         let line = raw.split('#').next().unwrap_or("").trim();
         if line.is_empty() || line.starts_with('-') {
             continue;
         }
-        if let Some(cap) = re.captures(line) {
+        if let Some(cap) = RE_REQUIREMENTS.captures(line) {
             let ver = cap.get(2).map(|m| m.as_str()).filter(|s| !s.is_empty());
             deps.push(ManifestDep::new(PkgEcosystem::Pypi, &cap[1], ver));
         }
@@ -228,8 +277,6 @@ fn parse_requirements_txt(content: &str) -> Vec<ManifestDep> {
 
 fn parse_pyproject_toml(content: &str) -> Vec<ManifestDep> {
     let mut deps = Vec::new();
-    let re =
-        Regex::new(r#""([A-Za-z0-9._-]+)(?:\[[^\]]*\])?(?:==|~=|>=|<=|>|<)?([^";,]*)""#).unwrap();
     let mut in_deps = false;
     for raw in content.lines() {
         let line = raw.split('#').next().unwrap_or("").trim();
@@ -237,7 +284,7 @@ fn parse_pyproject_toml(content: &str) -> Vec<ManifestDep> {
             in_deps = true;
         }
         if in_deps {
-            for cap in re.captures_iter(line) {
+            for cap in RE_PYPROJECT_DEP.captures_iter(line) {
                 let ver = cap
                     .get(2)
                     .map(|m| m.as_str().trim())
@@ -285,8 +332,8 @@ fn parse_go_mod(content: &str) -> Vec<ManifestDep> {
 }
 
 fn parse_gemfile(content: &str) -> Vec<ManifestDep> {
-    let re = Regex::new(r#"gem\s+['"]([^'"]+)['"](?:\s*,\s*['"]([^'"]+)['"])?"#).unwrap();
-    re.captures_iter(content)
+    RE_GEMFILE
+        .captures_iter(content)
         .map(|cap| {
             ManifestDep::new(
                 PkgEcosystem::RubyGems,
@@ -298,7 +345,6 @@ fn parse_gemfile(content: &str) -> Vec<ManifestDep> {
 }
 
 fn parse_gemfile_lock(content: &str) -> Vec<ManifestDep> {
-    let re = Regex::new(r"^\s{4}([A-Za-z0-9._-]+)\s+\(([^)]+)\)").unwrap();
     let mut deps = Vec::new();
     let mut in_specs = false;
     for line in content.lines() {
@@ -309,7 +355,7 @@ fn parse_gemfile_lock(content: &str) -> Vec<ManifestDep> {
         if in_specs && !line.starts_with(' ') && !line.trim().is_empty() {
             in_specs = false;
         }
-        if in_specs && let Some(cap) = re.captures(line) {
+        if in_specs && let Some(cap) = RE_GEMFILE_LOCK.captures(line) {
             deps.push(ManifestDep::new(
                 PkgEcosystem::RubyGems,
                 &cap[1],
@@ -343,17 +389,13 @@ fn parse_composer_json(content: &str) -> Vec<ManifestDep> {
 }
 
 fn parse_pom_xml(content: &str) -> Vec<ManifestDep> {
-    let dep_re = Regex::new(r"(?s)<dependency>(.*?)</dependency>").unwrap();
-    let g_re = Regex::new(r"<groupId>\s*([^<\s]+)\s*</groupId>").unwrap();
-    let a_re = Regex::new(r"<artifactId>\s*([^<\s]+)\s*</artifactId>").unwrap();
-    let v_re = Regex::new(r"<version>\s*([^<\s]+)\s*</version>").unwrap();
-    dep_re
+    RE_POM_DEP
         .captures_iter(content)
         .filter_map(|cap| {
             let block = &cap[1];
-            let g = g_re.captures(block)?[1].to_string();
-            let a = a_re.captures(block)?[1].to_string();
-            let v = v_re.captures(block).map(|c| c[1].to_string());
+            let g = RE_POM_GROUP.captures(block)?[1].to_string();
+            let a = RE_POM_ARTIFACT.captures(block)?[1].to_string();
+            let v = RE_POM_VERSION.captures(block).map(|c| c[1].to_string());
             Some(ManifestDep {
                 ecosystem: PkgEcosystem::MavenCentral,
                 name: format!("{g}:{a}"),
@@ -391,9 +433,8 @@ fn parse_pubspec_yaml(content: &str) -> Vec<ManifestDep> {
 }
 
 fn parse_csproj(content: &str) -> Vec<ManifestDep> {
-    let re = Regex::new(r#"<PackageReference\s+[^>]*Include="([^"]+)"(?:\s+Version="([^"]+)")?"#)
-        .unwrap();
-    re.captures_iter(content)
+    RE_CSPROJ_PKG
+        .captures_iter(content)
         .map(|cap| ManifestDep::new(PkgEcosystem::NuGet, &cap[1], cap.get(2).map(|m| m.as_str())))
         .collect()
 }

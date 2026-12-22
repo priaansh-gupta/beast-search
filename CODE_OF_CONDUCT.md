@@ -36,7 +36,7 @@ This Code of Conduct applies within all community spaces, and also applies when 
 
 ## Enforcement
 
-Instances of abusive, harassing, or otherwise unacceptable behavior may be reported to the project maintainer (`@priaansh-gupta`) via a private GitHub Security Advisory or issue escalation at [https://github.com/priaansh-gupta/beast-search](https://github.com/priaansh-gupta/beast-search).
+Instances of abusive, harassing, or otherwise unacceptable behavior may be reported to the project maintainer (`@priaansh-gupta`) via a private [GitHub Security Advisory](https://github.com/priaansh-gupta/beast-search/security/advisories/new) or issue escalation at [https://github.com/priaansh-gupta/beast-search](https://github.com/priaansh-gupta/beast-search).
 
 All complaints will be reviewed and investigated promptly and fairly. All project maintainers are obligated to respect the privacy and security of the reporter of any incident.
 

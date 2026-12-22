@@ -21,7 +21,7 @@ use bs_osint::{
     HandleCheckOptions, IocType, IocWindow, OsintEngine, check_hash, check_ip, check_url,
     fetch_iocs,
 };
-use bs_research::{ResearchConfig, ResearchEngine};
+use bs_research::{ResearchConfig, ResearchEngine, ResearchSource};
 use bs_social::{BookQuery, BookSource, SocialService};
 use serde::Serialize;
 use serde_json::{Map, Value, json};
@@ -126,7 +126,13 @@ pub(crate) fn ext_domain_tool_definitions() -> Vec<Value> {
                     "depth": {"type": "number", "description": "Recursion depth (1..=3, default 1)"},
                     "budget_tokens": {"type": "number", "description": "Compression token budget (default 8000)"},
                     "per_domain": {"type": "number", "description": "Max sources per domain (default 2)"},
-                    "academic": {"type": "boolean", "description": "Include arXiv/Europe PMC/OpenAlex (default true)"}
+                    "academic": {"type": "boolean", "description": "Include arXiv/Europe PMC/OpenAlex (default true)"},
+                    "window": {"type": "string", "description": "Optional time window (e.g. 24h, 7d, 30d, 1y)"},
+                    "from": {"type": "string", "description": "Optional ISO start date (YYYY-MM-DD)"},
+                    "to": {"type": "string", "description": "Optional ISO end date (YYYY-MM-DD)"},
+                    "ago": {"type": "string", "description": "Optional relative lookback (e.g. 7d, 2w, 3m)"},
+                    "span": {"type": "string", "description": "Optional date span (e.g. 2024..2025)"},
+                    "sources": {"type": "array", "items": {"type": "string"}, "description": "Optional source filters"}
                 },
                 "required": ["query"]
             },
@@ -141,7 +147,10 @@ pub(crate) fn ext_domain_tool_definitions() -> Vec<Value> {
                     "target": {"type": "string", "description": "Library name, RFC id, or docs URL"},
                     "query": {"type": "string", "description": "Optional topic query to rank chunks"},
                     "version": {"type": "string", "description": "Optional version pin"},
-                    "ecosystem": {"type": "string", "description": "docsrs, mdn, pypi, npm, go, or rfc"}
+                    "ecosystem": {"type": "string", "description": "docsrs, mdn, pypi, npm, go, or rfc"},
+                    "refresh": {"type": "boolean", "description": "Bypass cache and fetch fresh docs (default false)"},
+                    "cache_only": {"type": "boolean", "description": "Read only from local cache (default false)"},
+                    "max_tokens": {"type": "number", "description": "Approximate max token budget for returned chunks"}
                 },
                 "required": ["target"]
             },
@@ -186,8 +195,7 @@ pub(crate) fn ext_domain_tool_definitions() -> Vec<Value> {
                     "ioc_window": {"type": "string", "description": "IOC window: today (default), week, month, or year"},
                     "ioc_type": {"type": "string", "description": "Optional IOC type filter (url, domain, ip, sha256, md5)"},
                     "limit": {"type": "number", "description": "Max sites to probe for handle checks or rows for ioc"}
-                },
-                "required": ["target"]
+                }
             },
             "annotations": {"readOnlyHint": true, "openWorldHint": true}
         }),
@@ -282,6 +290,148 @@ pub(crate) fn ext_domain_tool_definitions() -> Vec<Value> {
             },
             "annotations": {"readOnlyHint": true, "openWorldHint": false}
         }),
+        json!({
+            "name": "skill_search",
+            "description": "Discover, statically audit, and SHA-256 pin agent skills and MCP packages.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "target": {"type": "string", "description": "Keywords, owner/repo, URL, local dir, .zip, or mcp.json"},
+                    "pin": {"type": "string", "description": "Optional path to save SHA-256 pin snapshot"},
+                    "verify_pin": {"type": "string", "description": "Optional path to verify drift against saved pin"},
+                    "limit": {"type": "number", "description": "Max ranked candidates (default 10)"}
+                },
+                "required": ["target"]
+            },
+            "annotations": {"readOnlyHint": true, "openWorldHint": true}
+        }),
+        json!({
+            "name": "academia",
+            "description": "Search universities, scholarships, 22 entrance tests, student visas, and exchange programs.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "action": {"type": "string", "description": "uni (default), scholarships, tests, visa, or exchanges"},
+                    "query": {"type": "string", "description": "Search query (comma-separated for compare=true)"},
+                    "country": {"type": "string", "description": "Optional ISO-2 country filter"},
+                    "region": {"type": "string", "description": "Optional region filter for exchanges/registries"},
+                    "level": {"type": "string", "description": "Optional level filter (ug, masters, phd, postdoc)"},
+                    "compare": {"type": "boolean", "description": "Compare comma-separated universities side by side"},
+                    "live_dates": {"type": "boolean", "description": "Check official exam pages for live date notices"},
+                    "limit": {"type": "number", "description": "Max results (default 12)"}
+                }
+            },
+            "annotations": {"readOnlyHint": true, "openWorldHint": true}
+        }),
+        json!({
+            "name": "communities",
+            "description": "Discover public communities across Discord, Threads, WhatsApp Channels, Reddit, forums, Lemmy, Matrix, and Slack.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "query": {"type": "string", "description": "Niche, topic, or audience keyword query"},
+                    "platform": {"type": "string", "description": "Optional platform filter (discord, threads, whatsapp, reddit, facebook, x, forum, lemmy, matrix, slack)"},
+                    "persona": {"type": "string", "description": "Optional persona lens (founder, developer, student, marketer, designer, researcher, creator)"},
+                    "limit": {"type": "number", "description": "Max results (default 25, max 100)"}
+                },
+                "required": ["query"]
+            },
+            "annotations": {"readOnlyHint": true, "openWorldHint": true}
+        }),
+        json!({
+            "name": "music",
+            "description": "Search zero-key CC0/open music & SFX (MusicBrainz, Cover Art Archive, ListenBrainz, LRCLIB, Radio Browser, Wikidata, Openverse Audio, optional Freesound).",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "query": {"type": "string", "description": "Track, album, artist, lyrics, radio, cover, sfx, or release MBID query"},
+                    "kind": {"type": "string", "enum": ["track", "album", "artist", "lyrics", "radio", "cover", "sfx"], "description": "track (default), album, artist, lyrics, radio, cover, or sfx"},
+                    "source": {"type": "string", "description": "Optional explicit provider override (freesound, bbc_sfx, openverse, itunes opt-in; deezer/fma excluded)"},
+                    "artist": {"type": "string", "description": "Optional artist hint for lyrics"},
+                    "license_type": {"type": "string", "description": "Optional Openverse license_type filter (e.g. commercial, modification)"},
+                    "audio_source": {"type": "string", "description": "Optional Openverse audio source (freesound, jamendo, wikimedia_audio)"},
+                    "limit": {"type": "number", "description": "Max results (default 10, max 50)"}
+                },
+                "required": ["query"]
+            },
+            "annotations": {"readOnlyHint": true, "openWorldHint": true}
+        }),
+        json!({
+            "name": "sponsors",
+            "description": "Discover public sponsor signals across OpenCollective GraphQL v2, GitHub Sponsors HTML, Schema.org Event JSON-LD, ProPublica 990, and press/CFP queries.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "query": {"type": "string", "description": "Project, event, organization, or topic query"},
+                    "handle": {"type": "string", "description": "Optional GitHub Sponsors or OpenCollective slug"},
+                    "url": {"type": "string", "description": "Optional public event/podcast URL for JSON-LD sponsor extraction"},
+                    "limit": {"type": "number", "description": "Max results (default 25, max 100)"}
+                },
+                "required": ["query"]
+            },
+            "annotations": {"readOnlyHint": true, "openWorldHint": true}
+        }),
+        json!({
+            "name": "investors",
+            "description": "Discover public investor signals via SEC EDGAR Form D/C, IARD Form ADV, and open VC directories.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "query": {"type": "string", "description": "Fund, sector, thesis, or keyword query"},
+                    "stage": {"type": "string", "description": "Optional stage filter (pre-seed, seed, series-a)"},
+                    "sector": {"type": "string", "description": "Optional sector filter"},
+                    "geo": {"type": "string", "description": "Optional geography filter (e.g. US, EU, IN)"},
+                    "limit": {"type": "number", "description": "Max results (default 25, max 100)"}
+                },
+                "required": ["query"]
+            },
+            "annotations": {"readOnlyHint": true, "openWorldHint": true}
+        }),
+        json!({
+            "name": "visas",
+            "description": "Look up official government visa portals across 15 jurisdictions with optional live GOV.UK JSON summary.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "country": {"type": "string", "description": "ISO-2 country code or name (e.g. US, GB, DE, CA, JP)"},
+                    "type": {"type": "string", "enum": ["tourist", "business", "digital-nomad", "startup", "investor", "work", "student", "transit"], "description": "Optional visa type filter"},
+                    "live": {"type": "boolean", "description": "Fetch live official portal JSON summary when supported"},
+                    "limit": {"type": "number", "description": "Optional cap on returned portals"}
+                },
+                "required": ["country"]
+            },
+            "annotations": {"readOnlyHint": true, "openWorldHint": true}
+        }),
+        json!({
+            "name": "shop",
+            "description": "Zero-key open product/barcode lookup, crowdsourced Open Prices, FX conversion, and travel comparison deep links.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "query": {"type": "string", "description": "Product keyword, barcode/GTIN, route, or marketplace URL"},
+                    "kind": {"type": "string", "enum": ["product", "barcode", "flights", "trains"], "description": "Lookup kind (default product)"},
+                    "country": {"type": "string", "description": "Optional ISO-3166 country code hint"},
+                    "currency": {"type": "string", "description": "Optional ISO-4217 currency code for FX conversion"},
+                    "limit": {"type": "number", "description": "Max items per section (default 10, max 50)"}
+                },
+                "required": ["query"]
+            },
+            "annotations": {"readOnlyHint": true, "openWorldHint": true}
+        }),
+        json!({
+            "name": "deals",
+            "description": "Zero-key deal discovery (CheapShark, OzBargain, DealNews) with SEO coupon-farm blocking and disclaimers.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "query": {"type": "string", "description": "Optional search query (omit for latest deals)"},
+                    "category": {"type": "string", "enum": ["general", "tech", "games", "groceries", "travel", "student", "tickets"], "description": "Deal category (default general)"},
+                    "region": {"type": "string", "description": "Optional region code (e.g. AU, US, GB, IN)"},
+                    "limit": {"type": "number", "description": "Max deal items (default 15, max 50)"}
+                }
+            },
+            "annotations": {"readOnlyHint": true, "openWorldHint": true}
+        }),
     ]
 }
 
@@ -303,7 +453,15 @@ pub(crate) async fn run_jobs(
         q.companies = vec![c.to_string()];
         q.tiers = TierMask::ats_only();
     }
-    q.country = opt_str(args, "country").map(str::to_string);
+    q.country = match opt_str(args, "country") {
+        Some(c) if crate::coerce::is_valid_country_code(c) => Some(c.to_ascii_uppercase()),
+        Some(c) => {
+            return Err(format!(
+                "invalid country code '{c}': expected ISO-3166 alpha-2 code (e.g. US, IN, GB, UK, DE)"
+            ));
+        }
+        None => None,
+    };
     q.region = opt_str(args, "region").map(str::to_string);
     q.remote_only = args.get("remote").and_then(Value::as_bool).unwrap_or(false);
     q.limit = parse_number(args.get("limit"), 15).clamp(1, 50);
@@ -329,6 +487,60 @@ pub(crate) async fn run_research(
     }
     if let Some(academic) = args.get("academic").and_then(Value::as_bool) {
         config.include_academic = academic;
+    }
+    for key in ["window", "from", "to", "ago", "span"] {
+        if let Some(val) = args.get(key)
+            && !val.is_null()
+            && !val.is_string()
+        {
+            return Err(format!("{key} must be a string"));
+        }
+    }
+    let from_date = opt_str(args, "from");
+    let to_date = opt_str(args, "to");
+    if let Some(f) = from_date
+        && !crate::coerce::is_valid_iso_date(f)
+    {
+        return Err(format!("invalid 'from' date '{f}': expected YYYY-MM-DD"));
+    }
+    if let Some(t) = to_date
+        && !crate::coerce::is_valid_iso_date(t)
+    {
+        return Err(format!("invalid 'to' date '{t}': expected YYYY-MM-DD"));
+    }
+    if let (Some(f), Some(t)) = (from_date, to_date)
+        && f > t
+    {
+        return Err(format!(
+            "inverted date range: 'from' ({f}) is after 'to' ({t})"
+        ));
+    }
+    config.time_filter.window = opt_str(args, "window").map(str::to_string);
+    config.time_filter.from = from_date.map(str::to_string);
+    config.time_filter.to = to_date.map(str::to_string);
+    config.time_filter.ago = opt_str(args, "ago").map(str::to_string);
+    config.time_filter.span = opt_str(args, "span").map(str::to_string);
+    if let Some(sources_val) = args.get("sources")
+        && !sources_val.is_null()
+    {
+        let Some(arr) = sources_val.as_array() else {
+            return Err("sources must be an array of strings".to_string());
+        };
+        let mut csv_parts = Vec::with_capacity(arr.len());
+        for item in arr {
+            let Some(s) = item.as_str() else {
+                return Err("sources must be an array of strings".to_string());
+            };
+            let trimmed = s.trim();
+            if !trimmed.is_empty() {
+                csv_parts.push(trimmed);
+            }
+        }
+        if !csv_parts.is_empty() {
+            let parsed =
+                ResearchSource::parse_csv(&csv_parts.join(",")).map_err(|e| e.to_string())?;
+            config.sources = Some(parsed);
+        }
     }
     let engine = ResearchEngine::with_search_provider(
         Arc::clone(&services.fetcher),
@@ -364,6 +576,30 @@ pub(crate) async fn run_docs(
     let mut req = DocsRequest::new(target, query);
     req.version = opt_str(args, "version").map(str::to_string);
     req.ecosystem = eco;
+    let refresh = match args.get("refresh") {
+        None | Some(Value::Null) => false,
+        Some(Value::Bool(b)) => *b,
+        Some(_) => return Err("refresh must be a boolean".to_string()),
+    };
+    let cache_only = match args.get("cache_only") {
+        None | Some(Value::Null) => false,
+        Some(Value::Bool(b)) => *b,
+        Some(_) => return Err("cache_only must be a boolean".to_string()),
+    };
+    if refresh && cache_only {
+        return Err("refresh and cache_only cannot both be true".to_string());
+    }
+    req.refresh = refresh;
+    req.cache_only = cache_only;
+    if let Some(mt) = args.get("max_tokens")
+        && !mt.is_null()
+    {
+        let parsed = parse_number(Some(mt), 0);
+        if parsed == 0 {
+            return Err("max_tokens must be a positive number".to_string());
+        }
+        req.max_tokens = Some(parsed);
+    }
     let res = lookup_docs(services.fetcher.as_ref(), &req)
         .await
         .map_err(|e| e.to_string())?;
@@ -420,12 +656,31 @@ pub(crate) async fn run_osint(
     args: &Map<String, Value>,
     services: &McpServices,
 ) -> Result<String, String> {
-    let target = req_str(args, "target")?;
     let action = opt_str(args, "action")
         .unwrap_or("pivot")
         .to_ascii_lowercase();
     let engine = OsintEngine::builtin().map_err(|e| e.to_string())?;
     let fetcher = Arc::new(ArcFetcher(Arc::clone(&services.fetcher)));
+
+    if action == "ioc" {
+        let raw_window = opt_str(args, "ioc_window")
+            .or_else(|| opt_str(args, "target"))
+            .unwrap_or("today");
+        let window = raw_window.parse::<IocWindow>().unwrap_or(IocWindow::Today);
+        let ioc_type = opt_str(args, "ioc_type")
+            .map(|t| t.parse::<IocType>())
+            .transpose()
+            .map_err(|e| e.to_string())?;
+        let limit = args
+            .get("limit")
+            .map(|_| parse_number(args.get("limit"), 50).clamp(1, 500));
+        let res = fetch_iocs(fetcher.as_ref(), window, ioc_type, limit)
+            .await
+            .map_err(|e| e.to_string())?;
+        return to_json(&res);
+    }
+
+    let target = req_str(args, "target")?;
 
     match action.as_str() {
         "handle" => {
@@ -468,23 +723,6 @@ pub(crate) async fn run_osint(
         "pivot" | "domain" => {
             let res = engine
                 .pivot_domain(fetcher.as_ref(), target)
-                .await
-                .map_err(|e| e.to_string())?;
-            to_json(&res)
-        }
-        "ioc" => {
-            let window = opt_str(args, "ioc_window")
-                .unwrap_or(target)
-                .parse::<IocWindow>()
-                .unwrap_or(IocWindow::Today);
-            let ioc_type = opt_str(args, "ioc_type")
-                .map(|t| t.parse::<IocType>())
-                .transpose()
-                .map_err(|e| e.to_string())?;
-            let limit = args
-                .get("limit")
-                .map(|_| parse_number(args.get("limit"), 50).clamp(1, 500));
-            let res = fetch_iocs(fetcher.as_ref(), window, ioc_type, limit)
                 .await
                 .map_err(|e| e.to_string())?;
             to_json(&res)
@@ -660,4 +898,335 @@ pub(crate) async fn run_free(args: &Map<String, Value>) -> Result<String, String
         limit: parse_number(args.get("limit"), 25).clamp(1, 100),
     };
     to_json(&search_free_tiers(&req))
+}
+
+pub(crate) async fn run_academia(
+    args: &Map<String, Value>,
+    services: &McpServices,
+) -> Result<String, String> {
+    use bs_social::academia::{
+        EntranceTestQuery, ScholarshipProfile, ScholarshipQuery, UniversityQuery,
+        compare_universities, search_entrance_tests, search_scholarships, search_universities,
+    };
+
+    let action = opt_str(args, "action")
+        .unwrap_or("uni")
+        .to_ascii_lowercase();
+    let country = opt_str(args, "country").map(str::to_string);
+    let level = opt_str(args, "level").map(str::to_string);
+    let limit = parse_number(args.get("limit"), 12).clamp(1, 50);
+
+    match action.as_str() {
+        "uni" | "university" | "universities" => {
+            let query = req_str(args, "query")?;
+            let compare = args
+                .get("compare")
+                .and_then(Value::as_bool)
+                .unwrap_or(false);
+            if compare {
+                let names: Vec<String> = query
+                    .split(',')
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .map(str::to_string)
+                    .collect();
+                let res = compare_universities(
+                    Arc::clone(&services.fetcher),
+                    &names,
+                    country.as_deref(),
+                    None,
+                )
+                .await
+                .map_err(|e| e.to_string())?;
+                return to_json(&res);
+            }
+            let mut uq = UniversityQuery::new(query);
+            uq.country = country;
+            uq.limit = limit;
+            let res = search_universities(Arc::clone(&services.fetcher), uq)
+                .await
+                .map_err(|e| e.to_string())?;
+            to_json(&res)
+        }
+        "scholarships" | "scholarship" => {
+            let mut sq = ScholarshipQuery {
+                query: opt_str(args, "query").map(str::to_string),
+                host_country: country.clone(),
+                level: level.clone(),
+                limit,
+                ..Default::default()
+            };
+            if country.is_some() || level.is_some() {
+                sq.profile = Some(ScholarshipProfile {
+                    origin_country: country,
+                    target_level: level,
+                    ..Default::default()
+                });
+            }
+            let items = search_scholarships(sq).map_err(|e| e.to_string())?;
+            to_json(&items)
+        }
+        "tests" | "test" | "exams" => {
+            let live_dates = args
+                .get("live_dates")
+                .and_then(Value::as_bool)
+                .unwrap_or(false);
+            let tq = EntranceTestQuery {
+                query: opt_str(args, "query").map(str::to_string),
+                country,
+                live_dates,
+                limit,
+                ..Default::default()
+            };
+            let res = search_entrance_tests(Some(Arc::clone(&services.fetcher)), tq)
+                .await
+                .map_err(|e| e.to_string())?;
+            to_json(&res)
+        }
+        "visa" | "visas" => {
+            if let Some(ref cc) = country {
+                let record = bs_social::academia::lookup_student_visa(cc)
+                    .ok_or_else(|| format!("no official student visa portal for country '{cc}'"))?;
+                to_json(&record)
+            } else {
+                let all = bs_social::academia::list_student_visa_portals();
+                to_json(&all)
+            }
+        }
+        "exchanges" | "exchange" => {
+            let query = opt_str(args, "query");
+            let region = opt_str(args, "region");
+            let items =
+                bs_social::academia::search_exchange_programs(query, region, level.as_deref());
+            to_json(&items)
+        }
+        other => Err(format!(
+            "unsupported academia action '{other}' (expected uni, scholarships, tests, visa, or exchanges)"
+        )),
+    }
+}
+
+pub(crate) async fn run_communities(
+    args: &Map<String, Value>,
+    services: &McpServices,
+) -> Result<String, String> {
+    use bs_social::{CommunitiesQuery, CommunityPlatform, discover_communities};
+
+    let query = req_str(args, "query")?;
+    let mut cq = CommunitiesQuery::new(query);
+    cq.persona = opt_str(args, "persona").map(str::to_string);
+    if let Some(p_raw) = opt_str(args, "platform") {
+        let mut platforms = Vec::new();
+        for part in p_raw.split(',') {
+            let trimmed = part.trim();
+            if !trimmed.is_empty() {
+                let parsed: CommunityPlatform = trimmed
+                    .parse()
+                    .map_err(|e: bs_social::SocialError| e.to_string())?;
+                platforms.push(parsed);
+            }
+        }
+        cq.platforms = platforms;
+    }
+    cq.limit = parse_number(args.get("limit"), 25).clamp(1, 100);
+    let report = discover_communities(Arc::clone(&services.fetcher), cq)
+        .await
+        .map_err(|e| e.to_string())?;
+    to_json(&report)
+}
+
+pub(crate) async fn run_music(
+    args: &Map<String, Value>,
+    services: &McpServices,
+) -> Result<String, String> {
+    use bs_social::{MusicKind, MusicQuery, search_music};
+
+    let query = req_str(args, "query")?;
+    let mut mq = MusicQuery::new(query);
+    if let Some(k_raw) = opt_str(args, "kind") {
+        mq.kind = k_raw.parse::<MusicKind>().map_err(|e| e.to_string())?;
+    }
+    mq.source = opt_str(args, "source").map(str::to_string);
+    mq.artist = opt_str(args, "artist").map(str::to_string);
+    mq.license_type = opt_str(args, "license_type").map(str::to_string);
+    mq.audio_source = opt_str(args, "audio_source").map(str::to_string);
+    mq.limit = parse_number(args.get("limit"), 10).clamp(1, 50);
+    let report = search_music(Arc::clone(&services.fetcher), mq)
+        .await
+        .map_err(|e| e.to_string())?;
+    to_json(&report)
+}
+
+pub(crate) async fn run_sponsors(
+    args: &Map<String, Value>,
+    services: &McpServices,
+) -> Result<String, String> {
+    use bs_social::{SponsorsQuery, discover_sponsors};
+
+    let query = req_str(args, "query")?;
+    let mut sq = SponsorsQuery::new(query);
+    if let Some(handle) = opt_str(args, "handle") {
+        let clean = handle.trim().trim_start_matches('@').to_string();
+        sq.opencollective_slug = Some(clean.clone());
+        sq.github_handles.push(clean);
+    }
+    if let Some(url) = opt_str(args, "url") {
+        sq.event_urls.push(url.to_string());
+    }
+    sq.limit = parse_number(args.get("limit"), 25).clamp(1, 100);
+    let report = discover_sponsors(Arc::clone(&services.fetcher), sq)
+        .await
+        .map_err(|e| e.to_string())?;
+    to_json(&report)
+}
+
+pub(crate) async fn run_investors(
+    args: &Map<String, Value>,
+    services: &McpServices,
+) -> Result<String, String> {
+    use bs_social::{InvestorQuery, discover_investors};
+
+    let query = req_str(args, "query")?;
+    let mut iq = InvestorQuery::new(query);
+    iq.stage = opt_str(args, "stage").map(str::to_string);
+    iq.sector = opt_str(args, "sector").map(str::to_string);
+    iq.geo = opt_str(args, "geo").map(str::to_string);
+    iq.limit = parse_number(args.get("limit"), 25).clamp(1, 100);
+    let report = discover_investors(Arc::clone(&services.fetcher), iq)
+        .await
+        .map_err(|e| e.to_string())?;
+    to_json(&report)
+}
+
+pub(crate) async fn run_visas(
+    args: &Map<String, Value>,
+    services: &McpServices,
+) -> Result<String, String> {
+    use bs_social::{VisaLookupQuery, VisaType, search_visas};
+
+    let country = req_str(args, "country")?;
+    let mut q = VisaLookupQuery::new(country);
+    if let Some(raw_type) = opt_str(args, "type").or_else(|| opt_str(args, "visa_type")) {
+        q.visa_type = Some(raw_type.parse::<VisaType>().map_err(|e| e.to_string())?);
+    }
+    q.fetch_live = args.get("live").and_then(Value::as_bool).unwrap_or(false);
+    let fetcher = q.fetch_live.then(|| Arc::clone(&services.fetcher));
+    let mut report = search_visas(fetcher, q).await.map_err(|e| e.to_string())?;
+    if let Some(lim) = args.get("limit") {
+        let cap = parse_number(Some(lim), report.portals.len()).clamp(1, 100);
+        report.portals.truncate(cap);
+    }
+    to_json(&report)
+}
+
+pub(crate) async fn run_shop(
+    args: &Map<String, Value>,
+    services: &McpServices,
+) -> Result<String, String> {
+    use bs_social::{ShopKind, ShopQuery, search_shop};
+
+    let query = req_str(args, "query")?;
+    let kind = match opt_str(args, "kind") {
+        Some(raw) => raw.parse::<ShopKind>().map_err(|e| e.to_string())?,
+        None => ShopKind::Product,
+    };
+    let mut sq = ShopQuery::new(query, kind).with_limit(parse_number(args.get("limit"), 10));
+    if let Some(cc) = opt_str(args, "country") {
+        sq = sq.with_country(cc);
+    }
+    if let Some(cur) = opt_str(args, "currency") {
+        sq = sq.with_currency(cur);
+    }
+    let report = search_shop(Arc::clone(&services.fetcher), sq)
+        .await
+        .map_err(|e| e.to_string())?;
+    to_json(&report)
+}
+
+pub(crate) async fn run_deals(
+    args: &Map<String, Value>,
+    services: &McpServices,
+) -> Result<String, String> {
+    use bs_social::{DealCategory, DealsQuery, search_deals};
+
+    let query = opt_str(args, "query").unwrap_or("");
+    let category = match opt_str(args, "category") {
+        Some(raw) => raw.parse::<DealCategory>().map_err(|e| e.to_string())?,
+        None => DealCategory::General,
+    };
+    let mut dq = DealsQuery::new(query, category).with_limit(parse_number(args.get("limit"), 15));
+    if let Some(reg) = opt_str(args, "region") {
+        dq = dq.with_region(reg);
+    }
+    let report = search_deals(Arc::clone(&services.fetcher), dq)
+        .await
+        .map_err(|e| e.to_string())?;
+    to_json(&report)
+}
+
+pub(crate) async fn run_skill_search(
+    args: &Map<String, Value>,
+    services: &McpServices,
+) -> Result<String, String> {
+    use bs_dev::skill_search::{
+        DiscoveryOptions, SkillTarget, discover_skills, inspect_mcp_json_file, inspect_skill_dir,
+        inspect_skill_zip, load_pin_file, parse_target, save_pin_file,
+    };
+    let target = req_str(args, "target")?;
+    let baseline = match opt_str(args, "verify_pin") {
+        Some(p) => Some(load_pin_file(Path::new(p)).map_err(|e| e.to_string())?),
+        None => None,
+    };
+    let pin_out = opt_str(args, "pin").map(Path::new);
+    match parse_target(target) {
+        SkillTarget::LocalDir(p) => {
+            let report =
+                inspect_skill_dir(Path::new(&p), baseline.as_ref()).map_err(|e| e.to_string())?;
+            if let Some(pin_path) = pin_out {
+                save_pin_file(pin_path, &report.snapshot).map_err(|e| e.to_string())?;
+            }
+            to_json(&report)
+        }
+        SkillTarget::ZipArchive(p) => {
+            let report =
+                inspect_skill_zip(Path::new(&p), baseline.as_ref()).map_err(|e| e.to_string())?;
+            if let Some(pin_path) = pin_out {
+                save_pin_file(pin_path, &report.snapshot).map_err(|e| e.to_string())?;
+            }
+            to_json(&report)
+        }
+        SkillTarget::McpJson(p) => {
+            let report = inspect_mcp_json_file(Path::new(&p), baseline.as_ref())
+                .map_err(|e| e.to_string())?;
+            if let Some(pin_path) = pin_out {
+                save_pin_file(pin_path, &report.snapshot).map_err(|e| e.to_string())?;
+            }
+            to_json(&report)
+        }
+        SkillTarget::Keywords(q) => {
+            let opts = DiscoveryOptions {
+                limit: parse_number(args.get("limit"), 10).clamp(1, 50),
+                ..Default::default()
+            };
+            let res = discover_skills(Some(services.fetcher.as_ref()), &q, &opts).await;
+            to_json(&res)
+        }
+        SkillTarget::OwnerRepo { owner, repo } => {
+            let opts = DiscoveryOptions {
+                limit: parse_number(args.get("limit"), 10).clamp(1, 50),
+                ..Default::default()
+            };
+            let query = format!("{owner}/{repo}");
+            let res = discover_skills(Some(services.fetcher.as_ref()), &query, &opts).await;
+            to_json(&res)
+        }
+        SkillTarget::Url(u) => {
+            let opts = DiscoveryOptions {
+                limit: parse_number(args.get("limit"), 10).clamp(1, 50),
+                ..Default::default()
+            };
+            let res = discover_skills(Some(services.fetcher.as_ref()), &u, &opts).await;
+            to_json(&res)
+        }
+    }
 }

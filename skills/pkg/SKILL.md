@@ -1,7 +1,7 @@
 ---
 name: pkg
 description: "Package metadata across 12 registries plus manifest scanning and OSV security advisories."
-license: "MIT OR Apache-2.0"
+license: "AGPL-3.0-only"
 compatibility: "Requires bs binary or npx -y @priaansh-gupta/beast-search"
 ---
 

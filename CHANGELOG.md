@@ -4,153 +4,137 @@ All notable changes to Beast Search (`bs`) are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [0.2.0] - 2026-12-22
+
+### Added
+
+#### Startups, Investors, Sponsors & Visas
+- **Investors (`bs investors`):** Zero-key investor discovery (also `bs startups --mode investors`) with SEC EDGAR `Form D`/`Form C` (`110 ms` rate governor, contactable User-Agent), IARD/SEC AdviserInfo `Form ADV` links, OpenVC, Colaeb, FindFunding.vc, FishTank, NFX Signal, and fail-safe `investors` overlay ([guide](docs/investors.md)).
+- **Sponsors (`bs sponsors`):** Public-signal sponsor discovery via OpenCollective GraphQL v2, GitHub Sponsors HTML, event JSON-LD, ProPublica Nonprofit Explorer v2 (`Form 990`), and press/CFP query builders, plus `bs startups --mode sponsors` delegation ([guide](docs/sponsors.md)).
+- **Travel & Visas (`bs visas`):** Unified visa portal lookup across **15** official government jurisdictions (`US`, `GB` + GOV.UK live JSON, `CA`, `AU`, `EU`, `EE`, `ES`, `PT`, `DE`, `FR`, `AE`, `MY`, `JP`, `SG`, `IN`) and **8** visa types (`tourist`, `business`, `digital-nomad`, `startup`, `investor`, `work`, `student`, `transit`) with strict anti-spoofing official-domain guard and zero hardcoded stale fees ([guide](docs/visas.md)).
+- **Startups Modes & Credits:** Extended `bs startups` with `--mode launches|funding|funded|launch|sponsors|investors` (including `CC BY 4.0` curated launch directories) and `bs free` startup credits (`CC BY 4.0` `startupcredits.fyi`).
+
+#### Communities, Music, SFX & Media
+- **Communities (`bs communities`):** Zero-key public community and event discovery across Discord, Threads, WhatsApp Channels, Reddit, Facebook Groups, X Communities/Lists, Lemmy, Matrix, Slack, and forums; excludes Turnstile-gated directories and private invite pools ([guide](docs/communities.md)).
+- **Music, Lyrics, Radio & SFX (`bs music`):** Zero-key CC0/open backbone using MusicBrainz (`1.1 s` governor), Cover Art Archive, ListenBrainz, LRCLIB, Radio Browser, Wikidata, and Openverse Audio; added **`--kind sfx`** (BBC Sound Effects with explicit RemArc non-commercial warning, Mixkit/Pixabay discovery, Open Audio Search, and optional `FREESOUND_API_KEY`) ([guide](docs/music.md)).
+- **Expanded Media, Captions & 258 Verified RSS Feeds:** Added `MediaKind::{Gif, Model3d}`, zero-key NASA, Met Museum CC0, Art Institute of Chicago IIIF, and Poly Haven CC0 sources; added `list_caption_tracks()` multi-language YouTube caption selection; expanded `news_feeds.json` from 196 to **258** live-verified RSS/Atom feeds with OPML 2.0 import.
+
+#### Research, Academia & Read-Only File Intel
+- **Dynamic 4-Stage Research Router (`bs-research/src/router.rs`):** Added `ResearchIntent`, `FreshnessWindow` (`24h`..`5y`) decay, `score_with_confidence` (RRF `k=60` + authority prior + cross-backend corroboration + `per_domain` cap), and `FallbackMeta` (`gaps`, `warnings`, `broadening_suggestions`).
+- **Deep Research Engine Upgrades:** Added custom time-window parsing/filtering (`window.rs`), BM25F field-weighted passage scoring with `q-log` length normalization, MinHash near-duplicate filtering, MMR diversity reranking, and bounded 2-hop link expansion.
+- **Expanded Academia (`bs academia`):** Added global university search/`--compare` with Wikidata public/private classification, scholarships (`.ics` export), entrance exams (`--live-dates`), exchange programs/regional registries (`bs academia exchanges`), **10** official student visa portals (`bs academia visa`), and legal open-access `--extract`/`--download` on `bs papers` and `bs books` ([guide](docs/academia.md)).
+- **Read-Only File Intelligence (`bs-local::intel`):** Added `--props` (SHA-256 + magic-byte MIME spoof detection), `--all-drives`, `--list-archive` (`.zip`/`.tar`/`.tar.gz`), size-bucketed `--duplicates`, pure-Rust `--scan` threat/YARA-like rules + git status badge + local AV scanner existence check, and double-confirm safety structs.
+
+#### Shopping, Deals & Coupons
+- **Shopping & Product Lookup (`bs shop`):** Zero-key product search and barcode lookup across Open Food/Products/Beauty/Pet Food Facts, Open Prices, Wikidata `wdt:P3962`, optional `UPCITEMDB_KEY`, cached Frankfurter FX (`24h` TTL), deterministic flight/train comparison deep links (`source_type: "comparison_link"`), and honest `blocked_waf`/`captcha_required` diagnostics for gated marketplaces (`amazon.*`, `walmart.com`, `target.com`, `ebay.*`, `flipkart.com`, `aliexpress.com`, `shopping.google.com`) ([guide](docs/shop.md)).
+- **Deals & Coupons (`bs deals`):** Zero-key deals via CheapShark (preserving required `cheapshark.com/redirect?dealID=...` links), OzBargain/DealNews RSS, first-party `/deals`/`/offers`/`/student-discount`/`/sales` URLs, Reddit deal subreddit suggestions, strict SEO coupon-farm blocklist (`BLOCKED_COUPON_FARM_DOMAINS`), `VerifiedStatus` provenance (`MerchantOfficial|CommunityReported|ExpiredReported|Unverified`), and mandatory `DEAL_DISCLAIMER` (never claims checkout validity) ([guide](docs/deals.md)).
+- **Pure-Rust Commerce Engine (`bs-extract::commerce`):** Fixed-point `Money` (zero `f64` drift, checked integer arithmetic, 0-decimal currency rounding), landed/unit pricing, `New` ahead of `Refurbished`/`Used`/`Unknown` condition isolation, JSON-LD `Product`/`Offer`/`AggregateOffer`, Shopify `/products.json`, and WooCommerce Store API extractors.
+
+#### MCP Server, Context Hygiene & Developer Experience
+- **MCP 41-Tool Catalog & Progressive Discovery (`bs-mcp`):** Expanded `full` to **41** tools (`shop`, `deals`, `investors`, `visas`, `communities`, `music`, `sponsors`, extended `academia`), added `--mode discover` (`search_tools` + `call_tool`, `1,022` RPC chars, `-96.3%` vs `full`), `--compact-schemas` (`12,952` RPC chars, `-49.7%`), stateless MCP `2026-07-28` `server/discover`, `ttlMs` + `cacheScope: "public"`, spill-file truncation hints, and self-healing `ErrorEnvelope` on `isError: true`. `--mode lean` remains compact (`1,033` RPC chars, `2` tools).
+- **Global Output Compaction & Batch Projection:** Added opt-in `--text-only`, `--max-chars`, `--budget-tokens`, and `--wrap-untrusted` (`bs_core::compact`) with UTF-8/fence-safe truncation, prompt-injection delimiter neutralization, and dot-path `select` field projection on `bs batch` DAGs.
+- **31 Focused Skills, 56 Guides & Custom Overlays:** Added focused `skills/*/SKILL.md` directories (**31** total, `description <= 16` words), **56** feature guides under `docs/` (incl. `shop.md` and `deals.md`), **14 fail-safe `sources/` overlays** (`bs config sources`), thin `AGENTS.md`/`CLAUDE.md`/`.cursor/rules/beast-search.mdc`, and `testdata/` test-fixture convention.
+- **Interactive `bs uninstall`, Dynamic `bs install` & Plugin Bundle:** Added surgical `bs uninstall` (preserving sibling MCP servers), smart installed-only `bs install` TUI, and native plugin manifests across Antigravity, Claude Code, Claude Desktop, OpenAI Codex, Cursor, OpenCode, VS Code Copilot, and Gemini CLI.
+- **Skill Security & Rug-Pull Pinning (`bs skill-search`):** Added discovery (`skills.sh`, GitHub, MCP Registry) with 100% static prompt-injection, Unicode smuggling, exfil, exec, MCP-poisoning, typosquatting, and SPDX checks plus SHA-256 `--pin` / `--verify-pin`.
+- **Fonts, Colors, Design, Docs, Pkg, APIs, Free, Git & Audit (`bs-dev`):** Added Fontsource **`1,700+`** catalog + `--scale`/`--hygiene`; pure-Rust PNG palette extraction (`--from-image`), `--combos`, `--shadcn`; `DESIGN.md` `--lint`, spec merger, `--export dtcg|css|tailwind`, `--patterns`, `--breakpoints`; `apis --check` live HTTP/TLS probe; `free --stack`/`--compare`; `docs --llms`/`--diff`/`--stackoverflow`; `pkg --latest`/`--check-manifest`/`--upgrade-plan`; `git --arch` Personalized PageRank map & `--advise` ADR/capacity advisor; 4-signal zero-key `audit --keywords` & static HTML `--a11y`.
+- **Fetch, Search, Crawl, OSINT & Core Primitives:** Added coherent TLS/header/UA persona engine, `BlockKind`, AIMD backoff, Wayback CDX helper, `fetch --preset`, `maps --preset`, native SHA-256 Anubis PoW solver, Soft-429/SPA detection, `docs_bin.rs`, Markdown content negotiation, CSS pruning, `@eN` refs, tracker scrubbing, wildcard domain matching, `similar.rs`, `TtlLruCache`, bounded atomic `FileCache`, and OSINT confidence/pivot/favicon/soft-404 analysis.
+- **Governance & Licensing:** Relicensed workspace, manifests, and plugin metadata to **`AGPL-3.0-only`** with Commercial Dual License option documented in [`CLA.md`](CLA.md) and `CC BY 4.0` attributions in [`NOTICE`](NOTICE).
+- **Optional Local AI Sidecar Hooks:** Added off-by-default **Vision, OCR & Embeddings** trait interfaces in `crates/bs-core/src/local_ai.rs` (zero bundled weights, zero C FFI, pure-Rust fallback).
+- **Brand Graphics:** Refreshed `assets/bs-banner.svg`, `assets/bs-architecture.svg` (14 crates + optional sidecar hooks), `assets/bs-bench.svg`, `assets/bs-bench-stacked.svg`, and consolidated `assets/bs-features.{json,svg}` to **32** bold Rusty-themed capsules (`16/16`).
+
+### Fixed
+- **CLI Polish:** Fixed `bs media --source iconify --limit N` (and Openverse/Wikimedia/IA) to truncate strictly to `N`. Made positional query/target optional on `bs news --source forexfactory` and `bs hunter --ioc`.
+- **Security & Bounds Hardening:** Capped `bs update` tar/zip extraction (`128 MiB`) and `.sha256` downloads (`16 KiB`), validated release tags strictly, switched staging to atomic `.bs-update.<pid>.<seq>.tmp` with `sync_all()`, blocked cross-domain/bare-TLD `Set-Cookie` poisoning, escaped TOML basic strings in Codex config writes, defaulted loopback HTTP MCP `Host` validation, refused symlinked dirs in `bs uninstall`, capped user regex compilation (`1 MiB`), hardened `bs-local` against symlink loops/ADS/TOCTOU, replaced line-split CSV parsing with RFC-4180 parsers, clamped QuickJS-NG limits, fixed truncated zlib `FDICT` slice panic in `colors/palette_extract.rs`, unified webhook IP checks onto `bs_core::ssrf::is_public_ip`, added `16 MiB` zip cap and traversal rejection in `skill_search`, bounded PDF `stream..endstream` loops in `docs_bin.rs`, and restricted `fetch_llms_first` joining to `http`/`https`.
+- **Host-Native Optional BYOK Redaction:** Added optional `required: false` masked credential declarations in `mcpb/manifest.json`, `.claude-plugin/plugin.json`, and `.cursor-plugin/plugin.json`; redacted secrets in `Debug` logs and neutralized unset `${...}` templates.
+- **Dev Build Hygiene:** Added `[profile.dev] debug = "line-tables-only"` to keep Windows `target\debug\` compact.
 
 ## [0.1.9] - 2026-12-19
 
 ### Added
 - **Forex Factory Economic Calendar (`bs news` / `bs-social`):** Added `NewsSource::ForexFactory` (`--source forexfactory`, `--topic finance`, `--currency`, `--impact`) fetching live weekly macro events from `nfs.faireconomy.media` with zero API keys required.
-- **Threat-Intel IOC Mode (`bs hunter` / `bs-osint`):** Added zero-key TweetFeed v1 IOC lookup and checking (`--ioc`, `--ioc-window today|week|month|year`, `--ioc-type`, `--check-url`, `--check-ip`, `--check-hash`) with JSON/CSV parsing, HTML `&amp;` unescaping, defanged indicator normalization, domain host matching, and transient `5xx` retry.
-- **TTL File Cache & Demand Scoring (`bs doomscroll`, `bs intent` / `bs-social`):** Added atomic local TTL file caching (`DEFAULT_CACHE_TTL = 900s`) with graceful degradation and attached `DemandSummary` engagement metrics (`stories_count`, `top5_points_sum`, `total_engagement`, `total_comments`, `avg_engagement`).
-- **Reddit & X Polish (`bs reddit`, `bs x` / `bs-social`):** Added PullPush canonical normalized URL crosspost deduplication, Arctic Shift `post` / `user-posts` / `user-comments` lookups, and `--text-only` payload trimming on `reddit` and `x`.
-- **Legal Open-Access Books (`bs books` / `bs-social`):** Added zero-key search across Open Library, Internet Archive, DOAB, OpenStax/LibreTexts, Gutendex, and Google Books (`filter=free-ebooks`) with ISBN/title/URL RRF deduplication.
-- **Expanded Media Search (`bs media` / `bs-social`):** Added Wikimedia Commons, Internet Archive, and Iconify (200k+ SVG icons via direct `api.iconify.design` URLs) alongside Openverse, with `--source` and `--kind video|icon|all` filters.
-- **UI Library, Theme & CRO Catalog (`bs ui`, `bs audit --cro` / `bs-dev`):** Added **156** UI libraries (**782** sorted entries), **50** theme presets (`retro`, `paper`, `brutalist`, `scifi-dark`, `clean-modern`), and **23** CRO/psychology frameworks plus HTML CRO evaluation and checklist lookup via `bs audit --cro`.
-- **Open-Source Font Catalog (`bs fonts` / `bs-dev`):** Added **113** curated open-source fonts across Google Fonts (71), Fontshare (16), Bunny Fonts (14), and Open Foundry (12) with metadata, CDN/CSS/Tailwind snippets, and style/partner pairings.
-- **Pure-Rust Color Engine (`bs colors` / `bs-dev`):** Added `convert`, `contrast` (WCAG 2.1 AA/AAA), `diff` (OKLab Delta-E + CIE76), `harmony`, `mix`, `lightness` (11-step OKLCH `50`..`950`), and `palette` (**20** built-in palettes).
-- **Curated Public APIs (`bs apis` / `bs-dev`):** Added **125** curated public APIs across **30** categories (filterable by query, category, auth, HTTPS, CORS) plus an online APIs.guru helper with offline fallback.
-- **Developer Free Tiers (`bs free` / `bs-dev`):** Added **84** free-tier items across `dev` (24), `students` (16), `startups` (14), `opensource` (14), and `designers` (16).
-- **21 Focused `/` Command Skills (`skills/`):** Added 21 standalone slash-command skill directories for Claude Code Desktop and Antigravity (`search`, `fetch`, `research`, `jobs`, `hunter`, `news`, `media`, `books`, `papers`, `patents`, `ui`, `audit`, `design`, `git`, `docs`, `pkg`, `dataset`, `apis`, `fonts`, `colors`, `free`).
-- **Accessibility Statement (`ACCESSIBILITY.md`):** Added a community accessibility statement covering current support, supported environments, known limitations, and barrier reporting.
+- **Threat-Intel IOC Mode (`bs hunter` / `bs-osint`):** Added zero-key TweetFeed v1 IOC lookup and checking (`--ioc`, `--ioc-window today|week|month|year`, `--ioc-type`, `--check-url`, `--check-ip`, `--check-hash`).
+- **TTL File Cache & Demand Scoring (`bs doomscroll`, `bs intent` / `bs-social`):** Added atomic local TTL file caching (`DEFAULT_CACHE_TTL = 900s`) and `DemandSummary` engagement metrics.
+- **Reddit & X Polish (`bs reddit`, `bs x` / `bs-social`):** Added PullPush canonical normalized URL crosspost deduplication, Arctic Shift `post` / `user-posts` / `user-comments` lookups, and `--text-only` payload trimming.
+- **Legal Open-Access Books (`bs books` / `bs-social`):** Added zero-key search across Open Library, Internet Archive, DOAB, OpenStax/LibreTexts, Gutendex, and Google Books (`filter=free-ebooks`).
+- **Expanded Media Search (`bs media` / `bs-social`):** Added Wikimedia Commons, Internet Archive, and Iconify (200k+ SVG icons) alongside Openverse.
+- **UI Library, Theme & CRO Catalog (`bs ui`, `bs audit --cro` / `bs-dev`):** Added **156** UI libraries (**782** entries), **50** theme presets, and **23** CRO/psychology frameworks.
+- **Open-Source Font Catalog (`bs fonts` / `bs-dev`):** Added **113** curated open-source fonts with CDN/CSS/Tailwind snippets and pairings.
+- **Pure-Rust Color Engine (`bs colors` / `bs-dev`):** Added `convert`, `contrast` (WCAG 2.1 AA/AAA), `diff`, `harmony`, `mix`, `lightness`, and **20** built-in palettes.
+- **Curated Public APIs (`bs apis` / `bs-dev`):** Added **125** curated public APIs across **30** categories plus APIs.guru helper.
+- **Developer Free Tiers (`bs free` / `bs-dev`):** Added **84** free-tier items across `dev`, `students`, `startups`, `opensource`, and `designers`.
+- **21 Focused `/` Command Skills (`skills/`):** Added standalone slash-command skill directories.
+- **Accessibility Statement (`ACCESSIBILITY.md`):** Added community accessibility statement.
 
 ### Changed
 - **Smart Input Auto-Resolution (`bs-cli`, `bs-mcp`):** Extended `resolve.rs` to auto-resolve slugs, URLs, and handles for `git`, `docs`, `reddit`, and `x`.
 - **Interactive Banner (`bs-cli`):** Replaced the slanted ASCII banner in `bs shell` with a flat block-letter `BEAST SEARCH` banner.
-- **MCP Tool Expansion (`bs-mcp`):** Added `books`, `ui`, `fonts`, `colors`, `apis`, and `free` (plus `hunter` alias to `osint`) to `--mode full` (**32** remote tools total) while keeping `--mode lean` (`search` & `fetch`) unchanged under the `1,100`-char cap.
+- **MCP Tool Expansion (`bs-mcp`):** Added `books`, `ui`, `fonts`, `colors`, `apis`, and `free` (plus `hunter` alias) to `--mode full` (**32** tools).
 
 ## [0.1.8] - 2026-12-19
 
 ### Added
-- **Expanded Handle Hunter (`bs hunter` / `bs-osint`):** Promoted **`bs hunter`** as the primary command (with `bs osint` kept as a backwards-compatible alias) and expanded `crates/bs-osint/data/sites.json` from **50** to **480** deduplicated declarative site signatures.
+- **Expanded Handle Hunter (`bs hunter` / `bs-osint`):** Promoted **`bs hunter`** as the primary command (`bs osint` kept as alias) and expanded `crates/bs-osint/data/sites.json` from **50** to **480** deduplicated declarative site signatures.
 
 ### Changed
-- **Feature Matrix & Docs (`assets/bs-features.{json,svg}`, `FEATURES.md`):** Simplified labels (**Hunter**, **Packages & Security**, **Community Insights**, **Papers & Patents**), replaced the `X/Twitter` icon with a clean **X** logo mark, replaced the `Media` icon with a **gallery/image** icon, and added **Facebook**.
+- **Feature Matrix & Docs:** Simplified feature labels and refreshed `assets/bs-features.{json,svg}`.
 
 ## [0.1.7] - 2026-12-19
 
 ### Added
-- **Zero-Key Patents (`bs patents` / `bs-social`):** Added Google Patents public `/xhr/query` JSON search with domain-validated `site:patents.google.com/patent` dork fallback — zero API keys required.
-- **Global + Local Country News (`bs news` / `bs-social`):** Added **196** direct RSS news channels across **32** countries + `GLOBAL` (`crates/bs-social/data/news_feeds.json`) plus Google News RSS (`--country`, `--topic`, `--local` auto-detection via `ipwho.is` / locale).
-- **LinkedIn Guest Jobs (`bs-jobs`):** Added zero-key, zero-cookie Tier 2 adapter for LinkedIn's public guest job search endpoint with Chrome TLS impersonation and jittered `429` retry.
-- **Expanded ATS Employer Registry (`bs-jobs`):** Expanded `ats_companies.json` from **125** to **533** verified live HTTP 200 OK global employers across all 10 ATS platforms (replacing stale 404 slugs `backbase` → `bunq`, `breezyhr` → `ninjaholdings`).
-- **Smart Keyword-to-URL Auto-Resolution (`bs-cli`):** Added shared `resolve_target_url` helper so `bs map`, `bs design`, `bs audit`, `bs fetch`, and `bs crawl` accept either a URL, a bare domain, or a plain keyword (`"qobiq"` → `https://qobiq.com/`).
-- **Facebook + Optional Session/CDP Support (`bs-social`, `bs-cli`):** Added `bs facebook`, Instagram `web_profile_info` probe (`X-IG-App-ID` + stealth TLS), X `cdn.syndication.twimg.com` fallback, and opt-in `--cookie-file` / `--cdp-url` flags (plus `BS_SEARXNG_URL` in `bs-search`).
+- **Zero-Key Patents (`bs patents`):** Google Patents public `/xhr/query` JSON search with domain-validated dork fallback.
+- **Global + Local Country News (`bs news`):** **196** direct RSS news channels across **32** countries + `GLOBAL` plus Google News RSS.
+- **LinkedIn Guest Jobs (`bs-jobs`):** Zero-key, zero-cookie Tier 2 adapter for LinkedIn public guest job search.
+- **Expanded ATS Employer Registry (`bs-jobs`):** Expanded `ats_companies.json` from **125** to **533** verified employers across 10 ATS platforms.
+- **Smart Keyword-to-URL Auto-Resolution (`bs-cli`):** Shared `resolve_target_url` helper across `map`, `design`, `audit`, `fetch`, and `crawl`.
+- **Facebook + Optional Session/CDP Support (`bs-social`, `bs-cli`):** Added `bs facebook`, Instagram `web_profile_info` probe, X syndication fallback, opt-in `--cookie-file` / `--cdp-url`, and `BS_SEARXNG_URL`.
 
 ### Fixed
-- **Reddit Zero-Key Access (`bs-social`):** Added **PullPush** (`api.pullpush.io`) global keyword search and **Arctic Shift** (`arctic-shift.photon-reddit.com`) subreddit/author/comment-tree support with relative `/r/...` URL normalization and post ID/URL deduplication.
-- **Strict `site:` Filtering (`bs-search`, `bs-jobs`, `bs-social`):** Added post-fetch `site:` enforcement + `lite.duckduckgo.com/lite/` POST fallback in `bs-search` and strict `board.domain` validation in `bs-jobs/src/dorks.rs` so fallback engines never leak off-site pages (`geeksforgeeks.org`, `w3schools.com`) under job board or social labels.
-- **Data.gov Catalog API v4 (`bs-dev`):** Migrated retired CKAN v3 (`HTTP 404`) to `api.gsa.gov/technology/datagov/v4/search` (`DEMO_KEY` rate-limit tracking), replaced dead OWID raw CSV (`404`) with `/api/search`, and handled OpenML multi-word/412 responses cleanly.
-- **OSINT CT Subdomain Fallbacks (`bs-osint`):** Added `crt.sh` retry on `502`/`503`/`504` with automatic cascade to **CertSpotter** and **HackerTarget**.
-- **2 MiB Truncation & Schema Fixes (`bs-jobs`, `bs-social`):** Raised `max_bytes` to `16 MiB` for large Greenhouse boards, `arbeitnow`, and YC `all.json` (`11 MiB`); handled YC `team_size: -1` safely; switched Lobsters to `newest.json`; removed deprecated Hashnode GraphQL (`301`).
-- **Academic Papers (`bs-social`):** Added DOI/title canonical deduplication, recency+citation ranking, and Semantic Scholar `429` retry.
-- **Duplicate Social Warnings (`bs-cli`):** Stopped echoing social `warnings` to both `stderr` and `stdout` when results are empty.
-
-### Changed
-- **Features Reference (`FEATURES.md`):** Reformatted with every single command and feature on its own row, grouped by category, updated for `v0.1.7`.
+- **Reddit Zero-Key Access (`bs-social`):** Added PullPush global search and Arctic Shift support with crosspost deduplication.
+- **Strict `site:` Filtering (`bs-search`, `bs-jobs`, `bs-social`):** Added post-fetch `site:` enforcement and `lite.duckduckgo.com/lite/` POST fallback.
+- **Data.gov Catalog API v4 (`bs-dev`):** Migrated retired CKAN v3 to `api.gsa.gov/technology/datagov/v4/search`.
+- **OSINT CT Subdomain Fallbacks (`bs-osint`):** Added `crt.sh` retry with cascade to CertSpotter and HackerTarget.
+- **2 MiB Truncation & Schema Fixes (`bs-jobs`, `bs-social`):** Raised `max_bytes` to `16 MiB` for large boards and YC `all.json`.
+- **Academic Papers (`bs-social`):** Added DOI/title deduplication and Semantic Scholar `429` retry.
+- **Duplicate Social Warnings (`bs-cli`):** Stopped echoing warnings to both `stderr` and `stdout` when empty.
 
 ## [0.1.6] - 2026-12-18
 
 ### Added
-- **Deep Research Engine (`crates/bs-research` / `bs research`):** Added a zero-LLM, zero-API-key research pipeline with 5-angle query decomposition (`overview`, `benchmarks`, `critiques`, `papers`, `recency`), recursive depth `1..=3` expansion, RRF fusion with `per_domain = 2` diversity cap, code-fence-safe Okapi BM25 passage compression (`1,000`-char chunks under `budget_tokens = 8,000`), `[1]..[N]` inline citations, staleness flags, and numeric/year conflict detection.
-- **3-Tier Job Search Engine (`crates/bs-jobs` / `bs jobs`):** Added zero-key job search spanning **125** global employers across **10** ATS platforms (Greenhouse, Lever, Ashby, Workday, SmartRecruiters, Workable, Recruitee, Personio, Teamtailor, Breezy), **7** live feeds (RemoteOK, Remotive, Arbeitnow, Jobicy, Himalayas, WeWorkRemotely RSS, HN "Who's Hiring"), and **109** declarative regional/global job boards (Europe 28, APAC 22, Global 18, India 14, Americas 14, MENA 7, Africa 6), with salary/remote/country normalization and RRF dedup preferring ATS > Feed > Dork.
-- **OSINT & Domain Pivot Engine (`crates/bs-osint` / `bs osint`):** Added **50** declarative handle-check site signatures across 15 categories, **60** Wappalyzer-compatible regex tech fingerprints (version and confidence extraction), IANA RDAP bootstrap domain lookup, and `crt.sh` Certificate Transparency subdomain discovery.
-- **Developer Docs, Datasets & Packages (`bs-dev`):**
-  - `docs`: **6** ecosystems (`docs.rs`, MDN, PyPI, npm, Go, RFC), `llms.txt` parser with `Base URL:` header directive support, MDX cleanup, RST-to-Markdown conversion, and fence-safe chunking.
-  - `dataset`: **6** zero-key sources (Hugging Face, Zenodo, OpenML, World Bank, Our World in Data, Data.gov with `DEMO_KEY` rate-limit header tracking).
-  - `pkg`: **12** registries (`crates.io`, `npm`, `PyPI`, `Go`, `Maven Central`, `NuGet`, `RubyGems`, `Packagist`, `Hex`, `Pub`, `CocoaPods`, `Homebrew`), **9** manifest/lockfile families, and OSV `v1/querybatch` vulnerability checks.
-- **Complete Feature Reference (`FEATURES.md`):** Added a single reference document covering every CLI command, flag, alias, embedded registry count, and MCP tier.
-- **Live Smoke Check (`bs bench --smoke`):** Added an end-to-end live smoke runner (`crates/bs-cli/tests/live_smoke.rs`) reporting PASS/WARN/FAIL across search, fetch, social, dev, and local domains.
+- **Deep Research Engine (`bs-research` / `bs research`):** Zero-LLM 5-angle decomposition, depth `1..=3`, RRF fusion, Okapi BM25 passage compression, `[1]..[N]` citations, and conflict detection.
+- **3-Tier Job Search Engine (`bs-jobs` / `bs jobs`):** **125** employers across 10 ATS platforms, 7 live feeds, and 109 regional/global job boards.
+- **OSINT & Domain Pivot Engine (`bs-osint` / `bs osint`):** 50 handle signatures, 60 Wappalyzer-compatible fingerprints, RDAP, and `crt.sh` CT subdomains.
+- **Developer Docs, Datasets & Packages (`bs-dev`):** `docs` (6 ecosystems), `dataset` (6 zero-key sources), and `pkg` (12 registries, 9 manifests, OSV advisories).
+- **Live Smoke Check (`bs bench --smoke`):** End-to-end live PASS/WARN/FAIL smoke runner.
 
 ### Fixed
-- **Reddit 3-Step Fallback (`bs-social`):** Added fallback chain (`www.reddit.com/*.json` with optional `--oauth-token` / cookie -> `api.reddit.com` / `oauth.reddit.com` / `.rss` -> `site:reddit.com` DuckDuckGo dork with `uddg=` redirect unwrapping) and explicit diagnostics.
-- **Social Platform Fallbacks (`bs-social`):** Added FxTwitter (`api.fxtwitter.com`) direct status lookup for `bs x` and `site:` dork fallback on 401/403/authwalls for `x`, `linkedin`, `insta`, and `tiktok`.
-- **Intent Recency Weighting (`bs-social`):** Added `--days` (default `90`) and recency multiplier scoring (neutral `1.0` for undated hits) on `bs intent`.
-- **Local Search Empty-Roots Warning (`bs-local`):** Replaced silent empty output when `allow_local_roots` is unset with an actionable warning pointing to `--root`/`--path` and `bs config set allow_local_roots`.
-- **Design CSS Extraction (`bs-dev`):** Added CSS comment stripping, raw `<style>` fallback, shorthand `font:`/`background:`/`color:` parsing, `html`/`a`/`:root` rules, and fetching up to 3 same-origin linked `.css` sheets.
-- **Plain-Text Diagnostic Surfacing (`bs-cli`):** Always prints `warnings` to `stderr` (and `stdout` when results are empty) so degraded or gated sources never exit 0 silently.
-
-### Changed
-- **CLI Ergonomic Aliases (`bs-cli`):** Added `--root`/`--path` on `bs local`, `--limit` alias on `bs map`, positional `search`/`ingest`/`diagram`/`wiki` on `bs git`, `show`/`set` on `bs config`, `--client antigravity` on `bs install-mcp` (`claude-desktop` preserved), `--oauth-token` on `bs reddit`, and `--days` on `bs intent`.
-- **MCP Tier Governance (`bs-mcp`):** Exposed new `v0.1.6` tools under `--mode full` and `--mode custom` only, keeping default `--mode lean` under the `1,100`-char schema cap.
-- **Workspace Expansion:** Expanded from 10 to **13 pure-Rust crates** (`bs-research`, `bs-jobs`, `bs-osint` added), all enforcing `#![forbid(unsafe_code)]`.
-- Updated `README.md`, `llms.txt`, `CHANGELOG.md`, and `server.json` for `v0.1.6`.
+- Added Reddit 3-step fallback, FxTwitter lookup, `bs intent --days`, empty-roots warning on `bs local`, and CSS extraction improvements on `bs design`.
 
 ## [0.1.5] - 2026-12-18
 
 ### Added
-- **Persistent Config & Multi-Select TUI (`bs config`):** Added `config.toml` persistence plus an interactive arrow-key / spacebar multi-select checkbox wizard for picking MCP modes, custom tool subsets, and up to 10 coding IDEs (`claude`, `claude-code`, `cursor`, `codex`, `gemini`, `vscode`, `windsurf`, `cline`, `zed`, `opencode`).
-- **3-Tier MCP Server (`lean` / `full` / `custom`):** Kept `--mode lean` (`search` with compact `scope` + `fetch`) at **989 characters** (`<= 1,100`), expanded `--mode full` to all 24 tools including `batch`, and added `--mode custom` (`--tools` or `config.toml`).
-- **Parallel Batch Workflows (`bs batch` / MCP `batch`):** Added concurrent multi-step DAG execution (up to 32 steps) with `$prev.<id>` chaining, per-host rate limiting, partial-failure resilience, and `--compact` output.
-- **Domain & Social Intelligence (`bs-social`):** Added `bs news`, `bs reddit`, `bs youtube` (with `--transcript` and `--rss`), `bs doomscroll`, `bs intent`, `bs media`, `bs papers`, `bs startups`, `bs maps` (`--osm` default), `bs x`, `bs linkedin`, `bs insta`, and `bs tiktok` CLI commands and MCP tools.
-- **Developer, Design & Visibility Tools (`bs-dev`):** Added `bs git` (repo ingest, compression, Mermaid diagrams, wiki, and ecosystem/awesome search), `bs design` (two-tier `DESIGN.md` token and style extractor), and `bs audit` (125+ SEO rules, `redb` PageRank, GEO `/llms.txt` + AI bot rules, AEO Schema/JSON-LD + `keywords`).
-- **Smart Cross-Platform Local Search (`bs-local`):** Added one unified `bs local` crate across Windows, macOS, and Linux using `ignore`, `nucleo`, `tantivy`, `notify`, AI coding `--sessions` search (9 providers), automatic OS fast-path detection (`mdfind`, `plocate`, Windows NTFS/USN probe), and fail-closed `allow_local_roots` + sensitive-path denylist enforcement.
-- **Rusty Theme, Brand Assets & Dynamic Features SVG:** Styled CLI help, interactive TUI, logo (`assets/bs-logo.svg`, `assets/bs-logo.png`), banner, and 10-crate architecture diagram with the Rusty palette (`#c74d33`, `#c7964d`, `#839794`), and added a transparent, dynamically generated radial feature diagram (`assets/bs-features.svg` from `assets/bs-features.json`).
-
-### Changed
-- Standardized Beast Search around zero-key, one-click installation across the workspace (removed optional BYOK API-key plumbing).
-- Consolidated Windows NTFS probing directly inside `crates/bs-local/src/fast_path.rs` instead of maintaining a separate crate, keeping the workspace at 10 pure-Rust crates.
-- Updated `README.md`, `npm/README.md`, `INSTALLATION.md`, `CONTRIBUTING.md`, `BENCHMARKS.md`, `SECURITY.md`, `llms.txt`, and `skills/beast-search/SKILL.md` for `v0.1.5`.
+- Persistent `config.toml` & multi-select TUI (`bs config`), 3-tier MCP (`lean`/`full`/`custom`), parallel `bs batch` DAGs, `bs-social`, `bs-dev`, `bs-local`, Rusty brand assets, and dynamic `assets/bs-features.svg`.
 
 ## [0.1.4] - 2026-12-17
 
 ### Added
-- Smart `DefaultFetch` pruning (`PruneMode::Balanced`) enabled by default on `bs fetch` and MCP `fetch` (opt out with `--raw` or `--main-only false`), stripping link-dense clutter and boilerplate when `<main>` or `<article>` tags are missing.
-- `--outline` (H1-H3 heading tree with character offsets), `--no-links`, and fence-safe `--max-chars` controls on `bs fetch` and MCP `--mode full`.
-- `Accept: text/markdown` content negotiation on `bs fetch` and MCP `fetch` (`FetchRequest::negotiate_markdown`), with HTML/bot-check sniffing and script/URI sanitization.
-- `bs map <url>` CLI command and bounded MCP `--mode full` `map` tool probing `/llms.txt`, `/llms-full.txt`, `/robots.txt`, `/sitemap.xml` (capped `<sitemapindex>` depth, soft-404 rejection, SSRF filtering), and 1-hop links.
-- Sequential `search_batch` (`<= 5` queries) in `bs-cli` and MCP `--mode full` to run multi-query lookups without tripping engine rate-limit cooldowns.
-- Automated `CHANGELOG.md` release-notes extraction in `.github/workflows/release.yml` for tagged GitHub Releases.
-
-### Changed
-- Eliminated duplicate HTML parsing in `bs-crawl` (`Document::extract_markdown_and_links` single pass) so crawled pages are parsed once instead of twice.
-- Replaced abrupt `.clear()` eviction on `4,096`-entry maps in `PinnedResolver` and `AutoThrottle` with bounded oldest-entry eviction.
-- Keyed `bs-mcp` `PageCache` by extraction options (`format`, `outline`, `prune`, `no_links`, `max_chars`) while keeping `--mode lean` under `1,100` characters.
+- Smart `PruneMode::Balanced` default on `bs fetch`, `--outline`, `--no-links`, `--max-chars`, `Accept: text/markdown` negotiation, `bs map`, `search_batch`, and automated release-notes extraction.
 
 ## [0.1.3] - 2026-12-10
 
 ### Added
-- Interactive TTY mode (`bs` / `bs shell`) with Beast Search ASCII art banner, interactive `bs install-mcp` client/mode wizard (`-y/--yes` to skip), and TTY-only `stderr` progress lines.
-
-### Fixed
-- Upgraded `zip` dependency from `2.6` to `9.x` in `bs-cli`, resolving all 6 Dependabot security advisories.
-- Scoped `PathBuf` import in `bs-cli` `update.rs` to Windows builds so Unix Clippy (`-D warnings`) passes cleanly.
+- Interactive TTY mode (`bs shell`), interactive `bs install-mcp` wizard, and `zip` `9.x` security upgrade.
 
 ## [0.1.2] - 2026-12-10
 
 ### Added
-- `bs update` (alias `bs upgrade`) self-update command with SHA-256 verification and atomic binary swap (`--check`, `--version`).
-- Claude Desktop `.mcpb` Desktop Extension manifest (`mcpb/manifest.json`) packaged into `beast-search.mcpb` on GitHub Releases.
+- `bs update` SHA-256 verified self-update and Claude Desktop `.mcpb` manifest.
 
 ## [0.1.1] - 2026-12-10
 
 ### Added
-- Open-source community health files (`CONTRIBUTING.md`, `CODE_OF_CONDUCT.md`, `SECURITY.md`, `CHANGELOG.md`, issue forms, PR template, Dependabot config, and `CODEOWNERS`).
-- Cross-IDE `SKILL.md` package (`skills/beast-search/SKILL.md`) and native plugin manifests (`.claude-plugin/`, `.codex-plugin/`, `.cursor-plugin/`, `plugin.json`, `mcp_config.json`, `gemini-extension.json`, `.mcp.json`).
-- `server.json` and `mcpName` in `npm/package.json` for Official MCP Registry publishing.
-- Automated GHCR and Docker Hub container publishing in `.github/workflows/release.yml`.
-- `--client claude-desktop` and cross-platform Claude Desktop (`claude_desktop_config.json`) auto-detection in `bs install-mcp`.
-
-### Changed
-- Reorganized SVG assets into `assets/` and benchmark documentation into `BENCHMARKS.md`.
-- Updated `bs-core` MSRV to `1.98` and collapsed nested `if let` chains across crates for Rust 1.98+ Clippy compatibility.
+- Community health files, cross-IDE `SKILL.md` package, native plugin manifests, `server.json`, GHCR/Docker Hub publishing, and Rust MSRV `1.98`.
 
 ## [0.1.0] - 2026-12-08
 
 ### Added
-- Initial public release of Beast Search (`bs`), a 7-crate Rust workspace (`bs-core`, `bs-extract`, `bs-challenge`, `bs-search`, `bs-crawl`, `bs-mcp`, `bs-cli`) with `#![forbid(unsafe_code)]`.
-- Concurrent multi-engine web search (`bs search`) with Reciprocal Rank Fusion (RRF), URL normalization, and engine health tracking.
-- Stealth HTTP/TLS impersonation fetcher (`bs fetch`) with SSRF protection, DNS pinning, rate limiting, and offline QuickJS-NG challenge solving (`bs-challenge`).
-- HTML parser, CSS selector filtering, adaptive extraction, and clean Markdown output (`bs extract`).
-- Bounded-memory web crawler (`bs crawl`) with `robots.txt` support and JSONL/CSV/Markdown export.
-- Lean (`930`-character schema: `search`, `fetch`) and full (`search`, `fetch`, `extract`, `fetch_batch`) MCP server (`bs mcp`) over `stdio` and authenticated Streamable HTTP, plus `bs install-mcp`.
-- Cross-platform static release archives and SHA-256 checksums for Linux (`x86_64`, `aarch64` `musl`), macOS (`x86_64`, `aarch64`), and Windows (`x86_64`), plus `npx` wrapper and `FROM scratch` Dockerfile.
+- Initial public release of Beast Search (`bs`), a 7-crate Rust workspace with `#![forbid(unsafe_code)]`, concurrent meta-search, stealth fetch, QuickJS-NG sandbox, HTML-to-Markdown extraction, bounded crawling, and lean/full MCP server.

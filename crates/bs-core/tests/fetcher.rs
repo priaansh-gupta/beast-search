@@ -313,3 +313,61 @@ async fn pinned_domain_charset_redirects_and_cutoff() {
     assert_eq!(bin_resp.body.as_ref(), b"PK\x03\x04binary");
     assert!(bin_resp.text.is_none());
 }
+
+#[tokio::test]
+async fn gzip_bomb_is_bounded_to_max_bytes() {
+    use bs_core::http_util::read_reader_capped;
+    use std::io::Write as _;
+
+    // Build a 10 MiB payload of zeros compressed with gzip (~10 KiB on the wire).
+    let raw = vec![0u8; 10 * 1024 * 1024];
+    let mut encoder = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::best());
+    encoder.write_all(&raw).expect("compress zeros");
+    let gz_bytes = encoder.finish().expect("finish gzip");
+    assert!(
+        gz_bytes.len() < 64 * 1024,
+        "expected tiny gzip bomb payload"
+    );
+
+    // Explicit bounded decoder rejects bombs strictly exceeding max_bytes.
+    let decoder = flate2::read::GzDecoder::new(std::io::Cursor::new(&gz_bytes));
+    let err = read_reader_capped(decoder, 1024).expect_err("gzip bomb must be rejected");
+    assert!(matches!(err, BeastError::Transport(_)));
+
+    // Verify end-to-end BeastFetcher with wreq auto-decompression stays capped at max_bytes.
+    let listener = TcpListener::bind("127.0.0.1:0").await.expect("bind");
+    let addr = listener.local_addr().expect("local addr");
+    let port = addr.port();
+    let payload = gz_bytes;
+    let server = tokio::spawn(async move {
+        if let Ok((mut sock, _)) = listener.accept().await {
+            let mut req_buf = [0u8; 2048];
+            let _ = sock.read(&mut req_buf).await;
+            write_resp(
+                &mut sock,
+                200,
+                "text/plain",
+                &[("Content-Encoding", "gzip")],
+                &payload,
+            )
+            .await;
+        }
+    });
+
+    let resolver = Arc::new(PinnedResolver::with_policy(
+        Arc::new(TestDns { port }),
+        Arc::new(|ip| ip == IpAddr::V4(Ipv4Addr::LOCALHOST)),
+    ));
+    let fetcher = BeastFetcher::builder()
+        .resolver(resolver)
+        .coalescing(false)
+        .build()
+        .expect("build fetcher");
+    let mut req = FetchRequest::get(format!("http://site.test:{port}/bomb"));
+    req.max_bytes = 4096;
+    req.allow_fallbacks = false;
+    req.solve_challenges = false;
+    let resp = fetcher.fetch(req).await.expect("fetch completes capped");
+    assert_eq!(resp.body.len(), 4096);
+    let _ = server.await;
+}

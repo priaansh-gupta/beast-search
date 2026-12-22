@@ -35,6 +35,7 @@
 //! # }
 //! ```
 
+pub mod discover;
 pub mod export;
 pub mod frontier;
 mod frontier_store;
@@ -46,8 +47,10 @@ pub mod throttle;
 pub mod types;
 mod worker;
 
+pub use discover::{FormEndpoint, is_spa_shell, mine_form_endpoints, mine_js_endpoints};
 pub use map::{MapConfig, MapResult, map_site};
 pub use spider::Spider;
+pub use throttle::{SoftBlockReason, detect_soft_429};
 pub use types::{
     CrawlFormat, CrawlItem, CrawlStats, DEFAULT_EXPORT_CHANNEL_CAPACITY,
     DEFAULT_MAX_IN_MEMORY_URLS, SpiderConfig,

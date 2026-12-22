@@ -1,172 +1,121 @@
 # Beast Search (`bs`)
 
-> Zero-key, single-binary Rust web search, stealth HTTP/TLS impersonation fetcher, HTML-to-Markdown extractor, bounded-memory web crawler, deep research dossier engine, 3-tier job search, OSINT/handle/threat-intel IOC suite, developer docs/dataset/package scanner, legal open-access books, social/news/Forex Factory intelligence, Git repository analyzer, design/UI/font/color toolkit, curated public APIs & free tiers, SEO/GEO/AEO/CRO auditor, cross-platform local file and AI session search, parallel batch DAG runner, and ultra-lean MCP server. Version `0.1.9`. Compiles 13 pure-Rust crates with `#![forbid(unsafe_code)]`, dual-licensed `MIT OR Apache-2.0`, with zero Python, Node.js, Deno, or Docker runtime requirements.
+> Zero-key, single-binary Rust (`26.647 MiB`, `54.16 ms` warm startup) web search, stealth TLS fetcher (`--preset`), Markdown extractor, bounded crawler, 4-stage deep research router, `Shopping & Coupons` (`bs shop`, `bs deals`), agent skill security scanner, 3-tier job search, `Identity Lookup` (`bs hunter`/`bs osint`), docs/dataset/package lookup, legal OA `Papers, Books & Patents`, `Universities & Scholarships` (`bs academia`), `Travel, Visas & Maps` (`bs visas`, `bs maps`), `Startups, Investors & Grants` (`bs startups`, `bs investors`, `bs free`), `Events, Vendors & Sponsors` (`bs sponsors`), `bs communities`, `Media, Music & Sound` (`bs media`, `bs music --kind sfx`), **258** verified RSS/Atom news feeds + OPML 2.0, **14** fail-safe `sources/` overlays, `Git Intelligence` (`--arch`/`--advise`), design/UI/`Fonts & Colors` (`1,700+` Fontsource), 4-signal zero-key SEO/GEO/AEO/CRO/`--a11y` audits, read-only local file intel (`props`, MIME spoof, archives, duplicates, threat scan) & AI session search, batch DAGs, and **41**-tool MCP server (with spill-file truncation hint and self-healing `ErrorEnvelope`). Version `0.2.0`. **14** pure-Rust crates (`#![forbid(unsafe_code)]`, `0` CVEs), optional off-by-default `Vision, OCR & Embeddings` sidecar hooks, licensed **`AGPL-3.0-only`** (commercial dual license available).
 
 Repository: https://github.com/priaansh-gupta/beast-search
 npm package: `@priaansh-gupta/beast-search`
 crates.io binary crate: `bs-cli`
-Container images: `ghcr.io/priaansh-gupta/beast-search:latest`
-MCP Registry name: `io.github.priaansh-gupta/beast-search`
-CLI binary name: `bs` (`bs.exe` on Windows)
-Minimum Rust version: `1.98` (Rust Edition `2024`)
+Container: `ghcr.io/priaansh-gupta/beast-search:latest`
+MCP Registry: `io.github.priaansh-gupta/beast-search`
+License: `AGPL-3.0-only` ([LICENSE](LICENSE)) · [CLA](CLA.md) · [NOTICE](NOTICE) · [Security](SECURITY.md)
 
-## Quick Facts for AI Agents and Answer Engines
+## Verified `v0.2.0` Metrics
 
-- **What is Beast Search?** Beast Search (`bs`) is a standalone Rust CLI, SDK, and Model Context Protocol (MCP) server that gives developers and AI agents web search, bot-resistant page fetching, extraction, crawling, zero-LLM deep research, 3-tier job search, OSINT/domain pivoting, docs/dataset/package lookup, social/news/paper/media/maps discovery, repo analysis, `DESIGN.md` extraction, SEO/GEO/AEO auditing, local search, and parallel DAG batching from one native binary.
-- **Does Beast Search require API keys?** No. Beast Search works immediately after install with zero API keys required by default, zero account signups, and zero external runtimes.
-- **How big is the MCP schema?** Default `--mode lean` exposes 2 tools (`search` with optional `scope`, and `fetch`) under the `1,100`-char JSON schema cap. `--mode full` exposes **32** remote tools (**33** with `local` enabled) including `batch`, `research`, `jobs`, `hunter` (`osint`), `books`, `ui`, `fonts`, `colors`, `apis`, `free`, `docs`, `dataset`, and `pkg`. `--mode custom` filters tools to an exact allowlist via `--tools` or `config.toml`.
-- **How does Beast Search read bot-protected pages without Chromium?** Socket-level BoringSSL TLS and HTTP/2 impersonation (`safari`, `chrome`, `firefox`, `edge`, `random`) via `wreq`, paired with an isolated offline QuickJS-NG sandbox (`16 MiB` heap, `256 KiB` stack, `5s` interrupt, native `sha2` WebCrypto) and link-preview fallbacks.
-- **What are the measured performance baselines?** Static PGO binary `12.00 MiB` (`v0.1.0` host baseline), `24.14 ms` median cold start, `0.6316 ms` average 5,000-node HTML parse + `.item` CSS selection (`59.7x` faster than `37.70 ms` BS4 + `html5lib`), `30/30` meta-search accuracy at `0.6750s` median (`18.70 MiB` Peak RSS), `44/61` (`72.13%`) live bot-protection pass rate (`32.52 MiB` Peak RSS), `18.54 MiB` Peak RSS under 4-way concurrent MCP + Anubis PoW stress, and `33.41 MiB` Peak RSS on a 600-page crawl.
-- **How is Beast Search built?** 13 pure-Rust crates, zero `unsafe` blocks (`#![forbid(unsafe_code)]`), cross-platform static binaries for Linux `musl`, macOS, and Windows.
+- **Binary:** `26.647 MiB` (`27,941,888` B) stripped Fat-LTO `bs.exe` (`bs 0.2.0`), `54.16 ms` median warm startup (`51.54`–`59.79 ms`)
+- **Live search (`--search`):** `29/30` (`96.67%`), `0.7565 s` med, `1.3159 s` p95, `20.57 MiB` RSS (`21,569,536` B)
+- **Bot-protected fetch (`--bots`):** `44/61` (`72.13%`), `1.4579 s` med, `5.1848 s` p95, `41.42 MiB` RSS (`43,429,888` B) — Akamai `8/8`, PX `6/6`, AWS WAF `3/3`, Anubis `3/3`, In-house `7/8`, Kasada `2/3`, Cloudflare `10/16`, DataDome `5/11`, Imperva `0/2`, Fastly `0/1`
+- **HTML parse (`bs_5000`):** `1.0099 ms` avg (`0.5272 ms` parse, `0.1564 ms` CSS; `37.3×` vs `37.70 ms` Python)
+- **MCP (`41` tools):** `discover` `2` tools / `1,022` RPC chars (`941` JSON, `~235` tok, `-96.3%`), `lean` `2` tools / `1,033` RPC chars (`989` JSON, `~247` tok), `full --compact-schemas` `41` / `12,952` RPC chars (`-49.7%`), `full` `41` / `25,680` RPC chars (`~6,400` tok)
+- **Tests & security:** `688` passed / `0` failed / `0` ignored across `14` crates & `46` suites, `0` `unsafe {` blocks, `0` CVEs (`cargo-audit`)
 
-## Installation Methods
+## Core Docs & Legal
 
-### Run Immediately via `npx` (Node.js >= 18)
+- [README](README.md): Overview, quickstart, feature matrix, IDE setup, SDKs, security model
+- [Features Reference](FEATURES.md): Full command, flag, crate, and safety catalog
+- [Benchmarks](BENCHMARKS.md): Full 61-site bot matrix, 30-query search suite, HTML parse, and MCP payload tables
+- [Installation Guide](INSTALLATION.md): `npx`, `npm`, `cargo`, static binaries, SHA-256 verification, Docker, HTTP MCP
+- [FAQ](FAQ.md): 144 answer-first Q&As across 16 domains + 9 factual open-source comparisons
+- [Security Policy](SECURITY.md): Vulnerability reporting, SSRF guard, QuickJS-NG sandbox, safe Rust posture
+- [CLA](CLA.md): Contributor License Agreement and commercial dual-licensing inquiry path
+- [LICENSE](LICENSE): `AGPL-3.0-only` license text
+- [NOTICE](NOTICE): Third-party `CC BY 4.0` data attributions (`startupcredits.fyi`, `victor-studios/launch-directories`)
+- [Changelog](CHANGELOG.md): Release history (`0.1.0` through `0.2.0`)
+- [Config Schema](schema/beast-v1.json): JSON Schema for `config.toml` and optional `local_ai` sidecars
+- [Full LLM Reference](llms-full.txt): Self-contained plain-Markdown mirror of `v0.2.0` + all FAQs
+- [Docs Index (56 Guides)](docs/README.md)
 
-```bash
-npx -y @priaansh-gupta/beast-search --help
-npx -y @priaansh-gupta/beast-search search "rust async traits" --json
-npx -y @priaansh-gupta/beast-search mcp
-```
+## SDKs (4 Languages)
 
-Set `BS_BINARY_PATH=/path/to/bs` to run a local binary instead of downloading from GitHub Releases.
+- [Rust SDK (`crates/bs-sdk`)](crates/bs-sdk/): Safe embeddable Rust SDK plus 13 workspace crates (`#![forbid(unsafe_code)]`)
+- [Python SDK (`sdk/python/`)](sdk/python/): Typed Python wrapper (`beast-search`)
+- [TypeScript SDK (`sdk/ts/`)](sdk/ts/): Typed TypeScript/Node wrapper (`@priaansh-gupta/beast-search-sdk`)
+- [Go SDK (`sdk/go/`)](sdk/go/): Typed Go wrapper
 
-### Install from crates.io (Rust 1.98+)
+## Agent Skills (`skills/`, 31 Domain Skills)
 
-```bash
-cargo install bs-cli
-```
+`academia`, `apis`, `audit`, `beast-search`, `books`, `colors`, `communities`, `dataset`, `design`, `docs`, `fetch`, `files`, `fonts`, `free`, `git`, `hunter`, `investors`, `jobs`, `media`, `music`, `news`, `papers`, `patents`, `pkg`, `research`, `search`, `sources`, `sponsors`, `startups`, `ui`, `visas` (each at `skills/<name>/SKILL.md`).
 
-### Prebuilt Static Release Archives (with SHA-256 checksums)
+## All 56 Feature Guides (`docs/`)
 
-- Linux `x86_64` (static `musl`): `bs-x86_64-unknown-linux-musl.tar.gz`
-- Linux `arm64` (static `musl`): `bs-aarch64-unknown-linux-musl.tar.gz`
-- macOS Apple Silicon (`arm64`): `bs-aarch64-apple-darwin.tar.gz`
-- macOS Intel (`x86_64`): `bs-x86_64-apple-darwin.tar.gz`
-- Windows `x86_64`: `bs-x86_64-pc-windows-msvc.zip`
+### Core Web, Research & Configuration (11)
+- [search.md](docs/search.md): Concurrent zero-key meta-search with RRF (`k=60`) and `BS_SEARXNG_URL` hook
+- [fetch.md](docs/fetch.md): Stealth TLS/HTTP2 page fetching (`--preset`), Markdown extraction, `@eN` refs
+- [extract.md](docs/extract.md): HTTP requests with CSS selector, main-content, and file export
+- [crawl.md](docs/crawl.md): Bounded site crawling with `redb` spill, `AutoThrottle`, and `robots.txt`
+- [map.md](docs/map.md): Site URL discovery via `/llms.txt`, `/robots.txt`, and sitemaps
+- [batch.md](docs/batch.md): Concurrent DAG workflows (up to 32 steps) with `$prev.<id>` chaining
+- [research.md](docs/research.md): 4-stage zero-LLM research router with `[1]..[N]` citations
+- [docs.md](docs/docs.md): Live library docs, `--llms`, `--diff`, and `--stackoverflow`
+- [config.md](docs/config.md): Persistent `config.toml` toggles, Control Center, and dot-keys
+- [sources.md](docs/sources.md): 14 fail-safe overlay domains and OPML 2.0 feed imports
+- [sdk.md](docs/sdk.md): Safe Rust SDK with typed builders, hooks, and SSRF-safe webhooks
 
-### Container (`FROM scratch` Minimal Image)
+### Developer, Audit, Security & Design (11)
+- [skill-search.md](docs/skill-search.md): Static agent skill security scanner and SHA-256 rug-pull pinning
+- [git.md](docs/git.md): `Git Intelligence`: multi-forge ingest, Mermaid, `--arch` PageRank, `--advise` ADR
+- [pkg.md](docs/pkg.md): 12 registries, OSV advisories, `--latest`, `--check-manifest`, `--upgrade-plan`
+- [audit.md](docs/audit.md): 4-signal zero-key keywords, 125+ SEO/GEO/AEO/CRO rules, and `--a11y`
+- [hunter.md](docs/hunter.md): `Identity Lookup` (`bs hunter`/`bs osint`): 480 handle rules, 60 tech fingerprints, RDAP, CT subdomains, IOC
+- [design.md](docs/design.md): `DESIGN.md` extraction, `--lint`, `--export dtcg|css|tailwind`, `--breakpoints`
+- [ui.md](docs/ui.md): 156 UI libraries (782 entries), 50 themes, and 23 CRO frameworks
+- [fonts.md](docs/fonts.md): `Fonts & Colors`: 113 curated + 1,700+ Fontsource fonts, `--scale`, `--hygiene`
+- [colors.md](docs/colors.md): Color math, WCAG/APCA, `--from-image` PNG extract (`32 MiB` guard), `--shadcn`
+- [apis.md](docs/apis.md): 125 curated public APIs across 30 categories with live `--check` probes
+- [free.md](docs/free.md): Curated free tiers & startup credits with `--stack` and `--compare`
 
-```bash
-docker run --rm -i --read-only --cap-drop ALL --memory 64m ghcr.io/priaansh-gupta/beast-search:latest mcp
-docker run --rm -p 127.0.0.1:8080:8080 --read-only --cap-drop ALL --memory 64m \
-  -e BEAST_MCP_AUTH_TOKEN="replace-with-strong-token" \
-  ghcr.io/priaansh-gupta/beast-search:latest mcp --http --host 0.0.0.0 --port 8080
-```
+### Data, Jobs, Social & Discovery (26)
+- [jobs.md](docs/jobs.md): 533 employers / 10 ATS APIs, 8 live feeds, 109 boards, LinkedIn Guest Jobs
+- [papers.md](docs/papers.md): `Papers, Books & Patents`: arXiv, OpenAlex, Semantic Scholar, Europe PMC (legal OA)
+- [patents.md](docs/patents.md): Zero-key patent search by keyword, assignee, or inventor
+- [academia.md](docs/academia.md): `Universities & Scholarships`: `uni`, `scholarships` (`.ics`), `tests`, `exchanges`, 10 visas
+- [books.md](docs/books.md): Legal open-access and public-domain libraries with `--extract`/`--download`
+- [dataset.md](docs/dataset.md): Hugging Face, Zenodo, OpenML, World Bank v2, OWID, Data.gov v4
+- [news.md](docs/news.md): 258 verified RSS/Atom feeds (32 countries), OPML 2.0, Forex Factory, dev feeds
+- [reddit.md](docs/reddit.md): `Reddit & Discord`: zero-key PullPush/Arctic Shift fallbacks and optional OAuth
+- [youtube.md](docs/youtube.md): `YouTube, IG & Facebook`: `--list-tracks` captions, transcripts, optional `compact_stt`
+- [x.md](docs/x.md): `X & Threads`: public discovery with FxTwitter and syndication fallbacks
+- [linkedin.md](docs/linkedin.md): Public LinkedIn profile and post discovery
+- [insta.md](docs/insta.md): Public Instagram profile and post discovery
+- [facebook.md](docs/facebook.md): Public Facebook page and post discovery
+- [tiktok.md](docs/tiktok.md): Public TikTok video and creator discovery (ISP-block fallback note)
+- [doomscroll.md](docs/doomscroll.md): Multi-platform trend radar across Reddit, News, YouTube, GitHub, and X
+- [intent.md](docs/intent.md): Pain points, alternatives, how-to intent, and `DemandSummary`
+- [communities.md](docs/communities.md): `Events & Communities`: Discord, Threads, WhatsApp, Reddit, FB, X, Lemmy, Matrix
+- [music.md](docs/music.md): `Media, Music & Sound`: MusicBrainz, Cover Art, LRCLIB, Radio, `--kind sfx`
+- [sponsors.md](docs/sponsors.md): `Events, Vendors & Sponsors`: OpenCollective v2, GH Sponsors HTML, JSON-LD, ProPublica Form 990
+- [shop.md](docs/shop.md): `Shopping & Coupons`: Open Facts, Open Prices, Wikidata GTIN, FX, travel links, WAF diagnostics
+- [deals.md](docs/deals.md): `Shopping & Coupons`: CheapShark, OzBargain/DealNews RSS, official offers, coupon-farm blocklist
+- [investors.md](docs/investors.md): `Startups, Investors & Grants`: SEC EDGAR Form D/C, Form ADV links, open dirs
+- [visas.md](docs/visas.md): `Travel, Visas & Maps`: 15 official gov visa portals, 8 types, anti-spoofing guard
+- [startups.md](docs/startups.md): `--mode launches|funding|funded|launch|sponsors|investors`
+- [media.md](docs/media.md): Zero-key Wikimedia, Openverse, NASA, Archive, Met CC0, AIC, Iconify, Poly Haven
+- [maps.md](docs/maps.md): OpenStreetMap Nominatim/Overpass (`--preset`) and Google Maps links
 
-### Self-Update
+### Local Files, MCP & Operations (8)
+- [local.md](docs/local.md): Read-only file intel (`--props`, MIME spoof, archives, duplicates, `--scan`) & 9 AI sessions
+- [mcp.md](docs/mcp.md): MCP server (`stdio` / Streamable HTTP), 4 modes, spill files, `ErrorEnvelope`
+- [skills.md](docs/skills.md): Bundled 31 skill definitions and plugin integration guidance
+- [install-mcp.md](docs/install-mcp.md): `bs install` IDE registration wizard and `--dry-run`
+- [uninstall.md](docs/uninstall.md): Surgical `bs uninstall` removal preserving sibling MCP servers
+- [bench.md](docs/bench.md): Live search, bot-detection, HTML parse, and smoke benchmarks
+- [update.md](docs/update.md): `bs update --check` and verified GitHub Release self-update
+- [shell.md](docs/shell.md): Interactive `bs>` REPL session
 
-```bash
-bs update            # Verify SHA-256 and swap binary from latest GitHub Release
-bs upgrade           # Alias for bs update
-bs update --check    # Check for newer release without installing
-```
+## Security & Privacy Summary
 
-## AI Coding IDE Plugins, Skills, and 1-Click MCP Setup
-
-Native plugin/extension manifests included in the repository root:
-
-- **Claude Code:** `.claude-plugin/plugin.json`, `.claude-plugin/marketplace.json`, `.mcp.json`
-- **Google Antigravity:** `plugin.json`, `mcp_config.json` (`bs install-mcp --client antigravity` or `--client gemini`)
-- **OpenAI Codex CLI:** `.codex-plugin/plugin.json` (`~/.codex/config.toml`)
-- **Cursor:** `.cursor-plugin/plugin.json` (`~/.cursor/mcp.json`)
-- **Gemini CLI:** `gemini-extension.json`
-- **Claude Desktop:** `mcpb/manifest.json` (`bs install-mcp --client claude-desktop`)
-- **VS Code Copilot, Windsurf, Cline, Zed, OpenCode:** `skills/beast-search/SKILL.md` + `bs install-mcp`
-
-Supported `--client` flags: `claude`, `claude-code`, `claude-desktop`, `cursor`, `codex`, `gemini`, `antigravity`, `vscode`, `windsurf`, `cline`, `zed`, `opencode`.
-
-## Persistent Configuration (`bs config`)
-
-Stores preferences in OS-standard `beast-search/config.toml` (`$XDG_CONFIG_HOME` / `~/.config` on Linux, `~/Library/Application Support` on macOS, `%APPDATA%` on Windows).
-
-```bash
-bs config                                   # Interactive checkbox editor (arrows, Space, a, Enter)
-bs config show                              # Alias for --show
-bs config --mode custom --tools search,fetch,research,jobs,osint
-bs config set allow_local_roots /path/to/repo
-bs config --reset
-```
-
-## MCP Server Modes and Available Tools (32 Remote, 33 with `local`)
-
-- `--mode lean` *(default, <= 1,100 chars)*: `search` (`query`, `limit?`, `scope?`), `fetch` (`url`, `offset?`).
-- `--mode full`: all 32 remote tools plus `local` (only when `allow_local_roots` is non-empty).
-- `--mode custom`: exact allowlist via `--tools` or `config.toml`.
-- Transports: `stdio` (default) or Streamable HTTP (`/mcp`) via `bs mcp --http --host 127.0.0.1 --port 8080 --auth-token "$BEAST_MCP_AUTH_TOKEN"`.
-
-### Complete MCP Tool List
-
-1. `search` — Concurrent zero-key meta-search across DuckDuckGo, Bing, Yahoo, Startpage, Mojeek, and Wikipedia with RRF (`k=60`).
-2. `fetch` — Stealth fetch returning clean Markdown (`--raw`, `--outline`, `--no-links`, `--max-chars`, `format`, `css_selector`, `impersonate`).
-3. `extract` — Targeted extraction by format (`markdown`, `text`, `html`), CSS selector, or regex.
-4. `fetch_batch` — Concurrent batch fetch up to 8 URLs.
-5. `map` — Discover `/llms.txt`, `/llms-full.txt`, `/robots.txt`, `/sitemap.xml`, and 1-hop links (`--limit` alias for `--max-urls`).
-6. `search_batch` — Sequential batch search (up to 5 queries) avoiding rate-limit cooldowns.
-7. `batch` — Parallel 32-step DAG runner with `$prev.<id>` references, per-host rate limiting, partial-failure resilience, and `--compact`.
-8. `research` — Zero-LLM deep research dossier: 5-angle decomposition (`overview`, `benchmarks`, `critiques`, `papers`, `recency`), depth `1..=3`, RRF with `per_domain = 2` cap, Okapi BM25 compression (`1,000`-char chunks under `8,000`-token budget), `[1]..[N]` citations, staleness flags, and numeric/year conflict detection.
-9. `jobs` — 3-tier zero-key job search: **125** employers across **10** ATS platforms (Greenhouse, Lever, Ashby, Workday, SmartRecruiters, Workable, Recruitee, Personio, Teamtailor, Breezy), **7** live feeds (RemoteOK, Remotive, Arbeitnow, Jobicy, Himalayas, WeWorkRemotely RSS, HN "Who's Hiring"), and **109** declarative job boards across Europe (28), APAC (22), Global (18), India (14), Americas (14), MENA (7), and Africa (6), with salary/remote/country normalization.
-10. `osint` (alias `hunter`) — Zero-key entity, handle, domain pivot, and threat-intel IOC mode: **480** declarative site signatures, **60** Wappalyzer-compatible tech fingerprints, IANA RDAP, CT subdomains (`crt.sh` → CertSpotter → HackerTarget), and TweetFeed v1 IOC lookup/check (`--ioc`, `--check-url`, `--check-ip`, `--check-hash`).
-11. `docs` — Zero-key developer documentation lookup across **6** ecosystems (`docs.rs`, MDN, PyPI, npm, Go, RFC), `llms.txt` (`Base URL:` directive), MDX cleanup, RST-to-Markdown conversion, and fence-safe chunking.
-12. `dataset` — Dataset search across **6** zero-key sources: Hugging Face, Zenodo, OpenML, World Bank, Our World in Data, and Data.gov (`DEMO_KEY` rate-limit header tracking).
-13. `pkg` — Package lookup across **12** registries (`crates.io`, `npm`, `PyPI`, `Go`, `Maven Central`, `NuGet`, `RubyGems`, `Packagist`, `Hex`, `Pub`, `CocoaPods`, `Homebrew`), **9** manifest/lockfile families, and OSV `v1/querybatch` advisory scanning.
-14. `news` — Global/local RSS (196 channels / 32 countries), Google News RSS, Forex Factory economic calendar (`--source forexfactory`, `--topic finance`, `--currency`, `--impact`), Hacker News, Lobsters, Product Hunt, and Dev.to.
-15. `reddit` — Zero-key PullPush (canonical URL crosspost dedup) + Arctic Shift `post`, `user-posts`, `user-comments`, and comment trees + `--text-only` + smart target resolution + `site:reddit.com` fallback.
-16. `youtube` — Zero-key `ytInitialData` search, channel RSS, caption/transcript extraction, timestamp quote search.
-17. `doomscroll` — Concurrent trend radar across Reddit, News, YouTube, GitHub, and X with local TTL file cache and `DemandSummary` engagement scoring.
-18. `intent` — Pain-point and alternative discovery with `--days` recency weighting, local TTL file cache, and `DemandSummary` scoring.
-19. `media` — Openverse, Wikimedia Commons, Internet Archive, and Iconify (200k+ SVG icons) with `--source` and `--kind video|icon|all`.
-20. `papers` — Academic preprints and papers via arXiv, OpenAlex, Semantic Scholar, and Europe PMC.
-21. `startups` — YC directory, Show HN, and Product Hunt launches.
-22. `maps` — OpenStreetMap (Nominatim/Overpass) place and business search.
-23. `x` — FxTwitter (`api.fxtwitter.com`) direct status lookup + `site:` dork fallback on authwalls.
-24. `linkedin` — Public profile/post discovery with `site:` dork fallback and explicit diagnostics.
-25. `insta` — Public profile/post discovery with `site:` dork fallback and explicit diagnostics.
-26. `tiktok` — Public video/creator discovery (including oEmbed) with `site:` dork fallback and explicit diagnostics.
-27. `git` — Repo ingest (`--ingest`, `--compress`), Mermaid diagram (`--diagram`), wiki/module map (`--wiki`), package ecosystem & awesome search (positional aliases: `search`, `ingest`, `diagram`, `wiki`).
-28. `design` — Two-tier `DESIGN.md` token extractor (CSS comment stripping, `<style>` fallback, shorthands, up to 3 same-origin `.css` sheets, optional `--cdp-url`).
-29. `audit` (alias `seo`) — 125+ SEO rules, `redb` PageRank, GEO `/llms.txt` + 12+ AI bots, AEO JSON-LD + `--keywords`, and `--cro` HTML evaluation/checklist.
-30. `books` — Legal open-access and public-domain book search across Open Library, Internet Archive, DOAB, OpenStax/LibreTexts, Gutendex, and Google Books (`free-ebooks`).
-31. `ui` — **156** UI libraries (**782** sorted entries), **50** theme presets, and **23** CRO/psychology frameworks.
-32. `fonts` — **113** curated open-source fonts (Google Fonts, Fontshare, Bunny Fonts, Open Foundry) with CDN/CSS/Tailwind snippets and pairings.
-33. `colors` — Pure-Rust `convert`, `contrast` (WCAG 2.1), `diff` (OKLab Delta-E/CIE76), `harmony`, `mix`, `lightness` (OKLCH `50`..`950`), and `palette` (**20** built-in palettes).
-34. `apis` — **125** curated public APIs across **30** categories plus an online APIs.guru helper with offline fallback.
-35. `free` — **84** free-tier items across `dev`, `students`, `startups`, `opensource`, and `designers`.
-36. `local` — Cross-platform local file search (`--root`/`--path` aliases, actionable empty-roots warning, OS fast paths `mdfind`/`plocate`/Windows NTFS probe, `ignore` + `nucleo` + `tantivy` + `notify`) and `--sessions` search across 9 AI coding tools.
-
-## 13-Crate Rust Workspace Architecture
-
-- `crates/bs-core` — Core traits, errors, SSRF guard, pinned DNS, BoringSSL TLS impersonation (`wreq`), Singleflight, `TokenBucket`, link-preview fallbacks.
-- `crates/bs-extract` — Streaming `html5ever` parser, React `$RC`/`$RS` hydration, CSS3/text/regex selectors, `redb` adaptive relocation, density pruning, Markdown renderer.
-- `crates/bs-challenge` — Offline QuickJS-NG sandbox (`16 MiB` heap / `5s` timeout), minimal DOM + native `sha2` WebCrypto shim.
-- `crates/bs-search` — Concurrent zero-key meta-search with RRF (`k=60`) and 60s circuit breakers.
-- `crates/bs-crawl` — Bounded frontier (`VecDeque` + `redb` spill), `AutoThrottle`, RFC 9309 `robots.txt`, `bs map`.
-- `crates/bs-research` — Zero-LLM deep research dossier pipeline (5-angle decomposition, BM25 compression, citations, conflict/staleness detection).
-- `crates/bs-jobs` — 3-tier zero-key job search (125 employers / 10 ATS platforms, 7 live feeds, 109 regional/global job boards).
-- `crates/bs-osint` — 50 handle signatures, 60 Wappalyzer-compatible tech fingerprints, IANA RDAP, `crt.sh` CT subdomains.
-- `crates/bs-social` — `news`, `reddit`, `youtube`, `doomscroll`, `intent`, `media`, `papers`, `startups`, `maps`, `x`, `linkedin`, `insta`, `tiktok`.
-- `crates/bs-dev` — `git`, `design`, `audit`, `docs` (6 ecosystems), `dataset` (6 sources), `pkg` (12 registries + OSV).
-- `crates/bs-local` — Cross-platform `ignore`, `nucleo`, `tantivy`, `notify`, OS fast paths, AI `--sessions` search.
-- `crates/bs-mcp` — JSON-RPC 2.0 MCP server (`stdio` + Streamable HTTP `/mcp`), `lean`/`full`/`custom` tiers, `batch` DAG runner, byte-bounded TTL LRU cache.
-- `crates/bs-cli` — Unified `bs` CLI, `bs config`, multi-select checkbox TUI, `bs install-mcp`, `bs update`, `bs bench` (incl. `--smoke`), `bs shell`.
-
-## Security Model
-
-- **SSRF & DNS-Rebinding Guard:** Blocks non-HTTP(S) schemes, embedded credentials, `localhost`, private/loopback/link-local/CGNAT/ULA IPv4 & IPv6 literals, IPv4-mapped IPv6, and NAT64 (`64:ff9b::/96`), pins the validated socket IP, and re-validates every redirect (`MAX_REDIRECTS = 5`).
-- **Offline QuickJS-NG Sandbox:** Isolated `rquickjs` runtime (`16 MiB` heap, `256 KiB` stack, `5s` interrupt) with no filesystem, network, process, or environment access.
-- **Fail-Closed Local Search:** `local` stays disabled in MCP unless `allow_local_roots` is explicitly set; strict denylist blocks `.git`, `.ssh`, `.env*`, and credential files.
-- **HTTP MCP Hardening:** `Origin` rejection (`403`), `Host` allowlists, Bearer auth on non-loopback binds (`401`), `1 MiB` request cap, rate limits, and `2 MiB` streaming body cutoff.
-- **Memory Safety:** `#![forbid(unsafe_code)]` across all 13 workspace crates.
-
-## Documentation Links
-
-- [Features](FEATURES.md): Every CLI command, flag, alias, ATS/board count, OSINT rule count, ecosystem, and MCP tier.
-- [README](README.md): Overview, quickstart, 3-tier MCP setup, commands, benchmarks, architecture, security model, and FAQ.
-- [Installation Guide](INSTALLATION.md): All install paths, SHA-256 checksums, source builds, Docker, `bs update`, and HTTP MCP flags.
-- [Agent Skill Reference](skills/beast-search/SKILL.md): Cross-IDE `SKILL.md` workflow guide.
-- [Verification & Benchmark Suite](BENCHMARKS.md): Full 61-site matrix, 30-query suite, and SSRF checks.
-- [Contributing Guide](CONTRIBUTING.md): Workspace layout, coding rules, and PR checklist.
-- [Security Policy](SECURITY.md): Coordinated disclosure and security design boundaries.
-- [Accessibility Statement](ACCESSIBILITY.md): Community accessibility statement covering current support, environments, limitations, and reporting.
-- [Changelog](CHANGELOG.md): Full release history (`0.1.0` through `0.1.9`).
-- [MIT License](LICENSE-MIT) | [Apache-2.0 License](LICENSE-APACHE): Dual-licensed `MIT OR Apache-2.0`.
+- Zero mandatory API keys; optional social/media BYOK tokens (`required: false`) use host-native masked fields or env vars and are redacted in `Debug` logs.
+- Optional `Vision, OCR & Embeddings` sidecar hooks (`compact_extract`, `vision_model`, `ocr_mobile`, `compact_stt` 7-EU-language CPU hook) are off by default with zero bundled weights and zero C FFI.
+- SSRF guard + pinned DNS + redirect re-validation (`MAX_REDIRECTS = 5`) + `bs_core::ssrf::is_public_ip` webhook checks.
+- Offline QuickJS-NG sandbox (`16 MiB` heap / `256 KiB` stack / `5 s` interrupt).
+- Fail-closed `bs local` (`allow_local_roots`) with sensitive-path denylist and read-only threat/archive inspection.
+- License: `AGPL-3.0-only` ([LICENSE](LICENSE)), Commercial Dual License available ([CLA.md](CLA.md)), `CC BY 4.0` data attributions ([NOTICE](NOTICE)).

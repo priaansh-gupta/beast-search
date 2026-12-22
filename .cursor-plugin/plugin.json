@@ -1,14 +1,93 @@
 {
   "name": "beast-search",
-  "version": "0.1.9",
-  "description": "Zero-dependency Rust stealth web search, fetch, HTML-to-Markdown extraction, crawler, and ultra-lean MCP plugin.",
+  "version": "0.2.0",
+  "description": "Zero-dependency Rust stealth web search, fetch, HTML-to-Markdown extraction, crawler, and MCP plugin (bs).",
   "author": {
     "name": "Priaansh Gupta",
     "url": "https://github.com/priaansh-gupta"
   },
+  "homepage": "https://github.com/priaansh-gupta/beast-search#readme",
   "repository": "https://github.com/priaansh-gupta/beast-search",
-  "license": "MIT OR Apache-2.0",
+  "license": "AGPL-3.0-only",
   "logo": "./assets/bs-logo.svg",
   "skills": "./skills/",
-  "mcpServers": "./.mcp.json"
+  "rules": "./rules/AGENTS.md",
+  "hooks": "./hooks/hooks.json",
+  "mcpServers": "./.mcp.json",
+  "variables": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      "BS_X_AUTH_TOKEN": {
+        "type": "string",
+        "title": "X/Twitter auth_token cookie (optional)",
+        "description": "Optional X/Twitter auth_token session cookie for authenticated social queries."
+      },
+      "BS_X_CT0": {
+        "type": "string",
+        "title": "X/Twitter ct0 CSRF cookie (optional)",
+        "description": "Optional X/Twitter ct0 CSRF cookie for authenticated social queries."
+      },
+      "BS_LI_AT": {
+        "type": "string",
+        "title": "LinkedIn li_at cookie (optional)",
+        "description": "Optional LinkedIn li_at session cookie for authenticated social queries."
+      },
+      "BS_IG_SESSIONID": {
+        "type": "string",
+        "title": "Instagram sessionid cookie (optional)",
+        "description": "Optional Instagram sessionid cookie for authenticated social queries."
+      },
+      "BS_TIKTOK_SESSION": {
+        "type": "string",
+        "title": "TikTok session cookie (optional)",
+        "description": "Optional TikTok session cookie for authenticated social queries."
+      },
+      "BS_REDDIT_OAUTH": {
+        "type": "string",
+        "title": "Reddit OAuth bearer token (optional)",
+        "description": "Optional Reddit OAuth bearer token for authenticated Reddit queries."
+      },
+      "BS_COOKIES_FILE": {
+        "type": "string",
+        "title": "Cookies file path (optional)",
+        "description": "Optional path to a JSON, Netscape, or Cookie-header file."
+      },
+      "UNSPLASH_ACCESS_KEY": {
+        "type": "string",
+        "title": "Unsplash access key (optional)",
+        "description": "Optional BYOK key for Unsplash media search."
+      },
+      "PEXELS_API_KEY": {
+        "type": "string",
+        "title": "Pexels API key (optional)",
+        "description": "Optional BYOK key for Pexels media search."
+      },
+      "PIXABAY_API_KEY": {
+        "type": "string",
+        "title": "Pixabay API key (optional)",
+        "description": "Optional BYOK key for Pixabay media search."
+      },
+      "FREESOUND_API_KEY": {
+        "type": "string",
+        "title": "Freesound API key (optional)",
+        "description": "Optional BYOK key for Freesound audio search."
+      },
+      "TENOR_API_KEY": {
+        "type": "string",
+        "title": "Tenor API key (optional)",
+        "description": "Optional BYOK key for Tenor GIF search."
+      },
+      "GIPHY_API_KEY": {
+        "type": "string",
+        "title": "GIPHY API key (optional)",
+        "description": "Optional BYOK key for GIPHY GIF search."
+      },
+      "SKETCHFAB_API_TOKEN": {
+        "type": "string",
+        "title": "Sketchfab API token (optional)",
+        "description": "Optional BYOK token for Sketchfab 3D model search."
+      }
+    }
+  }
 }

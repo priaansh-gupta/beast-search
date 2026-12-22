@@ -279,6 +279,7 @@ pub async fn fetch_bootstrap<F: Fetcher>(fetcher: &F) -> Result<RdapBootstrap> {
     let mut req = FetchRequest::get(IANA_RDAP_BOOTSTRAP_URL);
     req.allow_fallbacks = false;
     req.solve_challenges = false;
+    req.max_bytes = 4 * 1024 * 1024;
     let resp = fetcher.fetch(req).await?;
     if resp.status != 200 {
         return Err(OsintError::UnexpectedStatus {
@@ -307,6 +308,7 @@ pub async fn lookup_domain_with_bootstrap<F: Fetcher>(
     ));
     req.allow_fallbacks = false;
     req.solve_challenges = false;
+    req.max_bytes = 2 * 1024 * 1024;
     let resp = fetcher.fetch(req).await?;
     if resp.status != 200 {
         return Err(OsintError::UnexpectedStatus {

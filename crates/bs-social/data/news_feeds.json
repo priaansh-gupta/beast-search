@@ -1174,5 +1174,377 @@
     "country": "US",
     "category": "general",
     "url": "https://news.yahoo.com/rss/mostviewed"
+  },
+  {
+    "name": "SRF News",
+    "country": "CH",
+    "category": "general",
+    "url": "https://www.srf.ch/news/bnf/rss/1646"
+  },
+  {
+    "name": "NZZ",
+    "country": "CH",
+    "category": "general",
+    "url": "https://www.nzz.ch/recent.rss"
+  },
+  {
+    "name": "Watson CH",
+    "country": "CH",
+    "category": "general",
+    "url": "https://www.watson.ch/api/1.0/rss/index.xml"
+  },
+  {
+    "name": "20 Minuten",
+    "country": "CH",
+    "category": "general",
+    "url": "https://partner-feeds.20min.ch/rss/20minuten"
+  },
+  {
+    "name": "NU.nl Algemeen",
+    "country": "NL",
+    "category": "general",
+    "url": "https://www.nu.nl/rss/Algemeen"
+  },
+  {
+    "name": "NL Times",
+    "country": "NL",
+    "category": "general",
+    "url": "https://nltimes.nl/rssfeed2"
+  },
+  {
+    "name": "DutchNews.nl",
+    "country": "NL",
+    "category": "general",
+    "url": "https://www.dutchnews.nl/feed/"
+  },
+  {
+    "name": "NRC",
+    "country": "NL",
+    "category": "general",
+    "url": "https://www.nrc.nl/rss/"
+  },
+  {
+    "name": "The Local Sweden",
+    "country": "SE",
+    "category": "general",
+    "url": "https://feeds.thelocal.com/rss/se"
+  },
+  {
+    "name": "Aftonbladet",
+    "country": "SE",
+    "category": "general",
+    "url": "https://rss.aftonbladet.se/rss2/small/pages/sections/senastenytt/"
+  },
+  {
+    "name": "DN.se",
+    "country": "SE",
+    "category": "general",
+    "url": "https://www.dn.se/rss/"
+  },
+  {
+    "name": "CNA Business SG",
+    "country": "SG",
+    "category": "business",
+    "url": "https://www.channelnewsasia.com/api/v1/rss-outbound-feed?_format=xml&category=6936"
+  },
+  {
+    "name": "CNA Singapore",
+    "country": "SG",
+    "category": "nation",
+    "url": "https://www.channelnewsasia.com/api/v1/rss-outbound-feed?_format=xml&category=10416"
+  },
+  {
+    "name": "Korea Times",
+    "country": "KR",
+    "category": "general",
+    "url": "https://www.koreatimes.co.kr/www/rss/rss.xml"
+  },
+  {
+    "name": "KBS World",
+    "country": "KR",
+    "category": "general",
+    "url": "https://world.kbs.co.kr/rss/rss_news.htm?lang=e"
+  },
+  {
+    "name": "MIT News AI",
+    "country": "GLOBAL",
+    "category": "ai",
+    "url": "https://news.mit.edu/rss/topic/artificial-intelligence2"
+  },
+  {
+    "name": "OpenAI News",
+    "country": "GLOBAL",
+    "category": "ai",
+    "url": "https://openai.com/news/rss.xml"
+  },
+  {
+    "name": "Hugging Face Blog",
+    "country": "GLOBAL",
+    "category": "ai",
+    "url": "https://huggingface.co/blog/feed.xml"
+  },
+  {
+    "name": "Google AI Blog",
+    "country": "GLOBAL",
+    "category": "ai",
+    "url": "https://blog.google/technology/ai/rss/"
+  },
+  {
+    "name": "The Decoder AI",
+    "country": "GLOBAL",
+    "category": "ai",
+    "url": "https://the-decoder.com/feed/"
+  },
+  {
+    "name": "Hacker News Frontpage",
+    "country": "GLOBAL",
+    "category": "technology",
+    "url": "https://news.ycombinator.com/rss"
+  },
+  {
+    "name": "Wired",
+    "country": "GLOBAL",
+    "category": "technology",
+    "url": "https://www.wired.com/feed/rss"
+  },
+  {
+    "name": "IEEE Spectrum",
+    "country": "GLOBAL",
+    "category": "technology",
+    "url": "https://spectrum.ieee.org/feeds/feed.rss"
+  },
+  {
+    "name": "The Register",
+    "country": "GLOBAL",
+    "category": "technology",
+    "url": "https://www.theregister.com/headlines.atom"
+  },
+  {
+    "name": "BBC Business",
+    "country": "GLOBAL",
+    "category": "business",
+    "url": "https://feeds.bbci.co.uk/news/business/rss.xml"
+  },
+  {
+    "name": "MarketWatch Top Stories",
+    "country": "GLOBAL",
+    "category": "business",
+    "url": "https://feeds.content.dowjones.io/public/rss/mw_topstories"
+  },
+  {
+    "name": "Fortune",
+    "country": "GLOBAL",
+    "category": "business",
+    "url": "https://fortune.com/feed/"
+  },
+  {
+    "name": "CNBC Finance",
+    "country": "GLOBAL",
+    "category": "finance",
+    "url": "https://www.cnbc.com/id/10000664/device/rss/rss.html"
+  },
+  {
+    "name": "Investing.com News",
+    "country": "GLOBAL",
+    "category": "finance",
+    "url": "https://www.investing.com/rss/news.rss"
+  },
+  {
+    "name": "Seeking Alpha",
+    "country": "GLOBAL",
+    "category": "finance",
+    "url": "https://seekingalpha.com/market_currents.xml"
+  },
+  {
+    "name": "MarketWatch Markets",
+    "country": "GLOBAL",
+    "category": "markets",
+    "url": "https://feeds.content.dowjones.io/public/rss/mw_realtimeheadlines"
+  },
+  {
+    "name": "CNBC Markets",
+    "country": "GLOBAL",
+    "category": "markets",
+    "url": "https://www.cnbc.com/id/20910258/device/rss/rss.html"
+  },
+  {
+    "name": "Investing.com Stock Market",
+    "country": "GLOBAL",
+    "category": "markets",
+    "url": "https://www.investing.com/rss/news_25.rss"
+  },
+  {
+    "name": "Financial Times Markets",
+    "country": "GLOBAL",
+    "category": "markets",
+    "url": "https://www.ft.com/markets?format=rss"
+  },
+  {
+    "name": "FXStreet News",
+    "country": "GLOBAL",
+    "category": "forex",
+    "url": "https://www.fxstreet.com/rss/news"
+  },
+  {
+    "name": "Investing.com Forex",
+    "country": "GLOBAL",
+    "category": "forex",
+    "url": "https://www.investing.com/rss/news_1.rss"
+  },
+  {
+    "name": "Investing.com Economic Indicators",
+    "country": "GLOBAL",
+    "category": "forex",
+    "url": "https://www.investing.com/rss/news_95.rss"
+  },
+  {
+    "name": "ForexLive",
+    "country": "GLOBAL",
+    "category": "forex",
+    "url": "https://www.forexlive.com/feed/news"
+  },
+  {
+    "name": "ECB Press Releases",
+    "country": "GLOBAL",
+    "category": "forex",
+    "url": "https://www.ecb.europa.eu/rss/press.html"
+  },
+  {
+    "name": "Federal Reserve Press",
+    "country": "GLOBAL",
+    "category": "forex",
+    "url": "https://www.federalreserve.gov/feeds/press_all.xml"
+  },
+  {
+    "name": "Bank of England News",
+    "country": "GLOBAL",
+    "category": "forex",
+    "url": "https://www.bankofengland.co.uk/rss/news"
+  },
+  {
+    "name": "BIS Press Releases",
+    "country": "GLOBAL",
+    "category": "forex",
+    "url": "https://www.bis.org/doclist/bis_fsi_publs.rss"
+  },
+  {
+    "name": "CoinDesk",
+    "country": "GLOBAL",
+    "category": "crypto",
+    "url": "https://www.coindesk.com/arc/outboundfeeds/rss/"
+  },
+  {
+    "name": "Cointelegraph",
+    "country": "GLOBAL",
+    "category": "crypto",
+    "url": "https://cointelegraph.com/rss"
+  },
+  {
+    "name": "Decrypt",
+    "country": "GLOBAL",
+    "category": "crypto",
+    "url": "https://decrypt.co/feed"
+  },
+  {
+    "name": "CryptoSlate",
+    "country": "GLOBAL",
+    "category": "crypto",
+    "url": "https://cryptoslate.com/feed/"
+  },
+  {
+    "name": "The Block",
+    "country": "GLOBAL",
+    "category": "crypto",
+    "url": "https://www.theblock.co/rss.xml"
+  },
+  {
+    "name": "ScienceDaily",
+    "country": "GLOBAL",
+    "category": "science",
+    "url": "https://www.sciencedaily.com/rss/all.xml"
+  },
+  {
+    "name": "BBC Science",
+    "country": "GLOBAL",
+    "category": "science",
+    "url": "https://feeds.bbci.co.uk/news/science_and_environment/rss.xml"
+  },
+  {
+    "name": "Nature News",
+    "country": "GLOBAL",
+    "category": "science",
+    "url": "https://www.nature.com/nature.rss"
+  },
+  {
+    "name": "Phys.org",
+    "country": "GLOBAL",
+    "category": "science",
+    "url": "https://phys.org/rss-feed/"
+  },
+  {
+    "name": "NASA Breaking News",
+    "country": "GLOBAL",
+    "category": "science",
+    "url": "https://www.nasa.gov/rss/dyn/breaking_news.rss"
+  },
+  {
+    "name": "BBC Health",
+    "country": "GLOBAL",
+    "category": "health",
+    "url": "https://feeds.bbci.co.uk/news/health/rss.xml"
+  },
+  {
+    "name": "WHO News",
+    "country": "GLOBAL",
+    "category": "health",
+    "url": "https://www.who.int/rss-feeds/news-english.xml"
+  },
+  {
+    "name": "STAT News",
+    "country": "GLOBAL",
+    "category": "health",
+    "url": "https://www.statnews.com/feed/"
+  },
+  {
+    "name": "ScienceDaily Health",
+    "country": "GLOBAL",
+    "category": "health",
+    "url": "https://www.sciencedaily.com/rss/top/health.xml"
+  },
+  {
+    "name": "BBC Sport",
+    "country": "GLOBAL",
+    "category": "sports",
+    "url": "https://feeds.bbci.co.uk/sport/rss.xml"
+  },
+  {
+    "name": "ESPN Top News",
+    "country": "GLOBAL",
+    "category": "sports",
+    "url": "https://www.espn.com/espn/rss/news"
+  },
+  {
+    "name": "Sky Sports News",
+    "country": "GLOBAL",
+    "category": "sports",
+    "url": "https://www.skysports.com/rss/12040"
+  },
+  {
+    "name": "The Guardian Sport",
+    "country": "GLOBAL",
+    "category": "sports",
+    "url": "https://www.theguardian.com/uk/sport/rss"
+  },
+  {
+    "name": "NPR World",
+    "country": "GLOBAL",
+    "category": "world",
+    "url": "https://feeds.npr.org/1004/rss.xml"
+  },
+  {
+    "name": "CBS World News",
+    "country": "GLOBAL",
+    "category": "world",
+    "url": "https://www.cbsnews.com/latest/rss/world"
   }
 ]

@@ -7,11 +7,33 @@ use std::sync::Arc;
 
 use bs_challenge::QuickJsChallengeSolver;
 use bs_core::BeastFetcher;
+use bs_core::compact::CompactOptions;
 use bs_core::error::{BeastError, Result};
 use bs_core::traits::{
     ChallengeSolver, ExtractFormat, ExtractOptions, Extractor, FetchRequest, Fetcher, HttpMethod,
     ImpersonateProfile, PruneMode, SearchProvider,
 };
+
+tokio::task_local! {
+    /// Global compaction options (`--text-only`, `--max-chars`, `--budget-tokens`) for CLI output.
+    pub static CLI_COMPACT: CompactOptions;
+}
+
+/// Applies active CLI global compaction flags to a human-readable stdout string.
+#[must_use]
+pub fn format_cli_output(raw: &str) -> String {
+    let opts = CLI_COMPACT.try_with(|o| *o).unwrap_or_default();
+    if opts.is_noop() {
+        raw.to_string()
+    } else {
+        bs_core::compact::compact_output(raw, &opts)
+    }
+}
+
+/// Prints text output to `stdout`, applying global compaction flags when set.
+pub fn print_cli_text(raw: &str) {
+    println!("{}", format_cli_output(raw));
+}
 use bs_crawl::{CrawlFormat, MapConfig, Spider, SpiderConfig, map_site};
 use bs_extract::BeastExtractor;
 use bs_mcp::http::{HttpConfig, serve_http};
@@ -109,7 +131,7 @@ pub async fn run_search(query: &str, limit: usize, as_json: bool) -> Result<()> 
             serde_json::to_string_pretty(&result).unwrap_or_default()
         );
     } else {
-        println!("{}", format_search_result(&result, clamped));
+        print_cli_text(&format_search_result(&result, clamped));
     }
     Ok(())
 }
@@ -160,7 +182,7 @@ pub async fn run_search_batch(queries: &[String], limit: usize, as_json: bool) -
             .iter()
             .map(|res| format!("## {}\n\n{}", res.query, format_search_result(res, clamped)))
             .collect();
-        println!("{}", sections.join("\n\n---\n\n"));
+        print_cli_text(&sections.join("\n\n---\n\n"));
     }
     Ok(())
 }
@@ -171,6 +193,7 @@ pub async fn run_fetch(
     url: &str,
     format: &str,
     css: Option<String>,
+    preset: Option<String>,
     impersonate: &str,
     no_fallbacks: bool,
     no_challenges: bool,
@@ -184,6 +207,14 @@ pub async fn run_fetch(
     let svc = build_services(!no_challenges)?;
     let resolved_url = resolve_target_url(url, svc.search.as_ref()).await?;
     let extract_fmt = parse_extract_format(format)?;
+    let parsed_preset = match preset.as_deref() {
+        Some(p) => Some(bs_extract::presets::ExtractionPreset::parse(p).ok_or_else(|| {
+            BeastError::Config(format!(
+                "invalid --preset '{p}' (expected json_ld, pricing, tables, forms, og, links, headings, or article)"
+            ))
+        })?),
+        None => None,
+    };
     let prune_mode = if raw {
         PruneMode::None
     } else {
@@ -195,9 +226,22 @@ pub async fn run_fetch(
     req.allow_fallbacks = !no_fallbacks;
     req.solve_challenges = !no_challenges;
     req.timeout_ms = timeout_ms.max(1);
-    req.negotiate_markdown = !raw && extract_fmt == ExtractFormat::Markdown;
+    req.negotiate_markdown =
+        !raw && extract_fmt == ExtractFormat::Markdown && parsed_preset.is_none();
 
     let resp = svc.fetcher.fetch(req).await?;
+    if let Some(ep) = parsed_preset {
+        let doc = bs_extract::Document::parse(&resp.body, &resp.url, resp.charset.as_deref());
+        let val = bs_extract::presets::extract_preset(&doc, ep);
+        let out = json!({
+            "url": resp.url,
+            "status": resp.status,
+            "preset": ep.as_str(),
+            "data": val,
+        });
+        println!("{}", serde_json::to_string_pretty(&out).unwrap_or_default());
+        return Ok(());
+    }
     let is_default_md = extract_fmt == ExtractFormat::Markdown
         && css.is_none()
         && prune_mode == PruneMode::None
@@ -240,10 +284,12 @@ pub async fn run_fetch(
         });
         println!("{}", serde_json::to_string_pretty(&out).unwrap_or_default());
     } else {
+        let mut rendered = String::new();
         if !title.is_empty() && extract_fmt == ExtractFormat::Markdown {
-            println!("# {title}\n{}\n", resp.url);
+            rendered.push_str(&format!("# {title}\n{}\n\n", resp.url));
         }
-        println!("{text}");
+        rendered.push_str(&text);
+        print_cli_text(&rendered);
     }
     Ok(())
 }
@@ -476,6 +522,11 @@ pub async fn run_mcp(
     extended_params: bool,
     no_fallbacks: bool,
     cdp_url: Option<String>,
+    compact_schemas: bool,
+    wrap_untrusted: bool,
+    text_only: bool,
+    max_chars: Option<usize>,
+    budget_tokens: Option<usize>,
 ) -> Result<()> {
     if let Some(raw_cdp) = &cdp_url {
         validate_cdp_url(raw_cdp)?;
@@ -484,6 +535,7 @@ pub async fn run_mcp(
     let loaded_cfg = crate::config::BsConfig::load().unwrap_or_default();
     let (mcp_mode, enabled_tools) = match mode {
         McpModeArg::Lean => (McpMode::Lean, Vec::new()),
+        McpModeArg::Discover => (McpMode::Discover, Vec::new()),
         McpModeArg::Full => (McpMode::Full, Vec::new()),
         McpModeArg::Custom => {
             let list = if tools.is_empty() {
@@ -509,6 +561,13 @@ pub async fn run_mcp(
             extended_params,
             no_fallbacks,
             cdp_url,
+            compact_schemas,
+            text_only,
+            max_chars,
+            budget_tokens,
+            wrap_untrusted,
+            show_onboarding_hint: !loaded_cfg.first_run_seen
+                && loaded_cfg.remind_after_sessions.is_none(),
         },
     );
 

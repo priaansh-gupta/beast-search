@@ -18,7 +18,7 @@ const MAX_RANDOM_BYTES: usize = 65_536;
 
 /// Maximum buffer size accepted by `subtle.digest` and `TextDecoder.decode`
 /// to prevent oversized host-side copies.
-const MAX_BUFFER_BYTES: usize = 8 * 1024 * 1024;
+const MAX_BUFFER_BYTES: usize = 1024 * 1024;
 
 #[derive(Serialize)]
 struct ParsedUrlParts {
@@ -163,7 +163,8 @@ fn read_byte_array(ctx: &Ctx<'_>, obj: &Object<'_>) -> Result<Vec<u8>> {
             "RangeError: buffer length exceeds sandbox cap",
         ));
     }
-    let mut out = Vec::with_capacity(len as usize);
+    // Cap initial reservation so hostile array-like objects cannot force large upfront host allocs.
+    let mut out = Vec::with_capacity((len as usize).min(4096));
     for idx in 0..len {
         let byte: u8 = obj.get(idx)?;
         out.push(byte);

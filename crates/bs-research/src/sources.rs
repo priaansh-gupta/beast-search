@@ -8,7 +8,10 @@ use std::sync::Arc;
 use bs_core::traits::{ExtractOptions, Extractor, FetchRequest, Fetcher, SearchProvider};
 use bs_extract::BeastExtractor;
 use bs_local::{LocalSearchConfig, LocalSearchEngine, LocalSearchMode};
+use bs_social::news::{NewsQuery, NewsSource, search_news};
 use bs_social::papers::{PaperQuery, PaperSource, search_papers};
+use bs_social::reddit::{RedditSearchQuery, RedditSort, RedditTime, search_reddit};
+use serde_json::Value;
 use tokio::task::JoinSet;
 
 use crate::cite::extract_publication_date;
@@ -18,6 +21,9 @@ use crate::types::{AngleQuery, ResearchAngle, ResearchDocument, ResearchResult, 
 
 const ACADEMIC_WEIGHT: f64 = 1.25;
 const LOCAL_WEIGHT: f64 = 1.10;
+const COMMUNITY_WEIGHT: f64 = 1.05;
+const NEWS_WEIGHT: f64 = 1.10;
+const MARKET_WEIGHT: f64 = 1.00;
 const MAX_OUTBOUND_PER_DOC: usize = 6;
 
 /// Executes a batch of angle queries concurrently against a [`SearchProvider`].
@@ -195,6 +201,300 @@ pub async fn fetch_local_batch(
         },
         resp.warnings,
     ))
+}
+
+/// Fetches Hacker News stories via `bs-social` Algolia adapter.
+pub async fn fetch_hn_batch(
+    fetcher: Arc<dyn Fetcher>,
+    query: &str,
+    limit: usize,
+) -> ResearchResult<(RankedBatch, Vec<String>)> {
+    let nq = NewsQuery {
+        query: query.to_string(),
+        sources: vec![NewsSource::HackerNews],
+        feed_urls: Vec::new(),
+        limit: limit.clamp(1, 15),
+        country: None,
+        topic: None,
+        currency: None,
+        impact: None,
+    };
+    let resp = search_news(fetcher, nq).await?;
+    let warnings = resp
+        .warnings
+        .into_iter()
+        .map(|w| format!("hn: {w:?}"))
+        .collect();
+    let docs = resp
+        .items
+        .into_iter()
+        .map(|item| {
+            let url = normalize_doc_url(&item.url, SourceKind::Web);
+            let domain = derive_domain(&url, SourceKind::Web);
+            let snippet = item.snippet;
+            let (published_year, published_date) = item
+                .published_at
+                .as_deref()
+                .map(extract_publication_date)
+                .unwrap_or_else(|| {
+                    extract_publication_date(&format!("{} {} {}", url, item.title, snippet))
+                });
+            ResearchDocument {
+                url,
+                domain,
+                title: item.title,
+                snippet,
+                body: String::new(),
+                source_kind: SourceKind::Web,
+                engine: "hn".to_string(),
+                published_year,
+                published_date,
+                rrf_score: 0.0,
+                depth: 1,
+                origin_angle: ResearchAngle::Recency,
+                outbound_links: Vec::new(),
+            }
+        })
+        .collect();
+    Ok((
+        RankedBatch {
+            weight: COMMUNITY_WEIGHT,
+            docs,
+        },
+        warnings,
+    ))
+}
+
+/// Fetches news items from Google News RSS, Lobsters, and Dev.to via `bs-social`.
+pub async fn fetch_news_batch(
+    fetcher: Arc<dyn Fetcher>,
+    query: &str,
+    limit: usize,
+) -> ResearchResult<(RankedBatch, Vec<String>)> {
+    let nq = NewsQuery {
+        query: query.to_string(),
+        sources: vec![
+            NewsSource::GoogleNews,
+            NewsSource::Lobsters,
+            NewsSource::DevTo,
+        ],
+        feed_urls: Vec::new(),
+        limit: limit.clamp(1, 15),
+        country: None,
+        topic: None,
+        currency: None,
+        impact: None,
+    };
+    let resp = search_news(fetcher, nq).await?;
+    let warnings = resp
+        .warnings
+        .into_iter()
+        .map(|w| format!("news: {w:?}"))
+        .collect();
+    let docs = resp
+        .items
+        .into_iter()
+        .map(|item| {
+            let url = normalize_doc_url(&item.url, SourceKind::Web);
+            let domain = derive_domain(&url, SourceKind::Web);
+            let snippet = item.snippet;
+            let (published_year, published_date) = item
+                .published_at
+                .as_deref()
+                .map(extract_publication_date)
+                .unwrap_or_else(|| {
+                    extract_publication_date(&format!("{} {} {}", url, item.title, snippet))
+                });
+            ResearchDocument {
+                url,
+                domain,
+                title: item.title,
+                snippet,
+                body: String::new(),
+                source_kind: SourceKind::Web,
+                engine: "news".to_string(),
+                published_year,
+                published_date,
+                rrf_score: 0.0,
+                depth: 1,
+                origin_angle: ResearchAngle::Recency,
+                outbound_links: Vec::new(),
+            }
+        })
+        .collect();
+    Ok((
+        RankedBatch {
+            weight: NEWS_WEIGHT,
+            docs,
+        },
+        warnings,
+    ))
+}
+
+/// Fetches Reddit posts via `bs-social`, mapping an optional time hint (`day`/`week`/`month`/`year`/`all`).
+pub async fn fetch_reddit_batch(
+    fetcher: Arc<dyn Fetcher>,
+    query: &str,
+    limit: usize,
+    time_hint: &str,
+) -> ResearchResult<(RankedBatch, Vec<String>)> {
+    let time = match time_hint {
+        "hour" => RedditTime::Hour,
+        "day" => RedditTime::Day,
+        "week" => RedditTime::Week,
+        "month" => RedditTime::Month,
+        "year" => RedditTime::Year,
+        _ => RedditTime::All,
+    };
+    let rq = RedditSearchQuery {
+        query: query.to_string(),
+        subreddit: None,
+        sort: RedditSort::Relevance,
+        time,
+        limit: limit.clamp(1, 15),
+        auth: bs_social::AuthFallbackConfig::default(),
+        oauth_token: None,
+        text_only: true,
+    };
+    let resp = search_reddit(fetcher, rq).await?;
+    let warnings = resp
+        .warnings
+        .into_iter()
+        .map(|w| format!("reddit: {w:?}"))
+        .collect();
+    let docs = resp
+        .items
+        .into_iter()
+        .map(|post| {
+            let url = normalize_doc_url(&post.url, SourceKind::Web);
+            let domain = derive_domain(&url, SourceKind::Web);
+            let snippet = post.selftext;
+            let (published_year, published_date) = if post.created_utc > 0.0 {
+                let days = (post.created_utc as i64).div_euclid(86_400);
+                let date = epoch_days_to_ymd(days);
+                extract_publication_date(&date)
+            } else {
+                extract_publication_date(&format!("{} {} {}", url, post.title, snippet))
+            };
+            ResearchDocument {
+                url,
+                domain,
+                title: post.title,
+                snippet,
+                body: String::new(),
+                source_kind: SourceKind::Web,
+                engine: "reddit".to_string(),
+                published_year,
+                published_date,
+                rrf_score: 0.0,
+                depth: 1,
+                origin_angle: ResearchAngle::Critiques,
+                outbound_links: Vec::new(),
+            }
+        })
+        .collect();
+    Ok((
+        RankedBatch {
+            weight: COMMUNITY_WEIGHT,
+            docs,
+        },
+        warnings,
+    ))
+}
+
+/// Fetches public prediction market signals from Polymarket's zero-key Gamma search API.
+pub async fn fetch_polymarket_batch(
+    fetcher: Arc<dyn Fetcher>,
+    query: &str,
+    limit: usize,
+) -> ResearchResult<(RankedBatch, Vec<String>)> {
+    let encoded: String = url::form_urlencoded::byte_serialize(query.as_bytes()).collect();
+    let search_url = format!(
+        "https://gamma-api.polymarket.com/public-search?q={encoded}&limit_per_type={}",
+        limit.clamp(1, 10)
+    );
+    let mut req = FetchRequest::get(search_url);
+    req.timeout_ms = 6_000;
+    req.max_bytes = 256 * 1024;
+    let resp = fetcher.fetch(req).await?;
+    let json: Value = match serde_json::from_slice(&resp.body) {
+        Ok(v) => v,
+        Err(err) => {
+            return Ok((
+                RankedBatch {
+                    weight: MARKET_WEIGHT,
+                    docs: Vec::new(),
+                },
+                vec![format!("polymarket: invalid json: {err}")],
+            ));
+        }
+    };
+
+    let mut docs = Vec::new();
+    if let Some(events) = json.get("events").and_then(Value::as_array) {
+        for ev in events.iter().take(limit.clamp(1, 10)) {
+            let title = ev
+                .get("title")
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .trim()
+                .to_string();
+            let slug = ev.get("slug").and_then(Value::as_str).unwrap_or("").trim();
+            if title.is_empty() || slug.is_empty() {
+                continue;
+            }
+            let url = format!("https://polymarket.com/event/{slug}");
+            let desc = ev
+                .get("description")
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .trim()
+                .to_string();
+            let date_raw = ev
+                .get("startDate")
+                .or_else(|| ev.get("endDate"))
+                .and_then(Value::as_str)
+                .unwrap_or("");
+            let (published_year, published_date) = extract_publication_date(date_raw);
+            docs.push(ResearchDocument {
+                url,
+                domain: "polymarket.com".to_string(),
+                title,
+                snippet: desc,
+                body: String::new(),
+                source_kind: SourceKind::Web,
+                engine: "polymarket".to_string(),
+                published_year,
+                published_date,
+                rrf_score: 0.0,
+                depth: 1,
+                origin_angle: ResearchAngle::Recency,
+                outbound_links: Vec::new(),
+            });
+        }
+    }
+
+    Ok((
+        RankedBatch {
+            weight: MARKET_WEIGHT,
+            docs,
+        },
+        Vec::new(),
+    ))
+}
+
+fn epoch_days_to_ymd(days: i64) -> String {
+    let z = days + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z - era * 146_097;
+    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146_096) / 365;
+    let y = yoe + era * 400;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = mp + if mp < 10 { 3 } else { -9 };
+    let year = y + i64::from(m <= 2);
+    format!("{year:04}-{m:02}-{d:02}")
 }
 
 /// Hydrates full page Markdown bodies for top selected web documents.

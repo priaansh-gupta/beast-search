@@ -8,7 +8,14 @@ use std::process::{Command, Stdio};
 
 use bs_cli::bench::percentile_stats;
 use bs_cli::cli::{Cli, Commands, ConfigMcpModeArg, ExtractMethod, McpClientArg, McpModeArg};
-use bs_cli::install_mcp::{McpClient, install_mcp_configs, install_mcp_configs_for_clients};
+use bs_cli::install_mcp::{
+    McpClient, inspect_interactive_clients, install_mcp_configs, install_mcp_configs_for_clients,
+    normalize_native_binary_path,
+};
+use bs_cli::tui::{FilterableItem, FilterableMultiSelectState, KeyAction, SelectItem, StepOutcome};
+use bs_cli::uninstall::{
+    InstalledState, inspect_installed_beast_clients, uninstall_mcp_configs_for_clients,
+};
 use bs_cli::wire::{parse_extract_format, parse_impersonate};
 use bs_core::traits::{ExtractFormat, ImpersonateProfile};
 use clap::Parser;
@@ -39,10 +46,7 @@ fn cli_parses_all_subcommands() {
     .unwrap();
     assert!(matches!(
         c2.command,
-        Commands::Fetch {
-            no_fallbacks: true,
-            ..
-        }
+        Commands::Fetch(ref a) if a.no_fallbacks
     ));
 
     let c3 = Cli::try_parse_from([
@@ -108,11 +112,7 @@ fn cli_parses_all_subcommands() {
     let c7 = Cli::try_parse_from(["bs", "bench", "--bots", "--limit", "5"]).unwrap();
     assert!(matches!(
         c7.command,
-        Commands::Bench {
-            bots: true,
-            limit: Some(5),
-            ..
-        }
+        Commands::Bench(ref a) if a.bots && a.limit == Some(5)
     ));
 }
 
@@ -136,7 +136,13 @@ fn install_mcp_preserves_existing_entries_across_clients() {
     )
     .unwrap();
     std::fs::create_dir_all(home.join(".gemini").join("antigravity")).unwrap();
+    std::fs::write(
+        home.join(".gemini").join("antigravity").join("marker.json"),
+        "{}",
+    )
+    .unwrap();
     std::fs::create_dir_all(home.join(".cursor")).unwrap();
+    std::fs::write(home.join(".cursor").join("argv.json"), "{}").unwrap();
     let vscode_dir = if cfg!(windows) {
         appdata.join("Code").join("User")
     } else if cfg!(target_os = "macos") {
@@ -148,6 +154,7 @@ fn install_mcp_preserves_existing_entries_across_clients() {
         home.join(".config").join("Code").join("User")
     };
     std::fs::create_dir_all(&vscode_dir).unwrap();
+    std::fs::write(vscode_dir.join("settings.json"), "{}").unwrap();
     let claude_desktop_dir = if cfg!(windows) {
         appdata.join("Claude")
     } else if cfg!(target_os = "macos") {
@@ -158,6 +165,7 @@ fn install_mcp_preserves_existing_entries_across_clients() {
         home.join(".config").join("Claude")
     };
     std::fs::create_dir_all(&claude_desktop_dir).unwrap();
+    std::fs::write(claude_desktop_dir.join("config.json"), "{}").unwrap();
 
     // Dry run writes nothing to disk for cursor
     let dry = install_mcp_configs(
@@ -310,14 +318,9 @@ fn cli_parses_fetch_flags_map_and_search_batch() {
     .unwrap();
     assert!(matches!(
         f.command,
-        Commands::Fetch {
-            raw: true,
-            outline: true,
-            no_links: true,
-            max_chars: Some(500),
-            ..
-        }
+        Commands::Fetch(ref a) if a.raw && a.outline && a.no_links
     ));
+    assert_eq!(f.max_chars, Some(500));
 
     let m = Cli::try_parse_from([
         "bs",
@@ -412,13 +415,13 @@ fn cli_parses_config_and_extended_install_mcp_flags() {
     let local_root = Cli::try_parse_from(["bs", "local", "cargo", "--root", "/tmp"]).unwrap();
     assert!(matches!(
         local_root.command,
-        Commands::Local { allow_local_roots: ref r, .. } if r.len() == 1
+        Commands::Local(ref a) if a.allow_local_roots.len() == 1
     ));
 
     let local_path = Cli::try_parse_from(["bs", "local", "cargo", "--path", "/tmp"]).unwrap();
     assert!(matches!(
         local_path.command,
-        Commands::Local { allow_local_roots: ref r, .. } if r.len() == 1
+        Commands::Local(ref a) if a.allow_local_roots.len() == 1
     ));
 
     let git_search = Cli::try_parse_from(["bs", "git", "search", "ripgrep"]).unwrap();
@@ -431,7 +434,7 @@ fn cli_parses_config_and_extended_install_mcp_flags() {
     assert!(matches!(
         ag_client.command,
         Commands::InstallMcp {
-            client: Some(McpClientArg::Gemini),
+            client: Some(McpClientArg::Antigravity),
             ..
         }
     ));
@@ -506,7 +509,7 @@ fn install_mcp_writes_all_ten_interactive_clients() {
         Some(&appdata),
     )
     .unwrap();
-    assert_eq!(reports.len(), 10);
+    assert_eq!(reports.len(), 12);
     assert!(reports.iter().all(|r| r.written && r.path.exists()));
 
     let zed: Value = serde_json::from_str(
@@ -562,22 +565,19 @@ fn cli_parses_all_social_dev_and_local_subcommands() {
         ])
         .unwrap()
         .command,
-        Commands::Youtube {
-            transcript: true,
-            ..
-        }
+        Commands::Youtube(ref a) if a.transcript
     ));
     assert!(matches!(
         Cli::try_parse_from(["bs", "youtube", "UC123", "--rss"])
             .unwrap()
             .command,
-        Commands::Youtube { rss: true, .. }
+        Commands::Youtube(ref a) if a.rss
     ));
     assert!(matches!(
         Cli::try_parse_from(["bs", "doomscroll", "ai agents"])
             .unwrap()
             .command,
-        Commands::Doomscroll { .. }
+        Commands::Doomscroll(_)
     ));
     assert!(matches!(
         Cli::try_parse_from(["bs", "intent", "notion", "--kind", "alternative"])
@@ -595,13 +595,13 @@ fn cli_parses_all_social_dev_and_local_subcommands() {
         Cli::try_parse_from(["bs", "papers", "transformers", "--source", "arxiv"])
             .unwrap()
             .command,
-        Commands::Papers { .. }
+        Commands::Papers(_)
     ));
     assert!(matches!(
         Cli::try_parse_from(["bs", "startups", "search", "--batch", "W24"])
             .unwrap()
             .command,
-        Commands::Startups { .. }
+        Commands::Startups(_)
     ));
     assert!(matches!(
         Cli::try_parse_from(["bs", "maps", "coffee", "--osm"])
@@ -655,13 +655,13 @@ fn cli_parses_all_social_dev_and_local_subcommands() {
         ])
         .unwrap()
         .command,
-        Commands::Design { .. }
+        Commands::Design(_)
     ));
     assert!(matches!(
         Cli::try_parse_from(["bs", "seo", "https://example.com/", "--keywords"])
             .unwrap()
             .command,
-        Commands::Audit { keywords: true, .. }
+        Commands::Audit(ref a) if a.keywords
     ));
     assert!(matches!(
         Cli::try_parse_from([
@@ -675,11 +675,7 @@ fn cli_parses_all_social_dev_and_local_subcommands() {
         ])
         .unwrap()
         .command,
-        Commands::Local {
-            sessions: true,
-            watch: true,
-            ..
-        }
+        Commands::Local(ref a) if a.sessions && a.watch
     ));
     assert!(matches!(
         Cli::try_parse_from([
@@ -697,4 +693,267 @@ fn cli_parses_all_social_dev_and_local_subcommands() {
             ..
         }
     ));
+}
+
+#[test]
+fn cli_parses_v020_flags_discover_uninstall_and_optional_positionals() {
+    let disc = Cli::try_parse_from([
+        "bs",
+        "--text-only",
+        "--max-chars",
+        "1200",
+        "--budget-tokens",
+        "300",
+        "mcp",
+        "--mode",
+        "discover",
+        "--compact-schemas",
+        "--wrap-untrusted",
+    ])
+    .unwrap();
+    assert!(disc.text_only);
+    assert_eq!(disc.max_chars, Some(1200));
+    assert_eq!(disc.budget_tokens, Some(300));
+    assert!(matches!(
+        disc.command,
+        Commands::Mcp(ref a)
+            if a.mode == McpModeArg::Discover && a.compact_schemas && a.wrap_untrusted
+    ));
+
+    let ff = Cli::try_parse_from(["bs", "news", "--source", "forexfactory"]).unwrap();
+    assert!(matches!(ff.command, Commands::News(ref a) if a.query.is_none()));
+
+    let ioc = Cli::try_parse_from(["bs", "hunter", "--ioc"]).unwrap();
+    assert!(matches!(ioc.command, Commands::Osint(ref a) if a.ioc && a.target.is_none()));
+
+    let un = Cli::try_parse_from([
+        "bs",
+        "uninstall-mcp",
+        "--client",
+        "cursor,codex",
+        "--dry-run",
+        "--yes",
+    ])
+    .unwrap();
+    assert!(matches!(
+        un.command,
+        Commands::Uninstall {
+            ref clients,
+            dry_run: true,
+            yes: true,
+            ..
+        } if clients == &vec!["cursor".to_string(), "codex".to_string()]
+    ));
+}
+
+#[test]
+fn install_detection_ignores_empty_dirs_and_prefers_native_binary() {
+    let tmp = tempfile::tempdir().unwrap();
+    let home = tmp.path();
+    let appdata = home.join("appdata");
+
+    // Empty parent directories must NOT trigger false-positive detection.
+    std::fs::create_dir_all(home.join(".codeium").join("windsurf")).unwrap();
+    std::fs::create_dir_all(home.join(".cursor")).unwrap();
+    std::fs::create_dir_all(home.join(".gemini").join("config").join("plugins")).unwrap();
+    std::fs::create_dir_all(home.join(".gemini").join("antigravity")).unwrap();
+    let inspected = inspect_interactive_clients(Some(home), Some(&appdata)).unwrap();
+    assert!(
+        inspected.iter().all(|(_, _, detected)| !*detected),
+        "empty dirs caused false positives: {inspected:?}"
+    );
+
+    // Populating a real marker file detects only that client.
+    std::fs::write(home.join(".cursor").join("mcp.json"), "{}").unwrap();
+    let inspected2 = inspect_interactive_clients(Some(home), Some(&appdata)).unwrap();
+    let detected_names: Vec<_> = inspected2
+        .iter()
+        .filter(|(_, _, d)| *d)
+        .map(|(c, _, _)| *c)
+        .collect();
+    assert_eq!(detected_names, vec![McpClient::Cursor]);
+
+    // Native binary preference over .cmd shim.
+    let bin_dir = home.join("bin");
+    std::fs::create_dir_all(&bin_dir).unwrap();
+    let shim = bin_dir.join("bs.cmd");
+    let native_name = if cfg!(windows) { "bs.exe" } else { "bs" };
+    let native = bin_dir.join(native_name);
+    std::fs::write(&shim, "@echo off\n").unwrap();
+    std::fs::write(&native, "bin").unwrap();
+    assert_eq!(normalize_native_binary_path(&shim, Some(home)), native);
+
+    // Malformed JSON must error cleanly without clobbering.
+    let bad_path = home.join(".claude.json");
+    std::fs::write(&bad_path, "{broken json").unwrap();
+    assert!(
+        install_mcp_configs(
+            Some(McpClient::Claude),
+            &native,
+            McpModeArg::Lean,
+            false,
+            Some(home),
+            Some(&appdata),
+        )
+        .is_err()
+    );
+    assert_eq!(std::fs::read_to_string(&bad_path).unwrap(), "{broken json");
+}
+
+#[test]
+fn uninstall_surgically_removes_entries_preserves_siblings_and_is_idempotent() {
+    let tmp = tempfile::tempdir().unwrap();
+    let home = tmp.path();
+    let appdata = home.join("appdata");
+    let bin = Path::new("/opt/bin/bs");
+
+    // Seed sibling MCP servers and unrelated Antigravity plugin.
+    std::fs::write(
+        home.join(".claude.json"),
+        r#"{"theme":"dark","mcpServers":{"keep-me":{"command":"node","args":["s.js"]}}}"#,
+    )
+    .unwrap();
+    std::fs::create_dir_all(home.join(".codex")).unwrap();
+    std::fs::write(
+        home.join(".codex").join("config.toml"),
+        "[mcp_servers.other]\ncommand = \"other\"\n",
+    )
+    .unwrap();
+    let other_plugin = home
+        .join(".gemini")
+        .join("config")
+        .join("plugins")
+        .join("other-plugin");
+    std::fs::create_dir_all(&other_plugin).unwrap();
+    std::fs::write(other_plugin.join("plugin.json"), r#"{"name":"other"}"#).unwrap();
+
+    // Install into Claude, Codex, and Antigravity (twice to verify idempotency + no BOM).
+    let targets = [McpClient::Claude, McpClient::Codex, McpClient::Antigravity];
+    for _ in 0..2 {
+        install_mcp_configs_for_clients(
+            &targets,
+            bin,
+            McpModeArg::Discover,
+            &[],
+            false,
+            Some(home),
+            Some(&appdata),
+        )
+        .unwrap();
+    }
+    let claude_bytes = std::fs::read(home.join(".claude.json")).unwrap();
+    assert!(!claude_bytes.starts_with(&[0xEF, 0xBB, 0xBF]));
+
+    // Inspect reports all 3 installed.
+    let before = inspect_installed_beast_clients(Some(home), Some(&appdata)).unwrap();
+    let installed_clients: Vec<_> = before
+        .iter()
+        .filter(|i| i.state == InstalledState::Installed)
+        .map(|i| i.client)
+        .collect();
+    assert_eq!(
+        installed_clients,
+        vec![McpClient::Antigravity, McpClient::Claude, McpClient::Codex]
+    );
+
+    // Dry-run removes nothing.
+    let dry =
+        uninstall_mcp_configs_for_clients(&targets, true, Some(home), Some(&appdata)).unwrap();
+    assert!(dry.iter().all(|r| r.removed && !r.modified));
+    assert!(
+        home.join(".gemini")
+            .join("config")
+            .join("plugins")
+            .join("beast-search")
+            .is_dir()
+    );
+
+    // Actual uninstall removes only Beast Search and preserves siblings & parent dirs.
+    let res =
+        uninstall_mcp_configs_for_clients(&targets, false, Some(home), Some(&appdata)).unwrap();
+    assert!(res.iter().all(|r| r.removed && r.modified));
+    assert!(
+        !home
+            .join(".gemini")
+            .join("config")
+            .join("plugins")
+            .join("beast-search")
+            .exists()
+    );
+    assert!(other_plugin.join("plugin.json").is_file());
+
+    let claude_after_bytes = std::fs::read(home.join(".claude.json")).unwrap();
+    assert!(!claude_after_bytes.starts_with(&[0xEF, 0xBB, 0xBF]));
+    let claude_after: Value = serde_json::from_slice(&claude_after_bytes).unwrap();
+    assert_eq!(claude_after["theme"], "dark");
+    assert!(claude_after["mcpServers"]["keep-me"].is_object());
+    assert!(claude_after["mcpServers"].get("beast-search").is_none());
+
+    let codex_after = std::fs::read_to_string(home.join(".codex").join("config.toml")).unwrap();
+    assert!(codex_after.contains("[mcp_servers.other]"));
+    assert!(!codex_after.contains("[mcp_servers.beast-search]"));
+
+    // Idempotent re-run reports no-op.
+    let rerun =
+        uninstall_mcp_configs_for_clients(&targets, false, Some(home), Some(&appdata)).unwrap();
+    assert!(rerun.iter().all(|r| !r.removed && !r.modified));
+
+    // Malformed JSON refuses to clobber during uninstall.
+    let bad = home.join(".cursor");
+    std::fs::create_dir_all(&bad).unwrap();
+    let bad_file = bad.join("mcp.json");
+    std::fs::write(&bad_file, "{bad").unwrap();
+    assert!(
+        uninstall_mcp_configs_for_clients(&[McpClient::Cursor], false, Some(home), Some(&appdata))
+            .is_err()
+    );
+    assert_eq!(std::fs::read_to_string(&bad_file).unwrap(), "{bad");
+
+    // Codex TOML writer properly escapes quotes and control characters in binary path / args.
+    let special_bin = Path::new("/opt/bin/bs\"quoted");
+    install_mcp_configs_for_clients(
+        &[McpClient::Codex],
+        special_bin,
+        McpModeArg::Custom,
+        &["search".to_string(), "a\"b".to_string()],
+        false,
+        Some(home),
+        Some(&appdata),
+    )
+    .unwrap();
+    let codex_escaped = std::fs::read_to_string(home.join(".codex").join("config.toml")).unwrap();
+    assert!(
+        codex_escaped.contains(r#"bs\"quoted"#) && codex_escaped.contains(r#"a\"b"#),
+        "unexpected TOML: {codex_escaped}"
+    );
+}
+
+#[test]
+fn filterable_multi_select_hides_uninstalled_until_toggled() {
+    let entries = vec![
+        FilterableItem {
+            item: SelectItem::new("cursor", "cursor", "installed", true),
+            primary: true,
+        },
+        FilterableItem {
+            item: SelectItem::new("windsurf", "windsurf", "not found", false),
+            primary: false,
+        },
+    ];
+    let mut state = FilterableMultiSelectState::new("Select clients", entries);
+    assert!(!state.show_all);
+    let initial = state.render();
+    assert!(initial.contains("cursor"));
+    assert!(!initial.contains("windsurf"));
+    assert!(initial.contains("Show all clients"));
+
+    // Toggle "Show all clients" via KeyAction::ToggleShowAll.
+    assert_eq!(
+        state.handle_key(KeyAction::ToggleShowAll),
+        StepOutcome::Continue
+    );
+    assert!(state.show_all);
+    let expanded = state.render();
+    assert!(expanded.contains("windsurf"));
+    assert!(expanded.contains("Show installed clients only"));
 }

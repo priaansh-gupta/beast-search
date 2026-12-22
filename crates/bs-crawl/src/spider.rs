@@ -276,12 +276,7 @@ impl Spider {
             }
 
             if join_set.is_empty() {
-                if ctx.pages_reserved.load(Ordering::Acquire) >= self.config.max_pages
-                    || ctx.frontier.is_empty().await?
-                {
-                    break;
-                }
-                continue;
+                break;
             }
 
             tokio::select! {

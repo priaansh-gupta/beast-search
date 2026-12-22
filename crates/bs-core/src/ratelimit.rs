@@ -1,11 +1,16 @@
 #![forbid(unsafe_code)]
 //! Per-host token bucket rate limiting.
 
-use std::{collections::HashMap, time::Duration};
+use std::{
+    collections::{HashMap, VecDeque},
+    time::Duration,
+};
 
 use tokio::{sync::Mutex, time::Instant};
 
 use crate::error::{BeastError, Result};
+
+const MAX_HOST_BUCKETS: usize = 4096;
 
 /// Token bucket rate limiter with fractional refill and burst capacity.
 #[derive(Debug, Clone)]
@@ -69,12 +74,43 @@ impl TokenBucket {
     }
 }
 
+#[derive(Debug, Default)]
+struct BucketRegistry {
+    map: HashMap<String, TokenBucket>,
+    order: VecDeque<String>,
+}
+
+impl BucketRegistry {
+    fn get_or_insert(
+        &mut self,
+        key: String,
+        capacity: f64,
+        refill_per_sec: f64,
+    ) -> &mut TokenBucket {
+        if !self.map.contains_key(&key) {
+            while self.map.len() >= MAX_HOST_BUCKETS {
+                if let Some(oldest) = self.order.pop_front() {
+                    self.map.remove(&oldest);
+                } else {
+                    break;
+                }
+            }
+            self.order.push_back(key.clone());
+            self.map
+                .insert(key.clone(), TokenBucket::new(capacity, refill_per_sec));
+        }
+        self.map
+            .entry(key)
+            .or_insert_with(|| TokenBucket::new(capacity, refill_per_sec))
+    }
+}
+
 /// Per-host rate limiter maintaining an independent [`TokenBucket`] per hostname.
 #[derive(Debug)]
 pub struct HostRateLimiter {
     capacity: f64,
     refill_per_sec: f64,
-    buckets: Mutex<HashMap<String, TokenBucket>>,
+    buckets: Mutex<BucketRegistry>,
 }
 
 impl Default for HostRateLimiter {
@@ -90,7 +126,7 @@ impl HostRateLimiter {
         Self {
             capacity: capacity.max(1.0),
             refill_per_sec: refill_per_sec.max(0.001),
-            buckets: Mutex::new(HashMap::new()),
+            buckets: Mutex::new(BucketRegistry::default()),
         }
     }
 
@@ -100,12 +136,7 @@ impl HostRateLimiter {
         loop {
             let wait = {
                 let mut guard = self.buckets.lock().await;
-                if guard.len() > 4096 {
-                    guard.clear();
-                }
-                let bucket = guard
-                    .entry(key.clone())
-                    .or_insert_with(|| TokenBucket::new(self.capacity, self.refill_per_sec));
+                let bucket = guard.get_or_insert(key.clone(), self.capacity, self.refill_per_sec);
                 bucket.try_acquire()
             };
             match wait {
@@ -130,12 +161,7 @@ impl HostRateLimiter {
             }
             let wait = {
                 let mut guard = self.buckets.lock().await;
-                if guard.len() > 4096 {
-                    guard.clear();
-                }
-                let bucket = guard
-                    .entry(key.clone())
-                    .or_insert_with(|| TokenBucket::new(self.capacity, self.refill_per_sec));
+                let bucket = guard.get_or_insert(key.clone(), self.capacity, self.refill_per_sec);
                 bucket.try_acquire_at(now)
             };
             match wait {

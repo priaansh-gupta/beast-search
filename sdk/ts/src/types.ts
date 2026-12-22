@@ -1,0 +1,385 @@
+export type LocalAiTier = "off" | "low" | "medium" | "high";
+
+export const VALID_LOCAL_AI_TIERS: readonly LocalAiTier[] = [
+  "off",
+  "low",
+  "medium",
+  "high",
+];
+
+/** Structured Wave E error envelope payload emitted by `bs`. */
+export interface ErrorEnvelope {
+  code: string;
+  message: string;
+  retryable: boolean;
+  did_you_mean?: string[];
+  retry_example?: string;
+  hint: string;
+}
+
+export interface BeastErrorEnvelope {
+  error: string;
+  why?: string;
+  suggestion?: string;
+  example?: string;
+  code?: string;
+  message?: string;
+  retryable?: boolean;
+  did_you_mean?: string[];
+  retry_example?: string;
+  hint?: string;
+}
+
+export class BeastSearchError extends Error {
+  readonly code: string;
+  readonly why?: string;
+  readonly suggestion?: string;
+  readonly example?: string;
+  readonly messageText?: string;
+  readonly retryable?: boolean;
+  readonly didYouMean?: readonly string[];
+  readonly retryExample?: string;
+  readonly hint?: string;
+  readonly exitCode?: number;
+  readonly stderr: string;
+  readonly args: readonly string[];
+
+  constructor(
+    envelope: BeastErrorEnvelope,
+    options?: { exitCode?: number; stderr?: string; args?: readonly string[]; cause?: unknown },
+  ) {
+    const parts = [envelope.error];
+    if (envelope.why) {
+      parts.push(`why: ${envelope.why}`);
+    }
+    if (envelope.suggestion) {
+      parts.push(`suggestion: ${envelope.suggestion}`);
+    }
+    if (envelope.example) {
+      parts.push(`example: ${envelope.example}`);
+    }
+    super(parts.join(" | "), options?.cause !== undefined ? { cause: options.cause } : undefined);
+    this.name = "BeastSearchError";
+    this.code = envelope.code ?? envelope.error;
+    this.why = envelope.why;
+    this.suggestion = envelope.suggestion;
+    this.example = envelope.example;
+    this.messageText = envelope.message ?? envelope.why;
+    this.retryable = envelope.retryable;
+    this.didYouMean = envelope.did_you_mean;
+    this.retryExample = envelope.retry_example ?? envelope.example;
+    this.hint = envelope.hint ?? envelope.suggestion;
+    this.exitCode = options?.exitCode;
+    this.stderr = options?.stderr ?? "";
+    this.args = options?.args ?? [];
+  }
+}
+
+export interface RunnerResult {
+  stdout: string;
+  stderr: string;
+  exitCode: number;
+}
+
+export interface RunnerOptions {
+  binary: string;
+  args: readonly string[];
+  timeoutMs: number;
+  cwd?: string;
+  env?: Record<string, string | undefined>;
+}
+
+export type CommandRunner = (options: RunnerOptions) => Promise<RunnerResult>;
+
+export interface BeastClientOptions {
+  /** Explicit path to the `bs` or `bs.exe` binary. */
+  binary?: string;
+  /** Default timeout per CLI invocation in milliseconds (default: 30_000). */
+  timeoutMs?: number;
+  /** Optional working directory for CLI invocations. */
+  cwd?: string;
+  /** Optional environment overrides merged over `process.env`. */
+  env?: Record<string, string | undefined>;
+  /** Maximum stdout/stderr buffer size in bytes for the default runner (default: 10 MiB). */
+  maxBufferBytes?: number;
+  /** Optional custom command runner for testing or alternative runtimes. */
+  runner?: CommandRunner;
+  /** Optional lifecycle hooks. */
+  hooks?: readonly BeastHook[];
+}
+
+export interface BeastHook {
+  beforeCall?: (event: HookEvent) => void | Promise<void>;
+  afterCall?: (event: HookEvent) => void | Promise<void>;
+  onError?: (event: HookEvent) => void | Promise<void>;
+}
+
+export interface HookEvent {
+  phase: "before" | "after" | "error";
+  command: string;
+  args: readonly string[];
+  binary: string;
+  timestamp: string;
+  durationMs?: number;
+  exitCode?: number;
+  stdout?: string;
+  stderr?: string;
+  error?: BeastSearchError | Error;
+}
+
+export interface SearchOptions {
+  limit?: number;
+  timeoutMs?: number;
+}
+
+export interface FetchOptions {
+  format?: "md" | "markdown" | "text" | "html";
+  css?: string;
+  impersonate?: "safari" | "chrome" | "firefox" | "edge" | "random" | "none";
+  noFallbacks?: boolean;
+  noChallenges?: boolean;
+  timeoutMs?: number;
+  raw?: boolean;
+  outline?: boolean;
+  noLinks?: boolean;
+}
+
+export interface ExtractOptions {
+  cssSelector?: string;
+  mainOnly?: boolean;
+  headers?: readonly string[];
+  data?: string;
+  jsonBody?: string;
+  cookies?: string;
+  impersonate?: string;
+  timeoutSec?: number;
+  timeoutMs?: number;
+}
+
+export interface DocsOptions {
+  query?: string;
+  version?: string;
+  ecosystem?: string;
+  limit?: number;
+  timeoutMs?: number;
+}
+
+export interface ResearchOptions {
+  depth?: number;
+  perDomain?: number;
+  noAcademic?: boolean;
+  timeoutMs?: number;
+}
+
+export interface JobsOptions {
+  query?: string;
+  company?: string;
+  country?: string;
+  region?: string;
+  remote?: boolean;
+  atsOnly?: boolean;
+  feedsOnly?: boolean;
+  limit?: number;
+  timeoutMs?: number;
+}
+
+export interface PapersOptions {
+  sources?: readonly string[];
+  limit?: number;
+  timeoutMs?: number;
+}
+
+export interface AuditOptions {
+  keywords?: boolean;
+  cro?: boolean;
+  maxGraphPages?: number;
+  graphDb?: string;
+  timeoutMs?: number;
+}
+
+export interface HunterOptions {
+  handle?: boolean;
+  rdap?: boolean;
+  subdomains?: boolean;
+  tech?: boolean;
+  ioc?: boolean;
+  iocWindow?: string;
+  iocType?: string;
+  checkUrl?: string;
+  checkIp?: string;
+  checkHash?: string;
+  limit?: number;
+  timeoutMs?: number;
+}
+
+export interface LocalOptions {
+  sessions?: boolean;
+  allowLocalRoots?: readonly string[];
+  watch?: boolean;
+  props?: string;
+  allDrives?: boolean;
+  listArchive?: string;
+  duplicates?: boolean;
+  scan?: string;
+  checkScanners?: boolean;
+  gitStatus?: string;
+  mode?: "fuzzy" | "bm25" | "hybrid";
+  limit?: number;
+  timeoutMs?: number;
+}
+
+export interface ColorsOptions {
+  a?: string;
+  b?: string;
+  scheme?: string;
+  ratio?: number;
+  timeoutMs?: number;
+}
+
+export interface PkgOptions {
+  ecosystem?: string;
+  manifest?: string;
+  advisories?: boolean;
+  timeoutMs?: number;
+}
+
+export interface GitOptions {
+  targetArg?: string;
+  ingest?: boolean;
+  compress?: boolean;
+  diagram?: boolean;
+  wiki?: boolean;
+  search?: string;
+  awesome?: boolean;
+  branch?: string;
+  subpath?: string;
+  limit?: number;
+  timeoutMs?: number;
+}
+
+export type JsonValue =
+  | string
+  | number
+  | boolean
+  | null
+  | JsonValue[]
+  | { [key: string]: JsonValue };
+
+export interface LocalAiStatus {
+  tier: LocalAiTier;
+  enabled: boolean;
+  raw: string;
+}
+
+export interface ConfigResetResult {
+  reset: boolean;
+  raw: string;
+}
+
+// Wave D & Wave E options
+
+export interface AcademiaUniOptions {
+  country?: string;
+  compare?: boolean;
+  limit?: number;
+  timeoutMs?: number;
+}
+
+export interface AcademiaScholarshipsOptions {
+  query?: string;
+  country?: string;
+  level?: string;
+  ics?: string;
+  limit?: number;
+  timeoutMs?: number;
+}
+
+export interface AcademiaTestsOptions {
+  query?: string;
+  country?: string;
+  liveDates?: boolean;
+  limit?: number;
+  timeoutMs?: number;
+}
+
+export interface AcademiaVisaOptions {
+  country?: string;
+  timeoutMs?: number;
+}
+
+export interface AcademiaExchangesOptions {
+  query?: string;
+  region?: string;
+  level?: string;
+  registries?: boolean;
+  timeoutMs?: number;
+}
+
+export type StartupsMode = "launches" | "funding" | "funded" | "launch" | "sponsors" | "investors";
+
+export interface StartupsOptions {
+  mode?: StartupsMode;
+  batch?: string;
+  country?: string;
+  type?: string;
+  openOnly?: boolean;
+  equityFree?: boolean;
+  ics?: string;
+  limit?: number;
+  timeoutMs?: number;
+}
+
+export interface CommunitiesOptions {
+  platforms?: readonly string[];
+  persona?: string;
+  limit?: number;
+  timeoutMs?: number;
+}
+
+export type MusicKind = "track" | "album" | "artist" | "lyrics" | "radio" | "cover" | "sfx";
+
+export interface MusicOptions {
+  kind?: MusicKind;
+  source?: string;
+  artist?: string;
+  licenseType?: string;
+  audioSource?: string;
+  limit?: number;
+  timeoutMs?: number;
+}
+
+export interface SponsorsOptions {
+  handle?: string;
+  url?: string;
+  limit?: number;
+  timeoutMs?: number;
+}
+
+export interface InvestorsOptions {
+  stage?: string;
+  sector?: string;
+  geo?: string;
+  limit?: number;
+  timeoutMs?: number;
+}
+
+export interface VisasOptions {
+  type?: string;
+  live?: boolean;
+  timeoutMs?: number;
+}
+
+export interface ShopOptions {
+  kind?: "product" | "barcode" | "flights" | "trains" | string;
+  country?: string;
+  currency?: string;
+  limit?: number;
+  timeoutMs?: number;
+}
+
+export interface DealsOptions {
+  category?: "general" | "tech" | "games" | "groceries" | "travel" | "student" | "tickets" | string;
+  region?: string;
+  limit?: number;
+  timeoutMs?: number;
+}

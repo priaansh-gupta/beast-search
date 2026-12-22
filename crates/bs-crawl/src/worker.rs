@@ -51,7 +51,7 @@ impl CrawlContext {
         }
         let mut guard = self.domain_semaphores.lock().await;
         if guard.len() > 4096 {
-            guard.clear();
+            guard.retain(|_, sem| Arc::strong_count(sem) > 1);
         }
         Some(
             guard
@@ -140,8 +140,17 @@ async fn handle_response(
     let bot_check = detect_bot_check(&resp.body).is_some();
     let blocked = bot_check || matches!(status, 401 | 403 | 407 | 429 | 500 | 502 | 503 | 504);
 
-    ctx.throttle
-        .record(domain, latency, status, blocked, retry_after, robots_floor)
+    let (_delay, _soft_reason) = ctx
+        .throttle
+        .record_with_body(
+            domain,
+            latency,
+            status,
+            &resp.body,
+            blocked,
+            retry_after,
+            robots_floor,
+        )
         .await;
 
     ctx.metrics.pages_crawled.fetch_add(1, Ordering::Relaxed);

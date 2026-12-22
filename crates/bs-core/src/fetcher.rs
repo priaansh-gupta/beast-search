@@ -17,9 +17,11 @@ use crate::{
         count_valid_links, detect_bot_check, is_proxy_error, is_sparse_scripted, stripped_text_len,
     },
     http_util::{
-        CookieJar, HopPayload, apply_challenge_outcome, build_response, decode_text,
-        effective_text_len, make_challenge_request, map_wreq_error, read_hop_payload,
-        to_wreq_method,
+        CookieJar, HopPayload, TRANSIENT_MAX_RETRIES, TRANSIENT_RETRY_BASE, TRANSIENT_RETRY_MAX,
+        alternate_impersonate_profiles, apply_challenge_outcome, backoff_with_jitter,
+        build_response, decode_text, effective_text_len, is_transient_retryable_status,
+        make_challenge_request, map_wreq_error, read_hop_payload, should_try_alternate_profile,
+        strip_profile_bound_headers, to_wreq_method,
     },
     md_sanitize::{looks_like_html_prefix, sanitize_markdown},
     profiles,
@@ -119,6 +121,30 @@ impl BeastFetcher {
             Err(err) => return Err(err),
         }
 
+        if let Some(err) = &refusal
+            && should_try_alternate_profile(err)
+        {
+            for &alt_profile in alternate_impersonate_profiles(request.impersonate) {
+                let mut alt_req = request.clone();
+                alt_req.impersonate = alt_profile;
+                alt_req.allow_fallbacks = false;
+                strip_profile_bound_headers(&mut alt_req.headers);
+                if let Ok((mut alt_resp, alt_sparse)) =
+                    self.fetch_with_challenges(&alt_req, deadline).await
+                {
+                    if !alt_sparse {
+                        alt_resp.elapsed_ms = started.elapsed().as_millis() as u64;
+                        return Ok(alt_resp);
+                    }
+                    if effective_text_len(&alt_resp)
+                        > base_page.as_ref().map_or(0, effective_text_len)
+                    {
+                        base_page = Some(alt_resp);
+                    }
+                }
+            }
+        }
+
         let base_len = base_page.as_ref().map_or(0, effective_text_len);
         for agent in FALLBACK_AGENTS {
             let mut fb_req = request.clone();
@@ -164,9 +190,39 @@ impl BeastFetcher {
         let mut shown_url: Option<String> = None;
 
         for round in 0..=CHALLENGE_ROUNDS {
-            let hop = self
-                .load_with_redirects(&cur_req, deadline, &mut jar)
-                .await?;
+            let hop = {
+                let mut attempt = 0u32;
+                loop {
+                    match self.load_with_redirects(&cur_req, deadline, &mut jar).await {
+                        Ok(h) => break h,
+                        Err(BeastError::HttpStatus(status))
+                            if cur_req.allow_fallbacks
+                                && cur_req.method == HttpMethod::Get
+                                && is_transient_retryable_status(status)
+                                && (attempt as usize) < TRANSIENT_MAX_RETRIES =>
+                        {
+                            let seed = cur_req
+                                .url
+                                .bytes()
+                                .fold(0xcbf2_9ce4_8422_2325u64, |acc, b| {
+                                    (acc ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3)
+                                });
+                            let delay = backoff_with_jitter(
+                                TRANSIENT_RETRY_BASE,
+                                attempt,
+                                TRANSIENT_RETRY_MAX,
+                                seed,
+                            );
+                            if deadline.saturating_duration_since(Instant::now()) <= delay {
+                                return Err(BeastError::HttpStatus(status));
+                            }
+                            tokio::time::sleep(delay).await;
+                            attempt += 1;
+                        }
+                        Err(err) => return Err(err),
+                    }
+                }
+            };
             let is_html = matches!(
                 hop.content_type.as_str(),
                 "text/html" | "application/xhtml+xml"
@@ -216,7 +272,10 @@ impl BeastFetcher {
             return Ok((build_response(shown_url, hop, title, text), sparse));
         }
 
-        unreachable!("challenge loop returns on final round")
+        Err(BeastError::Blocked {
+            status: None,
+            reason: "challenge loop exhausted".to_string(),
+        })
     }
 
     fn extract_or_measure(
@@ -274,7 +333,13 @@ impl BeastFetcher {
                 if hop == req.max_redirects {
                     return Err(BeastError::TooManyRedirects);
                 }
-                hop_req.url = ssrf::resolve_redirect_url(validated.as_str(), &loc)?;
+                let next_url = ssrf::resolve_redirect_url(validated.as_str(), &loc)?;
+                let is_same_origin = ssrf::validate_url(&next_url)
+                    .is_ok_and(|next_validated| validated.same_origin(&next_validated));
+                if !is_same_origin {
+                    strip_sensitive_redirect_headers(&mut hop_req.headers);
+                }
+                hop_req.url = next_url;
                 if status == 303
                     || (hop_req.method == HttpMethod::Post && matches!(status, 301 | 302))
                 {
@@ -321,7 +386,11 @@ impl BeastFetcher {
                 self.resolver.register_proxy_url(proxy).await?;
             }
 
-            let emulation = profiles::to_emulation(hop_req.impersonate);
+            let sticky_persona = (hop_req.impersonate == ImpersonateProfile::Random)
+                .then(|| profiles::default_persona_ring().persona_for(host));
+            let emulation = sticky_persona
+                .map(|p| p.to_emulation())
+                .or_else(|| profiles::to_emulation(hop_req.impersonate));
             let has_emulation = emulation.is_some();
             let mut builder = self
                 .client
@@ -330,8 +399,9 @@ impl BeastFetcher {
                 builder = builder.emulation(emu);
             }
             if let Some(proxy) = proxy_str {
-                let wreq_proxy = wreq::Proxy::all(proxy)
-                    .map_err(|err| BeastError::Config(format!("invalid proxy {proxy}: {err}")))?;
+                let wreq_proxy = wreq::Proxy::all(proxy).map_err(|err| {
+                    BeastError::Config(format!("invalid proxy {}: {err}", ssrf::redact_url(proxy)))
+                })?;
                 builder = builder.proxy(wreq_proxy);
             }
             for (name, value) in build_request_headers(hop_req, has_emulation) {
@@ -348,7 +418,18 @@ impl BeastFetcher {
                 .saturating_duration_since(Instant::now())
                 .max(Duration::from_millis(1));
             match builder.timeout(remaining).send().await {
-                Ok(resp) => return Ok(resp),
+                Ok(resp) => {
+                    if let Some(persona) = sticky_persona {
+                        let status = resp.status().as_u16();
+                        profiles::default_persona_ring().record_outcome(
+                            host,
+                            persona.id,
+                            status,
+                            profiles::DEFAULT_PERSONA_COOLDOWN,
+                        );
+                    }
+                    return Ok(resp);
+                }
                 Err(err) => {
                     let mapped = map_wreq_error(&err);
                     if attempt + 1 < attempts && is_proxy_error(&mapped) {
@@ -359,7 +440,9 @@ impl BeastFetcher {
             }
         }
 
-        unreachable!("at least one send attempt always runs")
+        Err(BeastError::Transport(
+            "no send attempts executed".to_string(),
+        ))
     }
 }
 
@@ -385,5 +468,36 @@ impl Fetcher for BeastFetcher {
             Ok(result) => result,
             Err(_) => Err(BeastError::Timeout),
         }
+    }
+}
+
+fn strip_sensitive_redirect_headers(headers: &mut Vec<(String, String)>) {
+    headers.retain(|(k, _)| {
+        !k.eq_ignore_ascii_case("authorization")
+            && !k.eq_ignore_ascii_case("proxy-authorization")
+            && !k.eq_ignore_ascii_case("cookie")
+    });
+}
+
+#[cfg(test)]
+mod security_tests {
+    use super::*;
+
+    #[test]
+    fn cross_origin_redirect_strips_auth_and_cookie_headers() {
+        let mut headers = vec![
+            ("Authorization".to_string(), "Bearer secret".to_string()),
+            (
+                "Proxy-Authorization".to_string(),
+                "Basic cHJveHk=".to_string(),
+            ),
+            ("cookie".to_string(), "sid=abc".to_string()),
+            ("Accept".to_string(), "text/html".to_string()),
+        ];
+        strip_sensitive_redirect_headers(&mut headers);
+        assert_eq!(
+            headers,
+            vec![("Accept".to_string(), "text/html".to_string())]
+        );
     }
 }

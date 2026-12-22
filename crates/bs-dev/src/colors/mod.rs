@@ -4,10 +4,22 @@
 //! checks, perceptual Delta-E diffs (OKLab + CIE76), OKLCH color harmonies, perceptual
 //! OKLab mixing, Tailwind-style 11-step (`50`..`950`) shade scales, and curated palettes.
 
-use std::fmt;
+pub mod palette_extract;
+pub mod theme;
 
+use std::fmt;
+use std::path::Path;
+use std::sync::LazyLock;
+
+use bs_core::overlay::{OverlayDiagnostic, OverlayEntry, load_overlay_dir, resolve_sources_dir};
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
+
+pub use palette_extract::{
+    ExtractedPalette, ExtractedSwatch, ImageExtractError, extract_palette_from_bytes,
+    extract_palette_from_file, extract_palette_from_rgb,
+};
+pub use theme::{AccessiblePair, ShadcnTheme, accessible_palette_combinations, emit_shadcn_theme};
 
 /// Error returned when parsing a color string fails.
 #[derive(Debug, Error, Clone, PartialEq, Eq)]
@@ -192,10 +204,20 @@ pub struct PaletteColor {
 pub struct ColorPalette {
     pub id: String,
     pub name: String,
+    #[serde(default)]
     pub mood: String,
+    #[serde(default)]
     pub description: String,
+    #[serde(default)]
     pub tags: Vec<String>,
+    #[serde(default)]
     pub colors: Vec<PaletteColor>,
+}
+
+impl OverlayEntry for ColorPalette {
+    fn id(&self) -> &str {
+        &self.id
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -252,15 +274,21 @@ pub fn parse_color(input: &str) -> Result<Rgb, ColorError> {
             let h = parts[0]
                 .trim_end_matches("deg")
                 .parse::<f64>()
-                .map_err(|_| ColorError::InvalidFormat(input.to_string()))?;
+                .ok()
+                .filter(|v| v.is_finite())
+                .ok_or_else(|| ColorError::InvalidFormat(input.to_string()))?;
             let sat = parts[1]
                 .trim_end_matches('%')
                 .parse::<f64>()
-                .map_err(|_| ColorError::InvalidFormat(input.to_string()))?;
+                .ok()
+                .filter(|v| v.is_finite())
+                .ok_or_else(|| ColorError::InvalidFormat(input.to_string()))?;
             let lig = parts[2]
                 .trim_end_matches('%')
                 .parse::<f64>()
-                .map_err(|_| ColorError::InvalidFormat(input.to_string()))?;
+                .ok()
+                .filter(|v| v.is_finite())
+                .ok_or_else(|| ColorError::InvalidFormat(input.to_string()))?;
             return Ok(hsl_to_rgb(Hsl {
                 h: h.rem_euclid(360.0),
                 s: sat.clamp(0.0, 100.0),
@@ -281,20 +309,28 @@ pub fn parse_color(input: &str) -> Result<Rgb, ColorError> {
             let l_raw = parts[0];
             let l = if let Some(pct) = l_raw.strip_suffix('%') {
                 pct.parse::<f64>()
-                    .map_err(|_| ColorError::InvalidFormat(input.to_string()))?
+                    .ok()
+                    .filter(|v| v.is_finite())
+                    .ok_or_else(|| ColorError::InvalidFormat(input.to_string()))?
                     / 100.0
             } else {
                 l_raw
                     .parse::<f64>()
-                    .map_err(|_| ColorError::InvalidFormat(input.to_string()))?
+                    .ok()
+                    .filter(|v| v.is_finite())
+                    .ok_or_else(|| ColorError::InvalidFormat(input.to_string()))?
             };
             let c = parts[1]
                 .parse::<f64>()
-                .map_err(|_| ColorError::InvalidFormat(input.to_string()))?;
+                .ok()
+                .filter(|v| v.is_finite())
+                .ok_or_else(|| ColorError::InvalidFormat(input.to_string()))?;
             let h = parts[2]
                 .trim_end_matches("deg")
                 .parse::<f64>()
-                .map_err(|_| ColorError::InvalidFormat(input.to_string()))?;
+                .ok()
+                .filter(|v| v.is_finite())
+                .ok_or_else(|| ColorError::InvalidFormat(input.to_string()))?;
             return Ok(oklch_to_rgb(OkLch {
                 l: l.clamp(0.0, 1.0),
                 c: c.max(0.0),
@@ -310,12 +346,16 @@ fn parse_u8_channel(raw: &str) -> Result<u8, ColorError> {
     if let Some(pct) = raw.strip_suffix('%') {
         let v = pct
             .parse::<f64>()
-            .map_err(|_| ColorError::InvalidFormat(raw.to_string()))?;
+            .ok()
+            .filter(|v| v.is_finite())
+            .ok_or_else(|| ColorError::InvalidFormat(raw.to_string()))?;
         return Ok((v.clamp(0.0, 100.0) * 2.55).round() as u8);
     }
     let v = raw
         .parse::<f64>()
-        .map_err(|_| ColorError::InvalidFormat(raw.to_string()))?;
+        .ok()
+        .filter(|v| v.is_finite())
+        .ok_or_else(|| ColorError::InvalidFormat(raw.to_string()))?;
     Ok(v.clamp(0.0, 255.0).round() as u8)
 }
 
@@ -587,6 +627,192 @@ pub fn relative_luminance(rgb: Rgb) -> f64 {
     let g = srgb_to_linear(rgb.g as f64 / 255.0);
     let b = srgb_to_linear(rgb.b as f64 / 255.0);
     0.2126 * r + 0.7152 * g + 0.0722 * b
+}
+
+/// Compute APCA-W3 (WCAG 3) perceptual lightness contrast (`Lc`) between text and background.
+///
+/// Positive values indicate dark text on a light background (normal polarity, e.g. black on white ≈ `+106.0`).
+/// Negative values indicate light text on a dark background (reverse polarity, e.g. white on black ≈ `-107.9`).
+pub fn apca_contrast(text_rgb: Rgb, bg_rgb: Rgb) -> f64 {
+    const MAIN_TRC: f64 = 2.4;
+    const S_R_CO: f64 = 0.212_672_9;
+    const S_G_CO: f64 = 0.715_152_2;
+    const S_B_CO: f64 = 0.072_175_0;
+
+    const NORM_BG: f64 = 0.56;
+    const NORM_TXT: f64 = 0.57;
+    const REV_TXT: f64 = 0.62;
+    const REV_BG: f64 = 0.65;
+
+    const BLK_THRS: f64 = 0.022;
+    const BLK_CLMP: f64 = 1.414;
+    const SCALE_BOW: f64 = 1.14;
+    const SCALE_WOB: f64 = 1.14;
+    const LO_BOW_OFFSET: f64 = 0.027;
+    const LO_WOB_OFFSET: f64 = 0.027;
+    const LO_CLIP: f64 = 0.1;
+    const DELTA_Y_MIN: f64 = 0.0005;
+
+    let lum = |rgb: Rgb| -> f64 {
+        let r = (rgb.r as f64 / 255.0).powf(MAIN_TRC);
+        let g = (rgb.g as f64 / 255.0).powf(MAIN_TRC);
+        let b = (rgb.b as f64 / 255.0).powf(MAIN_TRC);
+        let y = S_R_CO * r + S_G_CO * g + S_B_CO * b;
+        if y < BLK_THRS {
+            y + (BLK_THRS - y).powf(BLK_CLMP)
+        } else {
+            y
+        }
+    };
+
+    let y_txt = lum(text_rgb);
+    let y_bg = lum(bg_rgb);
+
+    if (y_bg - y_txt).abs() < DELTA_Y_MIN {
+        return 0.0;
+    }
+
+    let output = if y_bg > y_txt {
+        let sapc = (y_bg.powf(NORM_BG) - y_txt.powf(NORM_TXT)) * SCALE_BOW;
+        if sapc < LO_CLIP {
+            0.0
+        } else {
+            sapc - LO_BOW_OFFSET
+        }
+    } else {
+        let sapc = (y_bg.powf(REV_BG) - y_txt.powf(REV_TXT)) * SCALE_WOB;
+        if sapc > -LO_CLIP {
+            0.0
+        } else {
+            sapc + LO_WOB_OFFSET
+        }
+    };
+
+    output * 100.0
+}
+
+/// Color vision deficiency (CVD) simulation modes (severe dichromacy).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum CvdKind {
+    Protanopia,
+    Deuteranopia,
+    Tritanopia,
+}
+
+/// Simulate severe color vision deficiency on an sRGB color using Machado (2009) linear-RGB matrices.
+pub fn simulate_cvd(rgb: Rgb, kind: CvdKind) -> [u8; 3] {
+    let r = srgb_to_linear(rgb.r as f64 / 255.0);
+    let g = srgb_to_linear(rgb.g as f64 / 255.0);
+    let b = srgb_to_linear(rgb.b as f64 / 255.0);
+
+    let m: [[f64; 3]; 3] = match kind {
+        CvdKind::Protanopia => [
+            [0.152_286, 1.052_583, -0.204_868],
+            [0.114_503, 0.786_281, 0.099_216],
+            [-0.003_882, -0.048_116, 1.051_998],
+        ],
+        CvdKind::Deuteranopia => [
+            [0.367_322, 0.860_646, -0.227_968],
+            [0.280_085, 0.672_501, 0.047_413],
+            [-0.011_820, 0.042_940, 0.968_881],
+        ],
+        CvdKind::Tritanopia => [
+            [1.255_528, -0.076_749, -0.178_779],
+            [-0.078_411, 0.930_809, 0.147_602],
+            [0.004_733, 0.691_367, 0.303_900],
+        ],
+    };
+
+    let sim_r = m[0][0] * r + m[0][1] * g + m[0][2] * b;
+    let sim_g = m[1][0] * r + m[1][1] * g + m[1][2] * b;
+    let sim_b = m[2][0] * r + m[2][1] * g + m[2][2] * b;
+
+    [
+        (linear_to_srgb(sim_r) * 255.0).round().clamp(0.0, 255.0) as u8,
+        (linear_to_srgb(sim_g) * 255.0).round().clamp(0.0, 255.0) as u8,
+        (linear_to_srgb(sim_b) * 255.0).round().clamp(0.0, 255.0) as u8,
+    ]
+}
+
+/// Clamp an OKLCH color's chromaticity into the sRGB gamut while preserving lightness and hue.
+pub fn clamp_oklch_chroma(lch: OkLch) -> OkLch {
+    let l = if lch.l.is_finite() {
+        lch.l.clamp(0.0, 1.0)
+    } else {
+        0.0
+    };
+    let c = if lch.c.is_finite() {
+        lch.c.max(0.0)
+    } else {
+        0.0
+    };
+    let h = if lch.h.is_finite() {
+        lch.h.rem_euclid(360.0)
+    } else {
+        0.0
+    };
+
+    let (r0, g0, b0) = oklab_to_linear_srgb(oklch_to_oklab(OkLch { l, c, h }));
+    if in_srgb_gamut(r0, g0, b0) {
+        return OkLch { l, c, h };
+    }
+
+    let mut lo = 0.0;
+    let mut hi = c;
+    for _ in 0..20 {
+        let mid = (lo + hi) * 0.5;
+        let (r, g, b) = oklab_to_linear_srgb(oklch_to_oklab(OkLch { l, c: mid, h }));
+        if in_srgb_gamut(r, g, b) {
+            lo = mid;
+        } else {
+            hi = mid;
+        }
+    }
+
+    OkLch { l, c: lo, h }
+}
+
+/// Clamp an OKLCH color into the sRGB `[0..=255]` gamut while preserving lightness and hue.
+pub fn clamp_oklch_to_srgb(lch: OkLch) -> Rgb {
+    oklab_to_rgb(oklch_to_oklab(clamp_oklch_chroma(lch)))
+}
+
+fn sanitize_css_ident(raw: &str) -> String {
+    let mut out = String::with_capacity(raw.len());
+    let mut prev_dash = false;
+    for ch in raw.trim().chars() {
+        if ch.is_ascii_alphanumeric() {
+            out.push(ch.to_ascii_lowercase());
+            prev_dash = false;
+        } else if !prev_dash && !out.is_empty() {
+            out.push('-');
+            prev_dash = true;
+        }
+    }
+    while out.ends_with('-') {
+        out.pop();
+    }
+    out
+}
+
+/// Emit a compact Tailwind v4 `@theme` CSS custom-properties block from named sRGB tokens.
+pub fn emit_css_theme_vars(prefix: &str, tokens: &[(&str, Rgb)]) -> String {
+    let p = sanitize_css_ident(prefix);
+    let mut out = String::from("@theme {\n");
+    for &(name, rgb) in tokens {
+        let n = sanitize_css_ident(name);
+        if n.is_empty() {
+            continue;
+        }
+        if p.is_empty() {
+            out.push_str(&format!("  --color-{n}: {};\n", rgb_to_hex(rgb)));
+        } else {
+            out.push_str(&format!("  --color-{p}-{n}: {};\n", rgb_to_hex(rgb)));
+        }
+    }
+    out.push('}');
+    out
 }
 
 fn build_conversion(rgb: Rgb) -> ColorConversion {
@@ -1141,9 +1367,23 @@ fn palette_from_def(def: &PaletteDef) -> ColorPalette {
     }
 }
 
-/// Return the number of curated built-in palettes.
+static PALETTE_CATALOG: LazyLock<Vec<ColorPalette>> =
+    LazyLock::new(|| load_palettes_from_dir(resolve_sources_dir().as_deref()).0);
+
+/// Loads the built-in palettes merged with an optional `colors.toml` / `colors.json` overlay directory.
+#[must_use]
+pub fn load_palettes_from_dir(dir: Option<&Path>) -> (Vec<ColorPalette>, Vec<OverlayDiagnostic>) {
+    let defaults: Vec<ColorPalette> = CURATED_PALETTES.iter().map(palette_from_def).collect();
+    let Some(dir) = dir else {
+        return (defaults, Vec::new());
+    };
+    let overlay = load_overlay_dir(dir, "colors", "palettes", defaults);
+    (overlay.items, overlay.diagnostics)
+}
+
+/// Return the number of curated palettes (including overlays).
 pub fn palette_count() -> usize {
-    CURATED_PALETTES.len()
+    PALETTE_CATALOG.len()
 }
 
 /// List curated palettes, optionally filtered by mood, tag, name, or id substring.
@@ -1152,7 +1392,7 @@ pub fn list_palettes(filter: Option<&str>) -> Vec<ColorPalette> {
         .map(|s| s.trim().to_ascii_lowercase())
         .filter(|s| !s.is_empty());
 
-    CURATED_PALETTES
+    PALETTE_CATALOG
         .iter()
         .filter(|def| match &q {
             None => true,
@@ -1167,7 +1407,7 @@ pub fn list_palettes(filter: Option<&str>) -> Vec<ColorPalette> {
                         .any(|t| t.to_ascii_lowercase().contains(needle))
             }
         })
-        .map(palette_from_def)
+        .cloned()
         .collect()
 }
 
@@ -1178,14 +1418,14 @@ pub fn get_palette(id_or_name: &str) -> Option<ColorPalette> {
         return None;
     }
     let slug = needle.replace(' ', "-");
-    CURATED_PALETTES
+    PALETTE_CATALOG
         .iter()
         .find(|def| {
             def.id.eq_ignore_ascii_case(&needle)
                 || def.id.eq_ignore_ascii_case(&slug)
                 || def.name.eq_ignore_ascii_case(&needle)
         })
-        .map(palette_from_def)
+        .cloned()
 }
 
 #[cfg(test)]
@@ -1346,5 +1586,164 @@ mod tests {
         assert!(get_palette("Linear Slate").is_some());
         let dark = list_palettes(Some("dark"));
         assert!(!dark.is_empty());
+    }
+
+    #[test]
+    fn colors_overlay_merges_disables_and_handles_missing_dir() {
+        let missing =
+            std::env::temp_dir().join(format!("bs_dev_colors_missing_{}", std::process::id()));
+        let (defaults, diags) = load_palettes_from_dir(Some(&missing));
+        assert!(diags.is_empty());
+        assert!(defaults.iter().any(|p| p.id == "linear-slate"));
+
+        let dir =
+            std::env::temp_dir().join(format!("bs_dev_colors_overlay_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let toml = r##"
+disable = ["linear-slate"]
+
+[[palettes]]
+id = "custom-neon"
+name = "Custom Neon"
+mood = "bright"
+tags = ["custom"]
+colors = [{ role = "primary", name = "Neon", hex = "#00ff88" }]
+"##;
+        std::fs::write(dir.join("colors.toml"), toml).unwrap();
+
+        let (merged, diags) = load_palettes_from_dir(Some(&dir));
+        let _ = std::fs::remove_dir_all(&dir);
+
+        assert!(diags.is_empty());
+        assert!(!merged.iter().any(|p| p.id == "linear-slate"));
+        assert!(merged.iter().any(|p| p.id == "custom-neon"));
+    }
+
+    #[test]
+    fn apca_contrast_polarity_and_reference_values() {
+        let black = Rgb::new(0, 0, 0);
+        let white = Rgb::new(255, 255, 255);
+        let gray = Rgb::new(128, 128, 128);
+
+        let bow = apca_contrast(black, white);
+        assert!(
+            (bow - 106.04).abs() < 0.5,
+            "expected black-on-white APCA Lc ≈ +106, got {bow}"
+        );
+
+        let wob = apca_contrast(white, black);
+        assert!(
+            (wob + 107.88).abs() < 0.5,
+            "expected white-on-black APCA Lc ≈ -108, got {wob}"
+        );
+
+        let eq = apca_contrast(gray, gray);
+        assert!(
+            eq.abs() < 1e-6,
+            "expected equal-color APCA Lc ≈ 0, got {eq}"
+        );
+
+        // Tiny difference below deltaYmin returns 0
+        assert_eq!(
+            apca_contrast(Rgb::new(100, 100, 100), Rgb::new(100, 100, 100)),
+            0.0
+        );
+    }
+
+    #[test]
+    fn simulate_cvd_preserves_achromatic_and_shifts_primaries() {
+        let white = Rgb::new(255, 255, 255);
+        let black = Rgb::new(0, 0, 0);
+        let red = Rgb::new(255, 0, 0);
+        let green = Rgb::new(0, 255, 0);
+        let blue = Rgb::new(0, 0, 255);
+
+        for kind in [
+            CvdKind::Protanopia,
+            CvdKind::Deuteranopia,
+            CvdKind::Tritanopia,
+        ] {
+            let w = simulate_cvd(white, kind);
+            assert!(
+                w.iter().all(|&c| c >= 253),
+                "expected white preserved under {kind:?}, got {w:?}"
+            );
+            assert_eq!(simulate_cvd(black, kind), [0, 0, 0]);
+        }
+
+        // Protanopia drastically reduces perceived red intensity
+        let red_protan = simulate_cvd(red, CvdKind::Protanopia);
+        assert!(
+            red_protan[0] < 160,
+            "expected protan red R dimmed, got {red_protan:?}"
+        );
+
+        // Deuteranopia mixes green heavily into red/green channels
+        let green_deutan = simulate_cvd(green, CvdKind::Deuteranopia);
+        assert!(
+            green_deutan[0] > 180,
+            "expected deutan green to gain R, got {green_deutan:?}"
+        );
+
+        // Tritanopia shifts pure blue strongly toward green/cyan
+        let blue_tritan = simulate_cvd(blue, CvdKind::Tritanopia);
+        assert!(
+            blue_tritan[1] > 80,
+            "expected tritan blue to gain G, got {blue_tritan:?}"
+        );
+    }
+
+    #[test]
+    fn oklch_gamut_clamp_preserves_lightness_and_hue() {
+        // Extremely high chroma well outside sRGB gamut
+        let wide = OkLch {
+            l: 0.65,
+            c: 0.45,
+            h: 145.0,
+        };
+        let clamped_lch = clamp_oklch_chroma(wide);
+        assert!(
+            clamped_lch.c < wide.c,
+            "chroma should be reduced to fit sRGB"
+        );
+        assert!((clamped_lch.l - wide.l).abs() < 1e-9);
+        assert!((clamped_lch.h - wide.h).abs() < 1e-9);
+
+        let rgb = clamp_oklch_to_srgb(wide);
+        let roundtrip = rgb_to_oklch(rgb);
+        assert!(
+            (roundtrip.l - wide.l).abs() < 0.02,
+            "lightness drifted: {} vs {}",
+            roundtrip.l,
+            wide.l
+        );
+        let hue_diff = (roundtrip.h - wide.h).abs();
+        let wrapped = hue_diff.min(360.0 - hue_diff);
+        assert!(wrapped < 2.0, "hue drifted: {} vs {}", roundtrip.h, wide.h);
+
+        // Already in-gamut color keeps its exact chroma
+        let in_gamut = rgb_to_oklch(Rgb::new(37, 99, 235));
+        let unchanged = clamp_oklch_chroma(in_gamut);
+        assert!((unchanged.c - in_gamut.c).abs() < 1e-6);
+    }
+
+    #[test]
+    fn emit_css_theme_vars_formats_tailwind_v4_theme() {
+        let css = emit_css_theme_vars(
+            "Brand Core",
+            &[
+                ("Primary", Rgb::new(37, 99, 235)),
+                ("Surface Light", Rgb::new(248, 250, 252)),
+                ("   ", Rgb::new(0, 0, 0)),
+            ],
+        );
+        assert_eq!(
+            css,
+            "@theme {\n  --color-brand-core-primary: #2563eb;\n  --color-brand-core-surface-light: #f8fafc;\n}"
+        );
+
+        let no_prefix = emit_css_theme_vars("", &[("ink", Rgb::new(17, 17, 17))]);
+        assert_eq!(no_prefix, "@theme {\n  --color-ink: #111111;\n}");
     }
 }

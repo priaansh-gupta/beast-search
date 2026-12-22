@@ -1,13 +1,14 @@
 {
   "name": "beast-search",
-  "version": "0.1.9",
-  "description": "Zero-dependency Rust stealth web search, fetch, HTML-to-Markdown extraction, crawler, and ultra-lean MCP server (bs).",
+  "version": "0.2.0",
+  "description": "Zero-dependency Rust stealth web search, fetch, HTML-to-Markdown extraction, crawler, and MCP plugin (bs).",
   "author": {
     "name": "Priaansh Gupta",
     "url": "https://github.com/priaansh-gupta"
   },
+  "homepage": "https://github.com/priaansh-gupta/beast-search#readme",
   "repository": "https://github.com/priaansh-gupta/beast-search",
-  "license": "MIT OR Apache-2.0",
+  "license": "AGPL-3.0-only",
   "icon": "./assets/bs-logo.svg",
   "keywords": [
     "web-search",
@@ -15,8 +16,62 @@
     "html-to-markdown",
     "crawler",
     "stealth-fetch",
-    "rust"
+    "rust",
+    "plugin"
   ],
   "skills": "./skills/",
-  "mcpServers": "./.mcp.json"
+  "rules": "./rules/AGENTS.md",
+  "hooks": "./hooks/hooks.json",
+  "mcpServers": "./.mcp.json",
+  "userConfig": {
+    "bs_x_auth_token": {
+      "type": "string",
+      "title": "X/Twitter auth_token cookie (optional)",
+      "description": "Optional X/Twitter auth_token session cookie (BS_X_AUTH_TOKEN). Leave blank for anonymous mode.",
+      "sensitive": true,
+      "required": false
+    },
+    "bs_x_ct0": {
+      "type": "string",
+      "title": "X/Twitter ct0 CSRF cookie (optional)",
+      "description": "Optional X/Twitter ct0 CSRF cookie (BS_X_CT0). Leave blank for anonymous mode.",
+      "sensitive": true,
+      "required": false
+    },
+    "bs_li_at": {
+      "type": "string",
+      "title": "LinkedIn li_at cookie (optional)",
+      "description": "Optional LinkedIn li_at session cookie (BS_LI_AT). Leave blank for anonymous mode.",
+      "sensitive": true,
+      "required": false
+    },
+    "bs_ig_sessionid": {
+      "type": "string",
+      "title": "Instagram sessionid cookie (optional)",
+      "description": "Optional Instagram sessionid cookie (BS_IG_SESSIONID). Leave blank for anonymous mode.",
+      "sensitive": true,
+      "required": false
+    },
+    "bs_tiktok_session": {
+      "type": "string",
+      "title": "TikTok session cookie (optional)",
+      "description": "Optional TikTok session cookie (BS_TIKTOK_SESSION). Leave blank for anonymous mode.",
+      "sensitive": true,
+      "required": false
+    },
+    "bs_reddit_oauth": {
+      "type": "string",
+      "title": "Reddit OAuth token (optional)",
+      "description": "Optional Reddit OAuth bearer token (BS_REDDIT_OAUTH). Leave blank for anonymous mode.",
+      "sensitive": true,
+      "required": false
+    },
+    "bs_cookies_file": {
+      "type": "string",
+      "title": "Cookies file path (optional)",
+      "description": "Optional path to a JSON, Netscape, or Cookie-header file (BS_COOKIES_FILE).",
+      "sensitive": true,
+      "required": false
+    }
+  }
 }
