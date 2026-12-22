@@ -60,10 +60,13 @@ jobs:
         run: cargo clippy --workspace --all-targets --all-features -- -D warnings
 
       - name: Unit and integration tests
-        run: cargo test --workspace --all-targets --all-features
+        run: cargo test --workspace --all-targets
+
+      - name: Unit and integration tests (bs-extract adaptive)
+        run: cargo test -p bs-extract --all-targets --features adaptive
 
       - name: Doctests
-        run: cargo test --workspace --doc --all-features
+        run: cargo test --workspace --doc
 
       - name: Release build (bs-cli)
         run: cargo build --release --locked -p bs-cli
