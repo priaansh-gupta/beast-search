@@ -6,11 +6,17 @@ Back to [Docs Index](README.md) · [Jobs](jobs.md) · [X](x.md) · [Instagram](i
 
 ## Part 1 — Marketing Overview
 
-Checking a company's leadership background, a candidate's public profile, or a public announcement on LinkedIn usually hits a hard login wall after two clicks. Commercial B2B enrichment APIs fill that gap with per-credit pricing that does not fit occasional research.
+Checking a company's leadership background, a public profile, or a public announcement on LinkedIn usually hits a hard login wall after two clicks. Commercial enrichment APIs fill that gap with per-credit pricing that rarely fits occasional research.
 
-`bs linkedin` provides a clean entry point for public profile and post discovery. Like the other high-friction social adapters, its `config.toml` toggle defaults to `false` so you only turn it on when you need it.
+Beast Search provides a clean, opt-in entry point for public profile and post discovery. Like other high-friction social sources, it stays switched off by default until you deliberately turn it on.
 
-Recruiters, sales engineers, founders doing customer discovery, and analysts use `bs linkedin` for quick public lookups without installing browser extensions or buying heavy enrichment suites. For open roles specifically, prefer [`bs jobs`](jobs.md), which reads public ATS endpoints directly without login walls.
+Who it's for:
+
+- **Recruiters & sourcers** checking occasional public background details without heavy browser extensions.
+- **Founders** doing quick customer or competitor discovery.
+- **Analysts** reviewing public announcements without committing to per-credit enrichment suites.
+
+---
 
 ## Part 2 — Technical Reference
 

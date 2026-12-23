@@ -12,6 +12,13 @@ Prior-art checks and competitive IP tracking are tedious inside browser UIs and 
 
 It replaces repetitive browser searches and lightweight custom scrapers when you need quick prior-art scans, landscape checks, or patent links to attach to a technical spec.
 
+**Who uses `bs patents`:**
+- **Solo inventors & hardware startups** running fast prior-art checks without costly enterprise IP seats.
+- **Product & R&D engineers** scanning published filings by technology keyword, company assignee, or inventor.
+- **Analysts & research assistants** attaching structured patent links directly to technical specs and briefs.
+
+---
+
 ## Part 2 — Technical Reference
 
 ### Architecture

@@ -40,9 +40,9 @@ flowchart LR
     MCP --> CFG
 ```
 
-## All 56 Feature Guides
+## All 62 Feature Guides
 
-### Core Web, Research & Configuration (11)
+### Core Web, Research & Configuration (12)
 
 | Command / Topic | Guide | Summary |
 | --- | --- | --- |
@@ -52,6 +52,7 @@ flowchart LR
 | `bs crawl` | [crawl.md](crawl.md) | Bounded site crawling with `redb` checkpoint resume. |
 | `bs map` | [map.md](map.md) | Site URL discovery via `/llms.txt`, `/robots.txt`, and sitemaps. |
 | `bs batch` | [batch.md](batch.md) | Concurrent DAG workflows with `$prev.<id>` output chaining. |
+| `recipes/*.json` | [recipes.md](recipes.md) | 6 ready-to-run JSON DAG workflow presets (`bs batch @file`). |
 | `bs research` | [research.md](research.md) | 4-stage zero-LLM research router with `[1]..[N]` citations. |
 | `bs docs` | [docs.md](docs.md) | Live library docs, `--llms`, `--diff`, and `--stackoverflow`. |
 | `bs config` | [config.md](config.md) | Persistent `config.toml` toggles, Control Center, and dot-keys. |
@@ -74,7 +75,7 @@ flowchart LR
 | `bs apis` | [apis.md](apis.md) | Search curated public APIs with live `--check` HTTP/TLS probes. |
 | `bs free` | [free.md](free.md) | Dev/student/startup credits (`CC BY 4.0`), `--stack`, and `--compare`. |
 
-### Data, Jobs, Social & Discovery (26)
+### Data, Jobs, Social & Discovery (30)
 
 | Command | Guide | Summary |
 | --- | --- | --- |
@@ -104,12 +105,17 @@ flowchart LR
 | `bs startups` | [startups.md](startups.md) | Startups, Investors & Grants — `--mode launches\|funding\|funded\|launch\|sponsors\|investors`. |
 | `bs media` | [media.md](media.md) | Zero-key Wikimedia, Openverse, NASA, Archive, Met, Art Institute, Iconify, Poly Haven (`gif`/`3d`). |
 | `bs maps` | [maps.md](maps.md) | Travel, Visas & Maps — OpenStreetMap Nominatim/Overpass (`--preset`) or Google Maps. |
+| `bs prospects` | [prospects.md](prospects.md) | Ethical public-signal B2B/B2C discovery (zero personal email / LinkedIn scraping). |
+| `bs legal` | [legal.md](legal.md) | Official legal, regulation, and case-law search across 7 jurisdictions (15 zero-key sources). |
+| `bs safety` | [safety.md](safety.md) | openFDA, DailyMed, RxNorm, CPSC, NHTSA, CFPB, NADAC, and Open Food Facts 0–100 score. |
+| `bs events-calc` | [events-calc.md](events-calc.md) | Deterministic venue layout sizer, Hamilton budget splitter, and RFP Markdown generator. |
 
-### Local Files, MCP & Operations (8)
+### Local Files, MCP & Operations (9)
 
 | Command / Topic | Guide | Summary |
 | --- | --- | --- |
 | `bs local` / `bs find` | [local.md](local.md) | Read-only local file search, props/MIME spoof, archives, duplicates, threat scan, and AI sessions. |
+| `bs watch` | [watch.md](watch.md) | Local price ATL tracking, restock flip alerts, and SHA-256 page-diff snapshots. |
 | `bs mcp` | [mcp.md](mcp.md) | Run the MCP server over `stdio` or Streamable HTTP (`/mcp`). |
 | Skills & Plugins | [skills.md](skills.md) | Bundled skill definitions and plugin integration guidance. |
 | `bs install` (`install-mcp`) | [install-mcp.md](install-mcp.md) | Register Beast Search with supported IDEs and AI clients. |

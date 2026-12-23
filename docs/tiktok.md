@@ -8,11 +8,16 @@ Back to [Docs Index](README.md) · [Instagram](insta.md) · [YouTube](youtube.md
 
 Creators, marketers, and trend analysts often need to check what public videos exist around a topic or product without opening a mobile app or paying for a creator-intelligence suite.
 
-`bs tiktok` returns focused, scriptable discovery results for a keyword or public TikTok URL. Like `x`, `linkedin`, and `insta`, it defaults to off in `config.toml` so default configurations remain quiet until you opt in.
+`bs tiktok` returns focused, scriptable discovery results for a keyword or public TikTok link. It stays disabled by default so standard configurations remain quiet until you opt in.
 
-It replaces quick manual searches and brittle one-off scrapers when all you need are public creator links and video metadata.
+**Who uses `bs tiktok`:**
+- **Creators & marketers** checking what public videos exist around a topic or product.
+- **Trend analysts** collecting public creator links and video metadata without opening a mobile app.
+- **Automation builders** replacing fragile one-off scripts with clean, predictable output.
 
-> **Regional availability note:** TikTok is **ISP-blocked in India**. From networks in India, direct TikTok requests fail at the ISP/network layer, and Beast Search falls back gracefully to public search-index metadata where available without attempting to bypass network restrictions.
+> **Regional availability note:** TikTok is **ISP-blocked in India**. From networks in India, direct TikTok requests fail at the network layer, and Beast Search falls back gracefully to publicly indexed metadata where available without attempting to bypass network restrictions.
+
+---
 
 ## Part 2 — Technical Reference
 
@@ -55,7 +60,7 @@ bs tiktok "https://www.tiktok.com/@example/video/1234567890" --json
 
 ### MCP Tool
 
-Tool name: `social` with `platform: "tiktok"` (available in `full` — 39 tools, `custom`, and `discover` — 2 tools modes).
+Tool name: `social` with `platform: "tiktok"` (available in `full` — 43 tools, `custom`, and `discover` — 2 tools modes).
 
 **Request:**
 

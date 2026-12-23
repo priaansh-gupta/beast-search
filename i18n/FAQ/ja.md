@@ -30,7 +30,7 @@ Google Antigravity、Claude Code、Claude Desktop、OpenAI Codex CLI、Cursor、
 
 ### 最小読み取り専用 GHCR コンテナの実行や更新確認は？
 
-`docker run --rm -i --read-only --cap-drop ALL --memory 64m ghcr.io/priaansh-gupta/beast-search:latest mcp`（41ツールを段階的に使うには `--mode discover` を追加）を実行します。更新確認は `bs update --check`、適用は `bs update` です。
+`docker run --rm -i --read-only --cap-drop ALL --memory 64m ghcr.io/priaansh-gupta/beast-search:latest mcp`（43ツールを段階的に使うには `--mode discover` を追加）を実行します。更新確認は `bs update --check`、適用は `bs update` です。
 
 ---
 
@@ -55,8 +55,8 @@ Google Antigravity、Claude Code、Claude Desktop、OpenAI Codex CLI、Cursor、
 ### `lean`・`discover`・`full`・`custom` モードの違いは？
 
 - `--mode lean` *（デフォルト）*：`search` と `fetch` のみ公開（`1,033` RPC文字）。
-- `--mode discover`：`search_tools` と `call_tool` で全 **41** ツールを動的ルーティング（`1,022` RPC文字、`full` 比 **`-96.3%`**）。
-- `--mode full`：全 **41** ツールを直接公開（`--compact-schemas` で `12,952` RPC文字、**`-49.7%`**）。
+- `--mode discover`：`search_tools` と `call_tool` で全 **43** ツールを動的ルーティング（`1,022` RPC文字、`full` 比 **`-96.3%`**）。
+- `--mode full`：全 **43** ツールを直接公開（`--compact-schemas` で `12,952` RPC文字、**`-49.7%`**）。
 - `--mode custom --tools <list>`：指定したツールのみ公開。
 
 ### Bearer認証付き Streamable HTTP で `bs mcp` を起動するには？
@@ -83,7 +83,7 @@ Google Antigravity、Claude Code、Claude Desktop、OpenAI Codex CLI、Cursor、
 
 ## 6. 任意のローカルAIサイドカー
 
-バイナリにモデル重みは一切含まれず、`local_ai.tier` のデフォルトは `off` です。任意の `compact_stt` は7言語（`en`, `es`, `fr`, `de`, `it`, `pt`, `nl`）に対応。全14クレートが `#![forbid(unsafe_code)]` で、サイドカーなしでも全41ツールが完全に動作します。
+バイナリにモデル重みは一切含まれず、`local_ai.tier` のデフォルトは `off` です。任意の `compact_stt` は7言語（`en`, `es`, `fr`, `de`, `it`, `pt`, `nl`）に対応。全14クレートが `#![forbid(unsafe_code)]` で、サイドカーなしでも全43ツールが完全に動作します。
 
 ---
 

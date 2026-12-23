@@ -4,6 +4,24 @@ All notable changes to Beast Search (`bs`) are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.3.0] - 2026-12-24
+
+### Added
+- **Smart Categorized Research Orchestrator (`bs research`):** Added `--category` (`general`, `dev`, `academic`, `legal`, `safety`, `startup`, `commerce`, `travel`, `career`, `design`, `community`) and `--country` metadata routing in `crates/bs-research/src/router.rs`.
+- **Global Consumer Safety (`bs safety`):** Expanded `sources/safety.toml` to 26 global sources across Americas, Europe, Asia, Oceania, Africa, and Global WHO with live RSS/Atom dispatch, `--country`, `--region`, `--list-sources`, and partial-failure resilience.
+- **Lead Finder (`bs prospects`):** Added public-signal B2B/B2C company & community lead discovery (`sources/leads.toml`, 10 zero-key sources; zero personal email or LinkedIn scraping).
+- **Legal & Finance Sources (`bs legal`):** Added `sources/legal.toml` (15 sources) and `sources/finance.toml` (11 macro sources).
+- **Price & Page Watch (`bs-local::watch`):** Added atomic JSON `WatchStateStore` for price-drop, restock, and page-diff tracking.
+- **Open Transit Helpers (`bs-social::maps`):** Added SBB, DB HAFAS, Valhalla, and OSRM open-transit helpers (`<= 1 req/s`).
+- **IP-Safe Health & Replay Bench (`bs bench`):** Added disk-persisted engine circuit breaker (`engine_health.json`), `--delay-ms`, `--cooldown-aware`, `--max-queries`, `--engines`, `--record-dir`, and `--replay-dir`.
+- **Batch Recipes, Fuzzing & Security CI:** Added 6 `BatchRequest` DAG presets in `recipes/*.json`, isolated `fuzz/` targets (`url_norm`, `ssrf_guard`, `money_parse`, `html_extract`), `extract_perf.rs` bench, and `.github/workflows/security-deep.yml`.
+- **MCP 43-Tool Catalog (`bs-mcp`):** Added `prospects` and `safety` to `full` mode (`41 -> 43` tools; `lean` = `2` and `discover` = `2` unchanged).
+- **SDKs & Visual Assets:** Bumped all 22 manifests and `Cargo.lock` to `0.3.0`; added `prospects`, `legal`, `safety`, `watch_*`, and `research` `--category`/`--country` wrappers across Rust, TypeScript, Python, and Go SDKs; refreshed `assets/bs-features.{json,svg,png}` to symmetrical `18 × 18` (`36` pills).
+
+### Changed
+- Renamed `Prospects` to **Lead Finder** and `Safety & Recalls` to **Consumer Safety** across the `18 × 18` feature matrix and docs.
+- Removed standalone `bs events-calc` CLI subcommand (retained as internal `bs-social::events_calc` helper).
+
 ## [0.2.0] - 2026-12-22
 
 ### Added

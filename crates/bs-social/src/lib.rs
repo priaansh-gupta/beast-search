@@ -12,9 +12,11 @@ pub mod cache;
 pub mod communities;
 pub mod deals;
 pub mod doomscroll;
+pub mod events_calc;
 pub mod grants;
 pub mod intent;
 pub mod investors;
+pub mod legal;
 pub mod maps;
 pub mod media;
 pub mod music;
@@ -23,8 +25,10 @@ pub mod news_feeds;
 pub mod papers;
 pub mod patents;
 pub mod platforms;
+pub mod prospects;
 pub mod reddit;
 mod reddit_fallback;
+pub mod safety;
 pub mod session;
 pub mod shop;
 pub mod signals;
@@ -59,6 +63,12 @@ pub use deals::{
     parse_community_deal_rss, search_deals,
 };
 pub use doomscroll::{DoomscrollPlatform, DoomscrollQuery, TrendItem, doomscroll};
+pub use events_calc::{
+    BudgetLineItem, BudgetSplitRequest, BudgetSplitResult, DEFAULT_CONTINGENCY_PCT,
+    DEFAULT_EGRESS_BUFFER_PCT, EventType, RfpKind, RfpRequest, SQFT_TO_SQM, VenueLayoutRequest,
+    VenueLayoutResult, VenueLayoutStyle, calculate_event_budget, calculate_venue_layout,
+    format_cents, generate_rfp_markdown,
+};
 pub use grants::{
     AcceleratorEntry, CC_BY_4_ATTRIBUTION, ConfidenceLevel, EligibilityScore, FundedQuery,
     FundedSource, FundingOpportunity, FundingQuery, FundingSource, LaunchDirectoryEntry,
@@ -77,9 +87,24 @@ pub use investors::{
     fetch_sec_edgar_form_d, load_investors_overlay, load_investors_overlay_from,
     parse_sec_efts_response, score_investor_hit,
 };
+pub use legal::{
+    AU_LEGISLATION_RSS_URL, CA_SCC_RSS_URL, DE_GESETZE_RSS_URL, DE_RECHTSPRECHUNG_RSS_URL,
+    DEFAULT_LEGAL_LIMIT, ECFR_SEARCH_API_URL, ECFR_TITLES_API_URL, ECHR_HUDOC_RSS_URL,
+    EURLEX_OJ_RSS_URL, EURLEX_SPARQL_URL, FEDERAL_REGISTER_API_URL, GOVINFO_BILLS_RSS_URL,
+    GOVINFO_FR_RSS_URL, JP_EGOV_V2_URL, LEGAL_DISCLAIMER, LEGAL_SOURCE_REGISTRY, LegalDocument,
+    LegalJurisdiction, LegalQuery, LegalReport, LegalSourceEntry, LegalSourceKind, MAX_LEGAL_LIMIT,
+    UK_FIND_CASE_LAW_ATOM_URL, UK_LEGISLATION_ATOM_URL, build_ecfr_search_url,
+    build_ecfr_titles_url, build_egov_jp_url, build_eurlex_sparql_query,
+    build_federal_register_url, list_legal_sources, parse_ecfr_search_json, parse_egov_jp_json,
+    parse_eurlex_sparql_json, parse_federal_register_json, parse_legal_feed_xml, search_legal,
+};
 pub use maps::{
-    MapBackend, MapPlace, MapPreset, MapsQuery, build_preset_overpass_ql, maps_query_for_preset,
-    search_maps,
+    DB_TRANSPORT_REST_BASE_URL, MapBackend, MapPlace, MapPreset, MapsQuery, OSRM_PUBLIC_ROUTE_URL,
+    RouteSummary, RoutingProfile, SBB_OPENDATA_BASE_URL, TRANSIT_POLITE_MIN_INTERVAL_MS,
+    TransitConnection, TransitRouteLeg, VALHALLA_PUBLIC_ROUTE_URL, build_db_journeys_url,
+    build_osrm_route_url, build_preset_overpass_ql, build_sbb_connections_url,
+    build_valhalla_route_url, maps_query_for_preset, parse_db_journeys_json, parse_osrm_route_json,
+    parse_sbb_connections_json, parse_valhalla_route_json, search_maps,
 };
 pub use media::{
     MediaItem, MediaKind, MediaOverlayEntry, MediaQuery, MediaSource, OptionalMediaEnvSpec,
@@ -109,11 +134,41 @@ pub use patents::{PatentItem, PatentQuery, build_google_patents_xhr_url, search_
 pub use platforms::{
     PlatformKind, PlatformPost, PlatformQuery, search_platform, trim_platform_post_text_only,
 };
+pub use prospects::{
+    DEVTO_ARTICLES_URL, GLEIF_API_URL, HN_ALGOLIA_SEARCH_URL, ITUNES_REVIEWS_RSS_BASE,
+    LEADS_OVERLAY_COLLECTION, LEADS_OVERLAY_NAME, LeadOverlayEntry, OSM_OVERPASS_URL, ProspectMode,
+    ProspectSignal, ProspectSource, ProspectsQuery, ProspectsReport, REDDIT_SEARCH_URL,
+    SAFETY_POLICY, SEC_EDGAR_EFTS_URL as PROSPECTS_SEC_EDGAR_EFTS_URL,
+    SEC_EDGAR_USER_AGENT as PROSPECTS_SEC_EDGAR_USER_AGENT, STACKEXCHANGE_SEARCH_URL,
+    build_appstore_reviews_url, build_ats_board_urls, build_devto_signal_url,
+    build_gleif_signal_url, build_hn_signal_url, build_osm_overpass_ql, build_reddit_signal_url,
+    build_sec_edgar_signal_url, build_stackexchange_signal_url, dedup_and_rank_signals,
+    default_lead_overlay_entries, discover_prospects, is_safe_public_signal_url,
+    load_leads_overlay, load_leads_overlay_from, parse_appstore_reviews_signals,
+    parse_ats_jobs_signals, parse_devto_signals, parse_gleif_signals, parse_hn_signals,
+    parse_osm_signals, parse_reddit_signals, parse_sec_edgar_signals, parse_stackexchange_signals,
+    sanitize_public_text,
+};
 pub use reddit::{
     ForumOverlayEntry, RedditComment, RedditPost, RedditSearchQuery, RedditSort, RedditThread,
     RedditTime, disabled_forum_source_ids, fetch_reddit_thread, get_post, load_forums_overlay,
     load_forums_overlay_from, search_reddit, trim_comment_text_only, trim_post_text_only,
     user_comments, user_posts,
+};
+pub use safety::{
+    CFPB_COMPLAINTS_URL, CPSC_RECALLS_URL, DAILYMED_SPLS_URL, DEFAULT_SAFETY_LIMIT,
+    FoodSafetyScore, FoodScoreBreakdown, HEALTH_CANADA_RECALLS_URL, MAX_SAFETY_LIMIT,
+    MEDICAID_NADAC_URL, NHTSA_RECALLS_URL, OPEN_FOOD_FACTS_PRODUCT_URL, OPENFDA_BASE_URL,
+    RXNORM_DRUGS_URL, SAFETY_DISCLAIMER, SAFETY_SOURCE_REGISTRY, SafetyCategory, SafetyQuery,
+    SafetyRecord, SafetyRegion, SafetyReport, SafetySourceEntry, UK_FSA_ALERTS_URL,
+    build_cfpb_complaints_url, build_cpsc_recall_url, build_dailymed_spl_url,
+    build_health_canada_recalls_url, build_nadac_url, build_nhtsa_recalls_url,
+    build_open_food_facts_product_url, build_openfda_enforcement_url, build_rxnorm_drugs_url,
+    build_uk_fsa_alerts_url, calculate_yuka_score, list_safety_sources, normalize_safety_country,
+    parse_cfpb_complaints_json, parse_cpsc_recall_json, parse_dailymed_spl_json,
+    parse_health_canada_json, parse_nadac_json, parse_nhtsa_recalls_json,
+    parse_open_food_facts_score, parse_openfda_enforcement_json, parse_rxnorm_drugs_json,
+    parse_safety_feed_xml, parse_uk_fsa_alerts_json, region_for_country, search_safety,
 };
 pub use session::SocialSessionConfig;
 pub use shop::{
@@ -361,6 +416,21 @@ impl SocialService {
     /// Executes `bs maps` (`--osm` default Nominatim/Overpass + Google Maps fallback).
     pub async fn maps(&self, query: MapsQuery) -> SocialResult<SocialSearchResponse<MapPlace>> {
         search_maps(Arc::clone(&self.fetcher), query).await
+    }
+
+    /// Executes `bs prospects` ethical public-signal discovery (`b2b`/`b2c`).
+    pub async fn prospects(&self, query: ProspectsQuery) -> SocialResult<ProspectsReport> {
+        discover_prospects(Arc::clone(&self.fetcher), query).await
+    }
+
+    /// Executes `bs legal` zero-key official legal/regulatory/case-law search.
+    pub async fn legal(&self, query: LegalQuery) -> SocialResult<LegalReport> {
+        search_legal(Arc::clone(&self.fetcher), query).await
+    }
+
+    /// Executes `bs safety` zero-key recalls, health labels, complaints, and food scores.
+    pub async fn safety(&self, query: SafetyQuery) -> SocialResult<SafetyReport> {
+        search_safety(Arc::clone(&self.fetcher), query).await
     }
 
     /// Executes `bs x`, `bs linkedin`, `bs insta`, or `bs tiktok`.

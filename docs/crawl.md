@@ -6,9 +6,15 @@
 
 Archiving a documentation site or knowledge base one page at a time is slow, and naive recursive scripts quickly exhaust memory or hammer target servers. When a crawl stops halfway through hundreds of pages, starting over wastes both time and bandwidth.
 
-`bs crawl` gives you controlled, bounded site crawling inside a single Rust binary (`0` `unsafe` blocks, `0` CVEs across 14 crates). You define a depth cap, a page limit, and a worker count; Beast Search enforces allowed domains, adapts request pacing automatically, and exports clean JSONL, CSV, or Markdown. Passing `--crawldir` checkpoints state into an embedded `redb` database so you can pause and resume without re-fetching completed pages.
+Beast Search gives you controlled, bounded site crawling right on your machine. Set a depth limit, a page cap, and a worker count; requests stay politely paced inside your allowed domains and export cleanly for reading or indexing—with built-in checkpointing so you can pause and resume without re-fetching completed pages.
 
-Documentation teams, search engineers, and researchers use `bs crawl` to build local RAG corpora and mirror structured docs without deploying a Docker cluster or paying per-page crawl metering.
+Who it's for:
+
+- **Documentation teams** mirroring structured knowledge bases and verifying page coverage.
+- **Search & AI engineers** building local retrieval corpora without deploying a container cluster.
+- **Researchers & analysts** archiving targeted site sections cleanly without per-page cloud metering.
+
+---
 
 ## Part 2 — Technical Reference
 

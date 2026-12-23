@@ -4,11 +4,17 @@
 
 ## Part 1 — Marketing Overview
 
-Automation scripts often need more than a plain GET page read. You may need to send a `POST` request with a JSON payload, attach a session cookie or custom header, isolate a specific CSS selector or main article, and save the cleaned output straight to disk.
+Automation workflows often need more than a plain web page read. You may need to send a custom request with a payload, attach headers or a session cookie, isolate one specific section of a page, and save the cleaned result straight to disk.
 
-`bs extract` combines HTTP request crafting with fast pure-Rust HTML extraction in one command. Instead of chaining `curl` into fragile regexes or Python parsers, you pass the method, URL, and output filename. The binary applies browser-like TLS impersonation, runs `bs-extract` (averaging `1.0099 ms` per `bs_5000` page in `v0.2.0` benchmarks), and formats the output based on file extension.
+Beast Search combines flexible request handling with ultra-fast structured extraction in one tool. Instead of chaining fragile shell scripts into ad-hoc parsers, you make the request, isolate the exact content you want, and write clean formatted output directly to a file.
 
-Engineers, analysts, and CI pipelines use `bs extract` to capture clean test fixtures, archive structured snapshots, and query authorized endpoints. When structured extraction or OCR on visual assets is needed, optional local AI sidecar hooks (`compact_extract`, `ocr_mobile`, `vision_model`) remain strictly off by default with automatic pure-Rust fallback.
+Who it's for:
+
+- **Automation engineers** capturing clean snapshots and testing authorized endpoints reliably.
+- **Data analysts** pulling structured content from web pages into clean files without brittle regexes.
+- **CI pipelines** archiving repeatable web fixtures quickly with zero extra runtime dependencies.
+
+---
 
 ## Part 2 — Technical Reference
 

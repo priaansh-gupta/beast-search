@@ -8,9 +8,14 @@ Back to [Docs Index](README.md) · [Communities](communities.md) · [Intent](int
 
 Real engineering feedback, troubleshooting fixes, and candid product reviews often live inside long Reddit comment trees. Reading them through a browser means fighting pop-ups, login nags, and aggressive rate limits, while commercial API access prices out casual scripts and small tools.
 
-`bs reddit` gives you direct CLI and MCP access to search posts, flatten or preserve nested comment discussions, resolve a keyword straight to the top matching thread (`--post`), and check a username's public history (`--user-posts` or `--user-comments`) through public archives.
+`bs reddit` gives you direct access to search posts, read full comment discussions, jump straight to the top matching thread for a topic, and check a username's public history through open archives.
 
-Product managers validating user pain points, developers searching for real-world bug workarounds, and AI agents summarizing community consensus use `bs reddit` to replace manual browsing and expensive social-listening subscriptions.
+**Who uses `bs reddit`:**
+- **Product managers** validating real user pain points and candid product reviews.
+- **Developers** finding real-world troubleshooting tips and bug workarounds inside nested discussions.
+- **AI agents & researchers** summarizing community consensus without manual browsing or pricey social-listening plans.
+
+---
 
 ## Part 2 — Technical Reference
 
@@ -63,7 +68,7 @@ bs reddit "spez" --user-posts --limit 5 --json
 
 ### MCP Tool
 
-Tool name: `reddit` (available in `full` — 39 tools, `custom`, and `discover` — 2 tools modes).
+Tool name: `reddit` (available in `full` — 43 tools, `custom`, and `discover` — 2 tools modes).
 
 **Request:**
 

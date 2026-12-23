@@ -8,9 +8,15 @@ Back to [Docs Index](README.md) · [Travel, Visas & Maps](visas.md) · [Papers](
 
 Planning international study or research mobility usually means opening dozens of disconnected tabs: one site for university rankings and public/private status, another for scholarship deadlines that vanish into PDFs, a third for entrance exam calendars, and government portals scattered across different domains. Commercial education aggregators often bury official links behind lead-capture forms or outdated summaries.
 
-`bs academia` brings those lookups into one fast, zero-key command. You can search universities globally, compare institutions side by side with `--compare`, export scholarship deadlines directly into your calendar app as `.ics` files, check entrance exams with optional `--live-dates` probes, browse exchange programs and regional registries, and jump straight to 10 verified official student visa portals.
+Beast Search brings those lookups into one fast, zero-key workflow. You can search universities globally, compare institutions side by side, export scholarship deadlines straight to your calendar, check entrance exams with optional live-date probes, browse exchange programs and regional registries, and jump directly to ten verified official student visa portals.
 
-Prospective students, academic advisors, researchers planning fellowships, and AI agents helping with study planning use `bs academia` to get verifiable public records and official links instead of stale blog lists or gated portals.
+Who it's for:
+
+- **Prospective students & families** comparing universities, deadlines, and official visa requirements in one place.
+- **Academic advisors & counselors** verifying public records and exporting scholarship calendars for cohorts.
+- **Researchers & AI assistants** planning fellowships with verifiable official links instead of stale blog lists.
+
+---
 
 ## Part 2 — Technical Reference
 

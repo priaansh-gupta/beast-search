@@ -42,9 +42,11 @@ pub use rerank::{
     minhash_similarity, normalize_doc_url, rerank_mmr, rrf_overlap_diagnostic, shingle_hashes_5,
 };
 pub use router::{
-    FallbackMeta, FreshnessWindow, ResearchIntent, RouteDecision, ScoredCandidate,
-    domain_authority_prior, evaluate_confidence_gate, parse_freshness, recency_decay_multiplier,
-    route_query, score_with_confidence,
+    FallbackMeta, FreshnessWindow, MAX_AUTO_CATEGORIES, MAX_ROUTER_QUERY_BYTES, ResearchCategory,
+    ResearchIntent, RouteDecision, ScoredCandidate, classify_categories, domain_authority_prior,
+    evaluate_confidence_gate, normalize_country_code, parse_freshness, parse_research_category,
+    plan_tools_for_categories, recency_decay_multiplier, route_query, route_query_with_options,
+    score_with_confidence,
 };
 pub use types::{
     AngleQuery, CitationEntry, CompressedPassage, ConflictFinding, ConflictKind,

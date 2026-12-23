@@ -13,8 +13,10 @@ use crate::types::{
     AcademiaUniOptions, AcademiaVisaOptions, AuditOptions, BeastSdkError, ColorsOptions,
     CommandRequest, CommandResponse, CommunitiesOptions, DealsOptions, DocsOptions, ErrorEnvelope,
     ExtractOptions, FetchOptions, GitOptions, HunterOptions, InvestorsOptions, JobsOptions,
-    LocalAiStatus, LocalAiTier, LocalOptions, MusicOptions, PapersOptions, PkgOptions,
-    ResearchOptions, SearchOptions, ShopOptions, SponsorsOptions, StartupsOptions, VisasOptions,
+    LegalOptions, LocalAiStatus, LocalAiTier, LocalOptions, MusicOptions, PapersOptions,
+    PkgOptions, ProspectsOptions, ResearchOptions, SafetyOptions, SearchOptions, ShopOptions,
+    SponsorsOptions, StartupsOptions, VisasOptions, WatchPageOptions, WatchPriceOptions,
+    WatchStatusOptions,
 };
 
 /// Environment variable overriding the `bs` executable path.
@@ -488,6 +490,73 @@ impl BeastClient {
         self.execute(CommandRequest::new("deals", build_deals_args(query, opts)))
     }
 
+    // --- v0.3.0 domain wrappers ---
+
+    /// Runs `bs prospects <query> [options]` (Lead Finder).
+    pub fn prospects(
+        &self,
+        query: &str,
+        opts: &ProspectsOptions,
+    ) -> Result<CommandResponse, BeastSdkError> {
+        self.execute(CommandRequest::new(
+            "prospects",
+            build_prospects_args(query, opts),
+        ))
+    }
+
+    /// Runs `bs legal [query] [options]`.
+    pub fn legal(
+        &self,
+        query: Option<&str>,
+        opts: &LegalOptions,
+    ) -> Result<CommandResponse, BeastSdkError> {
+        self.execute(CommandRequest::new("legal", build_legal_args(query, opts)))
+    }
+
+    /// Runs `bs safety <query> [options]` (Consumer Safety).
+    pub fn safety(
+        &self,
+        query: &str,
+        opts: &SafetyOptions,
+    ) -> Result<CommandResponse, BeastSdkError> {
+        self.execute(CommandRequest::new(
+            "safety",
+            build_safety_args(query, opts),
+        ))
+    }
+
+    /// Runs `bs watch status [options]`.
+    pub fn watch_status(
+        &self,
+        opts: &WatchStatusOptions,
+    ) -> Result<CommandResponse, BeastSdkError> {
+        self.execute(CommandRequest::new("watch", build_watch_status_args(opts)))
+    }
+
+    /// Runs `bs watch price <key> [options]`.
+    pub fn watch_price(
+        &self,
+        key: &str,
+        opts: &WatchPriceOptions,
+    ) -> Result<CommandResponse, BeastSdkError> {
+        self.execute(CommandRequest::new(
+            "watch",
+            build_watch_price_args(key, opts),
+        ))
+    }
+
+    /// Runs `bs watch page <key> [options]`.
+    pub fn watch_page(
+        &self,
+        key: &str,
+        opts: &WatchPageOptions,
+    ) -> Result<CommandResponse, BeastSdkError> {
+        self.execute(CommandRequest::new(
+            "watch",
+            build_watch_page_args(key, opts),
+        ))
+    }
+
     // --- Wave D config sources helpers ---
 
     /// Lists configured overlay sources via `bs config sources list`.
@@ -808,6 +877,14 @@ pub fn build_research_args(query: &str, opts: &ResearchOptions) -> Vec<String> {
     }
     if opts.no_academic {
         args.push("--no-academic".into());
+    }
+    if let Some(ref cat) = opts.category {
+        args.push("--category".into());
+        args.push(cat.clone());
+    }
+    if let Some(ref country) = opts.country {
+        args.push("--country".into());
+        args.push(country.clone());
     }
     if opts.json {
         args.push("--json".into());
@@ -1349,6 +1426,169 @@ pub fn build_deals_args(query: Option<&str>, opts: &DealsOptions) -> Vec<String>
     if let Some(limit) = opts.limit {
         args.push("--limit".into());
         args.push(limit.to_string());
+    }
+    if opts.json {
+        args.push("--json".into());
+    }
+    args
+}
+
+#[must_use]
+pub fn build_prospects_args(query: &str, opts: &ProspectsOptions) -> Vec<String> {
+    let mut args = vec!["prospects".to_string(), query.to_string()];
+    if let Some(ref mode) = opts.mode {
+        args.push("--mode".into());
+        args.push(mode.clone());
+    }
+    if !opts.sources.is_empty() {
+        args.push("--source".into());
+        args.push(opts.sources.join(","));
+    }
+    if !opts.ats_slugs.is_empty() {
+        args.push("--ats".into());
+        args.push(opts.ats_slugs.join(","));
+    }
+    if let Some(ref app_id) = opts.app_id {
+        args.push("--app-id".into());
+        args.push(app_id.clone());
+    }
+    if let Some(ref cc) = opts.country {
+        args.push("--country".into());
+        args.push(cc.clone());
+    }
+    if let Some(limit) = opts.limit {
+        args.push("--limit".into());
+        args.push(limit.to_string());
+    }
+    if opts.json {
+        args.push("--json".into());
+    }
+    args
+}
+
+#[must_use]
+pub fn build_legal_args(query: Option<&str>, opts: &LegalOptions) -> Vec<String> {
+    let mut args = vec!["legal".to_string()];
+    if let Some(q) = query {
+        let trimmed = q.trim();
+        if !trimmed.is_empty() {
+            args.push(trimmed.to_string());
+        }
+    }
+    if let Some(ref cc) = opts.country {
+        args.push("--country".into());
+        args.push(cc.clone());
+    }
+    if let Some(ref kind) = opts.kind {
+        args.push("--kind".into());
+        args.push(kind.clone());
+    }
+    if let Some(limit) = opts.limit {
+        args.push("--limit".into());
+        args.push(limit.to_string());
+    }
+    if opts.list_sources {
+        args.push("--list-sources".into());
+    }
+    if opts.json {
+        args.push("--json".into());
+    }
+    args
+}
+
+#[must_use]
+pub fn build_safety_args(query: &str, opts: &SafetyOptions) -> Vec<String> {
+    let mut args = vec!["safety".to_string()];
+    if !query.trim().is_empty() {
+        args.push(query.trim().to_string());
+    }
+    if let Some(ref cat) = opts.category {
+        args.push("--category".into());
+        args.push(cat.clone());
+    }
+    if let Some(ref country) = opts.country {
+        args.push("--country".into());
+        args.push(country.clone());
+    }
+    if let Some(ref region) = opts.region {
+        args.push("--region".into());
+        args.push(region.clone());
+    }
+    if let Some(year) = opts.year {
+        args.push("--year".into());
+        args.push(year.to_string());
+    }
+    if let Some(limit) = opts.limit {
+        args.push("--limit".into());
+        args.push(limit.to_string());
+    }
+    if opts.list_sources {
+        args.push("--list-sources".into());
+    }
+    if opts.json {
+        args.push("--json".into());
+    }
+    args
+}
+
+#[must_use]
+pub fn build_watch_status_args(opts: &WatchStatusOptions) -> Vec<String> {
+    let mut args = vec!["watch".to_string(), "status".to_string()];
+    if let Some(ref path) = opts.state_file {
+        args.push("--state-file".into());
+        args.push(path.display().to_string());
+    }
+    if opts.json {
+        args.push("--json".into());
+    }
+    args
+}
+
+#[must_use]
+pub fn build_watch_price_args(key: &str, opts: &WatchPriceOptions) -> Vec<String> {
+    let mut args = vec![
+        "watch".to_string(),
+        "price".to_string(),
+        key.to_string(),
+        "--price-cents".to_string(),
+        opts.price_cents.to_string(),
+    ];
+    if let Some(ref cur) = opts.currency {
+        args.push("--currency".into());
+        args.push(cur.clone());
+    }
+    if let Some(ref stock) = opts.stock {
+        args.push("--stock".into());
+        args.push(stock.clone());
+    }
+    if let Some(ref url) = opts.url {
+        args.push("--url".into());
+        args.push(url.clone());
+    }
+    if let Some(ref path) = opts.state_file {
+        args.push("--state-file".into());
+        args.push(path.display().to_string());
+    }
+    if opts.json {
+        args.push("--json".into());
+    }
+    args
+}
+
+#[must_use]
+pub fn build_watch_page_args(key: &str, opts: &WatchPageOptions) -> Vec<String> {
+    let mut args = vec!["watch".to_string(), "page".to_string(), key.to_string()];
+    if let Some(ref url) = opts.url {
+        args.push("--url".into());
+        args.push(url.clone());
+    }
+    if let Some(ref body) = opts.body {
+        args.push("--body".into());
+        args.push(body.clone());
+    }
+    if let Some(ref path) = opts.state_file {
+        args.push("--state-file".into());
+        args.push(path.display().to_string());
     }
     if opts.json {
         args.push("--json".into());

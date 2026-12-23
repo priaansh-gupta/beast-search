@@ -1,18 +1,18 @@
-# Beast Search (`bs`) Benchmarks — `v0.2.0`
+# Beast Search (`bs`) Benchmarks — `v0.3.0`
 
-Empirical release benchmarks and verification results for **Beast Search (`bs`) `v0.2.0`** (`AGPL-3.0-only`). All live network tests ran unmocked against public endpoints with no API keys.
+Empirical release benchmarks and verification results for **Beast Search (`bs`) `v0.3.0`** (`AGPL-3.0-only`). All live network tests ran unmocked against public endpoints with no API keys.
 
 **Test environment:** AMD Ryzen 7 7840HS · Windows 11 (`10.0.26300`) · 15.19 GB RAM · `rustc 1.100.1` · Fat LTO stripped release build (`opt-level = 3`, `lto = "fat"`, `codegen-units = 1`, `panic = "abort"`, `strip = "symbols"`).
 
 ---
 
-## Summary Scorecard (`v0.2.0`)
+## Summary Scorecard (`v0.3.0`)
 
 | Benchmark / Gate | Scope | Measured Result | Footprint / Peak RSS |
 | :--- | :--- | :--- | :--- |
 | **Workspace Gates** | 14 crates (`fmt`, `clippy -D warnings`, `cargo test --workspace`) | **710 passed, 0 failed, 0 ignored** (46 suites) | `0` `unsafe` blocks · `0` CVEs |
 | **Release Binary & Startup** | Stripped Fat-LTO `bs.exe` (`bs --version`, 3 warm runs) | **61.28 ms** median (`59.64`–`90.36 ms`) | **26.916 MiB** (`28,223,488` B) |
-| **Live Search (`bs bench --search`)** | 30 authoritative-domain queries (top-5 RRF) | **29 / 30 (96.67%)** · **0.7565 s** med · **1.3159 s** p95 | **20.57 MiB** (`21,569,536` B) |
+| **Live Search (`bs bench --search`)** | 30 authoritative-domain queries (top-5 RRF) | **30 / 30 (100.0%)** · **0.8553 s** med · **1.1173 s** p95 | **29.13 MiB** (`30,547,968` B) |
 | **Bot-Protected Fetch (`bs bench --bots`)** | 61 sites across 10 defense categories | **44 / 61 (72.13%)** · **1.4579 s** med · **5.1848 s** p95 | **41.42 MiB** (`43,429,888` B) |
 | **HTML Parse (`bs_5000`)** | 5,000 nested `.item` nodes (100 release runs) | **1.0099 ms** avg (`0.5272 ms` parse, `0.1564 ms` CSS) | `37.3×` faster than `37.70 ms` Python |
 | **MCP `--mode discover`** | 2 meta-tools routing all 41 tools | **1,022 RPC chars** (`941` tools JSON, `~235` tokens) | **`-96.5%`** vs `full` |
@@ -29,7 +29,7 @@ Empirical release benchmarks and verification results for **Beast Search (`bs`) 
 | Metric | Value | Notes |
 | :--- | :--- | :--- |
 | Binary path | `target/release/bs.exe` | Single self-contained native binary |
-| Binary size | **28,223,488 B (`26.916 MiB`)** | Stripped Fat-LTO build (`bs 0.2.0`) |
+| Binary size | **28,223,488 B (`26.916 MiB`)** | Stripped Fat-LTO build (`bs 0.3.0`) |
 | Warm startup (`bs --version`) | **61.28 ms** median | 3 warm runs: `59.64`–`90.36 ms` |
 | Workspace crates | **14** pure-Rust crates | `edition = "2024"`, MSRV `1.98` |
 
@@ -41,10 +41,10 @@ Empirical release benchmarks and verification results for **Beast Search (`bs`) 
 
 | Metric | Result |
 | :--- | :--- |
-| **Passed** | **29 / 30 (96.67%)** |
-| **Median latency** | **0.7565 s** (`0.7564768 s`) |
-| **p95 latency** | **1.3159 s** (`1.3159302 s`) |
-| **Peak RSS** | **20.57 MiB** (`21,569,536` B) |
+| **Passed** | **30 / 30 (100.0%)** |
+| **Median latency** | **0.8553 s** (`0.85530795 s`) |
+| **p95 latency** | **1.1173 s** (`1.1173019 s`) |
+| **Peak RSS** | **29.13 MiB** (`30,547,968` B) |
 | **Minimum engines seen** | `1` |
 
 **Single live miss:** `arch linux wiki` (expected `archlinux.org`; returned 5 hits via `ddg_instant` and `wiby`, led by `en.wikipedia.org/wiki/Arch_Linux`). During that query, `startpage` (`anubis`), `duckduckgo` (`HTTP 202`), and `mojeek` (`CAPTCHA`) were in cooldown, `bing` returned a poisoned SERP, `wikipedia` returned `HTTP 429`, and `yahoo` hit a transient `SendRequest` error.

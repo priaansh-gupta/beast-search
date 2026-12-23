@@ -8,9 +8,14 @@ Back to [Docs Index](README.md) · [Startups](startups.md) · [Investors](invest
 
 Open-source maintainers, conference organizers, and podcast producers spend hours chasing down who actively funds projects in their space. Much of that information is already public — inside OpenCollective ledgers, GitHub Sponsors pages, event JSON-LD metadata, and IRS Form 990 nonprofit filings — just spread across five incompatible sites.
 
-`bs sponsors` gathers those public funding signals in one pass. Supply a topic, an optional `--handle` for OpenCollective or GitHub Sponsors, or an event `--url` to extract Schema.org sponsors and partners. When direct hits are sparse, it also generates targeted press and prospectus search queries.
+`bs sponsors` gathers those public funding signals in one pass. Supply a topic, an optional project handle, or a public event link to discover documented backers, sponsors, and nonprofit funders—plus ready-made search suggestions when direct hits are sparse.
 
-Maintainers looking for sustainable backing, community builders planning events, and researchers mapping nonprofit grantmakers use `bs sponsors` to uncover verifiable public funders without buying gated marketplace contact lists.
+**Who uses `bs sponsors`:**
+- **Open-source maintainers** identifying organizations that actively fund projects in their ecosystem.
+- **Conference & community organizers** building credible sponsor shortlists without buying gated contact lists.
+- **Researchers & grant seekers** mapping verifiable nonprofit grantmakers from public filings.
+
+---
 
 ## Part 2 — Technical Reference
 
@@ -68,7 +73,7 @@ bs startups "open source devtools" --mode sponsors --limit 5 --json
 
 ### MCP Tool
 
-Tool name: `sponsors` (available in `full`, `custom`, and `discover` modes; part of the **39-tool** `full` catalog).
+Tool name: `sponsors` (available in `full`, `custom`, and `discover` modes; part of the **43-tool** `full` catalog).
 
 **Request:**
 

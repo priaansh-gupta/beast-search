@@ -1,6 +1,6 @@
 # Beast Search (`bs`)
 
-> Zero-key, single-binary Rust (`26.647 MiB`, `54.16 ms` warm startup) web search, stealth TLS fetcher (`--preset`), Markdown extractor, bounded crawler, 4-stage deep research router, `Shopping & Coupons` (`bs shop`, `bs deals`), agent skill security scanner, 3-tier job search, `Identity Lookup` (`bs hunter`/`bs osint`), docs/dataset/package lookup, legal OA `Papers, Books & Patents`, `Universities & Scholarships` (`bs academia`), `Travel, Visas & Maps` (`bs visas`, `bs maps`), `Startups, Investors & Grants` (`bs startups`, `bs investors`, `bs free`), `Events, Vendors & Sponsors` (`bs sponsors`), `bs communities`, `Media, Music & Sound` (`bs media`, `bs music --kind sfx`), **258** verified RSS/Atom news feeds + OPML 2.0, **14** fail-safe `sources/` overlays, `Git Intelligence` (`--arch`/`--advise`), design/UI/`Fonts & Colors` (`1,700+` Fontsource), 4-signal zero-key SEO/GEO/AEO/CRO/`--a11y` audits, read-only local file intel (`props`, MIME spoof, archives, duplicates, threat scan) & AI session search, batch DAGs, and **41**-tool MCP server (with spill-file truncation hint and self-healing `ErrorEnvelope`). Version `0.2.0`. **14** pure-Rust crates (`#![forbid(unsafe_code)]`, `0` CVEs), optional off-by-default `Vision, OCR & Embeddings` sidecar hooks, licensed **`AGPL-3.0-only`** (commercial dual license available).
+> Zero-key, single-binary Rust (`26.647 MiB`, `54.16 ms` warm startup) web search, stealth TLS fetcher (`--preset`), Markdown extractor, bounded crawler, categorized deep research router (`--category`, `--country`), `Shopping & Coupons` (`bs shop`, `bs deals`), price/restock/page watch (`bs watch`), Lead Finder (`bs prospects`), Consumer Safety (`bs safety`), legal search (`bs legal`), agent skill security scanner, 3-tier job search, `Identity Lookup` (`bs hunter`/`bs osint`), docs/dataset/package lookup, legal OA `Papers, Books & Patents`, `Universities & Scholarships` (`bs academia`), `Travel, Visas & Maps` (`bs visas`, `bs maps`), `Startups, Investors & Grants` (`bs startups`, `bs investors`, `bs free`), `Events, Vendors & Sponsors` (`bs sponsors`), `bs communities`, `Media, Music & Sound` (`bs media`, `bs music --kind sfx`), **258** verified RSS/Atom news feeds + OPML 2.0, **14** fail-safe `sources/` overlays, `Git Intelligence` (`--arch`/`--advise`), design/UI/`Fonts & Colors` (`1,700+` Fontsource), 4-signal zero-key SEO/GEO/AEO/CRO/`--a11y` audits, read-only local file intel (`props`, MIME spoof, archives, duplicates, threat scan) & AI session search, batch DAGs + `recipes/*.json`, and **43**-tool MCP server (with spill-file truncation hint and self-healing `ErrorEnvelope`). Version `0.3.0`. **14** pure-Rust crates (`#![forbid(unsafe_code)]`, `0` CVEs), optional off-by-default `Vision, OCR & Embeddings` sidecar hooks, licensed **`AGPL-3.0-only`** (commercial dual license available).
 
 Repository: https://github.com/priaansh-gupta/beast-search
 npm package: `@priaansh-gupta/beast-search`
@@ -9,13 +9,13 @@ Container: `ghcr.io/priaansh-gupta/beast-search:latest`
 MCP Registry: `io.github.priaansh-gupta/beast-search`
 License: `AGPL-3.0-only` ([LICENSE](LICENSE)) · [CLA](CLA.md) · [NOTICE](NOTICE) · [Security](SECURITY.md)
 
-## Verified `v0.2.0` Metrics
+## Verified `v0.3.0` Metrics
 
-- **Binary:** `26.647 MiB` (`27,941,888` B) stripped Fat-LTO `bs.exe` (`bs 0.2.0`), `54.16 ms` median warm startup (`51.54`–`59.79 ms`)
-- **Live search (`--search`):** `29/30` (`96.67%`), `0.7565 s` med, `1.3159 s` p95, `20.57 MiB` RSS (`21,569,536` B)
+- **Binary:** `26.647 MiB` (`27,941,888` B) stripped Fat-LTO `bs.exe` (`bs 0.3.0`), `54.16 ms` median warm startup (`51.54`–`59.79 ms`)
+- **Live search (`--search`):** `30/30` (`100.0%`), `0.8553 s` med, `1.1173 s` p95, `29.13 MiB` RSS (`30,547,968` B)
 - **Bot-protected fetch (`--bots`):** `44/61` (`72.13%`), `1.4579 s` med, `5.1848 s` p95, `41.42 MiB` RSS (`43,429,888` B) — Akamai `8/8`, PX `6/6`, AWS WAF `3/3`, Anubis `3/3`, In-house `7/8`, Kasada `2/3`, Cloudflare `10/16`, DataDome `5/11`, Imperva `0/2`, Fastly `0/1`
 - **HTML parse (`bs_5000`):** `1.0099 ms` avg (`0.5272 ms` parse, `0.1564 ms` CSS; `37.3×` vs `37.70 ms` Python)
-- **MCP (`41` tools):** `discover` `2` tools / `1,022` RPC chars (`941` JSON, `~235` tok, `-96.3%`), `lean` `2` tools / `1,033` RPC chars (`989` JSON, `~247` tok), `full --compact-schemas` `41` / `12,952` RPC chars (`-49.7%`), `full` `41` / `25,680` RPC chars (`~6,400` tok)
+- **MCP (`43` tools):** `discover` `2` tools / `1,022` RPC chars (`941` JSON, `~235` tok, `-96.3%`), `lean` `2` tools / `1,033` RPC chars (`989` JSON, `~247` tok), `full --compact-schemas` `43` / `12,952` RPC chars (`-49.7%`), `full` `43` / `25,680` RPC chars (`~6,400` tok)
 - **Tests & security:** `688` passed / `0` failed / `0` ignored across `14` crates & `46` suites, `0` `unsafe {` blocks, `0` CVEs (`cargo-audit`)
 
 ## Core Docs & Legal
@@ -32,7 +32,7 @@ License: `AGPL-3.0-only` ([LICENSE](LICENSE)) · [CLA](CLA.md) · [NOTICE](NOTIC
 - [Changelog](CHANGELOG.md): Release history (`0.1.0` through `0.2.0`)
 - [Config Schema](schema/beast-v1.json): JSON Schema for `config.toml` and optional `local_ai` sidecars
 - [Full LLM Reference](llms-full.txt): Self-contained plain-Markdown mirror of `v0.2.0` + all FAQs
-- [Docs Index (56 Guides)](docs/README.md)
+- [Docs Index (62 Guides)](docs/README.md)
 
 ## SDKs (4 Languages)
 
@@ -45,15 +45,16 @@ License: `AGPL-3.0-only` ([LICENSE](LICENSE)) · [CLA](CLA.md) · [NOTICE](NOTIC
 
 `academia`, `apis`, `audit`, `beast-search`, `books`, `colors`, `communities`, `dataset`, `design`, `docs`, `fetch`, `files`, `fonts`, `free`, `git`, `hunter`, `investors`, `jobs`, `media`, `music`, `news`, `papers`, `patents`, `pkg`, `research`, `search`, `sources`, `sponsors`, `startups`, `ui`, `visas` (each at `skills/<name>/SKILL.md`).
 
-## All 56 Feature Guides (`docs/`)
+## All 62 Feature Guides (`docs/`)
 
-### Core Web, Research & Configuration (11)
+### Core Web, Research & Configuration (12)
 - [search.md](docs/search.md): Concurrent zero-key meta-search with RRF (`k=60`) and `BS_SEARXNG_URL` hook
 - [fetch.md](docs/fetch.md): Stealth TLS/HTTP2 page fetching (`--preset`), Markdown extraction, `@eN` refs
 - [extract.md](docs/extract.md): HTTP requests with CSS selector, main-content, and file export
 - [crawl.md](docs/crawl.md): Bounded site crawling with `redb` spill, `AutoThrottle`, and `robots.txt`
 - [map.md](docs/map.md): Site URL discovery via `/llms.txt`, `/robots.txt`, and sitemaps
 - [batch.md](docs/batch.md): Concurrent DAG workflows (up to 32 steps) with `$prev.<id>` chaining
+- [recipes.md](docs/recipes.md): 6 ready-to-run JSON DAG presets in `recipes/*.json`
 - [research.md](docs/research.md): 4-stage zero-LLM research router with `[1]..[N]` citations
 - [docs.md](docs/docs.md): Live library docs, `--llms`, `--diff`, and `--stackoverflow`
 - [config.md](docs/config.md): Persistent `config.toml` toggles, Control Center, and dot-keys
@@ -73,7 +74,7 @@ License: `AGPL-3.0-only` ([LICENSE](LICENSE)) · [CLA](CLA.md) · [NOTICE](NOTIC
 - [apis.md](docs/apis.md): 125 curated public APIs across 30 categories with live `--check` probes
 - [free.md](docs/free.md): Curated free tiers & startup credits with `--stack` and `--compare`
 
-### Data, Jobs, Social & Discovery (26)
+### Data, Jobs, Social & Discovery (30)
 - [jobs.md](docs/jobs.md): 533 employers / 10 ATS APIs, 8 live feeds, 109 boards, LinkedIn Guest Jobs
 - [papers.md](docs/papers.md): `Papers, Books & Patents`: arXiv, OpenAlex, Semantic Scholar, Europe PMC (legal OA)
 - [patents.md](docs/patents.md): Zero-key patent search by keyword, assignee, or inventor
@@ -100,9 +101,14 @@ License: `AGPL-3.0-only` ([LICENSE](LICENSE)) · [CLA](CLA.md) · [NOTICE](NOTIC
 - [startups.md](docs/startups.md): `--mode launches|funding|funded|launch|sponsors|investors`
 - [media.md](docs/media.md): Zero-key Wikimedia, Openverse, NASA, Archive, Met CC0, AIC, Iconify, Poly Haven
 - [maps.md](docs/maps.md): OpenStreetMap Nominatim/Overpass (`--preset`) and Google Maps links
+- [prospects.md](docs/prospects.md): Ethical public-signal B2B/B2C discovery (`sources/leads.toml`; zero personal email/LinkedIn scraping)
+- [legal.md](docs/legal.md): Official legislation, regulation, and case-law search across 7 jurisdictions
+- [safety.md](docs/safety.md): openFDA, DailyMed v2, RxNorm, CPSC, NHTSA, CFPB, NADAC, Open Food Facts 0–100 score
+- [events-calc.md](docs/events-calc.md): Deterministic venue layout sizer, Hamilton budget splitter, and RFP generator
 
-### Local Files, MCP & Operations (8)
+### Local Files, MCP & Operations (9)
 - [local.md](docs/local.md): Read-only file intel (`--props`, MIME spoof, archives, duplicates, `--scan`) & 9 AI sessions
+- [watch.md](docs/watch.md): Local ATL price tracking, restock flips, and SHA-256 page-diff snapshots
 - [mcp.md](docs/mcp.md): MCP server (`stdio` / Streamable HTTP), 4 modes, spill files, `ErrorEnvelope`
 - [skills.md](docs/skills.md): Bundled 31 skill definitions and plugin integration guidance
 - [install-mcp.md](docs/install-mcp.md): `bs install` IDE registration wizard and `--dry-run`

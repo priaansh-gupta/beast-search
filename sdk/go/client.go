@@ -460,6 +460,12 @@ func (c *Client) Research(ctx context.Context, query string, opts ResearchOption
 	if opts.NoAcademic {
 		args = append(args, "--no-academic")
 	}
+	if opts.Category != "" {
+		args = append(args, "--category", opts.Category)
+	}
+	if opts.Country != "" {
+		args = append(args, "--country", opts.Country)
+	}
 	return c.RunJSON(ctx, "research", args)
 }
 
@@ -1019,4 +1025,114 @@ func (c *Client) Deals(ctx context.Context, query string, opts DealsOptions) (js
 		args = append(args, "--limit", strconv.Itoa(opts.Limit))
 	}
 	return c.RunJSON(ctx, "deals", args)
+}
+
+// v0.3.0 domain wrappers.
+
+func (c *Client) Prospects(ctx context.Context, query string, opts ProspectsOptions) (json.RawMessage, error) {
+	args := []string{"prospects", query}
+	if opts.Mode != "" {
+		args = append(args, "--mode", opts.Mode)
+	}
+	if len(opts.Sources) > 0 {
+		args = append(args, "--source", strings.Join(opts.Sources, ","))
+	}
+	if len(opts.ATSSlugs) > 0 {
+		args = append(args, "--ats", strings.Join(opts.ATSSlugs, ","))
+	}
+	if opts.AppID != "" {
+		args = append(args, "--app-id", opts.AppID)
+	}
+	if opts.Country != "" {
+		args = append(args, "--country", opts.Country)
+	}
+	if opts.Limit > 0 {
+		args = append(args, "--limit", strconv.Itoa(opts.Limit))
+	}
+	return c.RunJSON(ctx, "prospects", args)
+}
+
+func (c *Client) Legal(ctx context.Context, query string, opts LegalOptions) (json.RawMessage, error) {
+	args := []string{"legal"}
+	if strings.TrimSpace(query) != "" {
+		args = append(args, strings.TrimSpace(query))
+	}
+	if opts.Country != "" {
+		args = append(args, "--country", opts.Country)
+	}
+	if opts.Kind != "" {
+		args = append(args, "--kind", opts.Kind)
+	}
+	if opts.Limit > 0 {
+		args = append(args, "--limit", strconv.Itoa(opts.Limit))
+	}
+	if opts.ListSources {
+		args = append(args, "--list-sources")
+	}
+	return c.RunJSON(ctx, "legal", args)
+}
+
+func (c *Client) Safety(ctx context.Context, query string, opts SafetyOptions) (json.RawMessage, error) {
+	args := []string{"safety"}
+	if strings.TrimSpace(query) != "" {
+		args = append(args, strings.TrimSpace(query))
+	}
+	if opts.Category != "" {
+		args = append(args, "--category", opts.Category)
+	}
+	if opts.Country != "" {
+		args = append(args, "--country", opts.Country)
+	}
+	if opts.Region != "" {
+		args = append(args, "--region", opts.Region)
+	}
+	if opts.Year > 0 {
+		args = append(args, "--year", strconv.Itoa(opts.Year))
+	}
+	if opts.Limit > 0 {
+		args = append(args, "--limit", strconv.Itoa(opts.Limit))
+	}
+	if opts.ListSources {
+		args = append(args, "--list-sources")
+	}
+	return c.RunJSON(ctx, "safety", args)
+}
+
+func (c *Client) WatchStatus(ctx context.Context, opts WatchStatusOptions) (json.RawMessage, error) {
+	args := []string{"watch", "status"}
+	if opts.StateFile != "" {
+		args = append(args, "--state-file", opts.StateFile)
+	}
+	return c.RunJSON(ctx, "watch.status", args)
+}
+
+func (c *Client) WatchPrice(ctx context.Context, key string, opts WatchPriceOptions) (json.RawMessage, error) {
+	args := []string{"watch", "price", key, "--price-cents", strconv.FormatUint(opts.PriceCents, 10)}
+	if opts.Currency != "" {
+		args = append(args, "--currency", opts.Currency)
+	}
+	if opts.Stock != "" {
+		args = append(args, "--stock", opts.Stock)
+	}
+	if opts.URL != "" {
+		args = append(args, "--url", opts.URL)
+	}
+	if opts.StateFile != "" {
+		args = append(args, "--state-file", opts.StateFile)
+	}
+	return c.RunJSON(ctx, "watch.price", args)
+}
+
+func (c *Client) WatchPage(ctx context.Context, key string, opts WatchPageOptions) (json.RawMessage, error) {
+	args := []string{"watch", "page", key}
+	if opts.URL != "" {
+		args = append(args, "--url", opts.URL)
+	}
+	if opts.Body != "" || opts.HasBody {
+		args = append(args, "--body", opts.Body)
+	}
+	if opts.StateFile != "" {
+		args = append(args, "--state-file", opts.StateFile)
+	}
+	return c.RunJSON(ctx, "watch.page", args)
 }

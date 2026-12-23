@@ -34,7 +34,7 @@ Google Antigravity, Claude Code, Claude Desktop, OpenAI Codex CLI, Cursor, OpenC
 
 ### `bs mcp`용 최소 읽기 전용 GHCR 컨테이너는 어떻게 실행하나요?
 
-`docker run --rm -i --read-only --cap-drop ALL --memory 64m ghcr.io/priaansh-gupta/beast-search:latest mcp`를 실행하세요. 전체 41개 도구 점진적 탐색이 필요하면 `--mode discover`를 추가합니다.
+`docker run --rm -i --read-only --cap-drop ALL --memory 64m ghcr.io/priaansh-gupta/beast-search:latest mcp`를 실행하세요. 전체 43개 도구 점진적 탐색이 필요하면 `--mode discover`를 추가합니다.
 
 ### `bs update --check`로 업데이트를 확인하고 설치하려면 어떻게 하나요?
 
@@ -79,21 +79,21 @@ Google Antigravity, Claude Code, Claude Desktop, OpenAI Codex CLI, Cursor, OpenC
 ### `lean`, `discover`, `full`, `custom` MCP 모드의 차이는 무엇인가요?
 
 - `--mode lean` *(기본값)*: `search`와 `fetch`만 노출합니다.
-- `--mode discover`: 전체 **41**개 도구의 동적 메타 라우터로 `search_tools`와 `call_tool`만 노출합니다.
-- `--mode full`: 전체 **41**개 도구를 직접 노출합니다(`--compact-schemas`로 축약 가능).
+- `--mode discover`: 전체 **43**개 도구의 동적 메타 라우터로 `search_tools`와 `call_tool`만 노출합니다.
+- `--mode full`: 전체 **43**개 도구를 직접 노출합니다(`--compact-schemas`로 축약 가능).
 - `--mode custom --tools <list>`: 지정한 도구 목록만 노출합니다.
 
 ### `discover` 모드는 `full` 대비 얼마나 가볍나요?
 
-`discover`는 `2`개 도구, `1,022` RPC 문자(`941` 도구 JSON, `~235` 토큰)로 `full`(`41`개 도구, `25,680` RPC 문자, `~6,400` 토큰) 대비 **`-96.3%`** 절감됩니다. `lean`은 `2`개 도구, `1,033` RPC 문자(`~247` 토큰)입니다.
+`discover`는 `2`개 도구, `1,022` RPC 문자(`941` 도구 JSON, `~235` 토큰)로 `full`(`43`개 도구, `25,680` RPC 문자, `~6,400` 토큰) 대비 **`-96.3%`** 절감됩니다. `lean`은 `2`개 도구, `1,033` RPC 문자(`~247` 토큰)입니다.
 
 ### `discover` 모드는 Turn 0 도구 비대화를 어떻게 방지하나요?
 
-41개 스키마를 매번 프롬프트에 넣는 대신 `search_tools`와 `call_tool`만 광고합니다. 에이전트가 필요한 시점에 도구를 검색하고 호출합니다.
+43개 스키마를 매번 프롬프트에 넣는 대신 `search_tools`와 `call_tool`만 광고합니다. 에이전트가 필요한 시점에 도구를 검색하고 호출합니다.
 
 ### `bs mcp --mode full --compact-schemas`는 언제 사용하나요?
 
-메타 라우터를 쓰기 어려운 클라이언트에서 41개 도구를 모두 보이게 하면서 토큰 비용을 절반으로 줄일 때 사용합니다(`12,952` RPC 문자, **`-49.7%`**).
+메타 라우터를 쓰기 어려운 클라이언트에서 43개 도구를 모두 보이게 하면서 토큰 비용을 절반으로 줄일 때 사용합니다(`12,952` RPC 문자, **`-49.7%`**).
 
 ### `--mode custom`으로 특정 도구만 활성화하려면 어떻게 하나요?
 
@@ -229,7 +229,7 @@ MinHash 중복 제거와 MMR 다양성 재정렬을 사용하며, 상충하는 �
 
 ### AI 사이드카 없이도 `bs`가 100% 작동하나요?
 
-네. 모든 핵심 워크플로와 41개 MCP 도구가 순수 Rust 폴백으로 완전히 동작합니다.
+네. 모든 핵심 워크플로와 43개 MCP 도구가 순수 Rust 폴백으로 완전히 동작합니다.
 
 ---
 

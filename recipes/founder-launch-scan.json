@@ -1,0 +1,48 @@
+{
+  "compact": true,
+  "max_concurrency": 4,
+  "steps": [
+    {
+      "id": "pain_signals",
+      "tool": "intent",
+      "args": {
+        "topic": "AI developer tools",
+        "limit": 12
+      }
+    },
+    {
+      "id": "b2b_prospects",
+      "tool": "prospects",
+      "args": {
+        "query": "AI developer tools",
+        "mode": "b2b",
+        "limit": 15
+      }
+    },
+    {
+      "id": "startup_launches",
+      "tool": "startups",
+      "args": {
+        "query": "AI developer tools",
+        "limit": 10
+      }
+    },
+    {
+      "id": "seed_investors",
+      "tool": "investors",
+      "args": {
+        "query": "developer tools",
+        "stage": "seed",
+        "limit": 10
+      }
+    },
+    {
+      "id": "trend_radar",
+      "tool": "doomscroll",
+      "args": {
+        "topic": "AI developer tools",
+        "limit": 12
+      }
+    }
+  ]
+}

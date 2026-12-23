@@ -8,9 +8,14 @@ Back to [Docs Index](README.md) · [Communities](communities.md) · [Doomscroll]
 
 Tracking breaking announcements, developer threads, or product launches on X is difficult since API pricing climbed out of reach for individuals and small teams. Meanwhile, browsing manually pulls you into algorithmic feeds full of distractions.
 
-`bs x` keeps lookups focused on a specific query, `@handle`, or public URL. It is intentionally disabled by default in `config.toml` so standard search setups stay quiet until you opt in.
+`bs x` keeps lookups focused on a specific topic, public account, or post link. It stays intentionally disabled by default so standard search setups remain quiet until you opt in.
 
-Founders monitoring brand mentions, journalists checking public statements, and researchers following niche tech accounts use `bs x` to replace costly social API tiers when simple public discovery is enough.
+**Who uses `bs x`:**
+- **Founders** monitoring public brand mentions and launch reactions without algorithmic distractions.
+- **Journalists** checking public statements and announcements directly from a terminal.
+- **Researchers** following niche technical accounts without costly social API subscriptions.
+
+---
 
 ## Part 2 — Technical Reference
 
@@ -52,7 +57,7 @@ bs x "https://x.com/rustlang/status/1234567890"
 
 ### MCP Tool
 
-Tool name: `social` with `platform: "x"` (available in `full` — 39 tools, `custom`, and `discover` — 2 tools modes).
+Tool name: `social` with `platform: "x"` (available in `full` — 43 tools, `custom`, and `discover` — 2 tools modes).
 
 **Request:**
 

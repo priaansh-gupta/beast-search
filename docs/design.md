@@ -6,11 +6,17 @@ Back to [Docs Index](README.md) · [UI Libraries](ui.md) · [Fonts](fonts.md) ·
 
 ## Part 1 — Marketing Overview
 
-Building an interface or documenting an existing brand's visual language usually means inspecting CSS in browser DevTools for hours to copy hex codes, font families, spacing scales, and border radii. Keeping those tokens consistent across design docs, CSS custom properties, and Tailwind v4 configs takes even longer.
+Building an interface or documenting an existing brand's visual language usually means inspecting stylesheets for hours to copy colors, font families, spacing scales, and corner radii. Keeping those tokens consistent across design docs and frontend stylesheets takes even longer.
 
-`bs design` automates extraction, validation, and export in one zero-key command. Point it at a live URL to generate a structured `DESIGN.md`, run `--lint` to check your spec for gaps, or run `--export dtcg|css|tailwind` to convert tokens cleanly into W3C DTCG JSON, CSS custom properties, or Tailwind v4 `@theme` blocks.
+Beast Search automates design-token extraction, linting, and export in one zero-key workflow. Point it at a live site to generate a structured visual spec, check the spec for gaps, or export clean design tokens ready for modern CSS and design systems.
 
-Frontend engineers auditing consistency, designers maintaining living style specs, and AI coding agents enforcing design tokens use `bs design` to replace manual DevTools picking and ad-hoc spreadsheets.
+Who it's for:
+
+- **Frontend engineers** auditing visual consistency and generating clean stylesheet variables quickly.
+- **Designers** maintaining living brand specs without manual copy-paste spreadsheets.
+- **AI coding agents** reading and enforcing real design tokens directly from live sites.
+
+---
 
 ## Part 2 — Technical Reference
 

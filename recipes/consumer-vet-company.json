@@ -1,0 +1,51 @@
+{
+  "compact": true,
+  "max_concurrency": 4,
+  "steps": [
+    {
+      "id": "cfpb_complaints",
+      "tool": "safety",
+      "args": {
+        "query": "Example Corp",
+        "category": "financial-complaint",
+        "limit": 10,
+        "text_only": true
+      }
+    },
+    {
+      "id": "product_recalls",
+      "tool": "safety",
+      "args": {
+        "query": "Example Corp",
+        "category": "product-recall",
+        "limit": 10,
+        "text_only": true
+      }
+    },
+    {
+      "id": "domain_pivot",
+      "tool": "osint",
+      "args": {
+        "action": "pivot",
+        "target": "example.com"
+      }
+    },
+    {
+      "id": "reddit_reviews",
+      "tool": "reddit",
+      "args": {
+        "query": "Example Corp review scam",
+        "limit": 8,
+        "text_only": true
+      }
+    },
+    {
+      "id": "press_check",
+      "tool": "news",
+      "args": {
+        "query": "Example Corp lawsuit OR breach OR review",
+        "limit": 8
+      }
+    }
+  ]
+}

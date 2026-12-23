@@ -4,11 +4,17 @@
 
 ## Part 1 — Marketing Overview
 
-Before you fetch documentation or audit a site, you usually just want a clean map of what pages exist. Running a full recursive crawler just to build a URL inventory wastes bandwidth and takes far longer than necessary.
+Before you read documentation or audit a site, you usually just want a clean map of what pages exist. Running a full recursive crawl just to build a list of links wastes bandwidth and takes far longer than necessary.
 
-`bs map` works as a fast `/llms.txt` reader and site URL mapper inside a single zero-key binary. It checks `/llms.txt` first for AI-ready indexes, reads `/robots.txt` and linked XML sitemaps, and optionally scans 1-hop links from the seed HTML page. In one call, you get a deduplicated list of URLs ready to feed into `bs fetch`, `bs crawl`, or an MCP `batch` workflow.
+Beast Search discovers a site's URL inventory quickly and politely—checking AI-ready indexes, sitemaps, and seed links in one fast pass—so you can immediately pick the exact pages worth reading or auditing.
 
-Developers, SEO teams, and AI agents use `bs map` to orient themselves on unfamiliar documentation roots and pick the exact pages worth reading—without cloud credit metering or browser startup delays.
+Who it's for:
+
+- **Developers** orienting themselves on unfamiliar documentation sites in seconds.
+- **SEO & content teams** inventorying site structure and sitemaps without cloud crawl credits.
+- **AI assistants** selecting the exact relevant pages before fetching full content.
+
+---
 
 ## Part 2 — Technical Reference
 

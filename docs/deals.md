@@ -6,16 +6,17 @@ Back to [Docs Index](README.md) · [Shopping & Product Lookup](shop.md) · [Free
 
 ## Part 1 — Marketing Overview
 
-Searching for a coupon code online usually lands you on a farm of SEO spam sites pushing dead, fabricated "70% off" codes. It wastes time and erodes trust—especially when an AI agent hallucinates checkout savings from stale snippets.
+Searching for a coupon code online usually lands you on a farm of spam pages pushing dead, fabricated discount codes. It wastes time and erodes trust—especially when an AI assistant promises checkout savings based on stale snippets.
 
-`bs deals` solves that with **strict provenance and an explicit coupon-farm blocklist**. It queries transparent public deal feeds (CheapShark for PC games while preserving the required `cheapshark.com/redirect?dealID=...` attribution link, OzBargain and DealNews RSS feeds for community-reported discounts), builds direct first-party merchant offer URLs (`/deals`, `/offers`, `/student-discount`, `/sales`), and suggests relevant Reddit deal subreddits. SEO coupon farms are filtered out before results ever reach your terminal or LLM context.
+Beast Search filters out coupon farms before results ever reach you. It gathers transparent public deal feeds, links straight to official merchant offer and student-discount pages, and labels every listing with clear provenance so you always know where a deal came from—and never claims a discount is guaranteed until you verify it at checkout.
 
-Every deal carries an explicit `VerifiedStatus` (`MerchantOfficial`, `CommunityReported`, `ExpiredReported`, or `Unverified`) plus a clear `DEAL_DISCLAIMER` reminding users and agents that `bs deals` **never claims checkout validity**—always verify final price and code acceptance at merchant checkout.
+Who it's for:
 
-**Who uses `bs deals`:**
-- **PC gamers & tech buyers** tracking live CheapShark, OzBargain, and DealNews discounts with proper attribution links.
-- **Students & budget shoppers** discovering first-party `/student-discount`, `/deals`, `/offers`, and `/sales` pages without wading through coupon farms.
-- **AI agents** retrieving structured deal feeds with explicit provenance flags so they never over-promise an unverified discount.
+- **PC gamers & tech buyers** tracking live community-reported discounts with transparent source links.
+- **Students & budget shoppers** finding official merchant sales and student-discount pages without coupon spam.
+- **AI assistants** returning clearly labeled deal feeds without over-promising unverified checkout codes.
+
+---
 
 ## Part 2 — Technical Reference
 

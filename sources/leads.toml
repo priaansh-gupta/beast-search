@@ -1,0 +1,120 @@
+# Beast Search — Zero-Key Public Company & Community Lead Signals Overlay
+#
+# HARD SAFETY POLICY:
+#   - Strictly PUBLIC company and community signals only.
+#   - ZERO personal email scraping, ZERO SMTP probing.
+#   - ZERO LinkedIn or auth-wall scraping, ZERO CAPTCHA bypasses.
+#
+# Precedence: embedded defaults < <sources_dir>/leads.json < <sources_dir>/leads.toml
+
+disable = []
+
+[[leads]]
+id = "hn_algolia"
+name = "Hacker News Algolia Search"
+url = "https://hn.algolia.com/api/v1/search"
+mode = "both"
+source = "hacker_news"
+signal_scope = "public_community"
+requires_api_key = false
+enabled = true
+notes = "Public HN stories, Show HN launches, and Ask HN buying/pain threads."
+
+[[leads]]
+id = "reddit_public"
+name = "Reddit Public JSON Search"
+url = "https://www.reddit.com/search.json"
+mode = "both"
+source = "reddit"
+signal_scope = "public_community"
+requires_api_key = false
+enabled = true
+notes = "Public subreddit discussions and recommendation requests."
+
+[[leads]]
+id = "devto_articles"
+name = "Dev.to Public Articles API"
+url = "https://dev.to/api/articles"
+mode = "b2b"
+source = "dev_to"
+signal_scope = "public_community"
+requires_api_key = false
+enabled = true
+notes = "Public technical blog posts signaling stack adoption or tool needs."
+
+[[leads]]
+id = "stackexchange_search"
+name = "Stack Exchange Public Search"
+url = "https://api.stackexchange.com/2.3/search/advanced"
+mode = "b2b"
+source = "stack_exchange"
+signal_scope = "public_community"
+requires_api_key = false
+enabled = true
+notes = "Public Q&A threads indicating workflow friction or tooling gaps."
+
+[[leads]]
+id = "ats_greenhouse"
+name = "Greenhouse Public Job Boards"
+url = "https://boards-api.greenhouse.io/v1/boards"
+mode = "b2b"
+source = "ats_jobs"
+signal_scope = "public_company"
+requires_api_key = false
+enabled = true
+notes = "Public company job postings indicating hiring growth and tech stack."
+
+[[leads]]
+id = "ats_lever"
+name = "Lever Public Job Postings"
+url = "https://api.lever.co/v0/postings"
+mode = "b2b"
+source = "ats_jobs"
+signal_scope = "public_company"
+requires_api_key = false
+enabled = true
+notes = "Public company hiring signals without authentication."
+
+[[leads]]
+id = "osm_overpass"
+name = "OpenStreetMap Overpass Businesses"
+url = "https://overpass-api.de/api/interpreter"
+mode = "both"
+source = "osm_business"
+signal_scope = "public_company"
+requires_api_key = false
+enabled = true
+notes = "Public business POIs and venue listings mapped in OpenStreetMap."
+
+[[leads]]
+id = "sec_edgar_efts"
+name = "SEC EDGAR Full-Text Search"
+url = "https://efts.sec.gov/LATEST/search-index"
+mode = "b2b"
+source = "sec_edgar"
+signal_scope = "public_company"
+requires_api_key = false
+enabled = true
+notes = "Public corporate filings (Form D, 10-K, 8-K). Requires contactable User-Agent."
+
+[[leads]]
+id = "gleif_lei"
+name = "GLEIF Legal Entity Identifier API"
+url = "https://api.gleif.org/api/v1/lei-records"
+mode = "b2b"
+source = "gleif"
+signal_scope = "public_company"
+requires_api_key = false
+enabled = true
+notes = "Public corporate entity registry records and legal identifiers."
+
+[[leads]]
+id = "appstore_reviews"
+name = "Apple iTunes Public App Store Reviews"
+url = "https://itunes.apple.com/us/rss/customerreviews"
+mode = "b2c"
+source = "app_store_reviews"
+signal_scope = "public_community"
+requires_api_key = false
+enabled = true
+notes = "Public consumer app review feeds indicating product pain points."

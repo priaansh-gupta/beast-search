@@ -8,14 +8,14 @@ Back to [Docs Index](README.md) · [Hunter](hunter.md) · [APIs](apis.md)
 
 AI agent skills and MCP servers are powerful, which also makes them a tempting supply-chain target. A single markdown file or tool manifest can hide prompt-injection instructions, invisible Unicode characters, credential-stealing commands, or silently mutated updates after you install it.
 
-`bs skill-search` acts as an open source agent skill security scanner for MCP tool poisoning and prompt injection. It inspects skill files strictly as text—never executing scripts—and returns a clear `0..=100` risk score, a `safe` / `caution` / `do_not_install` verdict, and exact `file:line` evidence. Save a SHA-256 pin snapshot once, then re-verify later to catch silent drift ("rug pulls").
+`bs skill-search` acts as an open-source security scanner for AI agent skills and MCP tool definitions. It inspects skill files strictly as text—never executing scripts—and returns a clear risk score, a plain verdict, and exact line-level evidence. Save a tamper-evident fingerprint once, then re-verify later to catch silent drift ("rug pulls").
 
-Security engineers reviewing third-party agent extensions, AI platform leads curating internal skill registries, and individual developers installing community skills use `bs skill-search` to keep their agent environments safe without cloud sandboxes or paid scanning accounts.
+**Who uses `bs skill-search`:**
+- **Security engineers** auditing third-party agent extensions before approving them for production use.
+- **AI platform leads** curating internal skill registries and catching unexpected post-install edits.
+- **Individual developers** checking community skills and bundles safely without cloud sandboxes or paid accounts.
 
-**Key highlights:**
-- **Zero code execution:** Every file, archive entry, and manifest is parsed strictly as data.
-- **Rug-pull protection:** FIPS 180-4 SHA-256 pinning (`--pin` / `--verify-pin`) flags unexpected edits.
-- **Discovery + inspection in one command:** Search public registries or audit local paths and `.zip` bundles (`AGPL-3.0-only`).
+---
 
 ## Part 2 — Technical Reference
 
@@ -93,7 +93,7 @@ bs skill-search ./my-skill --verify-pin my-skill.pin.json
 
 ### MCP Tool
 
-Tool name: `skill_search` (available in `full` — 39 tools, `custom`, and `discover` — 2 tools modes).
+Tool name: `skill_search` (available in `full` — 43 tools, `custom`, and `discover` — 2 tools modes).
 
 **Request:**
 

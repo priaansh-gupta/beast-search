@@ -89,6 +89,583 @@ impl ResearchIntent {
     }
 }
 
+/// Maximum number of categories auto-selected for a multi-intent query.
+pub const MAX_AUTO_CATEGORIES: usize = 2;
+
+/// Maximum query byte length inspected by the deterministic router.
+pub const MAX_ROUTER_QUERY_BYTES: usize = 4_096;
+
+/// Smart categorized research routing buckets (11 categories).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ResearchCategory {
+    /// General web, news, encyclopedia, and discussion overview.
+    General,
+    /// Software engineering, docs, repositories, packages, and developer skills.
+    Dev,
+    /// Scholarly papers, books, patents, datasets, and universities.
+    Academic,
+    /// Laws, court cases, regulations, policy, and public datasets.
+    Legal,
+    /// Product recalls, ingredient/health safety, and peer-reviewed evidence.
+    Safety,
+    /// Startups, investors, grants, ethical prospects, and sponsorships.
+    Startup,
+    /// Shopping comparison, deals/coupons, recall checks, and user reviews.
+    Commerce,
+    /// Visas, relocation, maps, travel laws, and safety advisories.
+    Travel,
+    /// Jobs, hiring, academic programs, communities, and industry news.
+    Career,
+    /// UI/UX, design tokens, fonts, colors, media, music, and video references.
+    Design,
+    /// Forums, social threads, emerging trends, and audience intent.
+    Community,
+}
+
+impl ResearchCategory {
+    /// All 11 canonical research categories in stable order.
+    pub const ALL: &'static [Self] = &[
+        Self::General,
+        Self::Dev,
+        Self::Academic,
+        Self::Legal,
+        Self::Safety,
+        Self::Startup,
+        Self::Commerce,
+        Self::Travel,
+        Self::Career,
+        Self::Design,
+        Self::Community,
+    ];
+
+    /// Canonical snake_case identifier.
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::General => "general",
+            Self::Dev => "dev",
+            Self::Academic => "academic",
+            Self::Legal => "legal",
+            Self::Safety => "safety",
+            Self::Startup => "startup",
+            Self::Commerce => "commerce",
+            Self::Travel => "travel",
+            Self::Career => "career",
+            Self::Design => "design",
+            Self::Community => "community",
+        }
+    }
+
+    /// Ordered tool plan for this category.
+    #[must_use]
+    pub const fn tools(self) -> &'static [&'static str] {
+        match self {
+            Self::General => &["search", "news", "wikipedia", "reddit"],
+            Self::Dev => &["search", "docs", "git", "pkg", "reddit", "skill_search"],
+            Self::Academic => &["papers", "books", "patents", "dataset", "academia"],
+            Self::Legal => &["legal", "dataset", "news", "search"],
+            Self::Safety => &["safety", "papers", "search"],
+            Self::Startup => &[
+                "startups",
+                "investors",
+                "grants",
+                "prospects",
+                "sponsors",
+                "news",
+                "reddit",
+            ],
+            Self::Commerce => &["shop", "deals", "safety", "reddit"],
+            Self::Travel => &["visas", "maps", "legal", "safety"],
+            Self::Career => &["jobs", "academia", "communities", "news", "reddit"],
+            Self::Design => &[
+                "ui", "design", "fonts", "colors", "media", "music", "youtube",
+            ],
+            Self::Community => &[
+                "reddit",
+                "communities",
+                "doomscroll",
+                "intent",
+                "youtube",
+                "x",
+                "news",
+            ],
+        }
+    }
+
+    /// Parses a case-insensitive category name or alias into a [`ResearchCategory`].
+    ///
+    /// Returns a human-readable error listing valid category names when unknown.
+    pub fn from_alias(raw: &str) -> Result<Self, String> {
+        let normalized = raw.trim().to_ascii_lowercase().replace(['_', '-'], " ");
+        let collapsed = normalized.split_whitespace().collect::<Vec<_>>().join(" ");
+        match collapsed.as_str() {
+            "general" | "web" | "overview" | "default" | "all" => Ok(Self::General),
+            "dev" | "development" | "engineering" | "coding" | "code" | "software"
+            | "programming" | "rust" | "python" | "typescript" | "javascript" | "golang"
+            | "sdk" | "api" => Ok(Self::Dev),
+            "academic" | "academia" | "research" | "uni" | "university" | "universities"
+            | "scholarship" | "scholarships" | "paper" | "papers" | "science" | "scientific"
+            | "patent" | "patents" | "books" => Ok(Self::Academic),
+            "legal" | "law" | "laws" | "policy" | "regulation" | "regulations" | "compliance"
+            | "court" | "statute" => Ok(Self::Legal),
+            "safety" | "health" | "recall" | "recalls" | "ingredient" | "ingredients"
+            | "contamination" | "recall check" => Ok(Self::Safety),
+            "startup" | "startups" | "business" | "funding" | "leads" | "investor"
+            | "investors" | "vc" | "grant" | "grants" | "prospects" | "sponsor" | "sponsors" => {
+                Ok(Self::Startup)
+            }
+            "commerce" | "shopping" | "shop" | "price" | "prices" | "pricing" | "deal"
+            | "deals" | "coupon" | "coupons" | "ecommerce" | "buy" => Ok(Self::Commerce),
+            "travel" | "visa" | "visas" | "relocation" | "relocate" | "flight" | "flights"
+            | "trip" | "immigration" | "passport" | "maps" => Ok(Self::Travel),
+            "career" | "careers" | "job" | "jobs" | "hiring" | "work" | "resume" | "salary"
+            | "salaries" | "interview" => Ok(Self::Career),
+            "design" | "ui" | "ux" | "ui ux" | "audio" | "music" | "fonts" | "font" | "colors"
+            | "color" | "media" | "branding" | "typography" => Ok(Self::Design),
+            "community" | "communities" | "forum" | "forums" | "social" | "trends" | "trend"
+            | "reddit" | "twitter" | "x" | "youtube" => Ok(Self::Community),
+            other => {
+                let valid = Self::ALL
+                    .iter()
+                    .map(|c| c.as_str())
+                    .collect::<Vec<_>>()
+                    .join(", ");
+                Err(format!(
+                    "unknown research category '{other}'. Valid categories: {valid}"
+                ))
+            }
+        }
+    }
+}
+
+/// Parses a case-insensitive `--category` alias into a [`ResearchCategory`].
+pub fn parse_research_category(raw: &str) -> Result<ResearchCategory, String> {
+    ResearchCategory::from_alias(raw)
+}
+
+/// Normalizes a country name, abbreviation, or alias into a canonical ISO-like 2-letter code.
+///
+/// Trims surrounding whitespace and ASCII punctuation, folds case, and never panics.
+/// Returns `None` for empty or unrecognized values.
+#[must_use]
+pub fn normalize_country_code(raw: &str) -> Option<String> {
+    let trimmed = raw
+        .trim()
+        .trim_matches(|c: char| !c.is_alphanumeric())
+        .to_ascii_lowercase();
+    if trimmed.is_empty() {
+        return None;
+    }
+    let cleaned = trimmed
+        .chars()
+        .map(|c| {
+            if c == '.' || c == '-' || c == '_' {
+                ' '
+            } else {
+                c
+            }
+        })
+        .collect::<String>()
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ");
+
+    let code = match cleaned.as_str() {
+        "us"
+        | "usa"
+        | "u s"
+        | "u s a"
+        | "united states"
+        | "united states of america"
+        | "america" => "US",
+        "gb" | "gbr" | "uk" | "u k" | "united kingdom" | "great britain" | "britain"
+        | "england" | "scotland" | "wales" | "northern ireland" => "GB",
+        "in" | "ind" | "india" => "IN",
+        "de" | "deu" | "germany" | "deutschland" => "DE",
+        "fr" | "fra" | "france" => "FR",
+        "ca" | "can" | "canada" => "CA",
+        "au" | "aus" | "australia" => "AU",
+        "jp" | "jpn" | "japan" => "JP",
+        "sg" | "sgp" | "singapore" => "SG",
+        "hk" | "hkg" | "hong kong" => "HK",
+        "za" | "zaf" | "south africa" => "ZA",
+        "eu" | "eur" | "europe" | "european union" => "EU",
+        _ => return None,
+    };
+    Some(code.to_string())
+}
+
+/// Truncates `input` safely to at most `max_bytes` on a UTF-8 character boundary.
+fn truncate_utf8_prefix(input: &str, max_bytes: usize) -> &str {
+    if input.len() <= max_bytes {
+        return input;
+    }
+    let mut end = max_bytes;
+    while end > 0 && !input.is_char_boundary(end) {
+        end -= 1;
+    }
+    &input[..end]
+}
+
+/// Checks whether `term` appears in `haystack` with ASCII word-boundary semantics.
+fn contains_word_term(haystack: &str, term: &str) -> bool {
+    if term.is_empty() {
+        return false;
+    }
+    let bytes = haystack.as_bytes();
+    let tbytes = term.as_bytes();
+    let is_word = |b: u8| b.is_ascii_alphanumeric();
+    let mut offset = 0usize;
+    while let Some(rel) = haystack[offset..].find(term) {
+        let start = offset + rel;
+        let end = start + tbytes.len();
+        let left_ok = start == 0 || !is_word(bytes[start - 1]);
+        let right_ok = end == bytes.len() || !is_word(bytes[end]);
+        if left_ok && right_ok {
+            return true;
+        }
+        offset = start + 1;
+        while offset < haystack.len() && !haystack.is_char_boundary(offset) {
+            offset += 1;
+        }
+    }
+    false
+}
+
+/// Deduplicates and merges ordered tool plans for the given `categories`.
+#[must_use]
+pub fn plan_tools_for_categories(categories: &[ResearchCategory]) -> Vec<String> {
+    let mut seen = HashSet::new();
+    let mut plan = Vec::new();
+    for cat in categories {
+        for tool in cat.tools() {
+            if seen.insert(*tool) {
+                plan.push((*tool).to_string());
+            }
+        }
+    }
+    plan
+}
+
+/// Deterministically classifies `query` into at most [`MAX_AUTO_CATEGORIES`] (2) categories.
+///
+/// Always returns at least `[ResearchCategory::General]` when empty, whitespace-only, or
+/// when no specialized category matches.
+#[must_use]
+pub fn classify_categories(query: &str) -> (Vec<ResearchCategory>, Vec<String>) {
+    let trimmed = truncate_utf8_prefix(query.trim(), MAX_ROUTER_QUERY_BYTES);
+    if trimmed.is_empty() {
+        return (vec![ResearchCategory::General], Vec::new());
+    }
+    let lower = trimmed.to_ascii_lowercase();
+
+    let table: &[(ResearchCategory, &[&str])] = &[
+        (
+            ResearchCategory::Safety,
+            &[
+                "recall",
+                "recalls",
+                "contamination",
+                "contaminated",
+                "ingredient",
+                "ingredients",
+                "fda",
+                "cpsc",
+                "allergen",
+                "toxicity",
+                "side effect",
+                "side effects",
+                "health safety",
+                "product safety",
+                "food safety",
+                "baby formula",
+                "lead level",
+                "safety advisory",
+                "safety",
+            ],
+        ),
+        (
+            ResearchCategory::Legal,
+            &[
+                "legal",
+                "law",
+                "laws",
+                "statute",
+                "regulation",
+                "regulations",
+                "compliance",
+                "gdpr",
+                "ccpa",
+                "hipaa",
+                "court",
+                "lawsuit",
+                "ruling",
+                "legislation",
+                "policy",
+                "privacy policy",
+                "terms of service",
+                "copyright",
+                "trademark",
+                "case law",
+            ],
+        ),
+        (
+            ResearchCategory::Travel,
+            &[
+                "visa",
+                "visas",
+                "flight",
+                "flights",
+                "relocation",
+                "relocate",
+                "immigration",
+                "passport",
+                "schengen",
+                "itinerary",
+                "tourist",
+                "travel",
+                "airport",
+                "embassy",
+                "hotel",
+                "hostel",
+                "expat",
+            ],
+        ),
+        (
+            ResearchCategory::Dev,
+            &[
+                "rust",
+                "python",
+                "typescript",
+                "javascript",
+                "golang",
+                "cargo",
+                "crate",
+                "crates",
+                "npm",
+                "pypi",
+                "sdk",
+                "api",
+                "compile",
+                "compiler",
+                "syntax",
+                "traceback",
+                "segfault",
+                "panic",
+                "error",
+                "exception",
+                "typeerror",
+                "nullpointer",
+                "tokio",
+                "github",
+                "git",
+                "repo",
+                "docs",
+                "documentation",
+                "stack trace",
+                "debug",
+                "debugging",
+                "coding",
+                "engineering",
+                "software",
+            ],
+        ),
+        (
+            ResearchCategory::Academic,
+            &[
+                "paper",
+                "papers",
+                "arxiv",
+                "doi",
+                "study",
+                "meta-analysis",
+                "clinical",
+                "randomized",
+                "theorem",
+                "pubmed",
+                "peer-reviewed",
+                "literature review",
+                "openalex",
+                "europepmc",
+                "scholarship",
+                "scholarships",
+                "fellowship",
+                "university",
+                "universities",
+                "patent",
+                "patents",
+                "dataset",
+                "datasets",
+                "academia",
+                "academic",
+                "book",
+                "books",
+                "textbook",
+            ],
+        ),
+        (
+            ResearchCategory::Startup,
+            &[
+                "startup",
+                "startups",
+                "seed round",
+                "series a",
+                "vc",
+                "venture capital",
+                "investor",
+                "investors",
+                "funding",
+                "fundraising",
+                "accelerator",
+                "y combinator",
+                "grant",
+                "grants",
+                "sponsor",
+                "sponsors",
+                "sponsorship",
+                "opencollective",
+                "prospect",
+                "prospects",
+                "leads",
+                "b2b",
+                "saas",
+            ],
+        ),
+        (
+            ResearchCategory::Commerce,
+            &[
+                "buy",
+                "shop",
+                "shopping",
+                "deal",
+                "deals",
+                "coupon",
+                "coupons",
+                "discount",
+                "discounts",
+                "price",
+                "prices",
+                "pricing",
+                "cheap",
+                "cheapest",
+                "affordable",
+                "under $",
+                "best value",
+                "headphones",
+                "laptop",
+                "ecommerce",
+                "warranty",
+                "review",
+                "reviews",
+            ],
+        ),
+        (
+            ResearchCategory::Career,
+            &[
+                "job",
+                "jobs",
+                "hiring",
+                "career",
+                "careers",
+                "salary",
+                "salaries",
+                "compensation",
+                "resume",
+                "cv",
+                "interview",
+                "internship",
+                "internships",
+                "remote job",
+                "recruiter",
+                "layoffs",
+                "promotion",
+            ],
+        ),
+        (
+            ResearchCategory::Design,
+            &[
+                "ui",
+                "ux",
+                "design",
+                "design system",
+                "design tokens",
+                "font",
+                "fonts",
+                "typography",
+                "color",
+                "colors",
+                "palette",
+                "branding",
+                "logo",
+                "icon",
+                "icons",
+                "illustration",
+                "figma",
+                "wireframe",
+                "music",
+                "audio",
+                "soundtrack",
+                "lyrics",
+                "sfx",
+            ],
+        ),
+        (
+            ResearchCategory::Community,
+            &[
+                "reddit",
+                "community",
+                "communities",
+                "forum",
+                "forums",
+                "hacker news",
+                "thread",
+                "threads",
+                "doomscroll",
+                "trends",
+                "trending",
+                "viral",
+                "twitter",
+                "youtube",
+                "social media",
+                "public opinion",
+                "opinions",
+                "sentiment",
+            ],
+        ),
+    ];
+
+    let mut scored: Vec<(ResearchCategory, Vec<String>, usize)> = Vec::new();
+    for (idx, (category, terms)) in table.iter().enumerate() {
+        let matched: Vec<String> = terms
+            .iter()
+            .filter(|t| contains_word_term(&lower, t))
+            .map(|t| (*t).to_string())
+            .collect();
+        if !matched.is_empty() {
+            scored.push((*category, matched, idx));
+        }
+    }
+
+    if scored.is_empty() {
+        return (vec![ResearchCategory::General], Vec::new());
+    }
+
+    scored.sort_by(|a, b| b.1.len().cmp(&a.1.len()).then_with(|| a.2.cmp(&b.2)));
+    scored.truncate(MAX_AUTO_CATEGORIES);
+
+    let categories: Vec<ResearchCategory> = scored.iter().map(|(c, _, _)| *c).collect();
+    let mut signals = Vec::new();
+    for (_, matched, _) in scored {
+        for sig in matched {
+            if !signals.contains(&sig) {
+                signals.push(sig);
+            }
+        }
+    }
+    (categories, signals)
+}
+
 /// Output of Stage 1 deterministic intent classification.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RouteDecision {
@@ -100,12 +677,30 @@ pub struct RouteDecision {
     pub sources: Vec<ResearchSource>,
     /// Matched signal keywords explaining why this intent was chosen.
     pub matched_signals: Vec<String>,
+    /// Smart categorized routing buckets (1..=2 items).
+    #[serde(default)]
+    pub categories: Vec<ResearchCategory>,
+    /// Deduplicated ordered tool plan derived from `categories`.
+    #[serde(default)]
+    pub tool_plan: Vec<String>,
+    /// Normalized country code (`US`, `GB`, `IN`, etc.) when specified and recognized.
+    #[serde(default)]
+    pub country: Option<String>,
+    /// Honest note when an explicit `--country` value was unrecognized.
+    #[serde(default)]
+    pub country_note: Option<String>,
 }
 
-/// Classifies `query` deterministically into a [`RouteDecision`].
+/// Classifies `query` deterministically into a [`RouteDecision`] with optional
+/// explicit category override and country alias normalization.
 #[must_use]
-pub fn route_query(query: &str) -> RouteDecision {
-    let lower = query.to_ascii_lowercase();
+pub fn route_query_with_options(
+    query: &str,
+    category_override: Option<ResearchCategory>,
+    country_raw: Option<&str>,
+) -> RouteDecision {
+    let trimmed = truncate_utf8_prefix(query.trim(), MAX_ROUTER_QUERY_BYTES);
+    let lower = trimmed.to_ascii_lowercase();
     let padded = format!(" {lower} ");
 
     let code_signals = [
@@ -237,6 +832,32 @@ pub fn route_query(query: &str) -> RouteDecision {
         }
     }
 
+    let (categories, cat_signals) = match category_override {
+        Some(cat) => (vec![cat], Vec::new()),
+        None => classify_categories(trimmed),
+    };
+    let tool_plan = plan_tools_for_categories(&categories);
+
+    for sig in cat_signals {
+        if !best_signals.contains(&sig) {
+            best_signals.push(sig);
+        }
+    }
+
+    let (country, country_note) = match country_raw {
+        Some(raw) if !raw.trim().is_empty() => match normalize_country_code(raw) {
+            Some(code) => (Some(code), None),
+            None => (
+                None,
+                Some(format!(
+                    "unrecognized country '{}' ignored; proceeding without country scoping",
+                    truncate_utf8_prefix(raw.trim(), 64)
+                )),
+            ),
+        },
+        _ => (None, None),
+    };
+
     RouteDecision {
         intent: best_intent,
         backends: best_intent
@@ -246,7 +867,17 @@ pub fn route_query(query: &str) -> RouteDecision {
             .collect(),
         sources: best_intent.recommended_sources(),
         matched_signals: best_signals,
+        categories,
+        tool_plan,
+        country,
+        country_note,
     }
+}
+
+/// Classifies `query` deterministically into a [`RouteDecision`].
+#[must_use]
+pub fn route_query(query: &str) -> RouteDecision {
+    route_query_with_options(query, None, None)
 }
 
 /// Stage 2: Parsed timeframe/freshness window for exponential recency decay.
@@ -729,5 +1360,228 @@ mod tests {
         assert!(v["broadening_suggestions"].is_array());
         assert!(!empty.gaps.is_empty());
         assert!(!empty.broadening_suggestions.is_empty());
+    }
+
+    #[test]
+    fn categorized_routing_covers_all_11_categories_without_unrelated_tools() {
+        let cases: &[(&str, ResearchCategory, &[&str], &[&str])] = &[
+            (
+                "history of alpine cheese",
+                ResearchCategory::General,
+                &["search", "news", "wikipedia", "reddit"],
+                &["fonts", "git", "visas", "patents"],
+            ),
+            (
+                "rust cargo compile error tokio docs",
+                ResearchCategory::Dev,
+                &["search", "docs", "git", "pkg", "reddit", "skill_search"],
+                &["visas", "shop", "fonts", "patents"],
+            ),
+            (
+                "arxiv paper doi randomized clinical study dataset",
+                ResearchCategory::Academic,
+                &["papers", "books", "patents", "dataset", "academia"],
+                &["shop", "visas", "fonts", "git"],
+            ),
+            (
+                "GDPR statute court ruling regulatory compliance",
+                ResearchCategory::Legal,
+                &["legal", "dataset", "news", "search"],
+                &["fonts", "git", "shop", "visas"],
+            ),
+            (
+                "baby formula recall lead contamination FDA safety",
+                ResearchCategory::Safety,
+                &["safety", "papers", "search"],
+                &["fonts", "git", "visas", "deals"],
+            ),
+            (
+                "seed round VC investors startup grants sponsors",
+                ResearchCategory::Startup,
+                &[
+                    "startups",
+                    "investors",
+                    "grants",
+                    "prospects",
+                    "sponsors",
+                    "news",
+                    "reddit",
+                ],
+                &["fonts", "visas", "patents", "git"],
+            ),
+            (
+                "best wireless headphones price deal coupon buy",
+                ResearchCategory::Commerce,
+                &["shop", "deals", "safety", "reddit"],
+                &["visas", "patents", "fonts", "git"],
+            ),
+            (
+                "japan tourist visa flights passport itinerary",
+                ResearchCategory::Travel,
+                &["visas", "maps", "legal", "safety"],
+                &["fonts", "git", "deals", "patents"],
+            ),
+            (
+                "remote backend job hiring salary resume interview",
+                ResearchCategory::Career,
+                &["jobs", "academia", "communities", "news", "reddit"],
+                &["visas", "fonts", "patents", "deals"],
+            ),
+            (
+                "minimalist UI design system font typography colors",
+                ResearchCategory::Design,
+                &[
+                    "ui", "design", "fonts", "colors", "media", "music", "youtube",
+                ],
+                &["visas", "legal", "patents", "git"],
+            ),
+            (
+                "reddit threads hacker news community viral trends",
+                ResearchCategory::Community,
+                &[
+                    "reddit",
+                    "communities",
+                    "doomscroll",
+                    "intent",
+                    "youtube",
+                    "x",
+                    "news",
+                ],
+                &["visas", "patents", "fonts", "git"],
+            ),
+        ];
+
+        for (query, expected_cat, expected_tools, forbidden_tools) in cases {
+            let decision = route_query(query);
+            assert!(
+                decision.categories.contains(expected_cat),
+                "query '{query}' expected category {expected_cat:?}, got {:?}",
+                decision.categories
+            );
+            for tool in *expected_tools {
+                assert!(
+                    decision.tool_plan.iter().any(|t| t == tool),
+                    "query '{query}' missing tool '{tool}' in {:?}",
+                    decision.tool_plan
+                );
+            }
+            for forbidden in *forbidden_tools {
+                assert!(
+                    !decision.tool_plan.iter().any(|t| t == forbidden),
+                    "query '{query}' unexpectedly included forbidden tool '{forbidden}' in {:?}",
+                    decision.tool_plan
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn multi_intent_query_caps_at_two_categories() {
+        let query = "rust cargo error startup funding grants investor visa flight headphones coupon UI font";
+        let (cats, _) = classify_categories(query);
+        assert!(cats.len() <= MAX_AUTO_CATEGORIES);
+        assert_eq!(cats.len(), 2);
+    }
+
+    #[test]
+    fn category_aliases_and_unknown_errors() {
+        for (alias, expected) in [
+            ("engineering", ResearchCategory::Dev),
+            ("Coding", ResearchCategory::Dev),
+            ("RUST", ResearchCategory::Dev),
+            ("python", ResearchCategory::Dev),
+            ("shopping", ResearchCategory::Commerce),
+            ("price", ResearchCategory::Commerce),
+            ("coupons", ResearchCategory::Commerce),
+            ("health", ResearchCategory::Safety),
+            ("recalls", ResearchCategory::Safety),
+            ("ingredients", ResearchCategory::Safety),
+            ("visa", ResearchCategory::Travel),
+            ("relocation", ResearchCategory::Travel),
+            ("flights", ResearchCategory::Travel),
+            ("job", ResearchCategory::Career),
+            ("hiring", ResearchCategory::Career),
+            ("business", ResearchCategory::Startup),
+            ("funding", ResearchCategory::Startup),
+            ("leads", ResearchCategory::Startup),
+            ("research", ResearchCategory::Academic),
+            ("uni", ResearchCategory::Academic),
+            ("scholarship", ResearchCategory::Academic),
+            ("law", ResearchCategory::Legal),
+            ("policy", ResearchCategory::Legal),
+            ("ui", ResearchCategory::Design),
+            ("ux", ResearchCategory::Design),
+            ("audio", ResearchCategory::Design),
+            ("forums", ResearchCategory::Community),
+            ("social", ResearchCategory::Community),
+            ("trends", ResearchCategory::Community),
+            ("general", ResearchCategory::General),
+        ] {
+            assert_eq!(
+                parse_research_category(alias).expect(alias),
+                expected,
+                "alias '{alias}' mismatch"
+            );
+        }
+
+        let err = parse_research_category("not_a_real_cat").unwrap_err();
+        assert!(err.contains("unknown research category"));
+        assert!(err.contains("general"));
+        assert!(err.contains("dev"));
+    }
+
+    #[test]
+    fn normalize_country_handles_aliases_punctuation_and_unknowns() {
+        for (raw, expected) in [
+            ("uk", "GB"),
+            ("United Kingdom", "GB"),
+            ("England!", "GB"),
+            ("usa", "US"),
+            ("United States", "US"),
+            ("  U.S. ", "US"),
+            ("india", "IN"),
+            ("GERMANY", "DE"),
+            ("france,", "FR"),
+            ("Canada", "CA"),
+            ("australia", "AU"),
+            ("Japan", "JP"),
+            ("singapore", "SG"),
+            ("Hong Kong", "HK"),
+            ("South Africa", "ZA"),
+            ("europe", "EU"),
+            ("EU", "EU"),
+        ] {
+            assert_eq!(
+                normalize_country_code(raw).as_deref(),
+                Some(expected),
+                "country '{raw}'"
+            );
+        }
+        assert!(normalize_country_code("").is_none());
+        assert!(normalize_country_code("   !!!  ").is_none());
+        assert!(normalize_country_code("atlantis").is_none());
+
+        let d =
+            route_query_with_options("rust sdk docs", Some(ResearchCategory::Dev), Some("U.S."));
+        assert_eq!(d.categories, vec![ResearchCategory::Dev]);
+        assert_eq!(d.country.as_deref(), Some("US"));
+        assert!(d.country_note.is_none());
+
+        let unknown = route_query_with_options("rust sdk docs", None, Some("narnia"));
+        assert!(unknown.country.is_none());
+        assert!(unknown.country_note.as_deref().unwrap().contains("narnia"));
+    }
+
+    #[test]
+    fn empty_whitespace_unicode_and_oversized_queries_never_panic() {
+        for q in ["", "   \t\n  ", "🦀 日本語 café résumé"] {
+            let d = route_query(q);
+            assert_eq!(d.categories, vec![ResearchCategory::General]);
+            assert!(!d.tool_plan.is_empty());
+        }
+        let oversized = "rust ".repeat(2_000) + "🦀".repeat(500).as_str();
+        let d = route_query(&oversized);
+        assert!(d.categories.contains(&ResearchCategory::Dev));
+        assert!(d.categories.len() <= MAX_AUTO_CATEGORIES);
     }
 }

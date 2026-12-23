@@ -4,12 +4,12 @@
 
 <p align="center">
   <a href="https://github.com/priaansh-gupta/beast-search/actions/workflows/ci.yml"><img src="https://github.com/priaansh-gupta/beast-search/actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
-  <a href="https://github.com/priaansh-gupta/beast-search/releases"><img src="https://img.shields.io/github/v/release/priaansh-gupta/beast-search?label=release&color=c74d33" alt="Release v0.2.0" /></a>
+  <a href="https://github.com/priaansh-gupta/beast-search/releases"><img src="https://img.shields.io/github/v/release/priaansh-gupta/beast-search?label=release&color=c74d33" alt="Release v0.3.0" /></a>
   <img src="https://img.shields.io/badge/rust-1.98%2B-c74d33.svg" alt="Rust 1.98+" />
   <img src="https://img.shields.io/badge/binary-26.92%20MiB-1D1B1A.svg" alt="Binary 26.92 MiB" />
   <img src="https://img.shields.io/badge/unsafe-0%20blocks-c7964d.svg" alt="0 unsafe blocks" />
-  <img src="https://img.shields.io/badge/MCP-41%20tools-c7964d.svg" alt="MCP 41 tools" />
-  <a href="../../docs/README.md"><img src="https://img.shields.io/badge/docs-56%20guides-839794.svg" alt="56 गाइड" /></a>
+  <img src="https://img.shields.io/badge/MCP-43%20tools-c7964d.svg" alt="MCP 43 tools" />
+  <a href="../../docs/README.md"><img src="https://img.shields.io/badge/docs-62%20guides-839794.svg" alt="62 गाइड" /></a>
   <a href="../../LICENSE"><img src="https://img.shields.io/badge/license-AGPL--3.0--only-839794.svg" alt="License: AGPL-3.0-only" /></a>
 </p>
 
@@ -24,7 +24,7 @@ Python, Node.js, Deno, Docker या Chromium की कोई ज़रूर�
 npx @priaansh-gupta/beast-search   # तुरंत चलाएँ और इंटरैक्टिव `bs install` शुरू करें
 ```
 
-**[त्वरित इंस्टॉलेशन](#त्वरित-इंस्टॉलेशन-और-ai-एजेंट-कनेक्ट-करें)** · **[फ़ीचर्स](../../FEATURES.md)** · **[दस्तावेज़ (56 गाइड)](../../docs/README.md)** · **[बेंचमार्क](../../BENCHMARKS.md)** · **[FAQ](../FAQ/hi.md)** · **[SDKs](#sdks-और-पैकेज)** · **[सुरक्षा और लाइसेंस](#सुरक्षा-गोपनीयता-और-लाइसेंस)**
+**[त्वरित इंस्टॉलेशन](#त्वरित-इंस्टॉलेशन-और-ai-एजेंट-कनेक्ट-करें)** · **[फ़ीचर्स](../../FEATURES.md)** · **[दस्तावेज़ (62 गाइड)](../../docs/README.md)** · **[बेंचमार्क](../../BENCHMARKS.md)** · **[FAQ](../faq/hi.md)** · **[SDKs](#sdks-और-पैकेज)** · **[सुरक्षा और लाइसेंस](#सुरक्षा-गोपनीयता-और-लाइसेंस)**
 
 ---
 
@@ -59,9 +59,9 @@ npx @priaansh-gupta/beast-search   # तुरंत चलाएँ और इ�
 
 ## बेंचमार्क
 
-नीचे दिए गए सभी आँकड़े सत्यापित **`v0.2.0`** रिलीज़ बिल्ड से हैं। 61 साइट्स का पूरा विवरण और रीप्रोड्यूसिबल कमांड: [`BENCHMARKS.md`](../../BENCHMARKS.md)।
+नीचे दिए गए सभी आँकड़े सत्यापित **`v0.3.0`** रिलीज़ बिल्ड से हैं। 61 साइट्स का पूरा विवरण और रीप्रोड्यूसिबल कमांड: [`BENCHMARKS.md`](../../BENCHMARKS.md)।
 
-| मीट्रिक | सत्यापित `v0.2.0` परिणाम | विवरण |
+| मीट्रिक | सत्यापित `v0.3.0` परिणाम | विवरण |
 | :--- | :--- | :--- |
 | **बाइनरी आकार** | **`26.916 MiB`** (`28,223,488` B) | स्ट्रिप्ड सिंगल एग्ज़ीक्यूटेबल (`bs 0.2.0`) |
 | **वॉर्म स्टार्टअप** | **`61.28 ms`** माध्यिका | 3 वॉर्म रन (`59.64`–`90.36 ms`) |
@@ -70,14 +70,14 @@ npx @priaansh-gupta/beast-search   # तुरंत चलाएँ और इ�
 | **HTML पार्स (`bs_5000`)** | **`1.0099 ms`** औसत | `37.70 ms` Python बेसलाइन से **`37.3×`** तेज़ |
 | **MCP `discover` (2 टूल)** | **`1,022` RPC कैरेक्टर** | `~235` टोकन (पूरे कैटलॉग की तुलना में **`-96.5%`**) |
 | **MCP `lean` (2 टूल)** | **`1,033` RPC कैरेक्टर** | `~247` टोकन (डिफ़ॉल्ट हल्का मोड) |
-| **MCP `full --compact-schemas` (41)** | **`13,598` tools JSON कैरेक्टर** | `~3,400` टोकन (पूरे कैटलॉग से `-49.6%`) |
-| **MCP `full` (41 टूल)** | **`26,993` tools JSON कैरेक्टर** | `~6,748` टोकन (बेसलाइन) |
+| **MCP `full --compact-schemas` (43)** | **`13,598` tools JSON कैरेक्टर** | `~3,400` टोकन (पूरे कैटलॉग से `-49.6%`) |
+| **MCP `full` (43 टूल)** | **`26,993` tools JSON कैरेक्टर** | `~6,748` टोकन (बेसलाइन) |
 | **टेस्ट और सुरक्षा** | **`710` पास / `0` फ़ेल / `0` इग्नोर** | `0` `unsafe` ब्लॉक, `0` ज्ञात CVE |
 
 <p align="center">
   <picture>
     <source media="(max-width: 720px)" srcset="../../assets/bs-bench-stacked.svg" />
-    <img src="../../assets/bs-bench.svg" alt="Beast Search v0.2.0 बेंचमार्क तुलना" width="100%" />
+    <img src="../../assets/bs-bench.svg" alt="Beast Search v0.3.0 बेंचमार्क तुलना" width="100%" />
   </picture>
 </p>
 
@@ -132,9 +132,9 @@ docker run --rm -i --read-only --cap-drop ALL --memory 64m ghcr.io/priaansh-gupt
 
 ```bash
 bs mcp --mode lean                         # डिफ़ॉल्ट: search + fetch (2 टूल)
-bs mcp --mode discover                     # सभी 41 टूल्स पर मेटा-राउटर (2 टूल, -96.5% कैरेक्टर)
-bs mcp --mode full --compact-schemas       # सभी 41 टूल कॉम्प्रेस्ड (-49.6% कैरेक्टर)
-bs mcp --mode full                         # पूरा 41-टूल कैटलॉग
+bs mcp --mode discover                     # सभी 43 टूल्स पर मेटा-राउटर (2 टूल, -96.5% कैरेक्टर)
+bs mcp --mode full --compact-schemas       # सभी 43 टूल कॉम्प्रेस्ड (-49.6% कैरेक्टर)
+bs mcp --mode full                         # पूरा 43-टूल कैटलॉग
 bs mcp --mode custom --tools search,fetch,research,git
 bs mcp --http --host 127.0.0.1 --port 8080 --auth-token "$BEAST_MCP_AUTH_TOKEN"
 ```
@@ -153,14 +153,14 @@ bs mcp --http --host 127.0.0.1 --port 8080 --auth-token "$BEAST_MCP_AUTH_TOKEN"
 
 ## फ़ीचर कैटलॉग और दस्तावेज़
 
-हर क्षमता के लिए **[`docs/README.md`](../../docs/README.md)** (`56` गाइड) में अपना **मार्केटिंग ओवरव्यू**, **तकनीकी संदर्भ**, **Mermaid आर्किटेक्चर डायग्राम** और कॉपी-पेस्ट CLI/MCP उदाहरण दिए गए हैं:
+हर क्षमता के लिए **[`docs/README.md`](../../docs/README.md)** (`62` गाइड) में अपना **मार्केटिंग ओवरव्यू**, **तकनीकी संदर्भ**, **Mermaid आर्किटेक्चर डायग्राम** और कॉपी-पेस्ट CLI/MCP उदाहरण दिए गए हैं:
 
 | श्रेणी | गाइड | मुख्य वर्कफ़्लो |
 | :--- | :---: | :--- |
-| **कोर वेब, रिसर्च और कॉन्फ़िग** | `11` | वेब सर्च, स्टेल्थ फ़ेच, Markdown एक्सट्रैक्शन, साइट क्रॉल और मैप, बैच DAGs, डीप रिसर्च, कस्टम ओवरले, SDKs |
+| **कोर वेब, रिसर्च और कॉन्फ़िग** | `12` | वेब सर्च, स्टेल्थ फ़ेच, Markdown एक्सट्रैक्शन, साइट क्रॉल और मैप, बैच DAGs, वर्कफ़्लो रेसिपीज़ (`recipes/*.json`), डीप रिसर्च, कस्टम ओवरले, SDKs |
 | **डेवलपर, सुरक्षा और डिज़ाइन** | `11` | लाइव डॉक्स, Git आर्किटेक्चर, पैकेज ऑडिट, स्किल सुरक्षा, पहचान खोज, SEO/GEO/AEO ऑडिट, डिज़ाइन सिस्टम, UI, फ़ॉन्ट्स, कलर्स, APIs और फ़्री टियर |
-| **डेटा, कॉमर्स और डिस्कवरी** | `26` | शॉपिंग और कूपन, जॉब्स, स्टार्टअप, निवेशक, ग्रांट, स्पॉन्सर, यूनिवर्सिटी और स्कॉलरशिप, यात्रा और वीज़ा, पेपर, बुक्स, पेटेंट, डेटासेट, न्यूज़, कम्युनिटी, म्यूज़िक और SFX, मीडिया, मैप्स और सोशल प्लेटफ़ॉर्म |
-| **लोकल फ़ाइलें, MCP और ऑप्स** | `8` | रीड-ओनली फ़ाइल इंटेल, AI सेशन हिस्ट्री, MCP सर्वर मोड्स, एजेंट स्किल्स, इंस्टॉलर, बेंचमार्क, सेल्फ़-अपडेट, इंटरैक्टिव शेल |
+| **डेटा, कॉमर्स और डिस्कवरी** | `30` | शॉपिंग और कूपन, पब्लिक प्रॉस्पेक्ट्स (`prospects`), कानूनी खोज (`legal`), रिकॉल और खाद्य सुरक्षा (`safety`), इवेंट कैलकुलेटर (`events-calc`), जॉब्स, स्टार्टअप, निवेशक, ग्रांट, स्पॉन्सर, यूनिवर्सिटी और स्कॉलरशिप, यात्रा और वीज़ा, पेपर, बुक्स, पेटेंट, डेटासेट, न्यूज़, कम्युनिटी, म्यूज़िक और SFX, मीडिया, मैप्स और सोशल प्लेटफ़ॉर्म |
+| **लोकल फ़ाइलें, MCP और ऑप्स** | `9` | रीड-ओनली फ़ाइल इंटेल, मूल्य और पेज-डिफ़ वॉच (`watch`), AI सेशन हिस्ट्री, MCP सर्वर मोड्स, एजेंट स्किल्स, इंस्टॉलर, बेंचमार्क, सेल्फ़-अपडेट, इंटरैक्टिव शेल |
 
 ---
 
@@ -170,7 +170,7 @@ Beast Search को सीधे अपने ऐप्स, एजेंट्�
 
 | इकोसिस्टम | पैकेज | सबसे उपयुक्त |
 | :--- | :--- | :--- |
-| **Rust** | `bs-sdk = "0.2.0"` ([गाइड](../../docs/sdk.md)) | नेटिव टाइप्ड बिल्डर्स, हुक्स, SSRF-सेफ़ वेबहुक या डायरेक्ट क्रेट एम्बेडिंग |
+| **Rust** | `bs-sdk = "0.3.0"` ([गाइड](../../docs/sdk.md)) | नेटिव टाइप्ड बिल्डर्स, हुक्स, SSRF-सेफ़ वेबहुक या डायरेक्ट क्रेट एम्बेडिंग |
 | **Python** | [`sdk/python/`](../../sdk/python/) (`beast-search`) | AI पाइपलाइन, डेटा वर्कफ़्लो और वैकल्पिक लोकल साइडकार कॉन्फ़िगरेशन |
 | **TypeScript** | [`sdk/ts/`](../../sdk/ts/) (`@priaansh-gupta/beast-search-sdk`) | Node.js सेवाएँ, वेब ऐप्स और एजेंट टूलचेन (ESM और CJS) |
 | **Go** | [`sdk/go/`](../../sdk/go/) | लोकल `bs` CLI को रैप करने वाली हल्की बैकएंड सेवाएँ |
@@ -190,4 +190,4 @@ Beast Search को सीधे अपने ऐप्स, एजेंट्�
 
 ---
 
-[योगदान](../../CONTRIBUTING.md) · [आचार संहिता](../../CODE_OF_CONDUCT.md) · [सुरक्षा नीति](../../SECURITY.md) · [एक्सेसिबिलिटी](../../ACCESSIBILITY.md) · [FAQ](../FAQ/hi.md) · [चेंजलॉग](../../CHANGELOG.md) · [CLA](../../CLA.md) · [LLM इंडेक्स](../../llms.txt) · [पूर्ण LLM संदर्भ](../../llms-full.txt)
+[योगदान](../../CONTRIBUTING.md) · [आचार संहिता](../../CODE_OF_CONDUCT.md) · [सुरक्षा नीति](../../SECURITY.md) · [एक्सेसिबिलिटी](../../ACCESSIBILITY.md) · [FAQ](../faq/hi.md) · [चेंजलॉग](../../CHANGELOG.md) · [CLA](../../CLA.md) · [LLM इंडेक्स](../../llms.txt) · [पूर्ण LLM संदर्भ](../../llms-full.txt)

@@ -4,12 +4,12 @@
 
 <p align="center">
   <a href="https://github.com/priaansh-gupta/beast-search/actions/workflows/ci.yml"><img src="https://github.com/priaansh-gupta/beast-search/actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
-  <a href="https://github.com/priaansh-gupta/beast-search/releases"><img src="https://img.shields.io/github/v/release/priaansh-gupta/beast-search?label=release&color=c74d33" alt="Release v0.2.0" /></a>
+  <a href="https://github.com/priaansh-gupta/beast-search/releases"><img src="https://img.shields.io/github/v/release/priaansh-gupta/beast-search?label=release&color=c74d33" alt="Release v0.3.0" /></a>
   <img src="https://img.shields.io/badge/rust-1.98%2B-c74d33.svg" alt="Rust 1.98+" />
   <img src="https://img.shields.io/badge/binary-26.92%20MiB-1D1B1A.svg" alt="Binary 26.92 MiB" />
   <img src="https://img.shields.io/badge/unsafe-0%20blocks-c7964d.svg" alt="0 unsafe blocks" />
-  <img src="https://img.shields.io/badge/MCP-41%20tools-c7964d.svg" alt="MCP 41 tools" />
-  <a href="../../docs/README.md"><img src="https://img.shields.io/badge/docs-56%20guides-839794.svg" alt="56 guías" /></a>
+  <img src="https://img.shields.io/badge/MCP-43%20tools-c7964d.svg" alt="MCP 43 tools" />
+  <a href="../../docs/README.md"><img src="https://img.shields.io/badge/docs-62%20guides-839794.svg" alt="62 guías" /></a>
   <a href="../../LICENSE"><img src="https://img.shields.io/badge/license-AGPL--3.0--only-839794.svg" alt="License: AGPL-3.0-only" /></a>
 </p>
 
@@ -24,7 +24,7 @@ Sin Python, Node.js, Deno, Docker ni Chromium.
 npx @priaansh-gupta/beast-search   # Ejecutar al instante e iniciar `bs install` interactivo
 ```
 
-**[Instalación rápida](#instalación-rápida-y-conexión-con-tu-agente-ia)** · **[Características](../../FEATURES.md)** · **[Documentación (56 guías)](../../docs/README.md)** · **[Benchmarks](../../BENCHMARKS.md)** · **[FAQ](../FAQ/es.md)** · **[SDKs](#sdks-y-paquetes)** · **[Seguridad y licencia](#seguridad-privacidad-y-licencia)**
+**[Instalación rápida](#instalación-rápida-y-conexión-con-tu-agente-ia)** · **[Características](../../FEATURES.md)** · **[Documentación (62 guías)](../../docs/README.md)** · **[Benchmarks](../../BENCHMARKS.md)** · **[FAQ](../faq/es.md)** · **[SDKs](#sdks-y-paquetes)** · **[Seguridad y licencia](#seguridad-privacidad-y-licencia)**
 
 ---
 
@@ -59,9 +59,9 @@ npx @priaansh-gupta/beast-search   # Ejecutar al instante e iniciar `bs install`
 
 ## Benchmarks
 
-Todas las cifras provienen de la compilación verificada **`v0.2.0`**. Desglose completo de 61 sitios y comandos reproducibles en [`BENCHMARKS.md`](../../BENCHMARKS.md).
+Todas las cifras provienen de la compilación verificada **`v0.3.0`**. Desglose completo de 61 sitios y comandos reproducibles en [`BENCHMARKS.md`](../../BENCHMARKS.md).
 
-| Métrica | Resultado verificado `v0.2.0` | Detalle |
+| Métrica | Resultado verificado `v0.3.0` | Detalle |
 | :--- | :--- | :--- |
 | **Tamaño del binario** | **`26.916 MiB`** (`28,223,488` B) | Ejecutable único optimizado (`bs 0.2.0`) |
 | **Arranque en caliente** | **`61.28 ms`** mediana | 3 ejecuciones en caliente (`59.64`–`90.36 ms`) |
@@ -70,14 +70,14 @@ Todas las cifras provienen de la compilación verificada **`v0.2.0`**. Desglose 
 | **Parseo HTML (`bs_5000`)** | **`1.0099 ms`** prom. | **`37.3×`** más rápido que la base Python (`37.70 ms`) |
 | **MCP `discover` (2 herramientas)** | **`1,022` chars RPC** | `~235` tokens (**`-96.5%`** frente al catálogo completo) |
 | **MCP `lean` (2 herramientas)** | **`1,033` chars RPC** | `~247` tokens (modo ligero por defecto) |
-| **MCP `full --compact-schemas` (41)** | **`13,598` chars JSON** | `~3,400` tokens (`-49.6%` frente al catálogo completo) |
-| **MCP `full` (41 herramientas)** | **`26,993` chars JSON** | `~6,748` tokens (referencia base) |
+| **MCP `full --compact-schemas` (43)** | **`13,598` chars JSON** | `~3,400` tokens (`-49.6%` frente al catálogo completo) |
+| **MCP `full` (43 herramientas)** | **`26,993` chars JSON** | `~6,748` tokens (referencia base) |
 | **Pruebas y seguridad** | **`710` aprobadas / `0` fallidas / `0` ignoradas** | `0` bloques `unsafe`, `0` CVEs conocidos |
 
 <p align="center">
   <picture>
     <source media="(max-width: 720px)" srcset="../../assets/bs-bench-stacked.svg" />
-    <img src="../../assets/bs-bench.svg" alt="Comparativa de benchmarks de Beast Search v0.2.0" width="100%" />
+    <img src="../../assets/bs-bench.svg" alt="Comparativa de benchmarks de Beast Search v0.3.0" width="100%" />
   </picture>
 </p>
 
@@ -132,9 +132,9 @@ Ejecuta `bs install` (o `bs install --dry-run`) para configurar los clientes ins
 
 ```bash
 bs mcp --mode lean                         # Predeterminado: search + fetch (2 herramientas)
-bs mcp --mode discover                     # Meta-enrutador sobre las 41 herramientas (2 herramientas, -96.5% chars)
-bs mcp --mode full --compact-schemas       # Las 41 herramientas comprimidas (-49.6% chars)
-bs mcp --mode full                         # Catálogo completo de 41 herramientas
+bs mcp --mode discover                     # Meta-enrutador sobre las 43 herramientas (2 herramientas, -96.5% chars)
+bs mcp --mode full --compact-schemas       # Las 43 herramientas comprimidas (-49.6% chars)
+bs mcp --mode full                         # Catálogo completo de 43 herramientas
 bs mcp --mode custom --tools search,fetch,research,git
 bs mcp --http --host 127.0.0.1 --port 8080 --auth-token "$BEAST_MCP_AUTH_TOKEN"
 ```
@@ -153,14 +153,14 @@ Cada error devuelve un sobre estructurado de autorrecuperación (`code`, `messag
 
 ## Catálogo de funciones y documentación
 
-Cada capacidad incluye su propia **visión general**, **referencia técnica**, **diagrama Mermaid** y ejemplos CLI/MCP listos para copiar dentro de **[`docs/README.md`](../../docs/README.md)** (`56` guías):
+Cada capacidad incluye su propia **visión general**, **referencia técnica**, **diagrama Mermaid** y ejemplos CLI/MCP listos para copiar dentro de **[`docs/README.md`](../../docs/README.md)** (`62` guías):
 
 | Categoría | Guías | Flujos clave |
 | :--- | :---: | :--- |
-| **Web principal, investigación y config** | `11` | Búsqueda web, stealth fetch, extracción Markdown, rastreo y mapeo, DAGs por lotes, investigación profunda, overlays y SDKs |
+| **Web principal, investigación y config** | `12` | Búsqueda web, stealth fetch, extracción Markdown, rastreo y mapeo, DAGs por lotes, recetas de flujo (`recipes/*.json`), investigación profunda, overlays y SDKs |
 | **Desarrollo, seguridad y diseño** | `11` | Docs en vivo, arquitectura git, auditorías de paquetes, seguridad de skills, búsqueda de identidad, SEO/GEO/AEO, sistemas de diseño, UI, fuentes, colores, APIs y planes gratuitos |
-| **Datos, comercio y descubrimiento** | `26` | Compras y cupones, empleo, startups, inversores, subvenciones, patrocinadores, universidades y becas, viajes y visas, papers, libros, patentes, datasets, noticias, comunidades, música y SFX, medios, mapas y redes sociales |
-| **Archivos locales, MCP y operaciones** | `8` | Inteligencia de archivos en solo lectura, historial de sesiones IA, modos MCP, skills de agentes, instalador, benchmarks, autoactualización y shell interactivo |
+| **Datos, comercio y descubrimiento** | `30` | Compras y cupones, prospectos públicos (`prospects`), búsqueda legal (`legal`), retiradas y seguridad alimentaria (`safety`), calculadoras de eventos (`events-calc`), empleo, startups, inversores, subvenciones, patrocinadores, universidades y becas, viajes y visas, papers, libros, patentes, datasets, noticias, comunidades, música y SFX, medios, mapas y redes sociales |
+| **Archivos locales, MCP y operaciones** | `9` | Inteligencia de archivos en solo lectura, vigilancia de precios y cambios (`watch`), historial de sesiones IA, modos MCP, skills de agentes, instalador, benchmarks, autoactualización y shell interactivo |
 
 ---
 
@@ -170,7 +170,7 @@ Integra Beast Search directamente en tus aplicaciones, agentes o pipelines de CI
 
 | Ecosistema | Paquete | Ideal para |
 | :--- | :--- | :--- |
-| **Rust** | `bs-sdk = "0.2.0"` ([guía](../../docs/sdk.md)) | Builders tipados nativos, hooks, webhooks seguros frente a SSRF o incrustación directa |
+| **Rust** | `bs-sdk = "0.3.0"` ([guía](../../docs/sdk.md)) | Builders tipados nativos, hooks, webhooks seguros frente a SSRF o incrustación directa |
 | **Python** | [`sdk/python/`](../../sdk/python/) (`beast-search`) | Pipelines de IA, flujos de datos y configuración opcional de sidecar local |
 | **TypeScript** | [`sdk/ts/`](../../sdk/ts/) (`@priaansh-gupta/beast-search-sdk`) | Servicios Node.js, apps web y cadenas de herramientas IA (ESM y CJS) |
 | **Go** | [`sdk/go/`](../../sdk/go/) | Servicios backend ligeros que envuelven la CLI local `bs` |
@@ -190,4 +190,4 @@ Integra Beast Search directamente en tus aplicaciones, agentes o pipelines de CI
 
 ---
 
-[Contribuir](../../CONTRIBUTING.md) · [Código de conducta](../../CODE_OF_CONDUCT.md) · [Política de seguridad](../../SECURITY.md) · [Accesibilidad](../../ACCESSIBILITY.md) · [FAQ](../FAQ/es.md) · [Registro de cambios](../../CHANGELOG.md) · [CLA](../../CLA.md) · [Índice LLM](../../llms.txt) · [Referencia LLM completa](../../llms-full.txt)
+[Contribuir](../../CONTRIBUTING.md) · [Código de conducta](../../CODE_OF_CONDUCT.md) · [Política de seguridad](../../SECURITY.md) · [Accesibilidad](../../ACCESSIBILITY.md) · [FAQ](../faq/es.md) · [Registro de cambios](../../CHANGELOG.md) · [CLA](../../CLA.md) · [Índice LLM](../../llms.txt) · [Referencia LLM completa](../../llms-full.txt)

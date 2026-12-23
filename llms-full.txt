@@ -23,8 +23,8 @@ Beast Search (`bs`) is a single-binary Rust CLI, SDK, and Model Context Protocol
 | **HTML parse (`bs_5000`)** | `1.0099 ms` avg | `0.5272 ms` parse, `0.1564 ms` CSS (`37.3×` vs `37.70 ms` Python) |
 | **MCP `discover` (2 tools)** | `1,022` RPC chars (`941` tools JSON) | `~235` tokens (`-96.3%` vs `full`) |
 | **MCP `lean` (2 tools)** | `1,033` RPC chars (`989` tools JSON) | `~247` tokens (under `1,100`-char cap) |
-| **MCP `full --compact-schemas` (41)** | `12,952` RPC chars (`12,871` tools JSON) | `~3,218` tokens (`-49.7%` vs `full`) |
-| **MCP `full` (41 tools)** | `25,680` RPC chars (`25,599` tools JSON) | `~6,400` tokens (baseline) |
+| **MCP `full --compact-schemas` (43)** | `12,952` RPC chars (`12,871` tools JSON) | `~3,218` tokens (`-49.7%` vs `full`) |
+| **MCP `full` (43 tools)** | `25,680` RPC chars (`25,599` tools JSON) | `~6,400` tokens (baseline) |
 | **Workspace tests & security** | `688` passed / `0` failed / `0` ignored | 14 crates, 46 suites, `0` `unsafe {` blocks, `0` CVEs (`cargo-audit`) |
 
 Live search note: The single miss in `bs bench --search --json` was `arch linux wiki` (expected `archlinux.org`; `ddg_instant` + `wiby` returned 5 hits led by `en.wikipedia.org/wiki/Arch_Linux` while `startpage`/`duckduckgo`/`mojeek` were in cooldown, `bing` poisoned SERP, `wikipedia` HTTP 429, `yahoo` transient `SendRequest` error).
@@ -55,19 +55,19 @@ Global compaction flags work across commands: `--text-only`, `--max-chars <N>`, 
 ### 4 Exposure Modes (`Customizability`)
 
 - **`--mode lean` *(default, `2` tools, `1,033` RPC chars / `~247` tokens)*:** exposes `search` and `fetch`
-- **`--mode discover` *(`2` tools, `1,022` RPC chars / `~235` tokens, `-96.3%`)*:** exposes `search_tools` and `call_tool` meta-router over all `41` tools
-- **`--mode full --compact-schemas` *(`41` tools, `12,952` RPC chars / `~3,218` tokens, `-49.7%`)*:** all `41` tools with compressed schemas
-- **`--mode full` *(`41` tools, `25,680` RPC chars / `~6,400` tokens)*:** all `41` tools with full schemas
+- **`--mode discover` *(`2` tools, `1,022` RPC chars / `~235` tokens, `-96.3%`)*:** exposes `search_tools` and `call_tool` meta-router over all `43` tools
+- **`--mode full --compact-schemas` *(`43` tools, `12,952` RPC chars / `~3,218` tokens, `-49.7%`)*:** all `43` tools with compressed schemas
+- **`--mode full` *(`43` tools, `25,680` RPC chars / `~6,400` tokens)*:** all `43` tools with full schemas
 - **`--mode custom --tools <list>`:** exact comma-separated allowlist (or `enabled_tools` in `config.toml`)
 - **Transports:** `stdio` (default) or Streamable HTTP (`POST /mcp`) via `BEAST_MCP_AUTH_TOKEN=... bs mcp --http --host 127.0.0.1 --port 8080 --allowed-host localhost:8080` (`1 MiB` body cap, `120` req / `60 s` per IP rate limiter, `Host`/`Origin` DNS-rebinding guards).
 - **Spill-file truncation guard:** Oversized outputs are compacted in place and saved locally (`MAX_SPILL_FILE_BYTES = 8 MiB`, `MAX_SPILL_FILES = 32`, `MAX_SPILL_TOTAL_BYTES = 32 MiB`) with `[Truncated — Full output saved: <path>]`.
 - **Self-healing `ErrorEnvelope`:** Tool errors return `isError: true` + `structuredContent` with `code` (`blocked_captcha`, `rate_limited`, `upstream_timeout`, `not_found`, `network_error`, `invalid_query`), `message`, `retryable`, `did_you_mean`, `retry_example`, and `hint`.
 
-### Tool Catalog (41 Default `full` Tools + Fail-Closed `local`)
+### Tool Catalog (43 Default `full` Tools + Fail-Closed `local`)
 
 Core & Web: `search`, `search_batch`, `fetch`, `fetch_batch`, `extract`, `map`, `batch`, `research`
 Developer, Security & Design: `docs`, `pkg`, `git`, `audit`, `skill_search`, `design`, `ui`, `fonts`, `colors`, `apis`, `free`, `osint` (`Identity Lookup`)
-Data, Jobs, Academia, Shopping & Travel: `jobs`, `dataset`, `papers`, `books`, `academia`, `visas`, `maps`, `startups`, `investors`, `sponsors`, `shop`, `deals`
+Data, Jobs, Academia, Shopping & Travel: `jobs`, `dataset`, `papers`, `books`, `academia`, `visas`, `maps`, `startups`, `investors`, `sponsors`, `shop`, `deals`, `prospects`, `safety`
 News, Social & Media: `news`, `media`, `music`, `youtube`, `reddit`, `social`, `communities`, `doomscroll`, `intent`
 Local (fail-closed until `allow_local_roots` is configured): `local`
 
@@ -123,7 +123,9 @@ Workspace crates (all `#![forbid(unsafe_code)]`):
 
 ### Local File Intel, Batch & Operations (`bs-local`, `bs-cli`, `bs-mcp`)
 - `bs local <q>` (aliases `find`, `files`): strictly read-only, fail-closed `allow_local_roots`, sensitive-path denylist, fuzzy/Tantivy BM25/hybrid search, `--watch`, `--props` (SHA-256 + magic-byte MIME spoof detection), `--all-drives`, `--list-archive` (zero extraction, `zip-slip` guard), `--duplicates`, `--scan` (pure-Rust YARA-like rules + git badge), `--check-scanners`, `--sessions` (9 AI coding tools: Claude Code, Claude Desktop, Codex, Cursor, Antigravity, Pi, Prime Agent, Google AI Studio, Gemini CLI).
-- `bs batch <json>`: up to 32 DAG steps with `$prev.<id>` chaining and `select` projection.
+- `bs batch <json>`: up to 32 DAG steps with `$prev.<id>` chaining and `select` projection; 6 preset workflows in `recipes/*.json`.
+- `bs watch price|page|status`: atomic local watch state for ATL prices, `OutOfStock -> InStock` restock flips, and SHA-256 page diffs.
+- `bs prospects <q>` (`--mode b2b|b2c`, `sources/leads.toml`), `bs legal [q]` (15 official sources / 7 jurisdictions), `bs safety <q>` (openFDA, DailyMed v2, RxNorm, CPSC, NHTSA, CFPB, NADAC, Open Food Facts 0–100 score), `bs events-calc layout|budget|rfp`.
 - `bs config`, `bs install` (`--dry-run`), `bs uninstall`, `bs update` (`--check`), `bs bench` (`--search`, `--bots`, `--smoke`), `bs shell`.
 
 ## Optional `Vision, OCR & Embeddings` Sidecar Hooks

@@ -6,11 +6,17 @@ Back to [Docs Index](README.md) · [Fonts](fonts.md) · [Design Tokens](design.m
 
 ## Part 1 — Marketing Overview
 
-Checking whether text is readable against a background, building an evenly spaced shade ramp, pulling a dominant palette out of a brand PNG, or wiring light/dark `shadcn/ui` tokens should not require opening a slow web calculator or trusting guesswork.
+Checking whether text is readable against a background, building an evenly spaced shade ramp, pulling a dominant palette out of a brand image, or preparing light and dark theme variables should not require opening a slow web calculator or trusting guesswork.
 
-`bs colors` puts accurate color engineering straight into your terminal and agent workflows. Convert brand hex codes to OKLCH, check WCAG 2.1 and APCA contrast pairings with `--combos`, extract palettes safely from 8-bit PNG images with `--from-image`, and emit ready-to-use `:root` and `.dark` CSS variables with `--shadcn`.
+Beast Search brings accurate color engineering straight into your workflow—offline and instant. Convert brand colors into modern perceptual color spaces, check industry-standard accessibility contrast pairings, extract clean palettes directly from brand images, and emit ready-to-use light and dark theme styles.
 
-Developers and designers use `bs colors` offline to replace scattered browser contrast checkers, hex converters, and ad-supported palette generators.
+Who it's for:
+
+- **UI designers** verifying text readability and building balanced palettes without ad-supported web tools.
+- **Frontend developers** generating consistent light and dark theme variables directly from brand colors.
+- **Accessibility reviewers** checking contrast pairs quickly and deterministically offline.
+
+---
 
 ## Part 2 — Technical Reference
 

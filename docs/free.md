@@ -8,9 +8,15 @@ Back to [Docs Index](README.md) · [Startups](startups.md) · [Sponsors](sponsor
 
 Cloud bills add up quickly when you are learning, shipping a side project, or maintaining an open-source library. Many hosting, database, email, and design platforms offer generous free tiers or student and startup credits, but their terms sit buried on pricing pages or scattered across outdated community threads.
 
-`bs free` makes those programs searchable right from your terminal. Filter by audience (`dev`, `students`, `startups`, `opensource`, `designers`) or subcategory, generate a zero-cost starter recommendation with `--stack`, or print a clean side-by-side Markdown comparison table with `--compare`.
+Beast Search makes those programs searchable in seconds. Filter by audience or category, generate a ready-to-launch zero-cost starter stack, or compare providers side by side before ever entering a credit card.
 
-Students, indie developers, early-stage founders, open-source maintainers, and designers use `bs free` to choose low-cost infrastructure before entering a credit card. It replaces stale spreadsheet roundups and sponsored comparison sites.
+Who it's for:
+
+- **Students & learners** finding verified free credits and developer packs for coursework and projects.
+- **Indie developers & open-source maintainers** picking sustainable zero-cost hosting, databases, and tooling.
+- **Early-stage founders & designers** comparing startup perks without wading through sponsored roundup sites.
+
+---
 
 ## Part 2 — Technical Reference
 

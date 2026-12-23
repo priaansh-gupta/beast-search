@@ -1,6 +1,6 @@
 {
   "name": "beast-search",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "license": "AGPL-3.0-only",
   "description": "Zero-dependency Rust stealth web search, fetch, HTML-to-Markdown extraction, crawler, and MCP plugin (bs).",
   "skills": "./skills/",

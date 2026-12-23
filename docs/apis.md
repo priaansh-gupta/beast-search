@@ -6,11 +6,17 @@ Back to [Docs Index](README.md) · [Hunter](hunter.md) · [Maps](maps.md) · [Me
 
 ## Part 1 — Marketing Overview
 
-When prototyping an app, building a hackathon project, or testing an HTTP client, finding a reliable public API takes longer than it should. Many API listings mix outdated links, surprise paywalls, and browser-hostile endpoints that fail with CORS errors the moment you call them from frontend code.
+When prototyping an app, building a hackathon project, or testing a client, finding a reliable public API takes longer than it should. Many API listings mix outdated links, surprise paywalls, and browser-hostile endpoints that break the moment you call them from frontend code.
 
-`bs apis` keeps a clean, structured directory right inside the `26.647 MiB` Rust binary (`AGPL-3.0-only`). You can ask specifically for HTTPS endpoints with no authentication and CORS enabled, and get back working metadata in milliseconds with zero network calls. When you want to verify that an endpoint is still alive before coding against it, `--check` probes TLS, HTTP status, and latency safely.
+Beast Search keeps a clean, structured directory right on your machine so you can filter for browser-friendly endpoints with zero authentication and get back working metadata instantly. Whenever you want to confirm an endpoint is still alive before coding against it, an optional live check tests reachability and response speed safely.
 
-Frontend developers, educators, students, and prototyping teams use `bs apis` to pick data sources quickly without signing up for aggregator portals or wading through stale markdown lists.
+Who it's for:
+
+- **Frontend developers** picking browser-ready public APIs without hitting unexpected access errors.
+- **Students & hackathon teams** discovering reliable, zero-key data sources in seconds.
+- **Prototyping engineers** verifying live endpoint health without signing up for aggregator portals.
+
+---
 
 ## Part 2 — Technical Reference
 

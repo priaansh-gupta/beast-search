@@ -34,7 +34,7 @@ Führe `bs uninstall` (Alias `bs uninstall-mcp`) aus. Es entfernt gezielt nur de
 
 ### Wie starte ich den minimalen Read-Only-GHCR-Container für `bs mcp`?
 
-Führe `docker run --rm -i --read-only --cap-drop ALL --memory 64m ghcr.io/priaansh-gupta/beast-search:latest mcp` aus. Für progressive Erkennung aller 41 Tools hänge `--mode discover` an.
+Führe `docker run --rm -i --read-only --cap-drop ALL --memory 64m ghcr.io/priaansh-gupta/beast-search:latest mcp` aus. Für progressive Erkennung aller 43 Tools hänge `--mode discover` an.
 
 ### Wie prüfe und installiere ich Updates mit `bs update --check`?
 
@@ -79,21 +79,21 @@ Beast Search unterstützt **14 ausfallsichere `sources/`-Overlays** für eigene 
 ### Was ist der Unterschied zwischen `lean`, `discover`, `full` und `custom`?
 
 - `--mode lean` *(Standard)* stellt `search` und `fetch` mit minimalem Overhead bereit.
-- `--mode discover` stellt `search_tools` und `call_tool` als Meta-Router über alle **41** Tools bereit.
-- `--mode full` exponiert alle **41** Tools direkt (mit `--compact-schemas` kompakter).
+- `--mode discover` stellt `search_tools` und `call_tool` als Meta-Router über alle **43** Tools bereit.
+- `--mode full` exponiert alle **43** Tools direkt (mit `--compact-schemas` kompakter).
 - `--mode custom --tools <liste>` gibt nur die gewünschte Allowlist frei (oder `enabled_tools` aus `config.toml`).
 
 ### Wie viele Tools und Zeichen nutzt `discover` im Vergleich zu `full`?
 
-`discover` exponiert `2` Tools mit `1,022` RPC-Zeichen (`941` Tools-JSON, `~235` Tokens) — **`-96.3%`** gegenüber `full` (`41` Tools, `25,680` RPC-Zeichen, `25,599` Tools-JSON, `~6,400` Tokens). `lean` nutzt `2` Tools und `1,033` RPC-Zeichen (`989` Tools-JSON, `~247` Tokens).
+`discover` exponiert `2` Tools mit `1,022` RPC-Zeichen (`941` Tools-JSON, `~235` Tokens) — **`-96.3%`** gegenüber `full` (`43` Tools, `25,680` RPC-Zeichen, `25,599` Tools-JSON, `~6,400` Tokens). `lean` nutzt `2` Tools und `1,033` RPC-Zeichen (`989` Tools-JSON, `~247` Tokens).
 
 ### Wie verhindert `discover` Tool-Bloat in Turn 0?
 
-Statt 41 ausführliche JSON-Schemas in jeden Prompt zu injizieren, bewirbt `discover` nur `search_tools` und `call_tool`. Der Agent sucht Tools bei Bedarf und lädt nur das benötigte Schema.
+Statt 43 ausführliche JSON-Schemas in jeden Prompt zu injizieren, bewirbt `discover` nur `search_tools` und `call_tool`. Der Agent sucht Tools bei Bedarf und lädt nur das benötigte Schema.
 
 ### Wann sollte ich `bs mcp --mode full --compact-schemas` nutzen?
 
-Wenn dein Client keinen Meta-Router nutzen kann und alle 41 Tools sofort sichtbar sein sollen: `12,952` RPC-Zeichen (`~3,218` Tokens, **`-49.7%`** gegenüber `full`).
+Wenn dein Client keinen Meta-Router nutzen kann und alle 43 Tools sofort sichtbar sein sollen: `12,952` RPC-Zeichen (`~3,218` Tokens, **`-49.7%`** gegenüber `full`).
 
 ### Wie aktiviere ich gezielt einzelne MCP-Tools mit `--mode custom`?
 
@@ -189,7 +189,7 @@ Nein. `bs` enthält **keine gebündelten Modellgewichte**. `local_ai.tier` steht
 
 ### Welche 7 Sprachen unterstützt das optionale `compact_stt`?
 
-`en`, `es`, `fr`, `de`, `it`, `pt` und `nl` (CPU-only, standardmäßig aus, keine C-FFI-Bindungen im Kern-Binary). Alle Kern-Workflows und alle 41 MCP-Tools funktionieren zu 100 % ohne Sidecars.
+`en`, `es`, `fr`, `de`, `it`, `pt` und `nl` (CPU-only, standardmäßig aus, keine C-FFI-Bindungen im Kern-Binary). Alle Kern-Workflows und alle 43 MCP-Tools funktionieren zu 100 % ohne Sidecars.
 
 ---
 

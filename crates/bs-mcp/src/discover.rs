@@ -11,7 +11,7 @@ use crate::tools::{McpMode, McpServices, execute_leaf_tool, tool_definitions_for
 use crate::tools_exec::run_batch_tool;
 
 /// Maximum results returned by a single `search_tools` query.
-pub const MAX_DISCOVER_LIMIT: usize = 41;
+pub const MAX_DISCOVER_LIMIT: usize = 43;
 
 /// Default results returned by `search_tools`.
 pub const DEFAULT_DISCOVER_LIMIT: usize = 10;
@@ -42,7 +42,7 @@ pub fn discover_tool_definitions() -> Vec<Value> {
                     "query": {"type": "string", "description": "Keyword or tool name (empty lists all)"},
                     "category": {"type": "string", "description": "core, social, research, dev, design, osint, local"},
                     "include_schema": {"type": "boolean", "description": "Include inputSchema (default: exact match only)"},
-                    "limit": {"type": "number", "description": "Max matches (default 10, max 41)"}
+                    "limit": {"type": "number", "description": "Max matches (default 10, max 43)"}
                 }
             },
             "annotations": {"readOnlyHint": true, "openWorldHint": false}

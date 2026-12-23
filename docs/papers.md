@@ -8,9 +8,14 @@ Back to [Docs Index](README.md) · [Books](books.md) · [Universities & Scholars
 
 Literature reviews often force researchers and engineers into a loop of opening four different academic search tabs, clicking past cookie banners, and manually deduplicating the same preprint. Paid research aggregators bundle those lookups behind enterprise licenses that independent developers, students, and small teams rarely need.
 
-`bs papers` runs all four major open scholarly indexes in parallel from one command. You can query broadly across every source, restrict the run to a single database like `arxiv` or `europepmc`, or use legal open-access `--extract` and `--download` to read or save openly licensed papers.
+`bs papers` runs all four major open scholarly indexes in parallel from one command. Query broadly across every source, focus on a single database, or read and save openly licensed papers straight to disk without juggling browser tabs.
 
-Machine learning engineers checking recent preprints, biomedical researchers pulling open-access articles, and AI coding agents verifying citations before summarizing a paper use `bs papers` to replace slow manual searches and brittle single-API scripts.
+**Who uses `bs papers`:**
+- **Machine learning engineers** checking recent preprints and verifying citations before summarizing a paper.
+- **Biomedical & academic researchers** pulling open-access articles across multiple scholarly indexes at once.
+- **AI coding agents** gathering structured titles, authors, abstracts, and DOIs in a single fast call.
+
+---
 
 ## Part 2 — Technical Reference
 
@@ -61,7 +66,7 @@ bs papers "mRNA vaccine efficacy" --source europepmc --limit 8
 
 ### MCP Tool
 
-Tool name: `papers` (available in `full`, `custom`, and `discover` modes; part of the **39-tool** `full` catalog).
+Tool name: `papers` (available in `full`, `custom`, and `discover` modes; part of the **43-tool** `full` catalog).
 
 **Request:**
 

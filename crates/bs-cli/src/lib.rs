@@ -23,6 +23,7 @@ pub mod wire_domains;
 pub mod wire_e3;
 pub mod wire_ext;
 pub mod wire_v019;
+pub mod wire_v21;
 
 pub use cli::{Cli, Commands, ConfigMcpModeArg, ExtractMethod, McpClientArg, McpModeArg, dispatch};
 pub use config::{BsConfig, ConfigMcpMode};

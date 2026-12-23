@@ -34,7 +34,7 @@ Hiçbir dosya yazmadan eklenecek veya güncellenecek tam MCP yapılandırma gird
 
 ### `bs mcp` için minimal salt okunur GHCR konteynerini nasıl çalıştırırım?
 
-`docker run --rm -i --read-only --cap-drop ALL --memory 64m ghcr.io/priaansh-gupta/beast-search:latest mcp` çalıştırın. Tüm 41 araçta aşamalı keşif için sonuna `--mode discover` ekleyin.
+`docker run --rm -i --read-only --cap-drop ALL --memory 64m ghcr.io/priaansh-gupta/beast-search:latest mcp` çalıştırın. Tüm 43 araçta aşamalı keşif için sonuna `--mode discover` ekleyin.
 
 ### `bs update --check` ile güncellemeleri nasıl doğrular ve kurarım?
 
@@ -79,21 +79,21 @@ Beast Search, yeniden derleme gerektirmeden özel kayıt defterleri, RSS akışl
 ### `lean`, `discover`, `full` ve `custom` MCP modları arasındaki fark nedir?
 
 - `--mode lean` *(varsayılan)*: ultra düşük bağlam yükü için `search` ve `fetch` araçlarını sunar.
-- `--mode discover`: tüm **41** araç üzerinde dinamik meta-yönlendirici olarak `search_tools` ve `call_tool` araçlarını sunar.
-- `--mode full`: tüm **41** aracı doğrudan sunar (açıklamaları kısaltmak için `--compact-schemas` ekleyin).
+- `--mode discover`: tüm **43** araç üzerinde dinamik meta-yönlendirici olarak `search_tools` ve `call_tool` araçlarını sunar.
+- `--mode full`: tüm **43** aracı doğrudan sunar (açıklamaları kısaltmak için `--compact-schemas` ekleyin).
 - `--mode custom --tools <list>`: yalnızca ihtiyacınız olan virgülle ayrılmış izin listesini (veya `config.toml` içindeki `enabled_tools`) sunar.
 
 ### `discover` modu `full` moduna kıyasla kaç araç ve karakter kullanır?
 
-`discover`, `1,022` RPC karakteri (`941` araç JSON, `~235` token) kullanan `2` araç sunar — `full` moduna (`41` araç, `25,680` RPC karakter, `25,599` araç JSON, `~6,400` token) kıyasla **`-%96.3`** azalma. `lean` ise `2` araç ve `1,033` RPC karakteri (`989` araç JSON, `~247` token) kullanır ve `1,100` karakter sınırının altında kalır.
+`discover`, `1,022` RPC karakteri (`941` araç JSON, `~235` token) kullanan `2` araç sunar — `full` moduna (`43` araç, `25,680` RPC karakter, `25,599` araç JSON, `~6,400` token) kıyasla **`-%96.3`** azalma. `lean` ise `2` araç ve `1,033` RPC karakteri (`989` araç JSON, `~247` token) kullanır ve `1,100` karakter sınırının altında kalır.
 
 ### `discover` modu ilk turda (Turn 0) MCP araç şişmesini nasıl önler?
 
-Her sohbet istemine 41 ayrıntılı JSON şeması eklemek yerine `discover` yalnızca `search_tools` ve `call_tool` araçlarını duyurur. Ajan ilgili araçları ihtiyaç anında arar, yalnızca gerekli şemayı çeker ve hemen çağırır.
+Her sohbet istemine 43 ayrıntılı JSON şeması eklemek yerine `discover` yalnızca `search_tools` ve `call_tool` araçlarını duyurur. Ajan ilgili araçları ihtiyaç anında arar, yalnızca gerekli şemayı çeker ve hemen çağırır.
 
 ### `bs mcp --mode full --compact-schemas` komutunu ne zaman kullanmalıyım?
 
-İstemciniz bir meta-yönlendiriciyi kolayca çağıramıyorsa ve tüm 41 aracın yarı token maliyetiyle hemen görünür olmasını istiyorsanız `--mode full --compact-schemas` kullanın. Tam ayrıntılı şemalara göre **`-%49.7`** azalmayla `12,952` RPC karakteri (`12,871` araç JSON, `~3,218` token) kullanır.
+İstemciniz bir meta-yönlendiriciyi kolayca çağıramıyorsa ve tüm 43 aracın yarı token maliyetiyle hemen görünür olmasını istiyorsanız `--mode full --compact-schemas` kullanın. Tam ayrıntılı şemalara göre **`-%49.7`** azalmayla `12,952` RPC karakteri (`12,871` araç JSON, `~3,218` token) kullanır.
 
 ### `--mode custom` ile yalnızca belirli MCP araçlarını nasıl etkinleştiririm?
 
@@ -229,7 +229,7 @@ Hayır. Tüm 14 çalışma alanı crate'i `#![forbid(unsafe_code)]` kuralını s
 
 ### Sıfır AI sidecar kurulu olduğunda `bs` %100 işlevsel kalır mı?
 
-Evet. Tüm temel iş akışları ve 41 MCP aracının tamamı saf Rust yedekleriyle eksiksiz çalışır.
+Evet. Tüm temel iş akışları ve 43 MCP aracının tamamı saf Rust yedekleriyle eksiksiz çalışır.
 
 ---
 

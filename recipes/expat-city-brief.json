@@ -1,0 +1,49 @@
+{
+  "compact": true,
+  "max_concurrency": 4,
+  "steps": [
+    {
+      "id": "visa_portals",
+      "tool": "visas",
+      "args": {
+        "country": "DE",
+        "type": "digital-nomad",
+        "live": true
+      }
+    },
+    {
+      "id": "transit_pois",
+      "tool": "maps",
+      "args": {
+        "query": "Berlin",
+        "limit": 10
+      }
+    },
+    {
+      "id": "local_communities",
+      "tool": "communities",
+      "args": {
+        "query": "Berlin expats",
+        "persona": "developer",
+        "limit": 10
+      }
+    },
+    {
+      "id": "city_news",
+      "tool": "news",
+      "args": {
+        "query": "Berlin expat housing visa",
+        "limit": 8
+      }
+    },
+    {
+      "id": "expat_threads",
+      "tool": "reddit",
+      "args": {
+        "query": "moving to Berlin cost of living",
+        "limit": 8,
+        "text_only": true
+      }
+    }
+  ]
+}

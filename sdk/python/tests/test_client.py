@@ -39,8 +39,8 @@ def _completed(
 
 
 class TestBinaryResolution(unittest.TestCase):
-    def test_version_is_0_2_0(self) -> None:
-        self.assertEqual(__version__, "0.2.0")
+    def test_version_is_0_3_0(self) -> None:
+        self.assertEqual(__version__, "0.3.0")
 
     def test_explicit_binary_takes_precedence(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -604,6 +604,69 @@ class TestWaveDAndEParity(unittest.TestCase):
         self.assertEqual(
             self.calls[-1],
             [b, "local", "--props", "a.bin", "--all-drives", "--list-archive", "a.zip", "--duplicates", "--scan", "a.bin", "--check-scanners", "--git-status", ".", "--mode", "hybrid", "--limit", "25", "--json"],
+        )
+
+    def test_v030_prospects_legal_safety_watch_args(self) -> None:
+        b = str(self.fake_bin)
+        self.client.prospects(
+            "devtools",
+            mode="b2b",
+            sources=["hn", "github"],
+            ats_slugs=["stripe"],
+            app_id="12345",
+            country="us",
+            limit=15,
+        )
+        self.assertEqual(
+            self.calls[-1],
+            [b, "prospects", "devtools", "--mode", "b2b", "--source", "hn,github", "--ats", "stripe", "--app-id", "12345", "--country", "us", "--limit", "15", "--json"],
+        )
+
+        self.client.legal("privacy", country="eu", kind="regulation", limit=10)
+        self.assertEqual(
+            self.calls[-1],
+            [b, "legal", "privacy", "--country", "eu", "--kind", "regulation", "--limit", "10", "--json"],
+        )
+
+        self.client.legal(country="us", list_sources=True)
+        self.assertEqual(
+            self.calls[-1],
+            [b, "legal", "--country", "us", "--list-sources", "--json"],
+        )
+
+        self.client.safety("honda civic", category="vehicle-recall", year=2022, limit=8)
+        self.assertEqual(
+            self.calls[-1],
+            [b, "safety", "honda civic", "--category", "vehicle-recall", "--year", "2022", "--limit", "8", "--json"],
+        )
+
+        self.client.watch_status(state_file="watch.json")
+        self.assertEqual(
+            self.calls[-1],
+            [b, "watch", "status", "--state-file", "watch.json", "--json"],
+        )
+
+        self.client.watch_price(
+            "sku-1",
+            price_cents=1999,
+            currency="USD",
+            stock="in_stock",
+            url="https://example.com/p",
+            state_file="watch.json",
+        )
+        self.assertEqual(
+            self.calls[-1],
+            [b, "watch", "price", "sku-1", "--price-cents", "1999", "--currency", "USD", "--stock", "in_stock", "--url", "https://example.com/p", "--state-file", "watch.json", "--json"],
+        )
+
+        self.client.watch_page(
+            "changelog",
+            url="https://example.com/changelog",
+            state_file="watch.json",
+        )
+        self.assertEqual(
+            self.calls[-1],
+            [b, "watch", "page", "changelog", "--url", "https://example.com/changelog", "--state-file", "watch.json", "--json"],
         )
 
     def test_wave_e_nested_error_envelope(self) -> None:

@@ -4,16 +4,17 @@
 
 ## Part 1 — Marketing Overview
 
-MCP tool bloat is one of the fastest ways to burn an AI assistant's context window: dumping dozens of verbose JSON schemas into every turn costs thousands of tokens before the user even asks a question. Teams end up disabling helpful tools just to leave room for code.
+Loading dozens of verbose tool definitions into every conversation burns an AI assistant's context window before you even ask a question. Teams end up turning off useful tools just to leave room for their actual work.
 
-`bs mcp` solves context-window bloat with four clean exposure tiers inside one `26.647 MiB` Rust binary (`54.16 ms` warm startup, `0` `unsafe` blocks, `0` CVEs):
+Beast Search solves tool bloat with flexible exposure tiers inside one lightweight local server. Keep your assistant ultra-lean with just two dynamic discovery tools, focus strictly on core search and reading, or enable compact or full tool access whenever a workflow calls for it—complete with self-healing error guidance and automatic truncation for oversized results.
 
-- **`discover` (2 router tools — `search_tools` + `call_tool`):** `1,022` RPC chars (`941` tools JSON, `~235` tokens) — **`-96.3%`** vs `full`. Dynamic tool discovery meta-router over all 39 tools.
-- **`lean` (2 core tools — `search` + `fetch`):** `1,033` RPC chars (`989` tools JSON, `~247` tokens).
-- **`full --compact-schemas` (39 tools):** `12,952` RPC chars (`12,871` tools JSON, `~3,218` tokens) — **`-49.7%`** vs `full`.
-- **`full` (39 tools):** `25,680` RPC chars (`25,599` tools JSON, `~6,400` tokens baseline).
+Who it's for:
 
-For developers, teams, and self-hosted agent runners, it replaces multi-container cloud API bridges with a single local MCP server featuring self-healing `ErrorEnvelope` responses and automatic spill-file truncation for oversized outputs.
+- **Developers** keeping AI coding assistants fast and focused without wasting prompt budget on unused schemas.
+- **Teams & self-hosters** replacing multi-container cloud API bridges with a single local tool server.
+- **Agent builders** discovering and invoking specialized web research tools on demand.
+
+---
 
 ## Part 2 — Technical Reference
 

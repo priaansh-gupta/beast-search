@@ -6,11 +6,17 @@ Back to [Docs Index](README.md) · [Papers](papers.md) · [Books](books.md)
 
 ## Part 1 — Marketing Overview
 
-Before any model gets trained or any chart gets drawn, someone has to find clean, licensed data. That usually means searching Hugging Face for ML corpora, jumping to Zenodo for scientific archives, checking World Bank or Our World in Data for macro indicators, and digging through Data.gov for public records.
+Before any model gets trained or any chart gets drawn, someone has to find clean, licensed data. That usually means searching machine-learning hubs, jumping to scientific archives, checking global macro indicators, and digging through open government portals one by one.
 
-`bs dataset` collapses those six portals into a single search command. Ask for a topic like `"air quality"` or `"solar power"` and get normalized results across every repository at once, or filter down to the one catalog you need.
+Beast Search collapses six major open data portals into a single search. Ask for a topic once and receive normalized results across every repository at once, or narrow your search down to the exact catalog you need—with zero account tokens or data-broker subscriptions.
 
-Data scientists, ML engineers, journalists, and policy researchers use `bs dataset` to replace repetitive portal browsing and custom per-API wrapper scripts. No account tokens or paid data-broker subscriptions are required.
+Who it's for:
+
+- **Data scientists & ML engineers** discovering licensed datasets across multiple repositories in seconds.
+- **Journalists & policy researchers** locating authoritative public statistics and government archives quickly.
+- **Analysts & students** replacing repetitive portal browsing with one unified zero-key lookup.
+
+---
 
 ## Part 2 — Technical Reference
 

@@ -8,9 +8,14 @@ Back to [Docs Index](README.md) · [Universities & Scholarships](academia.md) ·
 
 Searching for visa rules online is surprisingly risky. Lookalike commercial sites often rank above real embassies, imitate official layouts, and charge unnecessary fees or publish outdated income thresholds and closed programs.
 
-`bs visas` solves that problem by returning direct, verified links to **15 official government immigration portals** across **8 visa categories** (`tourist`, `business`, `digital-nomad`, `startup`, `investor`, `work`, `student`, `transit`). If a country does not offer a standalone pathway — or if a program has closed — it reports `has_pathway: false` honestly instead of steering you to third-party brokers.
+`bs visas` solves that problem by returning direct, verified links to **15 official government immigration portals** across **8 visa categories** (tourist, business, digital nomad, startup, investor, work, student, and transit). If a country does not offer a standalone pathway—or if a program has closed—it tells you honestly instead of steering you to third-party brokers.
 
-Remote workers comparing digital-nomad options, founders checking startup visas, travelers verifying transit requirements, and students researching study pathways use `bs visas` alongside [`bs maps`](maps.md) and [`bs academia`](academia.md) as a trustworthy travel and relocation starting point.
+**Who uses `bs visas`:**
+- **Remote workers & expats** comparing digital-nomad and relocation pathways directly from government portals.
+- **Founders & travelers** checking startup, business, tourist, and transit requirements without lookalike broker sites.
+- **Students & advisors** verifying official study visa links alongside university and map lookups.
+
+---
 
 ## Part 2 — Technical Reference
 
@@ -68,7 +73,7 @@ For student-only lookups, [`bs academia visa --country <ISO2>`](academia.md) rem
 
 ### MCP Tool
 
-Tool name: `visas` (available in `full`, `custom`, and `discover` modes; part of the **39-tool** `full` catalog).
+Tool name: `visas` (available in `full`, `custom`, and `discover` modes; part of the **43-tool** `full` catalog).
 
 **Request:**
 

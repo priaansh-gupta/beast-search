@@ -6,9 +6,14 @@
 
 When you are researching a topic, checking a few URLs, inspecting documentation, and running a quick audit back-to-back, re-typing the binary prefix on every command interrupts your flow.
 
-The `bs>` interactive shell (`bs shell`, or bare `bs` in a TTY) keeps everything in one lightweight session (`54.16 ms` warm startup) with quote-aware argument splitting, built-in `help`, and error isolation. If you mistype a flag or hit a transient network hiccup, it prints the diagnostic and drops you cleanly back at the `bs>` prompt instead of exiting.
+The `bs>` interactive shell keeps everything in one fast, lightweight session with quote-aware argument splitting, built-in help, and error isolation. If you mistype a command or hit a transient network hiccup, it prints the diagnostic and drops you cleanly back at the prompt instead of exiting.
 
-Developers and researchers use `bs shell` for fast ad-hoc exploration, live demos, and interactive workflows without writing disposable wrapper scripts.
+**Who uses `bs shell`:**
+- **Developers** running quick back-to-back searches, fetches, and doc lookups in one session.
+- **Researchers** exploring topics interactively without writing disposable wrapper scripts.
+- **Demo presenters & learners** walking through Beast Search features smoothly from a single prompt.
+
+---
 
 ## Part 2 — Technical Reference
 

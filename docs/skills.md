@@ -4,11 +4,16 @@ Beast Search ships **31 focused `SKILL.md` playbooks** inside `skills/` plus a p
 
 ## Part 1 — Marketing Overview
 
-Giving an AI coding assistant raw CLI flags or 39 MCP tools does not guarantee it picks the cleanest option. Without focused routing guidance, models often scrape bulky search pages manually, ignore `/llms.txt` documentation endpoints, or forget `--text-only` and `--budget-tokens` flags.
+Giving an AI coding assistant dozens of raw commands does not guarantee it picks the cleanest option. Without focused routing guidance, models often scrape bulky pages manually, overlook lightweight documentation endpoints, or waste context budget on verbose output.
 
-Beast Search packages **31 task-specific skills** alongside the MCP server (`discover` mode exposes all 39 tools behind 2 router tools at just `1,022` RPC chars, `-96.3%` vs `full`). Each skill teaches the model when to call `bs` and which flags produce compact, high-signal output—without adding a separate agent runtime or background orchestrator.
+Beast Search packages **31 task-specific skills** alongside the MCP server, keeping the full catalog reachable behind a tiny two-tool discovery mode. Each skill teaches the model when to call `bs` and how to keep responses compact and high-signal—without adding a separate agent runtime or background orchestrator.
 
-For developers using Antigravity, Claude Code, or other skill-aware editors, it replaces ad-hoc prompt templates and hand-maintained routing docs with one versioned bundle.
+**Who uses the skills & plugin bundle:**
+- **Developers using AI IDEs** who want smart, automatic tool selection out of the box.
+- **Team leads** replacing ad-hoc prompt templates with one versioned, auditable routing bundle.
+- **Context-conscious builders** keeping assistant token usage minimal while retaining access to every capability.
+
+---
 
 ## Part 2 — Technical Reference
 
@@ -77,7 +82,7 @@ Note that `bs install` copies `skills/` and `assets/bs-logo.png` when invoked fr
     "SessionStart": [
       {
         "type": "command",
-        "command": "node -e \"process.stdout.write(JSON.stringify({additionalContext:'Beast Search (bs) plugin active: 39 zero-key tools (web/fetch/research/jobs/hunter/news/media/music/books/ui/fonts/colors/apis/free/investors/sponsors/visas/communities/batch). Run bs install to configure IDEs or bs --help.'}))\"",
+        "command": "node -e \"process.stdout.write(JSON.stringify({additionalContext:'Beast Search (bs) plugin active: 43 zero-key tools (web/fetch/research/jobs/hunter/prospects/safety/news/media/music/books/ui/fonts/colors/apis/free/investors/sponsors/visas/communities/batch). Run bs install to configure IDEs or bs --help.'}))\"",
         "timeout": 5
       }
     ]

@@ -6,11 +6,17 @@ Back to [Docs Index](README.md) · [UI Libraries](ui.md) · [Design Tokens](desi
 
 ## Part 1 — Marketing Overview
 
-Publishing a good web page no longer guarantees people will find it. Search engines expect clean metadata and structured markup, while AI answer engines look for concise, direct sentences, clear headings, and verifiable facts. Most teams either skip those checks or pay monthly subscriptions just to audit a landing page and pull basic keyword ideas.
+Publishing a great web page no longer guarantees people will find it. Search engines expect clean metadata and structured markup, while AI answer engines look for concise, direct sentences, clear headings, and verifiable facts. Most teams either skip those checks or pay monthly subscriptions just to audit a landing page and pull basic keyword ideas.
 
-`bs audit` puts technical visibility and keyword research into one fast zero-key command. Fetch any URL to score it across **125+ SEO, GEO, and AEO rules**, run `--a11y` for static accessibility checks, run `--cro` for conversion hygiene, or pass a non-URL seed to `--keywords` for 4-signal autocomplete, question categorization, Wikimedia pageviews demand proxy, and heading-gap analysis.
+Beast Search puts technical visibility, accessibility, conversion hygiene, and keyword research into one fast zero-key audit. Check any page against over 125 search, generative-engine, and answer-engine rules—or enter a topic phrase to uncover autocomplete ideas, common user questions, demand signals, and content gaps.
 
-Marketing teams, indie founders, and frontend engineers use `bs audit` during pre-launch reviews as a local, zero-key alternative to commercial single-page graders and paid keyword discovery tools.
+Who it's for:
+
+- **Marketing teams & content strategists** uncovering high-intent questions and heading gaps before writing.
+- **Indie founders** running fast pre-launch visibility and conversion reviews without monthly SEO subscriptions.
+- **Frontend engineers** catching missing metadata and static accessibility issues during development.
+
+---
 
 ## Part 2 — Technical Reference
 

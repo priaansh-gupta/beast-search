@@ -285,3 +285,52 @@ func TestWaveFParity(t *testing.T) {
 		t.Fatalf("Wave F args mismatch:\ngot:  %#v\nwant: %#v", calls, expected)
 	}
 }
+
+func TestV030Parity(t *testing.T) {
+	var calls [][]string
+	client := New(
+		WithBinary("bs"),
+		WithRunner(func(_ context.Context, _ string, args []string, _ string, _ []string) (RunResult, error) {
+			calls = append(calls, append([]string(nil), args...))
+			return RunResult{Stdout: `{"ok":true}`, ExitCode: 0}, nil
+		}),
+	)
+	ctx := context.Background()
+
+	_, _ = client.Prospects(ctx, "devtools", ProspectsOptions{
+		Mode:     "b2b",
+		Sources:  []string{"hn", "github"},
+		ATSSlugs: []string{"stripe"},
+		AppID:    "12345",
+		Country:  "us",
+		Limit:    15,
+	})
+	_, _ = client.Legal(ctx, "privacy", LegalOptions{Country: "eu", Kind: "regulation", Limit: 10})
+	_, _ = client.Legal(ctx, "", LegalOptions{Country: "us", ListSources: true})
+	_, _ = client.Safety(ctx, "honda civic", SafetyOptions{Category: "vehicle-recall", Year: 2022, Limit: 8})
+	_, _ = client.WatchStatus(ctx, WatchStatusOptions{StateFile: "watch.json"})
+	_, _ = client.WatchPrice(ctx, "sku-1", WatchPriceOptions{
+		PriceCents: 1999,
+		Currency:   "USD",
+		Stock:      "in_stock",
+		URL:        "https://example.com/p",
+		StateFile:  "watch.json",
+	})
+	_, _ = client.WatchPage(ctx, "changelog", WatchPageOptions{
+		URL:       "https://example.com/changelog",
+		StateFile: "watch.json",
+	})
+
+	expected := [][]string{
+		{"prospects", "devtools", "--mode", "b2b", "--source", "hn,github", "--ats", "stripe", "--app-id", "12345", "--country", "us", "--limit", "15", "--json"},
+		{"legal", "privacy", "--country", "eu", "--kind", "regulation", "--limit", "10", "--json"},
+		{"legal", "--country", "us", "--list-sources", "--json"},
+		{"safety", "honda civic", "--category", "vehicle-recall", "--year", "2022", "--limit", "8", "--json"},
+		{"watch", "status", "--state-file", "watch.json", "--json"},
+		{"watch", "price", "sku-1", "--price-cents", "1999", "--currency", "USD", "--stock", "in_stock", "--url", "https://example.com/p", "--state-file", "watch.json", "--json"},
+		{"watch", "page", "changelog", "--url", "https://example.com/changelog", "--state-file", "watch.json", "--json"},
+	}
+	if !reflect.DeepEqual(calls, expected) {
+		t.Fatalf("v0.3.0 args mismatch:\ngot:  %#v\nwant: %#v", calls, expected)
+	}
+}

@@ -1,6 +1,6 @@
 {
   "name": "@beast-search/sdk",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Zero-runtime-dependency TypeScript/ESM SDK wrapping the Beast Search (`bs`) CLI.",
   "license": "AGPL-3.0-only",
   "type": "module",

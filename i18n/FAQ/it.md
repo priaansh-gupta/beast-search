@@ -34,7 +34,7 @@ Esegui `bs uninstall` (alias `bs uninstall-mcp`). Rimuove solo la voce `beast-se
 
 ### Come eseguo il container GHCR minimale di sola lettura per `bs mcp`?
 
-Esegui `docker run --rm -i --read-only --cap-drop ALL --memory 64m ghcr.io/priaansh-gupta/beast-search:latest mcp`. Aggiungi `--mode discover` per la scoperta progressiva di tutti i 41 strumenti.
+Esegui `docker run --rm -i --read-only --cap-drop ALL --memory 64m ghcr.io/priaansh-gupta/beast-search:latest mcp`. Aggiungi `--mode discover` per la scoperta progressiva di tutti i 43 strumenti.
 
 ### Come verifico e installo gli aggiornamenti con `bs update --check`?
 
@@ -79,21 +79,21 @@ Beast Search supporta **14 overlay `sources/` sicuri** per aggiungere feed RSS, 
 ### Qual è la differenza tra `lean`, `discover`, `full` e `custom`?
 
 - `--mode lean` *(predefinita)*: espone solo `search` e `fetch`.
-- `--mode discover`: espone `search_tools` e `call_tool` come meta-router dinamico su tutti i **41** strumenti.
-- `--mode full`: espone tutti i **41** strumenti direttamente (aggiungi `--compact-schemas` per accorciare le descrizioni).
+- `--mode discover`: espone `search_tools` e `call_tool` come meta-router dinamico su tutti i **43** strumenti.
+- `--mode full`: espone tutti i **43** strumenti direttamente (aggiungi `--compact-schemas` per accorciare le descrizioni).
 - `--mode custom --tools <list>`: espone solo l'elenco consentito specificato.
 
 ### Quanto risparmia `discover` rispetto a `full`?
 
-`discover` usa `2` strumenti e `1,022` caratteri RPC (`941` JSON strumenti, `~235` token) — una riduzione del **`-96.3%`** rispetto a `full` (`41` strumenti, `25,680` caratteri RPC, `~6,400` token). `lean` usa `2` strumenti e `1,033` caratteri RPC (`~247` token).
+`discover` usa `2` strumenti e `1,022` caratteri RPC (`941` JSON strumenti, `~235` token) — una riduzione del **`-96.3%`** rispetto a `full` (`43` strumenti, `25,680` caratteri RPC, `~6,400` token). `lean` usa `2` strumenti e `1,033` caratteri RPC (`~247` token).
 
 ### Come evita `discover` il sovraccarico al Turno 0?
 
-Anziché caricare 41 schemi JSON in ogni prompt, annuncia solo `search_tools` e `call_tool`. L'agente cerca e invoca gli strumenti solo quando servono.
+Anziché caricare 43 schemi JSON in ogni prompt, annuncia solo `search_tools` e `call_tool`. L'agente cerca e invoca gli strumenti solo quando servono.
 
 ### Quando usare `bs mcp --mode full --compact-schemas`?
 
-Quando il client non gestisce facilmente un meta-router ma vuoi tutti i 41 strumenti visibili a metà costo in token (`12,952` caratteri RPC, **`-49.7%`**).
+Quando il client non gestisce facilmente un meta-router ma vuoi tutti i 43 strumenti visibili a metà costo in token (`12,952` caratteri RPC, **`-49.7%`**).
 
 ### Come abilito solo strumenti specifici con `--mode custom`?
 

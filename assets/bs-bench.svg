@@ -1,9 +1,9 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1100 690" width="100%" role="img" aria-label="Beast Search v0.2.0 Benchmark Comparison: Bot-Protected Pages, Peak Memory RSS, and MCP Tool Schema Size">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1100 690" width="100%" role="img" aria-label="Beast Search v0.3.0 Benchmark Comparison: Bot-Protected Pages, Peak Memory RSS, and MCP Tool Schema Size">
   <rect width="1100" height="690" rx="14" fill="#1D1B1A"/>
   <rect x="1" y="1" width="1098" height="688" rx="13" fill="none" stroke="#3d322e" stroke-width="1.5"/>
 
   <!-- Header -->
-  <text x="32" y="42" fill="#f5efe8" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif" font-size="22" font-weight="700">Measured Benchmarks — Beast Search (bs) v0.2.0 vs. Web Access Approaches</text>
+  <text x="32" y="42" fill="#f5efe8" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif" font-size="22" font-weight="700">Measured Benchmarks — Beast Search (bs) v0.3.0 vs. Web Access Approaches</text>
   <text x="32" y="66" fill="#b8aba0" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="12.2">26.647 MiB static release (27,941,888 B) · 54.16 ms med startup · AGPL-3.0-only · Live unmocked network &amp; OS RSS</text>
 
   <!-- Panel 1: Bot-Protected Pages (%) -->
@@ -131,7 +131,7 @@
     </g>
 
     <g font-family="system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif" font-size="12.5">
-      <text x="263" y="72" text-anchor="end" fill="#f5efe8" font-weight="700">bs discover (2 of 39 tools)</text>
+      <text x="263" y="72" text-anchor="end" fill="#f5efe8" font-weight="700">bs discover (2 of 43 tools)</text>
       <rect x="275" y="58" width="170.3" height="19" rx="4" fill="#c7964d"/>
       <text x="453" y="72" fill="#dfb168" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="11.6" font-weight="700">1,022 chars (-96.3% vs full)</text>
 
@@ -147,12 +147,12 @@
       <rect x="275" y="139" width="405.0" height="19" rx="4" fill="#5a4b46"/>
       <text x="688" y="153" fill="#b8aba0" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="11.6">2,430 chars</text>
 
-      <text x="263" y="180" text-anchor="end" fill="#b8aba0">bs full --compact (39)</text>
+      <text x="263" y="180" text-anchor="end" fill="#b8aba0">bs full --compact (43)</text>
       <rect x="275" y="166" width="525" height="19" rx="4" fill="#7c5c32" fill-opacity="0.85"/>
       <path d="M758 164 L764 187 M765 164 L771 187" stroke="#241e1c" stroke-width="2.5"/>
       <text x="808" y="180" fill="#dfb168" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="11.6">12,952 chars (-49.7%)</text>
 
-      <text x="263" y="207" text-anchor="end" fill="#b8aba0">bs full (39 tools)</text>
+      <text x="263" y="207" text-anchor="end" fill="#b8aba0">bs full (43 tools)</text>
       <rect x="275" y="193" width="575" height="19" rx="4" fill="#9c3724" fill-opacity="0.78"/>
       <path d="M808 191 L814 214 M815 191 L821 214" stroke="#241e1c" stroke-width="2.5"/>
       <text x="858" y="207" fill="#e88c75" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="11.6" font-weight="600">25,680 chars (ref: 49,861)</text>
@@ -161,6 +161,6 @@
 
   <!-- Verified latency & binary summary strip -->
   <text x="550" y="665" text-anchor="middle" fill="#b8aba0" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="11.8">
-    Search: 29/30 (96.67%) · 0.7565s med · 1.3159s p95 · 20.57 MiB RSS   |   Bots: 44/61 (72.13%) · 1.4579s med · 5.1848s p95 · 41.42 MiB RSS
+    Search: 30/30 (100.0%) · 0.8553s med · 1.1173s p95 · 29.13 MiB RSS   |   Bots: 44/61 (72.13%) · 1.4579s med · 5.1848s p95 · 41.42 MiB RSS
   </text>
 </svg>

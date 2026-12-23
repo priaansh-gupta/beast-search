@@ -34,7 +34,7 @@
 
 ### 如何运行 `bs mcp` 的极简只读 GHCR 容器？
 
-运行 `docker run --rm -i --read-only --cap-drop ALL --memory 64m ghcr.io/priaansh-gupta/beast-search:latest mcp`。如需跨全部 41 个工具的渐进式发现，请追加 `--mode discover`。
+运行 `docker run --rm -i --read-only --cap-drop ALL --memory 64m ghcr.io/priaansh-gupta/beast-search:latest mcp`。如需跨全部 43 个工具的渐进式发现，请追加 `--mode discover`。
 
 ### 如何通过 `bs update --check` 检查和安装更新？
 
@@ -79,21 +79,21 @@ Beast Search 支持 **14 个故障安全的 `sources/` 覆盖层**，无需重�
 ### `lean`、`discover`、`full` 与 `custom` MCP 模式有何区别？
 
 - `--mode lean` *(默认)*：暴露 `search` 与 `fetch`，上下文开销极低。
-- `--mode discover`：暴露 `search_tools` 与 `call_tool`，作为覆盖全部 **41** 个工具的动态元路由器。
-- `--mode full`：直接暴露全部 **41** 个工具（可加 `--compact-schemas` 精简说明）。
+- `--mode discover`：暴露 `search_tools` 与 `call_tool`，作为覆盖全部 **43** 个工具的动态元路由器。
+- `--mode full`：直接暴露全部 **43** 个工具（可加 `--compact-schemas` 精简说明）。
 - `--mode custom --tools <list>`：仅暴露逗号分隔的白名单工具（或读取 `config.toml` 中的 `enabled_tools`）。
 
 ### `discover` 模式相比 `full` 使用多少工具和字符？
 
-`discover` 仅暴露 `2` 个工具，占用 `1,022` 个 RPC 字符（`941` tools JSON，`~235` token）——相比 `full`（`41` 工具，`25,680` RPC 字符，`25,599` tools JSON，`~6,400` token）减少 **`-96.3%`**。`lean` 使用 `2` 个工具、`1,033` RPC 字符（`989` tools JSON，`~247` token），低于 `1,100` 字符上限。
+`discover` 仅暴露 `2` 个工具，占用 `1,022` 个 RPC 字符（`941` tools JSON，`~235` token）——相比 `full`（`43` 工具，`25,680` RPC 字符，`25,599` tools JSON，`~6,400` token）减少 **`-96.3%`**。`lean` 使用 `2` 个工具、`1,033` RPC 字符（`989` tools JSON，`~247` token），低于 `1,100` 字符上限。
 
 ### `discover` 模式如何在第 0 轮防止 MCP 工具膨胀？
 
-`discover` 不会在每次对话提示中注入 41 个冗长的 JSON schema，而是只声明 `search_tools` 和 `call_tool`。Agent 按需搜索相关工具、仅拉取所需 schema 并立即调用，从而保持第 0 轮上下文精简。
+`discover` 不会在每次对话提示中注入 43 个冗长的 JSON schema，而是只声明 `search_tools` 和 `call_tool`。Agent 按需搜索相关工具、仅拉取所需 schema 并立即调用，从而保持第 0 轮上下文精简。
 
 ### 何时应该使用 `bs mcp --mode full --compact-schemas`？
 
-当客户端不方便调用元路由器、但希望以一半 token 成本直接看到全部 41 个工具时使用。它占用 `12,952` RPC 字符（`12,871` tools JSON，`~3,218` token），较完整冗长 schema 减少 **`-49.7%`**。
+当客户端不方便调用元路由器、但希望以一半 token 成本直接看到全部 43 个工具时使用。它占用 `12,952` RPC 字符（`12,871` tools JSON，`~3,218` token），较完整冗长 schema 减少 **`-49.7%`**。
 
 ### 如何用 `--mode custom` 仅启用指定的 MCP 工具？
 
@@ -229,7 +229,7 @@ Beast Search 支持 **14 个故障安全的 `sources/` 覆盖层**，无需重�
 
 ### 不安装任何 AI sidecar 时，`bs` 是否保持 100% 功能完整？
 
-是的。搜索、抓取、Markdown 提取、4 阶段研究、购物/优惠、YouTube `--list-tracks` 字幕、本地文件情报、审计以及全部 41 个 MCP 工具均依靠纯 Rust 实现完整运行。
+是的。搜索、抓取、Markdown 提取、4 阶段研究、购物/优惠、YouTube `--list-tracks` 字幕、本地文件情报、审计以及全部 43 个 MCP 工具均依靠纯 Rust 实现完整运行。
 
 ---
 

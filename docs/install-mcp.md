@@ -4,9 +4,17 @@
 
 ## Part 1 — Marketing Overview
 
-Manually wiring an MCP server into every coding assistant means tracking down a different JSON or TOML file for each editor, remembering whether the root key is `mcpServers`, `servers`, `context_servers`, or `mcp`, and avoiding subtle Windows shim quirks with `.cmd` or `.bat` wrappers. One misplaced comma can break your editor's entire MCP config.
+Manually connecting a tool server to every AI coding assistant means hunting down a different config file for each editor, matching each app's exact formatting rules, and risking a single misplaced comma that breaks your entire setup.
 
-`bs install` (alias `bs install-mcp`) auto-detects up to 12 AI IDEs and CLIs, backs up every existing file as `.bak`, and registers the native `bs` binary (`26.647 MiB`, `54.16 ms` warm startup) atomically—leaving all sibling MCP servers untouched. You can run it in interactive wizard mode, preview changes with `--dry-run`, or script it cleanly with `-y --mode discover` for minimal context-window overhead (`1,022` RPC chars, `-96.3%` vs `full`).
+Beast Search automates installation across up to twelve popular AI editors and command-line assistants. It detects what you have installed, backs up every existing file before touching it, and registers cleanly alongside your other servers—without overwriting anything else you already use.
+
+Who it's for:
+
+- **Developers using multiple AI editors** who want one reliable setup instead of editing config files by hand.
+- **Teams onboarding new machines** looking for safe, repeatable, backed-up installation with dry-run previews.
+- **Context-conscious users** who prefer lean, minimal tool discovery right out of the box.
+
+---
 
 ## Part 2 — Technical Reference
 

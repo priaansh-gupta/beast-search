@@ -4,7 +4,7 @@
 
 ---
 
-## 1. Install via `npx`, `cargo install`, or Prebuilt `v0.2.0` Binaries
+## 1. Install via `npx`, `cargo install`, or Prebuilt `v0.3.0` Binaries
 
 ```bash
 # Run immediately via npx (Node.js >= 18, no Rust toolchain required)
@@ -32,7 +32,7 @@ Static release archives and SHA-256 checksums are published on the [GitHub Relea
 ### Linux / macOS Download & SHA-256 Verification
 
 ```bash
-VERSION="v0.2.0"
+VERSION="v0.3.0"
 TARGET="x86_64-unknown-linux-musl"
 BASE_URL="https://github.com/priaansh-gupta/beast-search/releases/download/${VERSION}"
 
@@ -51,7 +51,7 @@ bs --version
 ### Windows (PowerShell) Download & SHA-256 Verification
 
 ```powershell
-$Version = "v0.2.0"
+$Version = "v0.3.0"
 $BaseUrl = "https://github.com/priaansh-gupta/beast-search/releases/download/$Version"
 Invoke-WebRequest -Uri "$BaseUrl/bs-x86_64-pc-windows-msvc.zip" -OutFile "bs-x86_64-pc-windows-msvc.zip"
 Invoke-WebRequest -Uri "$BaseUrl/bs-x86_64-pc-windows-msvc.zip.sha256" -OutFile "bs-x86_64-pc-windows-msvc.zip.sha256"
@@ -221,7 +221,7 @@ bs mcp --http \
 
 All 4 SDKs wrap the same local `bs` capabilities:
 
-- **Rust:** Add `bs-sdk = "0.2.0"` to `Cargo.toml` (see [`docs/sdk.md`](docs/sdk.md)).
+- **Rust:** Add `bs-sdk = "0.3.0"` to `Cargo.toml` (see [`docs/sdk.md`](docs/sdk.md)).
 - **Python:** Install from [`sdk/python/`](sdk/python/) (`pip install ./sdk/python`).
 - **TypeScript:** Install from [`sdk/ts/`](sdk/ts/) (`@priaansh-gupta/beast-search-sdk`).
 - **Go:** Import from [`sdk/go/`](sdk/go/).
