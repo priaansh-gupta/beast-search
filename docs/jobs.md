@@ -6,17 +6,17 @@ Back to [Docs Index](README.md) · [Hunter](hunter.md) · [Communities](communit
 
 ## Part 1 — Marketing Overview
 
-Job hunting and recruiting research usually mean jumping between ten company career pages, noisy aggregator sites, and login walls. Commercial job APIs often charge monthly subscriptions just to return listings that companies already publish publicly on their own sites.
+Job hunting and recruiting research usually mean jumping between dozens of company career pages, noisy aggregator sites, and login walls. Commercial job APIs often charge monthly subscriptions just to return listings that companies already publish publicly on their own sites.
 
-`bs jobs` skips the middlemen. When you search for a role or a company, this open source ATS job search CLI (Greenhouse, Lever, Ashby, and more) talks directly to public ATS endpoints, pulls fresh listings from free remote feeds, and checks regional boards tailored to your country or region. Everything comes back clean in your terminal or as structured JSON for an AI agent.
+Beast Search skips the middlemen. Search by role or company to pull fresh openings directly from public hiring systems, free remote feeds, and regional job boards—with direct application links, zero accounts, and zero aggregator repost noise.
 
-Engineers tracking open roles, founders benchmarking competitor hiring, and recruiting teams building shortlists use `bs jobs` to replace manual tab-hopping, paid job-scraping plans, and fragile browser scripts. Because it relies on public endpoints and direct feeds, there are no accounts to create, no cookies to rotate, and no surprise rate-limit bills.
+Who it's for:
 
-**Key highlights:**
-- **Zero API keys required:** Pulls directly from public ATS endpoints, open remote feeds, and regional boards.
-- **Direct application links:** Avoids aggregator redirects and expired reposts.
-- **Customizability:** Toggle ATS, feeds, and regional tiers individually in `config.toml` or narrow runs with flags.
-- **Single-binary speed:** Ships inside the `26.647 MiB` Rust binary (`AGPL-3.0-only`) with `54.16 ms` warm startup.
+- **Engineers & job seekers** finding direct, fresh openings without login walls or expired reposts.
+- **Founders** benchmarking competitor hiring velocity and open roles across public boards.
+- **Recruiting & research teams** building structured shortlists with zero subscription API bills.
+
+---
 
 ## Part 2 — Technical Reference
 

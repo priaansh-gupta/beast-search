@@ -6,9 +6,14 @@
 
 Embedding a CLI tool inside a Rust service or agent runtime usually means hand-rolling `std::process::Command` arguments, guessing executable paths across Windows and Unix, and scraping ad-hoc stderr text when something fails.
 
-`bs-sdk` packages those details behind a small, pure safe Rust API (`#![forbid(unsafe_code)]`, `0` CVEs). It auto-resolves the `bs` binary (`26.647 MiB`), builds validated CLI flags through typed option structs, parses self-healing `ErrorEnvelope` diagnostics, and lets you attach lifecycle hooks or SSRF-safe outbound webhooks. It also exposes `LocalAiTier` and `LocalAiStatus` helpers for optional local AI sidecar hooks (`compact_extract`, `ocr_mobile`, `vision_model` — **off by default**, zero bundled weights, pure-Rust fallback).
+`bs-sdk` packages those details behind a small, memory-safe Rust library. It locates the installed binary automatically, builds validated command options, turns error output into structured diagnostics, and lets you attach lifecycle hooks or safe outbound webhooks—plus optional local AI sidecar helpers that remain off by default.
 
-Rust tool builders, internal platform teams, and agent orchestrators use `bs-sdk` to integrate Beast Search without pulling the full scraper dependency tree into their own crates, licensed under `AGPL-3.0-only` (commercial dual licensing via `CLA.md`).
+**Who uses `bs-sdk`:**
+- **Rust tool builders** embedding Beast Search cleanly without pulling in heavy scraping dependencies.
+- **Internal platform teams** attaching custom logging, guards, or webhook notifications around search calls.
+- **Agent orchestrators** invoking typed commands and handling structured errors reliably across platforms.
+
+---
 
 ## Part 2 — Technical Reference
 

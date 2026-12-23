@@ -6,11 +6,17 @@ Back to [Docs Index](README.md) · [Doomscroll](doomscroll.md) · [Communities](
 
 ## Part 1 — Marketing Overview
 
-Before building a feature or launching a product, you want to know what people actually complain about, what alternatives they switch to, and where existing guides fall short. Doing that by hand means guessing dozens of search queries and filtering out stale three-year-old threads.
+Before building a feature or launching a product, you want to know what people actually complain about, what alternatives they switch to, and where existing guides fall short. Doing that by hand means guessing dozens of search queries and filtering out stale threads from years ago.
 
-`bs intent` structures those lookups by intent kind (`alternative`, `pain`, `howto`, or `comparison`) and recency window (defaulting to the last 90 days). One command surfaces recent zero-key community discussions where users explicitly ask for help or compare options.
+Beast Search structures those lookups by user intent—pain points, alternatives, how-to questions, or comparisons—and focuses on recent community discussions so you spot real, current demand in seconds.
 
-Indie hackers, product managers, technical writers, and growth teams use `bs intent` to replace manual forum sleuthing and expensive customer-research subscriptions.
+Who it's for:
+
+- **Indie hackers & founders** validating product ideas from real, recent user complaints.
+- **Product managers** spotting switching triggers and recurring friction across public forums.
+- **Technical writers & growth teams** uncovering high-signal questions without pricey research suites.
+
+---
 
 ## Part 2 — Technical Reference
 

@@ -1,6 +1,6 @@
 # News & Economic Calendar (`bs news`)
 
-Beast Search (`bs news`) aggregates tech and global headlines across **258 verified RSS/Atom feeds in 32 countries**, plus Hacker News, Lobsters, Product Hunt, Dev.to, Hashnode, Google News RSS, custom feeds, and the Forex Factory economic calendar—with zero API keys.
+Beast Search (`bs news`) aggregates tech and global headlines across **258 verified RSS/Atom feeds in 33 countries**, plus Hacker News, Lobsters, Product Hunt, Dev.to, Hashnode, Google News RSS, custom feeds, and the Forex Factory economic calendar—with zero API keys.
 
 Back to [Docs Index](README.md) · [Doomscroll](doomscroll.md) · [Intent](intent.md) · [Communities](communities.md)
 
@@ -15,7 +15,9 @@ Developers, founders, macro analysts, and AI research agents use `bs news` for z
 **Who uses `bs news`:**
 - **Software engineers & founders** tracking launches, security incidents, and ecosystem releases.
 - **Analysts & traders** filtering high-impact Forex Factory macro releases by currency and impact.
-- **AI agents & automations** consuming compact, deduplicated news streams via MCP (`--text-only` / `--budget-tokens`).
+- **AI agents & automations** consuming compact, deduplicated news streams without bloated dashboards.
+
+---
 
 ## Part 2 — Technical Reference
 
@@ -74,7 +76,7 @@ bs news --feed https://blog.rust-lang.org/feed.xml --limit 5
 
 ### MCP Tool
 
-Tool name: `news` (available in `full` — 39 tools, `custom`, and `discover` — 2 tools modes).
+Tool name: `news` (available in `full` — 43 tools, `custom`, and `discover` — 2 tools modes).
 
 **Request:**
 

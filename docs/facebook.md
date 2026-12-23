@@ -8,9 +8,15 @@ Back to [Docs Index](README.md) · [Communities](communities.md) · [Instagram](
 
 Local businesses, community groups, and event organizers often publish their hours, announcements, and links only on a public Facebook page. Opening those pages in a desktop browser usually triggers login overlays and tracking redirects.
 
-`bs facebook` gives you a focused CLI lookup for public pages and posts without spinning up a heavy browser automation script or paying for a third-party social-scraping API.
+Beast Search gives you a focused lookup for public pages and posts without spinning up a heavy browser automation script or paying for a third-party social-scraping service.
 
-Small-business researchers, local journalists, and developers verifying public business metadata use `bs facebook` for quick, targeted checks.
+Who it's for:
+
+- **Small-business researchers** checking public hours, links, and local updates quickly.
+- **Local journalists** reviewing public community announcements and organization posts.
+- **Developers** verifying public business metadata without heavyweight browser setups.
+
+---
 
 ## Part 2 — Technical Reference
 

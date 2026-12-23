@@ -2,7 +2,7 @@
 
 Zero-runtime-dependency ESM TypeScript SDK wrapping the Beast Search (`bs`) CLI.
 
-- Version: `0.2.0`
+- Version: `0.3.0` (`v0.3.0` CLI feature set)
 - License: `AGPL-3.0-only` (commercial dual license available; see root [`CLA.md`](../../CLA.md))
 - Runtime dependencies: **none** (Node `>=22`, Bun, Deno compatible)
 
@@ -48,9 +48,9 @@ try {
 
 Wraps `--json` calls with argument arrays (never shell-interpolated):
 - **Core search, fetch & docs**: `search`, `fetch`, `extract`, `docs`, `research`, `git`, `pkg`, `papers`
-- **Discovery, funding & travel**: `jobs`, `startups` (supports `mode: "investors"`), `investors`, `sponsors`, `visas`, `communities`, `music` (supports `kind: "sfx"`), `academiaUni`, `academiaScholarships`, `academiaTests`, `academiaVisa`, `academiaExchanges`
+- **Discovery, funding & travel**: `jobs`, `startups` (supports `mode: "investors"`), `investors`, `sponsors`, `visas`, `communities`, `music` (supports `kind: "sfx"`), `shop`, `deals`, `academiaUni`, `academiaScholarships`, `academiaTests`, `academiaVisa`, `academiaExchanges`
+- **Lead finder, legal, consumer safety & watch (`v0.3.0`)**: `prospects` (`mode: "b2b" | "b2c"`), `legal`, `safety` (recalls, drug labels/pricing, CFPB complaints, food scores), `watchStatus`, `watchPrice`, `watchPage`
 - **Audits, recon, design & local intel**: `audit`, `hunter` (Identity Lookup), `colors`, `local` (strictly read-only local file intel)
-- **CLI extras**: `bs shop` (Shopping & Product Lookup) and `bs deals` (Deals & Coupons) run directly via `bs --json` ([docs/shop.md](../../docs/shop.md), [docs/deals.md](../../docs/deals.md)).
 - **Config & source overlays**: `configGet`, `configSet`, `configList`, `configReset`, `configSourcesList`, `configSourcesInit`, `configSourcesValidate`, `configSourcesImportOpml`, `configSourcesExportOpml`
 - **Optional local AI**: `localAiStatus`, `localAiSetTier("off" | "low" | "medium" | "high")`
 

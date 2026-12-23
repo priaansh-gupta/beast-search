@@ -8,9 +8,14 @@ Back to [Docs Index](README.md) · [Doomscroll](doomscroll.md) · [Reddit](reddi
 
 A great technical talk or product walkthrough is often buried inside a 90-minute video. Scrubbing through a timeline in a browser is slow, and quota-limited APIs run out fast on automated research tasks.
 
-`bs youtube` handles four jobs in one zero-key command: search videos by keyword, monitor any channel's public Atom RSS feed by channel ID, inspect available subtitle languages with `--list-tracks`, and pull full captions/transcripts directly from a video ID or URL. With `--quote`, you can jump straight to the exact timestamp where a phrase is spoken.
+`bs youtube` handles four jobs in one zero-key command: search videos by keyword, monitor any channel's public feed, inspect available subtitle languages, and pull full transcripts directly from a video link. Search inside a transcript to jump straight to the exact timestamp where a phrase is spoken.
 
-Engineers researching conference talks, content teams analyzing competitor videos, and AI agents grounding answers in video transcripts use `bs youtube` to replace manual scrubbing and paid transcript APIs.
+**Who uses `bs youtube`:**
+- **Engineers & learners** pulling key moments from long conference talks without scrubbing timelines.
+- **Content teams** researching competitor videos, topics, and available subtitle tracks quickly.
+- **AI agents & researchers** grounding answers in timestamped video transcripts without paid transcript APIs.
+
+---
 
 ## Part 2 — Technical Reference
 
@@ -68,7 +73,7 @@ bs youtube "dQw4w9WgXcQ" --transcript --lang en --quote "never gonna" --json
 
 ### MCP Tool
 
-Tool name: `youtube` (available in `full` — 39 tools, `custom`, and `discover` — 2 tools modes).
+Tool name: `youtube` (available in `full` — 43 tools, `custom`, and `discover` — 2 tools modes).
 
 **Request:**
 

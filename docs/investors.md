@@ -6,11 +6,17 @@ Back to [Docs Index](README.md) · [Startups](startups.md) · [Sponsors](sponsor
 
 ## Part 1 — Marketing Overview
 
-Finding relevant early-stage investors without a commercial CRM subscription usually means combing through spreadsheets, outdated blog lists, and SEC filings one tab at a time.
+Finding relevant early-stage investors without a commercial CRM subscription usually means combing through spreadsheets, outdated blog lists, and public regulatory filings one tab at a time.
 
-`bs investors` gives founders and analysts a repeatable, zero-key starting point. It searches public **SEC EDGAR Form D** (exempt private placements) and **Form C** (Regulation Crowdfunding) filings with respectful pacing, surfaces direct **IARD/SEC AdviserInfo Form ADV** lookup links, and ranks five open investor directories alongside filing signals.
+Beast Search gives you a repeatable, zero-key starting point by surfacing public capital-formation filings, direct official adviser lookup links, and open investor directories side by side—grounded in primary public records instead of opaque contact brokers.
 
-Pre-seed and seed founders building an outreach shortlist, researchers tracking capital formation, and AI agents assembling market memos use `bs investors` to rely on primary public filings and open directories rather than opaque contact brokers.
+Who it's for:
+
+- **Pre-seed & seed founders** building a targeted, verifiable investor shortlist.
+- **Researchers & analysts** tracking exempt private placements and crowdfunding filings.
+- **AI assistants** assembling grounded market memos from primary public sources.
+
+---
 
 ## Part 2 — Technical Reference
 

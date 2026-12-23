@@ -1,0 +1,164 @@
+# Beast Search declarative zero-key legal & case-law source registry.
+# License: AGPL-3.0-only
+#
+# All entries are official government or intergovernmental public endpoints
+# requiring zero mandatory API keys and zero personal-data scraping.
+# Mandatory notice: Informational metadata only — NOT legal advice.
+
+schema_version = 1
+domain = "legal"
+disclaimer = "Informational reference only. This output is NOT legal advice and does not create an attorney-client relationship. Always verify current statutory text, regulations, and case law on the linked official government portal."
+
+[[sources]]
+id = "us-federal-register"
+name = "US Federal Register"
+country = "US"
+kind = "regulation"
+format = "json"
+auth = "none"
+url = "https://www.federalregister.gov/api/v1/documents.json"
+query_url = "https://www.federalregister.gov/api/v1/documents.json?conditions%5Bterm%5D={query}&per_page={limit}"
+notes = "Official daily journal of the US federal government (proposed rules, final rules, notices)."
+
+[[sources]]
+id = "us-ecfr"
+name = "US Electronic Code of Federal Regulations (eCFR)"
+country = "US"
+kind = "regulation"
+format = "json"
+auth = "none"
+url = "https://www.ecfr.gov/api/search/v1/results"
+query_url = "https://www.ecfr.gov/api/search/v1/results?query={query}&per_page={limit}"
+notes = "Official searchable US Code of Federal Regulations API."
+
+[[sources]]
+id = "us-govinfo-bills-rss"
+name = "US GovInfo Congressional Bills RSS"
+country = "US"
+kind = "legislation"
+format = "rss"
+auth = "none"
+url = "https://www.govinfo.gov/rss/bills.xml"
+notes = "Official GPO feed of newly published US Congressional bills."
+
+[[sources]]
+id = "us-govinfo-fr-rss"
+name = "US GovInfo Federal Register RSS"
+country = "US"
+kind = "regulation"
+format = "rss"
+auth = "none"
+url = "https://www.govinfo.gov/rss/fr.xml"
+notes = "Official GPO feed of daily Federal Register publications."
+
+[[sources]]
+id = "gb-find-case-law"
+name = "UK Find Case Law (The National Archives)"
+country = "GB"
+kind = "case-law"
+format = "atom"
+auth = "none"
+url = "https://caselaw.nationalarchives.gov.uk/atom.xml"
+query_url = "https://caselaw.nationalarchives.gov.uk/atom.xml?query={query}"
+notes = "Official UK court and tribunal judgments Atom feed under the Open Justice Licence."
+
+[[sources]]
+id = "gb-legislation"
+name = "UK legislation.gov.uk"
+country = "GB"
+kind = "legislation"
+format = "atom"
+auth = "none"
+url = "https://www.legislation.gov.uk/new/data.feed"
+notes = "Official UK legislation feed from The National Archives."
+
+[[sources]]
+id = "eu-eurlex-sparql"
+name = "EU EUR-Lex SPARQL Endpoint"
+country = "EU"
+kind = "legislation"
+format = "sparql-json"
+auth = "none"
+url = "https://publications.europa.eu/webapi/rdf/sparql"
+notes = "Official Publications Office of the EU CELLAR SPARQL endpoint."
+
+[[sources]]
+id = "eu-eurlex-oj-rss"
+name = "EU EUR-Lex Official Journal RSS"
+country = "EU"
+kind = "official-journal"
+format = "rss"
+auth = "none"
+url = "https://eur-lex.europa.eu/oj/daily-view/rss.xml"
+notes = "Daily Official Journal of the European Union feed."
+
+[[sources]]
+id = "eu-echr-hudoc-rss"
+name = "European Court of Human Rights (HUDOC) RSS"
+country = "EU"
+kind = "case-law"
+format = "rss"
+auth = "none"
+url = "https://hudoc.echr.coe.int/eng/rss"
+notes = "Official European Court of Human Rights judgments and decisions feed."
+
+[[sources]]
+id = "de-gesetze-im-internet"
+name = "DE Gesetze im Internet"
+country = "DE"
+kind = "legislation"
+format = "rss"
+auth = "none"
+url = "https://www.gesetze-im-internet.de/aktuell.xml"
+notes = "German Federal Ministry of Justice feed of current federal laws."
+
+[[sources]]
+id = "de-rechtsprechung-im-internet"
+name = "DE Rechtsprechung im Internet"
+country = "DE"
+kind = "case-law"
+format = "rss"
+auth = "none"
+url = "https://www.rechtsprechung-im-internet.de/jportal/docs/bsjrs/index.xml"
+notes = "German federal court decisions feed."
+
+[[sources]]
+id = "ca-scc-rss"
+name = "CA Supreme Court of Canada RSS"
+country = "CA"
+kind = "case-law"
+format = "rss"
+auth = "none"
+url = "https://www.scc-csc.ca/case-dossier/cms-sgd/rss-eng.aspx"
+notes = "Official Supreme Court of Canada judgments and news feed."
+
+[[sources]]
+id = "ca-justice-laws"
+name = "CA Justice Laws Consolidated Acts"
+country = "CA"
+kind = "legislation"
+format = "xml"
+auth = "none"
+url = "https://laws-lois.justice.gc.ca/eng/XML/Legis.xml"
+notes = "Department of Justice Canada official consolidated federal legislation index."
+
+[[sources]]
+id = "au-federal-register-legislation"
+name = "AU Federal Register of Legislation RSS"
+country = "AU"
+kind = "legislation"
+format = "rss"
+auth = "none"
+url = "https://www.legislation.gov.au/RSS/WhatsNew.xml"
+notes = "Australian Office of Parliamentary Counsel legislative updates feed."
+
+[[sources]]
+id = "jp-egov-v2"
+name = "JP e-Gov Law API v2"
+country = "JP"
+kind = "legislation"
+format = "json"
+auth = "none"
+url = "https://laws.e-gov.go.jp/api/2/laws"
+query_url = "https://laws.e-gov.go.jp/api/2/laws?keyword={query}&limit={limit}"
+notes = "Official Japanese Digital Agency e-Gov Law API v2 (public, zero-key JSON)."

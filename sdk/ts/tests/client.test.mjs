@@ -356,4 +356,49 @@ describe("BeastClient", () => {
       ["local", "--props", "a.bin", "--all-drives", "--list-archive", "a.zip", "--duplicates", "--scan", "a.bin", "--check-scanners", "--git-status", ".", "--json"],
     ]);
   });
+
+  it("builds v0.3.0 args (prospects, legal, safety, watch)", async () => {
+    const calls = [];
+    const client = new BeastClient({
+      binary: "bs",
+      runner: async ({ args }) => {
+        calls.push(args);
+        return { stdout: JSON.stringify({ ok: true }), stderr: "", exitCode: 0 };
+      },
+    });
+
+    await client.prospects("devtools", {
+      mode: "b2b",
+      sources: ["hn", "github"],
+      atsSlugs: ["stripe"],
+      appId: "12345",
+      country: "us",
+      limit: 15,
+    });
+    await client.legal("privacy", { country: "eu", kind: "regulation", limit: 10 });
+    await client.legal(undefined, { country: "us", listSources: true });
+    await client.safety("honda civic", { category: "vehicle-recall", year: 2022, limit: 8 });
+    await client.watchStatus({ stateFile: "watch.json" });
+    await client.watchPrice("sku-1", {
+      priceCents: 1999,
+      currency: "USD",
+      stock: "in_stock",
+      url: "https://example.com/p",
+      stateFile: "watch.json",
+    });
+    await client.watchPage("changelog", {
+      url: "https://example.com/changelog",
+      stateFile: "watch.json",
+    });
+
+    assert.deepEqual(calls, [
+      ["prospects", "devtools", "--mode", "b2b", "--source", "hn,github", "--ats", "stripe", "--app-id", "12345", "--country", "us", "--limit", "15", "--json"],
+      ["legal", "privacy", "--country", "eu", "--kind", "regulation", "--limit", "10", "--json"],
+      ["legal", "--country", "us", "--list-sources", "--json"],
+      ["safety", "honda civic", "--category", "vehicle-recall", "--year", "2022", "--limit", "8", "--json"],
+      ["watch", "status", "--state-file", "watch.json", "--json"],
+      ["watch", "price", "sku-1", "--price-cents", "1999", "--currency", "USD", "--stock", "in_stock", "--url", "https://example.com/p", "--state-file", "watch.json", "--json"],
+      ["watch", "page", "changelog", "--url", "https://example.com/changelog", "--state-file", "watch.json", "--json"],
+    ]);
+  });
 });

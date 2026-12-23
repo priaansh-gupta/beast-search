@@ -309,6 +309,8 @@ pub struct ResearchOptions {
     pub depth: Option<u8>,
     pub per_domain: Option<usize>,
     pub no_academic: bool,
+    pub category: Option<String>,
+    pub country: Option<String>,
     pub json: bool,
 }
 
@@ -569,5 +571,88 @@ pub struct DealsOptions {
     pub category: Option<String>,
     pub region: Option<String>,
     pub limit: Option<usize>,
+    pub json: bool,
+}
+
+// --- v0.3.0 options ---
+
+/// Options for `bs prospects`.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct ProspectsOptions {
+    /// Mode: `b2b` (default) or `b2c`.
+    pub mode: Option<String>,
+    pub sources: Vec<String>,
+    pub ats_slugs: Vec<String>,
+    pub app_id: Option<String>,
+    pub country: Option<String>,
+    pub limit: Option<usize>,
+    pub json: bool,
+}
+
+/// Options for `bs legal`.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct LegalOptions {
+    /// Jurisdiction: `us`, `gb`, `eu`, `de`, `ca`, `au`, or `jp`.
+    pub country: Option<String>,
+    /// Document kind: `legislation`, `regulation`, `case-law`, or `official-journal`.
+    pub kind: Option<String>,
+    pub limit: Option<usize>,
+    pub list_sources: bool,
+    pub json: bool,
+}
+
+/// Options for `bs safety`.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct SafetyOptions {
+    /// Category: `food-recall`, `drug-recall`, `device-recall`, `drug-label`, `rxnorm`,
+    /// `product-recall`, `vehicle-recall`, `financial-complaint`, `drug-pricing`, or `food-score`.
+    pub category: Option<String>,
+    /// Optional ISO country code filter (e.g. `US`, `CA`, `GB`, `EU`, `IN`, `AU`).
+    pub country: Option<String>,
+    /// Optional continent/region filter (`global`, `americas`, `europe`, `asia`, `oceania`, `africa`).
+    pub region: Option<String>,
+    /// Optional vehicle model year for `vehicle-recall`.
+    pub year: Option<u16>,
+    pub limit: Option<usize>,
+    pub list_sources: bool,
+    pub json: bool,
+}
+
+/// Options for `bs watch status`.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct WatchStatusOptions {
+    pub state_file: Option<PathBuf>,
+    pub json: bool,
+}
+
+/// Options for `bs watch price`.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct WatchPriceOptions {
+    pub price_cents: u64,
+    pub currency: Option<String>,
+    /// Availability: `in_stock`, `out_of_stock`, or `unknown`.
+    pub stock: Option<String>,
+    pub url: Option<String>,
+    pub state_file: Option<PathBuf>,
+    pub json: bool,
+}
+
+impl WatchPriceOptions {
+    /// Creates a `bs watch price` options struct with the observed price in minor units.
+    #[must_use]
+    pub fn new(price_cents: u64) -> Self {
+        Self {
+            price_cents,
+            ..Self::default()
+        }
+    }
+}
+
+/// Options for `bs watch page`.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct WatchPageOptions {
+    pub url: Option<String>,
+    pub body: Option<String>,
+    pub state_file: Option<PathBuf>,
     pub json: bool,
 }

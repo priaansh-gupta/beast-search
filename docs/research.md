@@ -6,9 +6,14 @@
 
 Deep-research products typically lock you into monthly subscriptions or burn large LLM token budgets just to gather and deduplicate sources. Most of the time, you already have a capable assistant or your own judgment; what you actually need is a ranked, citation-ready evidence pack pulled from diverse domains.
 
-`bs research` is an open-source deep research CLI with citations and zero API keys. It expands your question across multiple search angles, optionally fans out to free academic indexes (arXiv, Europe PMC, and OpenAlex), fuses results with Reciprocal Rank Fusion (RRF), caps how many pages any single domain can contribute, and compresses passages with BM25 to fit your token budget. Every excerpt carries a `[1]..[N]` inline citation.
+`bs research` is an open-source deep research tool with citations and zero API keys. It expands your question across multiple search angles, optionally checks free academic indexes, balances results across diverse domains, and trims passages to fit your reading or assistant budget. Every excerpt carries a clean inline citation.
 
-Engineers, analysts, students, and AI agents use `bs research` when they want reproducible, verifiable briefs locally in a single Rust binary—separating source gathering from synthesis without black-box subscription lock-in.
+**Who uses `bs research`:**
+- **Engineers & technical leads** gathering verifiable, multi-source briefs before making architecture decisions.
+- **Analysts & students** pulling balanced web and scholarly sources with ready-to-paste citations.
+- **AI agents & workflows** separating fast local source gathering from final synthesis without black-box subscription lock-in.
+
+---
 
 ## Part 2 — Technical Reference
 
@@ -29,6 +34,7 @@ flowchart LR
 
 ```bash
 bs research <QUERY> [--depth <1..=3>] [--per-domain <N>] \
+  [--category <CAT>] [--country <CC>] \
   [--no-academic] [--json] [--budget-tokens <N>]
 ```
 
@@ -37,9 +43,31 @@ bs research <QUERY> [--depth <1..=3>] [--per-domain <N>] \
 | `<QUERY>` | required | Research question or topic. |
 | `--depth <N>` | `1` | Recursive expansion depth (`1..=3`). |
 | `--per-domain <N>` | `2` | Maximum cited sources retained per domain. |
+| `--category <CAT>` | auto | Override smart category router (`general`, `dev`, `academic`, `legal`, `safety`, `startup`, `commerce`, `travel`, `career`, `design`, `community`; common aliases accepted). |
+| `--country <CC>` | none | Normalize and propagate a global country/region hint (e.g. `US`/`USA`, `GB`/`UK`, `DE`, `FR`, `IN`, `CA`, `AU`, `JP`, `SG`, `HK`, `ZA`, `EU`). |
 | `--no-academic` | `false` | Disable academic paper fan-out (arXiv, Europe PMC, OpenAlex). |
 | `--budget-tokens <N>` | `8000` | Global compaction flag controlling the research compression token budget. |
-| `--json` | `false` | Emit structured JSON instead of formatted Markdown. |
+| `--json` | `false` | Emit structured JSON including `categories`, `tool_plan`, `country`, and optional `country_note`. |
+
+### Smart Categorized Routing (11 Categories, Max 2 Auto-Selected)
+
+Before dispatching, `classify_categories()` scores your query deterministically (zero LLM, safe UTF-8 truncation at `4,096` bytes) and picks at most **`2`** categories so unrelated tools are never hit:
+
+| Category | Tools Planned |
+| --- | --- |
+| `general` | `search`, `news`, `wikipedia`, `reddit` |
+| `dev` | `search`, `docs`, `git`, `pkg`, `reddit`, `skill_search` |
+| `academic` | `papers`, `books`, `patents`, `dataset`, `academia` |
+| `legal` | `legal`, `dataset`, `news`, `search` |
+| `safety` | `safety`, `papers`, `search` |
+| `startup` | `startups`, `investors`, `grants`, `prospects`, `sponsors`, `news`, `reddit` |
+| `commerce` | `shop`, `deals`, `safety`, `reddit` |
+| `travel` | `visas`, `maps`, `legal`, `safety` |
+| `career` | `jobs`, `academia`, `communities`, `news`, `reddit` |
+| `design` | `ui`, `design`, `fonts`, `colors`, `media`, `music`, `youtube` |
+| `community` | `reddit`, `communities`, `doomscroll`, `intent`, `youtube`, `x`, `news` |
+
+Common human/AI aliases (e.g. `engineering`/`coding` → `dev`, `shopping`/`coupons` → `commerce`, `recalls`/`ingredients` → `safety`, `visa`/`flights` → `travel`, `job`/`hiring` → `career`) map cleanly, and unknown `--category` values return an error listing all 11 valid categories. Pass `--country` to normalize aliases (`UK` → `GB`, `USA` → `US`, `England` → `GB`, etc.); unknown values leave `country` unset with an honest `country_note`.
 
 ### MCP Tool & JSON Example
 

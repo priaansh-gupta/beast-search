@@ -34,7 +34,7 @@ Execute `bs uninstall` (alias `bs uninstall-mcp`). Ele remove apenas a entrada `
 
 ### Como executo o container mínimo somente leitura do GHCR para `bs mcp`?
 
-Execute `docker run --rm -i --read-only --cap-drop ALL --memory 64m ghcr.io/priaansh-gupta/beast-search:latest mcp`. Para descoberta progressiva das 41 ferramentas, adicione `--mode discover`.
+Execute `docker run --rm -i --read-only --cap-drop ALL --memory 64m ghcr.io/priaansh-gupta/beast-search:latest mcp`. Para descoberta progressiva das 43 ferramentas, adicione `--mode discover`.
 
 ### Como verifico e instalo atualizações com `bs update --check`?
 
@@ -79,21 +79,21 @@ O Beast Search suporta **14 overlays `sources/` seguros** para adicionar registr
 ### Qual é a diferença entre os modos MCP `lean`, `discover`, `full` e `custom`?
 
 - `--mode lean` *(padrão)* expõe `search` e `fetch` com baixíssimo custo de contexto.
-- `--mode discover` expõe `search_tools` e `call_tool` como meta-roteador dinâmico para todas as **41** ferramentas.
-- `--mode full` expõe todas as **41** ferramentas diretamente (adicione `--compact-schemas` para reduzir o texto).
+- `--mode discover` expõe `search_tools` e `call_tool` como meta-roteador dinâmico para todas as **43** ferramentas.
+- `--mode full` expõe todas as **43** ferramentas diretamente (adicione `--compact-schemas` para reduzir o texto).
 - `--mode custom --tools <lista>` expõe apenas a lista exata separada por vírgulas que você precisa (ou `enabled_tools` em `config.toml`).
 
 ### Quantas ferramentas e caracteres o modo `discover` usa em comparação ao `full`?
 
-`discover` expõe `2` ferramentas usando `1,022` caracteres RPC (`941` JSON de ferramentas, `~235` tokens) — redução de **`-96.3%`** em relação ao `full` (`41` ferramentas, `25,680` caracteres RPC, `~6,400` tokens). `lean` usa `2` ferramentas e `1,033` caracteres RPC (`~247` tokens).
+`discover` expõe `2` ferramentas usando `1,022` caracteres RPC (`941` JSON de ferramentas, `~235` tokens) — redução de **`-96.3%`** em relação ao `full` (`43` ferramentas, `25,680` caracteres RPC, `~6,400` tokens). `lean` usa `2` ferramentas e `1,033` caracteres RPC (`~247` tokens).
 
 ### Como o modo `discover` evita sobrecarga de ferramentas no Turno 0?
 
-Em vez de injetar 41 schemas JSON longos em todo prompt, `discover` anuncia apenas `search_tools` e `call_tool`. O agente busca ferramentas relevantes sob demanda, lê somente o schema necessário e invoca imediatamente.
+Em vez de injetar 43 schemas JSON longos em todo prompt, `discover` anuncia apenas `search_tools` e `call_tool`. O agente busca ferramentas relevantes sob demanda, lê somente o schema necessário e invoca imediatamente.
 
 ### Quando devo usar `bs mcp --mode full --compact-schemas`?
 
-Use quando seu cliente não lidar bem com meta-roteador e precisar ver todas as 41 ferramentas de imediato pela metade do custo de tokens (`12,952` caracteres RPC, `~3,218` tokens, **`-49.7%`**).
+Use quando seu cliente não lidar bem com meta-roteador e precisar ver todas as 43 ferramentas de imediato pela metade do custo de tokens (`12,952` caracteres RPC, `~3,218` tokens, **`-49.7%`**).
 
 ### Como habilito apenas ferramentas específicas com `--mode custom`?
 
@@ -149,7 +149,7 @@ O `bs research` executa um roteador determinístico puro em Rust sem chamar APIs
 
 ## 6. Sidecars Locais Opcionais de IA (`Vision, OCR & Embeddings`)
 
-Nenhum peso de modelo é incluído no binário `bs` (`26.647 MiB`). Em `config.toml`, `local_ai.tier` vem como `off` por padrão. O hook opcional `compact_stt` suporta `en`, `es`, `fr`, `de`, `it`, `pt` e `nl` quando habilitado externamente. Todos os 14 crates mantêm `#![forbid(unsafe_code)]` com zero FFI em C. Sem sidecars, 100% dos fluxos principais e das 41 ferramentas MCP continuam funcionando.
+Nenhum peso de modelo é incluído no binário `bs` (`26.647 MiB`). Em `config.toml`, `local_ai.tier` vem como `off` por padrão. O hook opcional `compact_stt` suporta `en`, `es`, `fr`, `de`, `it`, `pt` e `nl` quando habilitado externamente. Todos os 14 crates mantêm `#![forbid(unsafe_code)]` com zero FFI em C. Sem sidecars, 100% dos fluxos principais e das 43 ferramentas MCP continuam funcionando.
 
 ---
 

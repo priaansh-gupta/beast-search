@@ -6,9 +6,14 @@
 
 Finding reliable web links from a terminal or inside an AI assistant usually means registering for a paid search API key, tracking monthly quotas, and rotating credentials. When a single engine throttles a request or returns thin results, scripts break and agent workflows stall.
 
-`bs search` is an open-source web search MCP server and CLI built around zero API key access in a single Rust binary (`26.647 MiB`, `54.16 ms` warm startup). You ask a question once, and Beast Search queries multiple public engines concurrently, deduplicates overlapping URLs, and returns compact text or structured JSON. In live `v0.2.0` benchmarks (`bs bench --search`), it reached **`29 / 30` (`96.67%`)** authoritative-domain accuracy at `0.7565 s` median latency and `20.57 MiB` RSS.
+`bs search` is an open-source web search tool built for zero API key access in a single fast binary. You ask a question once, and Beast Search queries multiple public engines concurrently, merges overlapping links, and returns clean text or structured output with high accuracy and low latency.
 
-Developers, researchers, and AI agents use `bs search` to ground answers in current web pages before fetching full content with `bs fetch`. When you need to explore several related angles at once, `bs search-batch` runs up to five queries in a single command to save round trips. It replaces single-provider search wrappers for everyday technical lookups, documentation discovery, and lightweight automation under `AGPL-3.0-only` (with commercial dual licensing available via `CLA.md`).
+**Who uses `bs search`:**
+- **Developers** checking current documentation, release notes, and library references straight from the terminal.
+- **Researchers & analysts** exploring multiple angles quickly using batch search without juggling browser tabs.
+- **AI agents & automations** grounding answers in fresh, deduplicated web links without paid search API quotas.
+
+---
 
 ## Part 2 — Technical Reference
 

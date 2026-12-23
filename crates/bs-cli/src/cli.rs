@@ -49,6 +49,9 @@ use crate::wire_ext::{
     run_dataset, run_docs, run_jobs, run_osint, run_pkg, run_research, run_skill_search,
 };
 use crate::wire_v019::{run_apis, run_books, run_colors, run_fonts, run_free, run_ui};
+use crate::wire_v21::{
+    run_legal, run_prospects, run_safety, run_watch_page, run_watch_price, run_watch_status,
+};
 
 fn rusty_clap_styles() -> Styles {
     let rust_primary = Color::Rgb(RgbColor(199, 77, 51));
@@ -441,6 +444,138 @@ pub enum Commands {
     Shop(Box<ShopArgs>),
     /// Zero-key deal discovery with strict SEO coupon-farm blocking and provenance disclaimers.
     Deals(Box<DealsArgs>),
+    /// Ethical public-signal prospect discovery (`b2b`/`b2c`, zero personal email or LinkedIn scraping).
+    Prospects {
+        /// Keyword, category, industry, or product topic.
+        query: String,
+        /// Target mode (`b2b` or `b2c`).
+        #[arg(long, default_value = "b2b")]
+        mode: String,
+        /// Optional signal source filter(s).
+        #[arg(long = "source", value_delimiter = ',')]
+        sources: Vec<String>,
+        /// Optional public ATS board slug(s) (e.g. `stripe`).
+        #[arg(long = "ats", value_delimiter = ',')]
+        ats_slugs: Vec<String>,
+        /// Optional Apple App Store numeric app ID for B2C review signals.
+        #[arg(long)]
+        app_id: Option<String>,
+        /// Country code for Apple App Store public reviews (default: `us`).
+        #[arg(long)]
+        country: Option<String>,
+        /// Maximum deduplicated signals returned (1..=100).
+        #[arg(long, default_value_t = 25)]
+        limit: usize,
+        /// Emit structured JSON.
+        #[arg(long)]
+        json: bool,
+    },
+    /// Zero-key official legal, regulatory, legislation, and case-law search across US/GB/EU/DE/CA/AU/JP.
+    Legal {
+        /// Search query (required unless `--list-sources` is passed).
+        query: Option<String>,
+        /// Optional jurisdiction (`us`, `gb`, `eu`, `de`, `ca`, `au`, `jp`).
+        #[arg(long)]
+        country: Option<String>,
+        /// Optional document kind (`legislation`, `regulation`, `case-law`, `official-journal`).
+        #[arg(long)]
+        kind: Option<String>,
+        /// Maximum documents returned (1..=50).
+        #[arg(long, default_value_t = 15)]
+        limit: usize,
+        /// List configured zero-key official legal sources and exit.
+        #[arg(long)]
+        list_sources: bool,
+        /// Emit structured JSON.
+        #[arg(long)]
+        json: bool,
+    },
+    /// Zero-key global consumer safety, recalls, drug labels, pricing, complaints, and Open Food Facts 0-100 scores.
+    Safety {
+        /// Product, drug, company, vehicle (`make model`), or barcode. Optional with `--list-sources`.
+        query: Option<String>,
+        /// Category (`food-recall`, `drug-recall`, `device-recall`, `drug-label`, `rxnorm`, `product-recall`, `vehicle-recall`, `financial-complaint`, `drug-pricing`, `food-score`).
+        #[arg(long, default_value = "food-recall")]
+        category: String,
+        /// Optional country filter (e.g. `US`, `CA`, `GB`, `UK`, `AU`, `IN`, `SG`, `JP`, `HK`, `ZA`, `EU`).
+        #[arg(long)]
+        country: Option<String>,
+        /// Optional world region filter (`global`, `americas`, `europe`, `asia`, `oceania`, `africa`).
+        #[arg(long)]
+        region: Option<String>,
+        /// Optional vehicle model year for `vehicle-recall`.
+        #[arg(long = "year")]
+        model_year: Option<u16>,
+        /// Maximum records returned (1..=50).
+        #[arg(long, default_value_t = 15)]
+        limit: usize,
+        /// List configured zero-key global consumer safety sources and exit.
+        #[arg(long)]
+        list_sources: bool,
+        /// Emit structured JSON.
+        #[arg(long)]
+        json: bool,
+    },
+    /// Local atomic price/restock/page-diff watch state tracker.
+    Watch {
+        /// Watch action.
+        #[command(subcommand)]
+        action: WatchAction,
+    },
+}
+
+/// Subcommands for `bs watch`.
+#[derive(Debug, Subcommand)]
+pub enum WatchAction {
+    /// Record a price and stock snapshot, emitting ATL or restock alerts.
+    Price {
+        /// Logical item key (e.g. `sku-123` or product URL).
+        key: String,
+        /// Observed price in integer minor units (e.g. cents).
+        #[arg(long)]
+        price_cents: u64,
+        /// ISO-4217 currency code.
+        #[arg(long, default_value = "USD")]
+        currency: String,
+        /// Availability (`in_stock`, `out_of_stock`, `unknown`).
+        #[arg(long, default_value = "unknown")]
+        stock: String,
+        /// Optional source URL.
+        #[arg(long)]
+        url: Option<String>,
+        /// Optional path to `watch_state.json`.
+        #[arg(long)]
+        state_file: Option<PathBuf>,
+        /// Emit structured JSON.
+        #[arg(long)]
+        json: bool,
+    },
+    /// Record a page snapshot (fetched via `--url` or inline `--body`) and emit diff alerts.
+    Page {
+        /// Logical page key.
+        key: String,
+        /// URL to fetch snapshot content from.
+        #[arg(long)]
+        url: Option<String>,
+        /// Inline snapshot text body (skips network fetch).
+        #[arg(long)]
+        body: Option<String>,
+        /// Optional path to `watch_state.json`.
+        #[arg(long)]
+        state_file: Option<PathBuf>,
+        /// Emit structured JSON.
+        #[arg(long)]
+        json: bool,
+    },
+    /// Print persisted watched items from `watch_state.json`.
+    Status {
+        /// Optional path to `watch_state.json`.
+        #[arg(long)]
+        state_file: Option<PathBuf>,
+        /// Emit structured JSON.
+        #[arg(long)]
+        json: bool,
+    },
 }
 
 /// Arguments for `bs shop`.
@@ -551,6 +686,24 @@ pub struct BenchArgs {
     /// Maximum concurrent benchmark tasks.
     #[arg(long, default_value_t = 6)]
     pub concurrency: usize,
+    /// Polite delay in milliseconds between live search queries.
+    #[arg(long, default_value_t = crate::bench::DEFAULT_DELAY_MS)]
+    pub delay_ms: u64,
+    /// Honor persisted circuit-breaker cooldowns when running search benchmarks.
+    #[arg(long, default_value_t = true, action = clap::ArgAction::Set)]
+    pub cooldown_aware: bool,
+    /// Optional explicit cap on search queries executed.
+    #[arg(long)]
+    pub max_queries: Option<usize>,
+    /// Optional comma-separated list of engines to evaluate.
+    #[arg(long)]
+    pub engines: Option<String>,
+    /// Directory to save live search responses once (and reuse if present).
+    #[arg(long)]
+    pub record_dir: Option<PathBuf>,
+    /// Directory to replay saved search responses offline (zero network requests).
+    #[arg(long)]
+    pub replay_dir: Option<PathBuf>,
     /// Emit benchmark results as JSON.
     #[arg(long)]
     pub json: bool,
@@ -1254,6 +1407,12 @@ pub struct ResearchArgs {
     /// Disable academic paper fan-out (arXiv, Europe PMC, OpenAlex).
     #[arg(long)]
     pub no_academic: bool,
+    /// Explicit research category or alias (e.g., `dev`, `academic`, `legal`, `safety`, `startup`, `commerce`, `travel`, `career`, `design`, `community`, `general`).
+    #[arg(long)]
+    pub category: Option<String>,
+    /// Optional country name or ISO code for regional routing (e.g., `US`, `uk`, `india`, `germany`).
+    #[arg(long)]
+    pub country: Option<String>,
     /// Emit structured JSON.
     #[arg(long)]
     pub json: bool,
@@ -2035,18 +2194,29 @@ async fn dispatch_inner(
                 bots_file,
                 limit,
                 concurrency,
+                delay_ms,
+                cooldown_aware,
+                max_queries,
+                engines,
+                record_dir,
+                replay_dir,
                 json,
             } = *args;
             if smoke {
                 return crate::bench::run_smoke(limit, json).await;
             }
+            let engine_filter = engines
+                .as_deref()
+                .map(crate::bench::parse_engines_csv)
+                .filter(|v| !v.is_empty());
             status_line(
                 json,
                 "bench",
                 &format!(
-                    "running live benchmarks (bots={}, search={})...",
+                    "running benchmarks (bots={}, search={}, delay_ms={delay_ms}, cooldown_aware={cooldown_aware}, replay={})...",
                     bots || !search,
-                    search || !bots
+                    search || !bots,
+                    replay_dir.is_some()
                 ),
             );
             run_bench(BenchOptions {
@@ -2056,6 +2226,12 @@ async fn dispatch_inner(
                 limit,
                 concurrency: concurrency.max(1),
                 json,
+                delay_ms,
+                cooldown_aware,
+                max_queries,
+                engines: engine_filter,
+                record_dir,
+                replay_dir,
             })
             .await
         }
@@ -2466,6 +2642,8 @@ async fn dispatch_inner(
                 global_budget_tokens.unwrap_or(8_000),
                 args.per_domain,
                 args.no_academic,
+                args.category,
+                args.country,
                 args.json,
             ))
             .await
@@ -2636,6 +2814,71 @@ async fn dispatch_inner(
             ))
             .await
         }
+        Commands::Prospects {
+            query,
+            mode,
+            sources,
+            ats_slugs,
+            app_id,
+            country,
+            limit,
+            json,
+        } => {
+            Box::pin(run_prospects(
+                query, mode, sources, ats_slugs, app_id, country, limit, json,
+            ))
+            .await
+        }
+        Commands::Legal {
+            query,
+            country,
+            kind,
+            limit,
+            list_sources,
+            json,
+        } => Box::pin(run_legal(query, country, kind, limit, list_sources, json)).await,
+        Commands::Safety {
+            query,
+            category,
+            country,
+            region,
+            model_year,
+            limit,
+            list_sources,
+            json,
+        } => {
+            Box::pin(run_safety(
+                query,
+                category,
+                country,
+                region,
+                model_year,
+                limit,
+                list_sources,
+                global_text_only,
+                json,
+            ))
+            .await
+        }
+        Commands::Watch { action } => match action {
+            WatchAction::Price {
+                key,
+                price_cents,
+                currency,
+                stock,
+                url,
+                state_file,
+                json,
+            } => run_watch_price(key, price_cents, currency, stock, url, state_file, json),
+            WatchAction::Page {
+                key,
+                url,
+                body,
+                state_file,
+                json,
+            } => Box::pin(run_watch_page(key, url, body, state_file, json)).await,
+            WatchAction::Status { state_file, json } => run_watch_status(state_file, json),
+        },
         Commands::Ui(args) => run_ui(
             args.query,
             args.framework,

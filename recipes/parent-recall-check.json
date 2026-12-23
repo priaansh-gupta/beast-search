@@ -1,0 +1,44 @@
+{
+  "compact": true,
+  "max_concurrency": 4,
+  "steps": [
+    {
+      "id": "food_recalls",
+      "tool": "safety",
+      "args": {
+        "query": "baby formula",
+        "category": "food-recall",
+        "limit": 10,
+        "text_only": true
+      }
+    },
+    {
+      "id": "product_recalls",
+      "tool": "safety",
+      "args": {
+        "query": "stroller",
+        "category": "product-recall",
+        "limit": 10,
+        "text_only": true
+      }
+    },
+    {
+      "id": "drug_recalls",
+      "tool": "safety",
+      "args": {
+        "query": "children",
+        "category": "drug-recall",
+        "limit": 8,
+        "text_only": true
+      }
+    },
+    {
+      "id": "recent_news",
+      "tool": "news",
+      "args": {
+        "query": "baby product recall safety",
+        "limit": 8
+      }
+    }
+  ]
+}

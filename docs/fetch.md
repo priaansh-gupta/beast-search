@@ -4,11 +4,17 @@
 
 ## Part 1 — Marketing Overview
 
-Reading a modern web page from a plain HTTP client fails constantly. Sites return bot-check interstitials, wrap articles in navigation clutter, or push you toward a heavy headless browser process just to read a few paragraphs of documentation.
+Reading a modern web page from a basic script fails constantly. Sites throw up bot-check pages, bury articles inside navigation clutter, or force you to spin up a heavy browser just to read a few paragraphs of documentation.
 
-`bs fetch` is a headless browser alternative with native TLS impersonation in Rust. Packaged inside a single `26.647 MiB` binary (`54.16 ms` warm startup), it negotiates Markdown responses when servers support them, prunes menus and boilerplate, and runs supported JavaScript checks offline in a sandboxed QuickJS runtime. In live `v0.2.0` benchmarks (`bs bench --bots`), it passed **`44 / 61` (`72.13%`)** bot-protected sites at `1.4579 s` median latency and `41.42 MiB` RSS.
+Beast Search fetches clean, readable Markdown directly from documentation, blogs, and public forums—negotiating streamlined formats automatically, stripping navigation noise, and handling common page checks swiftly without launching a heavy desktop browser or charging per-page cloud fees.
 
-Writers, engineers, and AI agents use it to pull clean Markdown from docs, blogs, and public forums without installing Chromium or paying per-page cloud metering. For scanned or image-heavy pages, optional local AI OCR and vision sidecar hooks (`compact_extract`, `ocr_mobile`, `vision_model`) can be wired in—strictly off by default, with zero bundled weights and automatic pure-Rust fallback.
+Who it's for:
+
+- **Writers & researchers** turning cluttered web articles into clean, readable notes in seconds.
+- **Engineers** pulling up-to-date docs and references without slow browser automation overhead.
+- **AI assistants** reading web pages compactly while conserving context window space.
+
+---
 
 ## Part 2 — Technical Reference
 

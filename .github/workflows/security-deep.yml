@@ -1,0 +1,128 @@
+name: Security Deep Checks
+
+on:
+  workflow_dispatch:
+  schedule:
+    # Every Monday at 03:17 UTC
+    - cron: "17 3 * * 1"
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  audit-and-deny:
+    name: cargo-audit & cargo-deny
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Install security audit tools
+        uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-audit,cargo-deny
+
+      - name: Run cargo-audit
+        run: cargo audit
+
+      - name: Run cargo-deny (if deny.toml exists)
+        run: |
+          if [ -f deny.toml ]; then
+            cargo deny check advisories licenses bans sources
+          else
+            echo "::notice::No deny.toml found; running default advisories/licenses check."
+            cargo deny check advisories licenses || true
+          fi
+
+  geiger:
+    name: cargo-geiger unsafe inventory
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Install Linux BoringSSL build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends build-essential cmake clang libclang-dev nasm perl pkg-config
+
+      - name: Cache Cargo registry & target
+        uses: Swatinem/rust-cache@v2
+
+      - name: Install cargo-geiger
+        uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-geiger
+
+      - name: Inventory unsafe usage across dependency graph
+        run: cargo geiger --workspace --all-features --output-format GitHubMarkdown || true
+
+  miri:
+    name: Targeted Miri (pure modules)
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install nightly Rust with Miri
+        uses: dtolnay/rust-toolchain@nightly
+        with:
+          components: miri
+
+      - name: Run Miri on pure URL/SSRF tests (best-effort; FFI crates are skipped by Miri)
+        run: |
+          echo "::notice::Workspace crates enforce #![forbid(unsafe_code)]; bs-core links BoringSSL via wreq/btls-sys so FFI/network tests cannot run under Miri."
+          cargo +nightly miri test -p bs-core --lib -- url_norm ssrf
+
+  dhat-note:
+    name: Optional dhat-rs heap-profile instructions
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Report heap-profiling status
+        run: |
+          echo "Optional dhat-rs heap profiling is documented in crates/bs-extract/benches/README.md."
+          echo "No dhat dependency is enabled by default to keep workspace builds lean."
+
+  fuzz-smoke:
+    name: cargo-fuzz smoke build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install nightly Rust toolchain
+        uses: dtolnay/rust-toolchain@nightly
+
+      - name: Install Linux BoringSSL build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends build-essential cmake clang libclang-dev nasm perl pkg-config
+
+      - name: Cache Cargo registry & target
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: ". -> target\nfuzz -> fuzz/target"
+
+      - name: Install cargo-fuzz
+        uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-fuzz
+
+      - name: Build all fuzz targets
+        run: cargo +nightly fuzz build --fuzz-dir fuzz
+
+      - name: Smoke run fuzz targets (10s each)
+        run: |
+          for target in url_norm ssrf_guard money_parse html_extract; do
+            echo "=== Smoke fuzzing $target ==="
+            cargo +nightly fuzz run --fuzz-dir fuzz "$target" -- -max_total_time=10
+          done

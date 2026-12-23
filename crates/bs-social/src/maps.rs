@@ -391,10 +391,461 @@ async fn query_google_maps_fallback(
     ))
 }
 
+/// Public Swiss Federal Railways (SBB) open-data transit API base URL (`<= 1 req/s` polite limit).
+pub const SBB_OPENDATA_BASE_URL: &str = "https://transport.opendata.ch/v1";
+
+/// Public Deutsche Bahn HAFAS REST v6 API base URL (`<= 1 req/s` polite limit).
+pub const DB_TRANSPORT_REST_BASE_URL: &str = "https://v6.db.transport.rest";
+
+/// Public Valhalla open routing endpoint (`<= 1 req/s` polite limit).
+pub const VALHALLA_PUBLIC_ROUTE_URL: &str = "https://valhalla1.openstreetmap.de/route";
+
+/// Public OSRM demo routing base URL (`<= 1 req/s` polite limit).
+pub const OSRM_PUBLIC_ROUTE_URL: &str = "https://router.project-osrm.org/route/v1";
+
+/// Recommended minimum spacing (ms) between requests to public open-transit/routing endpoints (`<= 1 req/s`).
+pub const TRANSIT_POLITE_MIN_INTERVAL_MS: u64 = 1_000;
+
+/// Supported transport mode for Valhalla/OSRM route URL builders.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RoutingProfile {
+    /// Car / driving profile (`auto` in Valhalla, `driving` in OSRM).
+    #[default]
+    Driving,
+    /// Pedestrian profile (`pedestrian` in Valhalla, `foot` in OSRM).
+    Walking,
+    /// Bicycle profile (`bicycle` in Valhalla, `bike` in OSRM).
+    Cycling,
+}
+
+impl RoutingProfile {
+    /// Valhalla costing identifier.
+    #[must_use]
+    pub const fn valhalla_costing(self) -> &'static str {
+        match self {
+            Self::Driving => "auto",
+            Self::Walking => "pedestrian",
+            Self::Cycling => "bicycle",
+        }
+    }
+
+    /// OSRM profile path segment.
+    #[must_use]
+    pub const fn osrm_profile(self) -> &'static str {
+        match self {
+            Self::Driving => "driving",
+            Self::Walking => "foot",
+            Self::Cycling => "bike",
+        }
+    }
+}
+
+/// Normalized public transit leg summary.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TransitRouteLeg {
+    /// Origin station or stop name.
+    pub from: String,
+    /// Destination station or stop name.
+    pub to: String,
+    /// Line or train designation (e.g. `"IC 1"`, `"ICE 502"`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub line: Option<String>,
+    /// ISO-8601 departure timestamp if present.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub departure: Option<String>,
+    /// ISO-8601 arrival timestamp if present.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub arrival: Option<String>,
+}
+
+/// Normalized public transit connection from SBB (`transport.opendata.ch`) or DB (`v6.db.transport.rest`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TransitConnection {
+    /// Source identifier (`"sbb_opendata"` or `"db_transport_rest"`).
+    pub source: String,
+    /// Origin stop/station name.
+    pub from: String,
+    /// Destination stop/station name.
+    pub to: String,
+    /// ISO-8601 departure timestamp.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub departure: Option<String>,
+    /// ISO-8601 arrival timestamp.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub arrival: Option<String>,
+    /// Raw duration label if provided by the upstream API.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub duration: Option<String>,
+    /// Number of transfers (`0` for direct connections).
+    pub transfers: u32,
+    /// Individual journey legs.
+    #[serde(default)]
+    pub legs: Vec<TransitRouteLeg>,
+}
+
+/// Normalized distance/duration summary from Valhalla or OSRM routing JSON.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct RouteSummary {
+    /// Source identifier (`"valhalla"` or `"osrm"`).
+    pub source: String,
+    /// Total route distance in kilometers.
+    pub distance_km: f64,
+    /// Estimated travel duration in seconds.
+    pub duration_secs: f64,
+}
+
+/// Builds a zero-key Swiss SBB `connections` URL (`<= 1 req/s` polite limit).
+#[must_use]
+pub fn build_sbb_connections_url(from: &str, to: &str, limit: usize) -> String {
+    let lim = limit.clamp(1, 16);
+    format!(
+        "{SBB_OPENDATA_BASE_URL}/connections?from={}&to={}&limit={lim}",
+        encode_param(from.trim()),
+        encode_param(to.trim())
+    )
+}
+
+/// Parses JSON from `transport.opendata.ch/v1/connections`.
+pub fn parse_sbb_connections_json(
+    json: &str,
+    limit: usize,
+) -> SocialResult<Vec<TransitConnection>> {
+    let value: Value = serde_json::from_str(json).map_err(|e| SocialError::Parse {
+        source_name: "sbb-opendata".to_string(),
+        detail: format!("invalid SBB connections JSON: {e}"),
+    })?;
+    let rows = value
+        .get("connections")
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default();
+    let lim = limit.clamp(1, 50);
+    Ok(rows
+        .into_iter()
+        .take(lim)
+        .map(|c| {
+            let from = c
+                .pointer("/from/station/name")
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .to_string();
+            let to = c
+                .pointer("/to/station/name")
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .to_string();
+            let departure = c
+                .pointer("/from/departure")
+                .and_then(Value::as_str)
+                .map(str::to_string);
+            let arrival = c
+                .pointer("/to/arrival")
+                .and_then(Value::as_str)
+                .map(str::to_string);
+            let duration = c
+                .get("duration")
+                .and_then(Value::as_str)
+                .map(str::to_string);
+            let transfers = c.get("transfers").and_then(Value::as_u64).unwrap_or(0) as u32;
+            let legs = c
+                .get("sections")
+                .and_then(Value::as_array)
+                .map(|secs| {
+                    secs.iter()
+                        .map(|s| {
+                            let leg_from = s
+                                .pointer("/departure/station/name")
+                                .and_then(Value::as_str)
+                                .unwrap_or("")
+                                .to_string();
+                            let leg_to = s
+                                .pointer("/arrival/station/name")
+                                .and_then(Value::as_str)
+                                .unwrap_or("")
+                                .to_string();
+                            let line = s.get("journey").and_then(|j| {
+                                let cat = j.get("category").and_then(Value::as_str).unwrap_or("");
+                                let num = j.get("number").and_then(Value::as_str).unwrap_or("");
+                                let joined = format!("{cat} {num}").trim().to_string();
+                                (!joined.is_empty()).then_some(joined)
+                            });
+                            TransitRouteLeg {
+                                from: leg_from,
+                                to: leg_to,
+                                line,
+                                departure: s
+                                    .pointer("/departure/departure")
+                                    .and_then(Value::as_str)
+                                    .map(str::to_string),
+                                arrival: s
+                                    .pointer("/arrival/arrival")
+                                    .and_then(Value::as_str)
+                                    .map(str::to_string),
+                            }
+                        })
+                        .collect()
+                })
+                .unwrap_or_default();
+            TransitConnection {
+                source: "sbb_opendata".to_string(),
+                from,
+                to,
+                departure,
+                arrival,
+                duration,
+                transfers,
+                legs,
+            }
+        })
+        .collect())
+}
+
+/// Builds a zero-key Deutsche Bahn HAFAS v6 `journeys` URL using station EVA/IBNR IDs (`<= 1 req/s` polite limit).
+#[must_use]
+pub fn build_db_journeys_url(from_id: &str, to_id: &str, results: usize) -> String {
+    let lim = results.clamp(1, 20);
+    format!(
+        "{DB_TRANSPORT_REST_BASE_URL}/journeys?from={}&to={}&results={lim}",
+        encode_param(from_id.trim()),
+        encode_param(to_id.trim())
+    )
+}
+
+/// Parses JSON from `v6.db.transport.rest/journeys`.
+pub fn parse_db_journeys_json(json: &str, limit: usize) -> SocialResult<Vec<TransitConnection>> {
+    let value: Value = serde_json::from_str(json).map_err(|e| SocialError::Parse {
+        source_name: "db-transport-rest".to_string(),
+        detail: format!("invalid DB journeys JSON: {e}"),
+    })?;
+    let rows = value
+        .get("journeys")
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default();
+    let lim = limit.clamp(1, 50);
+    Ok(rows
+        .into_iter()
+        .take(lim)
+        .map(|j| {
+            let legs: Vec<TransitRouteLeg> = j
+                .get("legs")
+                .and_then(Value::as_array)
+                .map(|arr| {
+                    arr.iter()
+                        .map(|l| TransitRouteLeg {
+                            from: l
+                                .pointer("/origin/name")
+                                .and_then(Value::as_str)
+                                .unwrap_or("")
+                                .to_string(),
+                            to: l
+                                .pointer("/destination/name")
+                                .and_then(Value::as_str)
+                                .unwrap_or("")
+                                .to_string(),
+                            line: l
+                                .pointer("/line/name")
+                                .and_then(Value::as_str)
+                                .map(str::to_string),
+                            departure: l
+                                .get("departure")
+                                .and_then(Value::as_str)
+                                .map(str::to_string),
+                            arrival: l.get("arrival").and_then(Value::as_str).map(str::to_string),
+                        })
+                        .collect()
+                })
+                .unwrap_or_default();
+            let from = legs.first().map(|l| l.from.clone()).unwrap_or_default();
+            let to = legs.last().map(|l| l.to.clone()).unwrap_or_default();
+            let departure = legs.first().and_then(|l| l.departure.clone());
+            let arrival = legs.last().and_then(|l| l.arrival.clone());
+            let transfers = legs.len().saturating_sub(1) as u32;
+            TransitConnection {
+                source: "db_transport_rest".to_string(),
+                from,
+                to,
+                departure,
+                arrival,
+                duration: None,
+                transfers,
+                legs,
+            }
+        })
+        .collect())
+}
+
+/// Builds a zero-key Valhalla GET route URL (`<= 1 req/s` polite limit).
+#[must_use]
+pub fn build_valhalla_route_url(
+    origin_lat: f64,
+    origin_lon: f64,
+    dest_lat: f64,
+    dest_lon: f64,
+    profile: RoutingProfile,
+) -> String {
+    let payload = serde_json::json!({
+        "locations": [
+            {"lat": origin_lat, "lon": origin_lon},
+            {"lat": dest_lat, "lon": dest_lon}
+        ],
+        "costing": profile.valhalla_costing(),
+        "units": "kilometers"
+    });
+    format!(
+        "{VALHALLA_PUBLIC_ROUTE_URL}?json={}",
+        encode_param(&payload.to_string())
+    )
+}
+
+/// Parses a Valhalla route JSON response into a [`RouteSummary`].
+pub fn parse_valhalla_route_json(json: &str) -> SocialResult<RouteSummary> {
+    let value: Value = serde_json::from_str(json).map_err(|e| SocialError::Parse {
+        source_name: "valhalla".to_string(),
+        detail: format!("invalid Valhalla route JSON: {e}"),
+    })?;
+    let summary = value.pointer("/trip/summary").ok_or(SocialError::Parse {
+        source_name: "valhalla".to_string(),
+        detail: "missing trip.summary in Valhalla response".into(),
+    })?;
+    let distance_km = summary
+        .get("length")
+        .and_then(Value::as_f64)
+        .ok_or(SocialError::Parse {
+            source_name: "valhalla".to_string(),
+            detail: "missing trip.summary.length".into(),
+        })?;
+    let duration_secs = summary
+        .get("time")
+        .and_then(Value::as_f64)
+        .ok_or(SocialError::Parse {
+            source_name: "valhalla".to_string(),
+            detail: "missing trip.summary.time".into(),
+        })?;
+    Ok(RouteSummary {
+        source: "valhalla".to_string(),
+        distance_km,
+        duration_secs,
+    })
+}
+
+/// Builds a zero-key OSRM route URL (`<= 1 req/s` polite limit).
+#[must_use]
+pub fn build_osrm_route_url(
+    origin_lat: f64,
+    origin_lon: f64,
+    dest_lat: f64,
+    dest_lon: f64,
+    profile: RoutingProfile,
+) -> String {
+    format!(
+        "{OSRM_PUBLIC_ROUTE_URL}/{}/{origin_lon:.6},{origin_lat:.6};{dest_lon:.6},{dest_lat:.6}?overview=false",
+        profile.osrm_profile()
+    )
+}
+
+/// Parses an OSRM route JSON response into a [`RouteSummary`].
+pub fn parse_osrm_route_json(json: &str) -> SocialResult<RouteSummary> {
+    let value: Value = serde_json::from_str(json).map_err(|e| SocialError::Parse {
+        source_name: "osrm".to_string(),
+        detail: format!("invalid OSRM route JSON: {e}"),
+    })?;
+    let route = value.pointer("/routes/0").ok_or(SocialError::Parse {
+        source_name: "osrm".to_string(),
+        detail: "missing routes[0] in OSRM response".into(),
+    })?;
+    let distance_m = route
+        .get("distance")
+        .and_then(Value::as_f64)
+        .ok_or(SocialError::Parse {
+            source_name: "osrm".to_string(),
+            detail: "missing routes[0].distance".into(),
+        })?;
+    let duration_secs =
+        route
+            .get("duration")
+            .and_then(Value::as_f64)
+            .ok_or(SocialError::Parse {
+                source_name: "osrm".to_string(),
+                detail: "missing routes[0].duration".into(),
+            })?;
+    Ok(RouteSummary {
+        source: "osrm".to_string(),
+        distance_km: distance_m / 1_000.0,
+        duration_secs,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::test_support::MockFetcher;
+
+    #[test]
+    fn open_transit_and_routing_builders_and_parsers_work() {
+        let sbb_url = build_sbb_connections_url("Zürich HB", "Geneva", 4);
+        assert!(sbb_url.starts_with(SBB_OPENDATA_BASE_URL));
+        assert!(sbb_url.contains("limit=4"));
+
+        let sbb_json = r#"{
+            "connections": [{
+                "from": {"station": {"name": "Zürich HB"}, "departure": "2026-01-10T08:00:00+0100"},
+                "to": {"station": {"name": "Genève"}, "arrival": "2026-01-10T10:45:00+0100"},
+                "duration": "00d02:45:00",
+                "transfers": 0,
+                "sections": [{
+                    "journey": {"category": "IC", "number": "1"},
+                    "departure": {"station": {"name": "Zürich HB"}, "departure": "2026-01-10T08:00:00+0100"},
+                    "arrival": {"station": {"name": "Genève"}, "arrival": "2026-01-10T10:45:00+0100"}
+                }]
+            }]
+        }"#;
+        let sbb = parse_sbb_connections_json(sbb_json, 5).expect("sbb parse");
+        assert_eq!(sbb.len(), 1);
+        assert_eq!(sbb[0].source, "sbb_opendata");
+        assert_eq!(sbb[0].transfers, 0);
+        assert_eq!(sbb[0].legs[0].line.as_deref(), Some("IC 1"));
+
+        let db_url = build_db_journeys_url("8011160", "8000261", 3);
+        assert!(db_url.starts_with(DB_TRANSPORT_REST_BASE_URL));
+        assert!(db_url.contains("results=3"));
+
+        let db_json = r#"{
+            "journeys": [{
+                "legs": [
+                    {"origin": {"name": "Berlin Hbf"}, "destination": {"name": "Erfurt Hbf"}, "line": {"name": "ICE 503"}, "departure": "2026-01-10T07:00:00+01:00", "arrival": "2026-01-10T08:50:00+01:00"},
+                    {"origin": {"name": "Erfurt Hbf"}, "destination": {"name": "München Hbf"}, "line": {"name": "ICE 703"}, "departure": "2026-01-10T09:05:00+01:00", "arrival": "2026-01-10T11:20:00+01:00"}
+                ]
+            }]
+        }"#;
+        let db = parse_db_journeys_json(db_json, 5).expect("db parse");
+        assert_eq!(db.len(), 1);
+        assert_eq!(db[0].source, "db_transport_rest");
+        assert_eq!(db[0].transfers, 1);
+        assert_eq!(db[0].from, "Berlin Hbf");
+        assert_eq!(db[0].to, "München Hbf");
+
+        let val_url =
+            build_valhalla_route_url(47.3769, 8.5417, 46.2044, 6.1432, RoutingProfile::Cycling);
+        assert!(val_url.starts_with(VALHALLA_PUBLIC_ROUTE_URL));
+        assert!(val_url.contains("bicycle"));
+        let val_sum =
+            parse_valhalla_route_json(r#"{"trip":{"summary":{"length":278.4,"time":12600.0}}}"#)
+                .expect("valhalla parse");
+        assert_eq!(val_sum.source, "valhalla");
+        assert!((val_sum.distance_km - 278.4).abs() < 1e-6);
+
+        let osrm_url =
+            build_osrm_route_url(47.3769, 8.5417, 46.2044, 6.1432, RoutingProfile::Driving);
+        assert!(osrm_url.starts_with(OSRM_PUBLIC_ROUTE_URL));
+        assert!(osrm_url.contains("/driving/8.541700,47.376900;6.143200,46.204400"));
+        let osrm_sum =
+            parse_osrm_route_json(r#"{"routes":[{"distance":278400.0,"duration":10800.0}]}"#)
+                .expect("osrm parse");
+        assert_eq!(osrm_sum.source, "osrm");
+        assert!((osrm_sum.distance_km - 278.4).abs() < 1e-6);
+    }
 
     #[tokio::test]
     async fn maps_defaults_to_osm_nominatim_and_supports_overpass() {

@@ -158,6 +158,8 @@ type ResearchOptions struct {
 	Depth      int
 	PerDomain  int
 	NoAcademic bool
+	Category   string
+	Country    string
 }
 
 // JobsOptions configures `bs jobs`.
@@ -346,4 +348,54 @@ type DealsOptions struct {
 	Category string
 	Region   string
 	Limit    int
+}
+
+// ProspectsOptions configures `bs prospects` (Lead Finder).
+type ProspectsOptions struct {
+	Mode     string
+	Sources  []string
+	ATSSlugs []string
+	AppID    string
+	Country  string
+	Limit    int
+}
+
+// LegalOptions configures `bs legal`.
+type LegalOptions struct {
+	Country     string
+	Kind        string
+	Limit       int
+	ListSources bool
+}
+
+// SafetyOptions configures `bs safety` (Consumer Safety).
+type SafetyOptions struct {
+	Category    string
+	Country     string
+	Region      string
+	Year        int
+	Limit       int
+	ListSources bool
+}
+
+// WatchStatusOptions configures `bs watch status`.
+type WatchStatusOptions struct {
+	StateFile string
+}
+
+// WatchPriceOptions configures `bs watch price`.
+type WatchPriceOptions struct {
+	PriceCents uint64
+	Currency   string
+	Stock      string
+	URL        string
+	StateFile  string
+}
+
+// WatchPageOptions configures `bs watch page`.
+type WatchPageOptions struct {
+	URL       string
+	Body      string
+	HasBody   bool
+	StateFile string
 }

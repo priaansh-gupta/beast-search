@@ -4,12 +4,12 @@
 
 <p align="center">
   <a href="https://github.com/priaansh-gupta/beast-search/actions/workflows/ci.yml"><img src="https://github.com/priaansh-gupta/beast-search/actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
-  <a href="https://github.com/priaansh-gupta/beast-search/releases"><img src="https://img.shields.io/github/v/release/priaansh-gupta/beast-search?label=release&color=c74d33" alt="Release v0.2.0" /></a>
+  <a href="https://github.com/priaansh-gupta/beast-search/releases"><img src="https://img.shields.io/github/v/release/priaansh-gupta/beast-search?label=release&color=c74d33" alt="Release v0.3.0" /></a>
   <img src="https://img.shields.io/badge/rust-1.98%2B-c74d33.svg" alt="Rust 1.98+" />
   <img src="https://img.shields.io/badge/binary-26.92%20MiB-1D1B1A.svg" alt="Binary 26.92 MiB" />
   <img src="https://img.shields.io/badge/unsafe-0%20blocks-c7964d.svg" alt="0 unsafe blocks" />
-  <img src="https://img.shields.io/badge/MCP-41%20tools-c7964d.svg" alt="MCP 41 tools" />
-  <a href="../../docs/README.md"><img src="https://img.shields.io/badge/docs-56%20guides-839794.svg" alt="56 guides" /></a>
+  <img src="https://img.shields.io/badge/MCP-43%20tools-c7964d.svg" alt="MCP 43 tools" />
+  <a href="../../docs/README.md"><img src="https://img.shields.io/badge/docs-62%20guides-839794.svg" alt="62 guides" /></a>
   <a href="../../LICENSE"><img src="https://img.shields.io/badge/license-AGPL--3.0--only-839794.svg" alt="License: AGPL-3.0-only" /></a>
 </p>
 
@@ -24,7 +24,7 @@ Haihitaji Python, Node.js, Deno, Docker, wala Chromium.
 npx @priaansh-gupta/beast-search   # Endesha mara moja na ufungue kisakinishi shirikishi cha `bs install`
 ```
 
-**[Usakinishaji wa Haraka](#usakinishaji-wa-haraka-na-kuunganisha-ajenti-wako-wa-ai)** · **[Vipengele](../../FEATURES.md)** · **[Nyaraka (Miongozo 56)](../../docs/README.md)** · **[Vipimo vya Utendaji](../../BENCHMARKS.md)** · **[FAQ](../../FAQ.md)** · **[SDK](#sdk-na-vifurushi)** · **[Usalama na Leseni](#usalama-faragha-na-leseni)**
+**[Usakinishaji wa Haraka](#usakinishaji-wa-haraka-na-kuunganisha-ajenti-wako-wa-ai)** · **[Vipengele](../../FEATURES.md)** · **[Nyaraka (Miongozo 62)](../../docs/README.md)** · **[Vipimo vya Utendaji](../../BENCHMARKS.md)** · **[FAQ](../../FAQ.md)** · **[SDK](#sdk-na-vifurushi)** · **[Usalama na Leseni](#usalama-faragha-na-leseni)**
 
 ---
 
@@ -59,9 +59,9 @@ npx @priaansh-gupta/beast-search   # Endesha mara moja na ufungue kisakinishi sh
 
 ## Vipimo vya Utendaji (Benchmarks)
 
-Nambari zote hapa chini zinatoka kwenye toleo lililothibitishwa la **`v0.2.0`**. Maelezo kamili ya tovuti 61 na amri za kurudia vipimo: [`BENCHMARKS.md`](../../BENCHMARKS.md).
+Nambari zote hapa chini zinatoka kwenye toleo lililothibitishwa la **`v0.3.0`**. Maelezo kamili ya tovuti 61 na amri za kurudia vipimo: [`BENCHMARKS.md`](../../BENCHMARKS.md).
 
-| Kipimo | Matokeo Yaliyothibitishwa `v0.2.0` | Maelezo |
+| Kipimo | Matokeo Yaliyothibitishwa `v0.3.0` | Maelezo |
 | :--- | :--- | :--- |
 | **Ukubwa wa binari** | **`26.916 MiB`** (`28,223,488` B) | Faili moja inayotekelezeka iliyopunguzwa (`bs 0.2.0`) |
 | **Kuanza kwa joto (Warm startup)** | **`61.28 ms`** wastani | Majaribio 3 (`59.64`–`90.36 ms`) |
@@ -70,14 +70,14 @@ Nambari zote hapa chini zinatoka kwenye toleo lililothibitishwa la **`v0.2.0`**.
 | **Uchanganuzi wa HTML (`bs_5000`)** | **`1.0099 ms`** wastani | **`37.3×`** kwa kasi zaidi kuliko `37.70 ms` ya Python |
 | **MCP `discover` (zana 2)** | **Herufi `1,022` za RPC** | `~235` tokeni (**`-96.5%`** dhidi ya orodha kamili) |
 | **MCP `lean` (zana 2)** | **Herufi `1,033` za RPC** | `~247` tokeni (hali nyepesi chaguo-msingi) |
-| **MCP `full --compact-schemas` (41)** | **Herufi `13,598` za JSON** | `~3,400` tokeni (`-49.6%` dhidi ya orodha kamili) |
-| **MCP `full` (zana 41)** | **Herufi `26,993` za JSON** | `~6,748` tokeni (msingi) |
+| **MCP `full --compact-schemas` (43)** | **Herufi `13,598` za JSON** | `~3,400` tokeni (`-49.6%` dhidi ya orodha kamili) |
+| **MCP `full` (zana 43)** | **Herufi `26,993` za JSON** | `~6,748` tokeni (msingi) |
 | **Majaribio na usalama** | **`710` yamepita / `0` yameshindwa / `0` yamepuuzwa** | Vitalu `0` vya `unsafe`, `0` CVE zinazojulikana |
 
 <p align="center">
   <picture>
     <source media="(max-width: 720px)" srcset="../../assets/bs-bench-stacked.svg" />
-    <img src="../../assets/bs-bench.svg" alt="Ulinganisho wa utendaji wa Beast Search v0.2.0" width="100%" />
+    <img src="../../assets/bs-bench.svg" alt="Ulinganisho wa utendaji wa Beast Search v0.3.0" width="100%" />
   </picture>
 </p>
 
@@ -132,9 +132,9 @@ Endesha `bs install` (au `bs install --dry-run`) kusanidi wateja waliosakinishwa
 
 ```bash
 bs mcp --mode lean                         # Chaguo-msingi: search + fetch (zana 2)
-bs mcp --mode discover                     # Meta-router juu ya zana zote 41 (zana 2, -96.5% herufi)
-bs mcp --mode full --compact-schemas       # Zana zote 41 zikiwa zimebanwa (-49.6% herufi)
-bs mcp --mode full                         # Orodha kamili ya zana 41
+bs mcp --mode discover                     # Meta-router juu ya zana zote 43 (zana 2, -96.5% herufi)
+bs mcp --mode full --compact-schemas       # Zana zote 43 zikiwa zimebanwa (-49.6% herufi)
+bs mcp --mode full                         # Orodha kamili ya zana 43
 bs mcp --mode custom --tools search,fetch,research,git
 bs mcp --http --host 127.0.0.1 --port 8080 --auth-token "$BEAST_MCP_AUTH_TOKEN"
 ```
@@ -153,14 +153,14 @@ Kila kosa hurudisha bahasha ya kujiponya iliyopangwa (`code`, `message`, `retrya
 
 ## Orodha ya Vipengele na Nyaraka
 
-Kila uwezo unakuja na **Muhtasari wa Masoko**, **Rejea ya Kiufundi**, **Mchoro wa usanifu wa Mermaid**, na mifano ya CLI/MCP ya kunakili ndani ya **[`docs/README.md`](../../docs/README.md)** (miongozo `56`):
+Kila uwezo unakuja na **Muhtasari wa Masoko**, **Rejea ya Kiufundi**, **Mchoro wa usanifu wa Mermaid**, na mifano ya CLI/MCP ya kunakili ndani ya **[`docs/README.md`](../../docs/README.md)** (miongozo `62`):
 
 | Kategoria | Miongozo | Mtiririko Muhimu |
 | :--- | :---: | :--- |
-| **Wavuti Kuu, Utafiti na Usanidi** | `11` | Utafutaji wa wavuti, stealth fetch, utoaji wa Markdown, kutambaa na ramani ya tovuti, batch DAGs, utafiti wa kina, overlays maalum, SDK |
+| **Wavuti Kuu, Utafiti na Usanidi** | `12` | Utafutaji wa wavuti, stealth fetch, utoaji wa Markdown, kutambaa na ramani ya tovuti, batch DAGs, mapishi ya mtiririko (`recipes/*.json`), utafiti wa kina, overlays maalum, SDK |
 | **Uundaji, Usalama na Muundo** | `11` | Nyaraka za moja kwa moja, usanifu wa git, ukaguzi wa vifurushi, usalama wa ujuzi, Identity Lookup, ukaguzi wa SEO/GEO/AEO, mifumo ya muundo, UI, fonti, rangi, API na viwango vya bure |
-| **Data, Biashara na Ugunduzi** | `26` | Ununuzi na kuponi, ajira, startups, wawekezaji, ruzuku, wafadhili, vyuo vikuu na udhamini, usafiri na visa, makala, vitabu, hataza, hifadhidata, habari, jumuiya, muziki na SFX, vyombo vya habari, ramani na majukwaa ya kijamii |
-| **Faili za Ndani, MCP na Uendeshaji** | `8` | Akili ya faili za kusoma tu, historia ya vipindi vya AI, hali za seva ya MCP, ujuzi wa ajenti, kisakinishi, vipimo vya utendaji, kusasisha kiotomatiki, shell shirikishi |
+| **Data, Biashara na Ugunduzi** | `30` | Ununuzi na kuponi, wateja watarajiwa wa umma (`prospects`), utafutaji wa kisheria (`legal`), urejeshaji na usalama wa chakula (`safety`), vikokotoo vya matukio (`events-calc`), ajira, startups, wawekezaji, ruzuku, wafadhili, vyuo vikuu na udhamini, usafiri na visa, makala, vitabu, hataza, hifadhidata, habari, jumuiya, muziki na SFX, vyombo vya habari, ramani na majukwaa ya kijamii |
+| **Faili za Ndani, MCP na Uendeshaji** | `9` | Akili ya faili za kusoma tu, ufuatiliaji wa bei na mabadiliko ya kurasa (`watch`), historia ya vipindi vya AI, hali za seva ya MCP, ujuzi wa ajenti, kisakinishi, vipimo vya utendaji, kusasisha kiotomatiki, shell shirikishi |
 
 ---
 
@@ -170,7 +170,7 @@ Pachika Beast Search moja kwa moja ndani ya programu, ajenti au mabomba yako ya 
 
 | Mfumo Ikolojia | Kifurushi | Bora Kwa |
 | :--- | :--- | :--- |
-| **Rust** | `bs-sdk = "0.2.0"` ([mwongozo](../../docs/sdk.md)) | Wajenzi asilia wenye aina, ndoano, webhook salama za SSRF, au kupachika crate moja kwa moja |
+| **Rust** | `bs-sdk = "0.3.0"` ([mwongozo](../../docs/sdk.md)) | Wajenzi asilia wenye aina, ndoano, webhook salama za SSRF, au kupachika crate moja kwa moja |
 | **Python** | [`sdk/python/`](../../sdk/python/) (`beast-search`) | Mabomba ya AI, mtiririko wa data, na usanidi wa hiari wa sidecar ya ndani |
 | **TypeScript** | [`sdk/ts/`](../../sdk/ts/) (`@priaansh-gupta/beast-search-sdk`) | Huduma za Node.js, programu za wavuti, na zana za ajenti (ESM & CJS) |
 | **Go** | [`sdk/go/`](../../sdk/go/) | Huduma nyepesi za backend zinazofunika CLI ya ndani ya `bs` |

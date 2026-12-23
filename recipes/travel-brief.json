@@ -1,0 +1,51 @@
+{
+  "compact": true,
+  "max_concurrency": 4,
+  "steps": [
+    {
+      "id": "visa_info",
+      "tool": "visas",
+      "args": {
+        "country": "JP",
+        "type": "tourist",
+        "live": true
+      }
+    },
+    {
+      "id": "flight_links",
+      "tool": "shop",
+      "args": {
+        "query": "SFO to NRT",
+        "kind": "flights",
+        "currency": "USD",
+        "limit": 8
+      }
+    },
+    {
+      "id": "train_links",
+      "tool": "shop",
+      "args": {
+        "query": "Tokyo to Kyoto",
+        "kind": "trains",
+        "currency": "JPY",
+        "limit": 8
+      }
+    },
+    {
+      "id": "destination_places",
+      "tool": "maps",
+      "args": {
+        "query": "Tokyo Station",
+        "limit": 8
+      }
+    },
+    {
+      "id": "travel_advisories",
+      "tool": "news",
+      "args": {
+        "query": "Japan travel advisory weather transit",
+        "limit": 8
+      }
+    }
+  ]
+}

@@ -447,6 +447,8 @@ class BeastClient:
         depth: int = 1,
         per_domain: int = 2,
         no_academic: bool = False,
+        category: str | None = None,
+        country: str | None = None,
         timeout: float | None = None,
     ) -> Any:
         args = [
@@ -459,6 +461,10 @@ class BeastClient:
         ]
         if no_academic:
             args.append("--no-academic")
+        if category is not None:
+            args.extend(["--category", category])
+        if country is not None:
+            args.extend(["--country", country])
         args.append("--json")
         return self._run_json("research", args, timeout=timeout)
 
@@ -1065,3 +1071,151 @@ class BeastClient:
             args.extend(["--region", region])
         args.extend(["--limit", str(limit), "--json"])
         return self._run_json("deals", args, timeout=timeout)
+
+    # ------------------------------------------------------------------
+    # v0.3.0: prospects, legal, safety, watch
+    # ------------------------------------------------------------------
+
+    def prospects(
+        self,
+        query: str,
+        *,
+        mode: str = "b2b",
+        sources: Sequence[str] | None = None,
+        ats_slugs: Sequence[str] | None = None,
+        app_id: str | None = None,
+        country: str | None = None,
+        limit: int = 25,
+        timeout: float | None = None,
+    ) -> Any:
+        """Discover ethical public-signal B2B/B2C prospects via ``bs prospects``."""
+        args = ["prospects", query, "--mode", mode]
+        if sources:
+            args.extend(["--source", ",".join(sources)])
+        if ats_slugs:
+            args.extend(["--ats", ",".join(ats_slugs)])
+        if app_id:
+            args.extend(["--app-id", app_id])
+        if country:
+            args.extend(["--country", country])
+        args.extend(["--limit", str(limit), "--json"])
+        return self._run_json("prospects", args, timeout=timeout)
+
+    def legal(
+        self,
+        query: str | None = None,
+        *,
+        country: str | None = None,
+        kind: str | None = None,
+        limit: int = 15,
+        list_sources: bool = False,
+        timeout: float | None = None,
+    ) -> Any:
+        """Search official legislation, regulations, and case law via ``bs legal``."""
+        args = ["legal"]
+        if query:
+            args.append(query)
+        if country:
+            args.extend(["--country", country])
+        if kind:
+            args.extend(["--kind", kind])
+        if list_sources:
+            args.append("--list-sources")
+        else:
+            args.extend(["--limit", str(limit)])
+        args.append("--json")
+        return self._run_json("legal", args, timeout=timeout)
+
+    def safety(
+        self,
+        query: str | None = None,
+        *,
+        category: str = "food-recall",
+        country: str | None = None,
+        region: str | None = None,
+        year: int | None = None,
+        limit: int = 15,
+        list_sources: bool = False,
+        timeout: float | None = None,
+    ) -> Any:
+        """Search global recalls, drug labels/pricing, CFPB complaints, and food scores via ``bs safety``."""
+        args = ["safety"]
+        if query:
+            args.append(query)
+        if not list_sources:
+            args.extend(["--category", category])
+        if country:
+            args.extend(["--country", country])
+        if region:
+            args.extend(["--region", region])
+        if year is not None:
+            args.extend(["--year", str(year)])
+        if list_sources:
+            args.append("--list-sources")
+        else:
+            args.extend(["--limit", str(limit)])
+        args.append("--json")
+        return self._run_json("safety", args, timeout=timeout)
+
+    def watch_status(
+        self,
+        *,
+        state_file: str | os.PathLike[str] | None = None,
+        timeout: float | None = None,
+    ) -> Any:
+        """Read persisted watched items via ``bs watch status``."""
+        args = ["watch", "status"]
+        if state_file is not None:
+            args.extend(["--state-file", str(state_file)])
+        args.append("--json")
+        return self._run_json("watch.status", args, timeout=timeout)
+
+    def watch_price(
+        self,
+        key: str,
+        *,
+        price_cents: int,
+        currency: str = "USD",
+        stock: str = "unknown",
+        url: str | None = None,
+        state_file: str | os.PathLike[str] | None = None,
+        timeout: float | None = None,
+    ) -> Any:
+        """Record a price and stock snapshot via ``bs watch price``."""
+        args = [
+            "watch",
+            "price",
+            key,
+            "--price-cents",
+            str(price_cents),
+            "--currency",
+            currency,
+            "--stock",
+            stock,
+        ]
+        if url:
+            args.extend(["--url", url])
+        if state_file is not None:
+            args.extend(["--state-file", str(state_file)])
+        args.append("--json")
+        return self._run_json("watch.price", args, timeout=timeout)
+
+    def watch_page(
+        self,
+        key: str,
+        *,
+        url: str | None = None,
+        body: str | None = None,
+        state_file: str | os.PathLike[str] | None = None,
+        timeout: float | None = None,
+    ) -> Any:
+        """Record a page snapshot and detect diffs via ``bs watch page``."""
+        args = ["watch", "page", key]
+        if url:
+            args.extend(["--url", url])
+        if body is not None:
+            args.extend(["--body", body])
+        if state_file is not None:
+            args.extend(["--state-file", str(state_file)])
+        args.append("--json")
+        return self._run_json("watch.page", args, timeout=timeout)

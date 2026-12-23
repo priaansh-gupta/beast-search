@@ -16,9 +16,11 @@ pub use client::{
     build_academia_uni_args, build_academia_visa_args, build_audit_args, build_colors_args,
     build_communities_args, build_deals_args, build_docs_args, build_extract_args,
     build_fetch_args, build_git_args, build_hunter_args, build_investors_args, build_jobs_args,
-    build_local_args, build_music_args, build_papers_args, build_pkg_args, build_research_args,
-    build_search_args, build_shop_args, build_sponsors_args, build_startups_args, build_visas_args,
-    default_cache_dirs, resolve_binary, resolve_binary_with,
+    build_legal_args, build_local_args, build_music_args, build_papers_args, build_pkg_args,
+    build_prospects_args, build_research_args, build_safety_args, build_search_args,
+    build_shop_args, build_sponsors_args, build_startups_args, build_visas_args,
+    build_watch_page_args, build_watch_price_args, build_watch_status_args, default_cache_dirs,
+    resolve_binary, resolve_binary_with,
 };
 pub use hooks::{
     DryRunTransport, HookEvent, RecordedWebhookPost, SdkHook, WebhookHook, WebhookTransport,
@@ -29,9 +31,10 @@ pub use types::{
     AcademiaUniOptions, AcademiaVisaOptions, AuditOptions, BeastSdkError, ColorsOptions,
     CommandRequest, CommandResponse, CommunitiesOptions, DealsOptions, DocsOptions, ErrorBody,
     ErrorEnvelope, ExtractOptions, FetchOptions, GitOptions, HunterOptions, InvestorsOptions,
-    JobsOptions, LocalAiStatus, LocalAiTier, LocalOptions, MusicOptions, PapersOptions, PkgOptions,
-    ResearchOptions, SCHEMA_VERSION, SearchOptions, ShopOptions, SponsorsOptions, StartupsOptions,
-    StructuredErrorEnvelope, VisasOptions,
+    JobsOptions, LegalOptions, LocalAiStatus, LocalAiTier, LocalOptions, MusicOptions,
+    PapersOptions, PkgOptions, ProspectsOptions, ResearchOptions, SCHEMA_VERSION, SafetyOptions,
+    SearchOptions, ShopOptions, SponsorsOptions, StartupsOptions, StructuredErrorEnvelope,
+    VisasOptions, WatchPageOptions, WatchPriceOptions, WatchStatusOptions,
 };
 
 #[cfg(test)]
@@ -984,6 +987,186 @@ local_ai.ocr_fallback = true\n";
         assert_eq!(
             runner.last_request().args,
             vec!["deals", "--category", "games", "--limit", "5"]
+        );
+    }
+
+    #[test]
+    fn builds_v030_prospects_legal_safety_watch_args() {
+        let runner = Arc::new(MockRunner::new("{}", "", 0));
+        let client = BeastClient::from_binary("bs").with_runner(runner.clone());
+
+        let _ = client
+            .prospects(
+                "devtools",
+                &ProspectsOptions {
+                    mode: Some("b2b".into()),
+                    sources: vec!["hn".into(), "github".into()],
+                    ats_slugs: vec!["stripe".into()],
+                    app_id: Some("12345".into()),
+                    country: Some("us".into()),
+                    limit: Some(15),
+                    json: true,
+                },
+            )
+            .expect("prospects");
+        assert_eq!(
+            runner.last_request().args,
+            vec![
+                "prospects",
+                "devtools",
+                "--mode",
+                "b2b",
+                "--source",
+                "hn,github",
+                "--ats",
+                "stripe",
+                "--app-id",
+                "12345",
+                "--country",
+                "us",
+                "--limit",
+                "15",
+                "--json"
+            ]
+        );
+
+        let _ = client
+            .legal(
+                Some("privacy"),
+                &LegalOptions {
+                    country: Some("eu".into()),
+                    kind: Some("regulation".into()),
+                    limit: Some(10),
+                    list_sources: false,
+                    json: true,
+                },
+            )
+            .expect("legal");
+        assert_eq!(
+            runner.last_request().args,
+            vec![
+                "legal",
+                "privacy",
+                "--country",
+                "eu",
+                "--kind",
+                "regulation",
+                "--limit",
+                "10",
+                "--json"
+            ]
+        );
+
+        let _ = client
+            .legal(
+                None,
+                &LegalOptions {
+                    country: Some("us".into()),
+                    list_sources: true,
+                    json: true,
+                    ..Default::default()
+                },
+            )
+            .expect("legal list sources");
+        assert_eq!(
+            runner.last_request().args,
+            vec!["legal", "--country", "us", "--list-sources", "--json"]
+        );
+
+        let _ = client
+            .safety(
+                "honda civic",
+                &SafetyOptions {
+                    category: Some("vehicle-recall".into()),
+                    year: Some(2022),
+                    limit: Some(8),
+                    json: true,
+                    ..Default::default()
+                },
+            )
+            .expect("safety");
+        assert_eq!(
+            runner.last_request().args,
+            vec![
+                "safety",
+                "honda civic",
+                "--category",
+                "vehicle-recall",
+                "--year",
+                "2022",
+                "--limit",
+                "8",
+                "--json"
+            ]
+        );
+
+        let _ = client
+            .watch_status(&WatchStatusOptions {
+                state_file: Some(PathBuf::from("watch.json")),
+                json: true,
+            })
+            .expect("watch_status");
+        assert_eq!(
+            runner.last_request().args,
+            vec!["watch", "status", "--state-file", "watch.json", "--json"]
+        );
+
+        let _ = client
+            .watch_price(
+                "sku-1",
+                &WatchPriceOptions {
+                    price_cents: 1999,
+                    currency: Some("USD".into()),
+                    stock: Some("in_stock".into()),
+                    url: Some("https://example.com/p".into()),
+                    state_file: Some(PathBuf::from("watch.json")),
+                    json: true,
+                },
+            )
+            .expect("watch_price");
+        assert_eq!(
+            runner.last_request().args,
+            vec![
+                "watch",
+                "price",
+                "sku-1",
+                "--price-cents",
+                "1999",
+                "--currency",
+                "USD",
+                "--stock",
+                "in_stock",
+                "--url",
+                "https://example.com/p",
+                "--state-file",
+                "watch.json",
+                "--json"
+            ]
+        );
+
+        let _ = client
+            .watch_page(
+                "changelog",
+                &WatchPageOptions {
+                    url: Some("https://example.com/changelog".into()),
+                    body: None,
+                    state_file: Some(PathBuf::from("watch.json")),
+                    json: true,
+                },
+            )
+            .expect("watch_page");
+        assert_eq!(
+            runner.last_request().args,
+            vec![
+                "watch",
+                "page",
+                "changelog",
+                "--url",
+                "https://example.com/changelog",
+                "--state-file",
+                "watch.json",
+                "--json"
+            ]
         );
     }
 }

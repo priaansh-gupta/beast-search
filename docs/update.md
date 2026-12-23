@@ -6,9 +6,14 @@
 
 Keeping a standalone CLI binary current should not require remembering which package manager installed it or manually downloading archives, verifying checksums, and overwriting files on `PATH`. Unverified curl-to-shell update scripts are also a needless supply-chain risk.
 
-`bs update` (alias `bs upgrade`) handles release checks and SHA-256 verification right inside the single `26.647 MiB` Rust binary (`0` `unsafe` blocks, `0` CVEs). Before touching your executable, it validates the semver tag, enforces strict download and extraction byte caps, and verifies the archive hash against the published `.sha256` file. If a digest mismatches, it aborts immediately and leaves your current binary intact.
+`bs update` handles release checks and cryptographic integrity verification right inside the tool. Before touching your executable, it validates the version tag, enforces strict download and extraction limits, and verifies the archive checksum. If anything mismatches, it aborts immediately and leaves your current installation intact.
 
-Developers and automation teams use `bs update --check` to audit versions safely and `bs update` to stay current with zero extra tooling.
+**Who uses `bs update`:**
+- **Individual developers** staying current without remembering which package manager installed `bs`.
+- **Security-conscious teams** requiring verified downloads instead of ad-hoc curl-to-shell scripts.
+- **Automation maintainers** auditing whether a newer release is available without modifying production systems.
+
+---
 
 ## Part 2 — Technical Reference
 

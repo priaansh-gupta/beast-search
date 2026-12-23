@@ -6,11 +6,17 @@ Back to [Docs Index](README.md) · [Music & SFX](music.md) · [APIs](apis.md)
 
 ## Part 1 — Marketing Overview
 
-Finding a legally reusable photo, sound effect, archival clip, SVG icon, or CC0 3D model usually means wading through stock-asset sites packed with watermarks, upsells, and unclear licenses. Checking eight open-media repositories manually slows down design and content workflows.
+Finding a legally reusable photo, sound effect, archival clip, vector icon, or free 3D model usually means wading through stock-asset sites packed with watermarks, upsells, and unclear licenses. Checking eight open-media repositories manually slows down design and content workflows.
 
-`bs media` searches them all from one command. Filter by media kind (`image`, `audio`, `video`, `icon`, `gif`, `3d`), pin the license to `cc0`, `by`, or `by-sa`, and get direct asset links and attribution metadata right in your terminal or MCP client.
+Beast Search searches them all from one command. Filter by media type and open license, then get direct asset links and clear attribution details right away—no watermarks, no paid stock subscriptions.
 
-Designers, video editors, game developers, and AI agents building web apps use `bs media` to replace watermarked stock portals and paid media-search APIs.
+Who it's for:
+
+- **Designers & content creators** finding watermark-free photos, icons, and clips with clear licenses.
+- **Game developers & video editors** sourcing free sound effects, archival footage, and 3D models quickly.
+- **AI assistants** retrieving properly attributed open media for apps and presentations.
+
+---
 
 ## Part 2 — Technical Reference
 

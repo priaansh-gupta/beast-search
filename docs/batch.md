@@ -4,11 +4,17 @@
 
 ## Part 1 — Marketing Overview
 
-Multi-step research usually devolves into a chain of slow, sequential calls: search for a topic, map a site, fetch three docs pages, and check a package manifest. Running them one turn at a time adds latency and wastes context inside an AI agent loop.
+Multi-step research usually devolves into a chain of slow, sequential lookups: search for a topic, map a site, read three docs pages, and check a package manifest. Running them one turn at a time adds latency and wastes context inside an AI workflow.
 
-`bs batch` turns a multi-step workflow into a single concurrent DAG runner (up to 32 steps). Independent steps execute in parallel across different hosts while obeying per-host concurrency and spacing limits so you do not overload any single site. If one branch fails, unrelated branches still complete cleanly while downstream dependents are marked skipped.
+Beast Search turns a multi-step research workflow into a single concurrent batch runner. Independent steps execute in parallel across different hosts while politely pacing requests to the same site. If one step fails, unrelated branches still finish cleanly while anything that depended on the failed step is skipped gracefully.
 
-Automation engineers and AI coding agents use `bs batch` to condense multi-turn web gathering into one predictable command or MCP tool call—with zero workflow server or API keys required.
+Who it's for:
+
+- **Automation engineers** combining multiple web lookups into one repeatable, predictable run.
+- **AI coding agents** condensing multi-turn research into a single fast tool call with zero extra server setup.
+- **Research teams** collecting parallel snapshots across sources without overwhelming target websites.
+
+---
 
 ## Part 2 — Technical Reference
 

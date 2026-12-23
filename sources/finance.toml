@@ -1,0 +1,125 @@
+# Beast Search declarative zero-key macroeconomics & central-bank source registry.
+# License: AGPL-3.0-only
+#
+# All entries are official central bank, treasury, or multilateral public
+# endpoints requiring zero mandatory API keys.
+# Mandatory notice: Informational data only — NOT financial or investment advice.
+
+schema_version = 1
+domain = "finance"
+disclaimer = "Informational macroeconomic data only. This output is NOT financial, tax, or investment advice. Verify official series revisions and publication dates directly with the issuing institution."
+
+[[sources]]
+id = "us-treasury-debt"
+name = "US Treasury Fiscal Data (Debt to the Penny)"
+country = "US"
+kind = "fiscal"
+format = "json"
+auth = "none"
+url = "https://api.fiscaldata.treasury.gov/services/api/fiscal_service/v2/accounting/od/debt_to_penny"
+query_url = "https://api.fiscaldata.treasury.gov/services/api/fiscal_service/v2/accounting/od/debt_to_penny?sort=-record_date&page%5Bsize%5D={limit}"
+notes = "Daily public US national debt data from the Bureau of the Fiscal Service."
+
+[[sources]]
+id = "us-fred-csv"
+name = "FRED Direct CSV (Federal Reserve Bank of St. Louis)"
+country = "US"
+kind = "macro"
+format = "csv"
+auth = "none"
+url = "https://fred.stlouisfed.org/graph/fredgraph.csv"
+query_url = "https://fred.stlouisfed.org/graph/fredgraph.csv?id={series_id}"
+notes = "Zero-key direct CSV download for FRED series (e.g. CPIAUCSL, UNRATE, FEDFUNDS, DGS10)."
+
+[[sources]]
+id = "eu-ecb-sdmx"
+name = "European Central Bank (ECB) Data Portal SDMX"
+country = "EU"
+kind = "central-bank"
+format = "json"
+auth = "none"
+url = "https://data-api.ecb.europa.eu/service/data/EXR/D.USD.EUR.SP00.A"
+notes = "Official ECB SDMX REST API for FX reference rates, policy rates, and monetary aggregates."
+
+[[sources]]
+id = "eu-eurostat"
+name = "Eurostat Statistics API"
+country = "EU"
+kind = "macro"
+format = "json"
+auth = "none"
+url = "https://ec.europa.eu/eurostat/api/dissemination/statistics/1.0/data/prc_hicp_manr"
+notes = "Official EU statistical office JSON-stat API (HICP inflation, GDP, unemployment)."
+
+[[sources]]
+id = "gb-boe-rss"
+name = "Bank of England (BoE) News & Releases RSS"
+country = "GB"
+kind = "central-bank"
+format = "rss"
+auth = "none"
+url = "https://www.bankofengland.co.uk/rss/news"
+notes = "Official Bank of England monetary policy and publication announcements feed."
+
+[[sources]]
+id = "ca-boc-valet"
+name = "Bank of Canada (BoC) Valet API"
+country = "CA"
+kind = "central-bank"
+format = "json"
+auth = "none"
+url = "https://www.bankofcanada.ca/valet/observations/FXUSDCAD/json"
+query_url = "https://www.bankofcanada.ca/valet/observations/{series_id}/json?recent={limit}"
+notes = "Official zero-key Bank of Canada Valet JSON/CSV API for exchange and policy rates."
+
+[[sources]]
+id = "global-world-bank"
+name = "World Bank Open Data Indicators API v2"
+country = "GLOBAL"
+kind = "multilateral"
+format = "json"
+auth = "none"
+url = "https://api.worldbank.org/v2/country/all/indicator/NY.GDP.MKTP.CD?format=json"
+query_url = "https://api.worldbank.org/v2/country/{country}/indicator/{indicator}?format=json&per_page={limit}"
+notes = "Official World Bank macroeconomic and development indicators API."
+
+[[sources]]
+id = "global-imf-datamapper"
+name = "IMF DataMapper API v1"
+country = "GLOBAL"
+kind = "multilateral"
+format = "json"
+auth = "none"
+url = "https://www.imf.org/external/datamapper/api/v1/PCPIPCH"
+query_url = "https://www.imf.org/external/datamapper/api/v1/{indicator}"
+notes = "Official International Monetary Fund World Economic Outlook indicators API."
+
+[[sources]]
+id = "global-bis-sdmx"
+name = "Bank for International Settlements (BIS) SDMX API"
+country = "GLOBAL"
+kind = "multilateral"
+format = "xml"
+auth = "none"
+url = "https://stats.bis.org/api/v1/data/WS_CBP"
+notes = "Official BIS SDMX REST API for central bank policy rates and credit statistics."
+
+[[sources]]
+id = "in-rbi-rss"
+name = "Reserve Bank of India (RBI) Press Releases RSS"
+country = "IN"
+kind = "central-bank"
+format = "rss"
+auth = "none"
+url = "https://www.rbi.org.in/pressreleases_rss.xml"
+notes = "Official RBI press releases and monetary policy notifications feed."
+
+[[sources]]
+id = "in-sebi-rss"
+name = "Securities and Exchange Board of India (SEBI) RSS"
+country = "IN"
+kind = "regulator"
+format = "rss"
+auth = "none"
+url = "https://www.sebi.gov.in/sebirss.xml"
+notes = "Official SEBI circulars, orders, and press releases feed."

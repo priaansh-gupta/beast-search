@@ -30,20 +30,26 @@ import {
   type InvestorsOptions,
   type JobsOptions,
   type JsonValue,
+  type LegalOptions,
   type LocalAiStatus,
   type LocalAiTier,
   type LocalOptions,
   type MusicOptions,
   type PapersOptions,
   type PkgOptions,
+  type ProspectsOptions,
   type ResearchOptions,
   type RunnerOptions,
   type RunnerResult,
+  type SafetyOptions,
   type SearchOptions,
   type ShopOptions,
   type SponsorsOptions,
   type StartupsOptions,
   type VisasOptions,
+  type WatchPageOptions,
+  type WatchPriceOptions,
+  type WatchStatusOptions,
 } from "./types.ts";
 
 const DEFAULT_TIMEOUT_MS = 30_000;
@@ -429,6 +435,8 @@ export class BeastClient {
     if (opts.depth !== undefined) args.push("--depth", String(opts.depth));
     if (opts.perDomain !== undefined) args.push("--per-domain", String(opts.perDomain));
     if (opts.noAcademic) args.push("--no-academic");
+    if (opts.category) args.push("--category", opts.category);
+    if (opts.country) args.push("--country", opts.country);
     return this.runJson<T>("research", args, opts.timeoutMs);
   }
 
@@ -746,5 +754,63 @@ export class BeastClient {
     if (opts.region) args.push("--region", opts.region);
     if (opts.limit !== undefined) args.push("--limit", String(opts.limit));
     return this.runJson<T>("deals", args, opts.timeoutMs);
+  }
+
+  // v0.3.0 domain wrappers.
+
+  prospects<T = JsonValue>(query: string, opts: ProspectsOptions = {}): Promise<T> {
+    const args = ["prospects", query];
+    if (opts.mode) args.push("--mode", opts.mode);
+    if (opts.sources && opts.sources.length > 0) args.push("--source", opts.sources.join(","));
+    if (opts.atsSlugs && opts.atsSlugs.length > 0) args.push("--ats", opts.atsSlugs.join(","));
+    if (opts.appId) args.push("--app-id", opts.appId);
+    if (opts.country) args.push("--country", opts.country);
+    if (opts.limit !== undefined) args.push("--limit", String(opts.limit));
+    return this.runJson<T>("prospects", args, opts.timeoutMs);
+  }
+
+  legal<T = JsonValue>(query?: string, opts: LegalOptions = {}): Promise<T> {
+    const args = ["legal"];
+    if (query && query.trim()) args.push(query.trim());
+    if (opts.country) args.push("--country", opts.country);
+    if (opts.kind) args.push("--kind", opts.kind);
+    if (opts.limit !== undefined) args.push("--limit", String(opts.limit));
+    if (opts.listSources) args.push("--list-sources");
+    return this.runJson<T>("legal", args, opts.timeoutMs);
+  }
+
+  safety<T = JsonValue>(query?: string, opts: SafetyOptions = {}): Promise<T> {
+    const args = ["safety"];
+    if (query && query.trim()) args.push(query.trim());
+    if (opts.category) args.push("--category", opts.category);
+    if (opts.country) args.push("--country", opts.country);
+    if (opts.region) args.push("--region", opts.region);
+    if (opts.year !== undefined) args.push("--year", String(opts.year));
+    if (opts.limit !== undefined) args.push("--limit", String(opts.limit));
+    if (opts.listSources) args.push("--list-sources");
+    return this.runJson<T>("safety", args, opts.timeoutMs);
+  }
+
+  watchStatus<T = JsonValue>(opts: WatchStatusOptions = {}): Promise<T> {
+    const args = ["watch", "status"];
+    if (opts.stateFile) args.push("--state-file", opts.stateFile);
+    return this.runJson<T>("watch.status", args, opts.timeoutMs);
+  }
+
+  watchPrice<T = JsonValue>(key: string, opts: WatchPriceOptions): Promise<T> {
+    const args = ["watch", "price", key, "--price-cents", String(opts.priceCents)];
+    if (opts.currency) args.push("--currency", opts.currency);
+    if (opts.stock) args.push("--stock", opts.stock);
+    if (opts.url) args.push("--url", opts.url);
+    if (opts.stateFile) args.push("--state-file", opts.stateFile);
+    return this.runJson<T>("watch.price", args, opts.timeoutMs);
+  }
+
+  watchPage<T = JsonValue>(key: string, opts: WatchPageOptions = {}): Promise<T> {
+    const args = ["watch", "page", key];
+    if (opts.url) args.push("--url", opts.url);
+    if (opts.body !== undefined) args.push("--body", opts.body);
+    if (opts.stateFile) args.push("--state-file", opts.stateFile);
+    return this.runJson<T>("watch.page", args, opts.timeoutMs);
   }
 }

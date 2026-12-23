@@ -34,7 +34,7 @@ Endesha `bs uninstall` (au `bs uninstall-mcp`). Huondoa ingizo la `beast-search`
 
 ### Ninawezaje kuendesha kontena ndogo ya GHCR ya kusoma tu kwa `bs mcp`?
 
-Endesha `docker run --rm -i --read-only --cap-drop ALL --memory 64m ghcr.io/priaansh-gupta/beast-search:latest mcp`. Ongeza `--mode discover` kwa ugunduzi wa zana zote 41.
+Endesha `docker run --rm -i --read-only --cap-drop ALL --memory 64m ghcr.io/priaansh-gupta/beast-search:latest mcp`. Ongeza `--mode discover` kwa ugunduzi wa zana zote 43.
 
 ### Ninawezaje kuangalia na kusakinisha masasisho kwa `bs update --check`?
 
@@ -79,21 +79,21 @@ Beast Search inasaidia **overlays 14 za `sources/`** za kuongeza sajili maalum, 
 ### Kuna tofauti gani kati ya hali za MCP `lean`, `discover`, `full`, na `custom`?
 
 - `--mode lean` *(chaguo-msingi)*: `search` na `fetch` pekee.
-- `--mode discover`: `search_tools` na `call_tool` kama meta-router juu ya zana zote **41**.
-- `--mode full`: zana zote **41** moja kwa moja (ongeza `--compact-schemas` kubana).
+- `--mode discover`: `search_tools` na `call_tool` kama meta-router juu ya zana zote **43**.
+- `--mode full`: zana zote **43** moja kwa moja (ongeza `--compact-schemas` kubana).
 - `--mode custom --tools <orodha>`: zana ulizozichagua pekee.
 
 ### Hali ya `discover` hutumia zana na herufi ngapi?
 
-`discover` inaonyesha zana `2` kwa herufi `1,022` za RPC (`941` JSON, `~235` tokeni) — punguzo la **`-96.3%`** dhidi ya `full` (zana `41`, herufi `25,680` za RPC, `~6,400` tokeni). `lean` hutumia zana `2` na herufi `1,033` za RPC (`~247` tokeni).
+`discover` inaonyesha zana `2` kwa herufi `1,022` za RPC (`941` JSON, `~235` tokeni) — punguzo la **`-96.3%`** dhidi ya `full` (zana `43`, herufi `25,680` za RPC, `~6,400` tokeni). `lean` hutumia zana `2` na herufi `1,033` za RPC (`~247` tokeni).
 
 ### Hali ya `discover` huzuiaje msongamano wa zana kwenye Turn 0?
 
-Badala ya kuingiza miundo 41 mikubwa ya JSON kwenye kila mazungumzo, `discover` hutangaza `search_tools` na `call_tool` pekee na huvuta muundo wa zana inapohitajika tu.
+Badala ya kuingiza miundo 43 mikubwa ya JSON kwenye kila mazungumzo, `discover` hutangaza `search_tools` na `call_tool` pekee na huvuta muundo wa zana inapohitajika tu.
 
 ### Nitumie lini `bs mcp --mode full --compact-schemas`?
 
-Wakati mteja wako hawezi kutumia meta-router kwa urahisi na anahitaji zana zote 41 kwa nusu ya gharama ya tokeni (herufi `12,952` za RPC, `~3,218` tokeni, **`-49.7%`**).
+Wakati mteja wako hawezi kutumia meta-router kwa urahisi na anahitaji zana zote 43 kwa nusu ya gharama ya tokeni (herufi `12,952` za RPC, `~3,218` tokeni, **`-49.7%`**).
 
 ### Ninawezaje kuwasha zana maalum pekee kwa `--mode custom`?
 
@@ -161,7 +161,7 @@ Huzuia itifaki zisizo za HTTP(S), `localhost`, na IP za faragha, hufunga IP zili
 
 ## 6. Sidecars za Hiari za AI ya Ndani (`Vision, OCR & Embeddings`)
 
-Binari ya `bs` haina uzani wowote wa modeli. `local_ai.tier` imezimwa (`off`) kwa chaguo-msingi. Zana zote 41 za MCP na mtiririko wote wa msingi hufanya kazi 100% kwa Rust safi bila sidecars za AI.
+Binari ya `bs` haina uzani wowote wa modeli. `local_ai.tier` imezimwa (`off`) kwa chaguo-msingi. Zana zote 43 za MCP na mtiririko wote wa msingi hufanya kazi 100% kwa Rust safi bila sidecars za AI.
 
 ---
 

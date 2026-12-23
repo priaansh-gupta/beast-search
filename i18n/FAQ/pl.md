@@ -34,7 +34,7 @@ Uruchom `bs uninstall` (alias `bs uninstall-mcp`). Narzędzie precyzyjnie usuwa 
 
 ### Jak uruchomić minimalny kontener GHCR tylko do odczytu dla `bs mcp`?
 
-Uruchom `docker run --rm -i --read-only --cap-drop ALL --memory 64m ghcr.io/priaansh-gupta/beast-search:latest mcp`. Aby włączyć progresywne odkrywanie wszystkich 41 narzędzi, dopisz `--mode discover`.
+Uruchom `docker run --rm -i --read-only --cap-drop ALL --memory 64m ghcr.io/priaansh-gupta/beast-search:latest mcp`. Aby włączyć progresywne odkrywanie wszystkich 43 narzędzi, dopisz `--mode discover`.
 
 ### Jak sprawdzić i zainstalować aktualizacje przez `bs update --check`?
 
@@ -79,21 +79,21 @@ Beast Search obsługuje **14 odpornych na błędy nakładek `sources/`**, które
 ### Jaka jest różnica między trybami MCP `lean`, `discover`, `full` i `custom`?
 
 - `--mode lean` *(domyślny)* udostępnia `search` i `fetch` dla minimalnego zużycia kontekstu.
-- `--mode discover` udostępnia `search_tools` i `call_tool` jako dynamiczny meta-router nad wszystkimi **41** narzędziami.
-- `--mode full` udostępnia bezpośrednio wszystkie **41** narzędzi (dodaj `--compact-schemas`, aby skrócić opisy).
+- `--mode discover` udostępnia `search_tools` i `call_tool` jako dynamiczny meta-router nad wszystkimi **43** narzędziami.
+- `--mode full` udostępnia bezpośrednio wszystkie **43** narzędzi (dodaj `--compact-schemas`, aby skrócić opisy).
 - `--mode custom --tools <lista>` udostępnia dokładnie wybraną listę narzędzi oddzielonych przecinkami (lub `enabled_tools` z `config.toml`).
 
 ### Ile narzędzi i znaków zużywa tryb `discover` w porównaniu z `full`?
 
-`discover` udostępnia `2` narzędzia, zajmując `1,022` znaków RPC (`941` znaków JSON narzędzi, `~235` tokenów) — to redukcja o **`-96.3%`** względem `full` (`41` narzędzi, `25,680` znaków RPC, `25,599` znaków JSON, `~6,400` tokenów). `lean` używa `2` narzędzi i `1,033` znaków RPC (`989` znaków JSON, `~247` tokenów), mieszcząc się poniżej limitu `1,100` znaków.
+`discover` udostępnia `2` narzędzia, zajmując `1,022` znaków RPC (`941` znaków JSON narzędzi, `~235` tokenów) — to redukcja o **`-96.3%`** względem `full` (`43` narzędzi, `25,680` znaków RPC, `25,599` znaków JSON, `~6,400` tokenów). `lean` używa `2` narzędzi i `1,033` znaków RPC (`989` znaków JSON, `~247` tokenów), mieszcząc się poniżej limitu `1,100` znaków.
 
 ### Jak tryb `discover` zapobiega przepełnieniu listy narzędzi MCP w pierwszej turze?
 
-Zamiast wstrzykiwać 41 rozbudowanych schematów JSON do każdego promptu, `discover` reklamuje wyłącznie `search_tools` i `call_tool`. Agent wyszukuje potrzebne narzędzia na żądanie, pobiera tylko wybrany schemat i od razu go wywołuje.
+Zamiast wstrzykiwać 43 rozbudowanych schematów JSON do każdego promptu, `discover` reklamuje wyłącznie `search_tools` i `call_tool`. Agent wyszukuje potrzebne narzędzia na żądanie, pobiera tylko wybrany schemat i od razu go wywołuje.
 
 ### Kiedy warto użyć `bs mcp --mode full --compact-schemas`?
 
-Użyj `--mode full --compact-schemas`, gdy Twój klient nie obsługuje wygodnie meta-routera i musi widzieć od razu wszystkie 41 narzędzi przy połowie kosztu tokenów. Zużywa `12,952` znaków RPC (`12,871` znaków JSON, `~3,218` tokenów) — **`-49.7%`** względem pełnych schematów.
+Użyj `--mode full --compact-schemas`, gdy Twój klient nie obsługuje wygodnie meta-routera i musi widzieć od razu wszystkie 43 narzędzi przy połowie kosztu tokenów. Zużywa `12,952` znaków RPC (`12,871` znaków JSON, `~3,218` tokenów) — **`-49.7%`** względem pełnych schematów.
 
 ### Jak włączyć tylko wybrane narzędzia MCP przez `--mode custom`?
 
@@ -229,7 +229,7 @@ Nie. Wszystkie 14 crate'ów workspace'u wymusza `#![forbid(unsafe_code)]` bez ż
 
 ### Czy `bs` jest w 100% funkcjonalny bez żadnych sidecarów AI?
 
-Tak. Każdy główny przepływ pracy — wyszukiwanie, pobieranie, ekstrakcja Markdown, 4-etapowe badania, zakupy/okazje, napisy YouTube `--list-tracks`, analiza plików lokalnych, audyty i wszystkie 41 narzędzi MCP — działa w pełni w czystym Rust.
+Tak. Każdy główny przepływ pracy — wyszukiwanie, pobieranie, ekstrakcja Markdown, 4-etapowe badania, zakupy/okazje, napisy YouTube `--list-tracks`, analiza plików lokalnych, audyty i wszystkie 43 narzędzi MCP — działa w pełni w czystym Rust.
 
 ---
 

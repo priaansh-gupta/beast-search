@@ -34,7 +34,7 @@ Chạy `bs uninstall` (bí danh `bs uninstall-mcp`). Lệnh chỉ xóa mục `be
 
 ### Làm sao chạy container GHCR chỉ đọc tối giản cho `bs mcp`?
 
-Chạy `docker run --rm -i --read-only --cap-drop ALL --memory 64m ghcr.io/priaansh-gupta/beast-search:latest mcp`. Thêm `--mode discover` để khám phá dần toàn bộ 41 công cụ.
+Chạy `docker run --rm -i --read-only --cap-drop ALL --memory 64m ghcr.io/priaansh-gupta/beast-search:latest mcp`. Thêm `--mode discover` để khám phá dần toàn bộ 43 công cụ.
 
 ### Làm sao kiểm tra và cài bản cập nhật qua `bs update --check`?
 
@@ -79,21 +79,21 @@ Beast Search hỗ trợ **14 lớp phủ `sources/` an toàn** để thêm ngu�
 ### Sự khác biệt giữa `lean`, `discover`, `full` và `custom` là gì?
 
 - `--mode lean` *(mặc định)*: chỉ mở `search` và `fetch`.
-- `--mode discover`: mở `search_tools` và `call_tool` làm meta-router động cho cả **41** công cụ.
-- `--mode full`: mở trực tiếp toàn bộ **41** công cụ (thêm `--compact-schemas` để nén mô tả).
+- `--mode discover`: mở `search_tools` và `call_tool` làm meta-router động cho cả **43** công cụ.
+- `--mode full`: mở trực tiếp toàn bộ **43** công cụ (thêm `--compact-schemas` để nén mô tả).
 - `--mode custom --tools <list>`: chỉ mở đúng danh sách công cụ bạn chọn.
 
 ### Chế độ `discover` tiết kiệm bao nhiêu so với `full`?
 
-`discover` dùng `2` công cụ, `1,022` ký tự RPC (`941` JSON công cụ, `~235` token) — giảm **`-96.3%`** so với `full` (`41` công cụ, `25,680` ký tự RPC, `~6,400` token). `lean` dùng `2` công cụ và `1,033` ký tự RPC (`~247` token).
+`discover` dùng `2` công cụ, `1,022` ký tự RPC (`941` JSON công cụ, `~235` token) — giảm **`-96.3%`** so với `full` (`43` công cụ, `25,680` ký tự RPC, `~6,400` token). `lean` dùng `2` công cụ và `1,033` ký tự RPC (`~247` token).
 
 ### `discover` ngăn phình to công cụ ở Turn 0 như thế nào?
 
-Thay vì chèn 41 schema JSON vào mỗi lời nhắc, `discover` chỉ quảng bá `search_tools` và `call_tool`. Agent tìm và gọi công cụ đúng lúc cần.
+Thay vì chèn 43 schema JSON vào mỗi lời nhắc, `discover` chỉ quảng bá `search_tools` và `call_tool`. Agent tìm và gọi công cụ đúng lúc cần.
 
 ### Khi nào nên dùng `bs mcp --mode full --compact-schemas`?
 
-Khi client khó gọi meta-router nhưng vẫn muốn hiện cả 41 công cụ với chi phí token giảm một nửa (`12,952` ký tự RPC, **`-49.7%`**).
+Khi client khó gọi meta-router nhưng vẫn muốn hiện cả 43 công cụ với chi phí token giảm một nửa (`12,952` ký tự RPC, **`-49.7%`**).
 
 ### Làm sao chỉ bật một số công cụ với `--mode custom`?
 
@@ -229,7 +229,7 @@ Không. Cả 14 crate đều bật `#![forbid(unsafe_code)]`.
 
 ### `bs` có hoạt động 100% khi không cài sidecar AI không?
 
-Có. Mọi quy trình cốt lõi và cả 41 công cụ MCP đều hoạt động hoàn chỉnh bằng Rust thuần.
+Có. Mọi quy trình cốt lõi và cả 43 công cụ MCP đều hoạt động hoàn chỉnh bằng Rust thuần.
 
 ---
 

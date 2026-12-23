@@ -4,17 +4,25 @@
 
 ## Part 1 — Marketing Overview
 
-Scrapers and search wrappers often look fast on a single demo URL and quietly regress across real sites protected by bot filters, rate limits, or shifting HTML layouts. Without a repeatable check, drops in latency, memory, or exit reliability slip into releases unnoticed.
+Scrapers and search wrappers often look fast on a single demo link and quietly regress across real websites protected by bot filters, rate limits, or shifting page layouts. Without a repeatable, polite benchmark, drops in reliability, latency, or memory slip into releases unnoticed.
 
-`bs bench` gives you transparent, empirical numbers in one command. In the verified `v0.2.0` release run (`26.647 MiB` stripped Fat-LTO binary, `54.16 ms` warm startup, `688` workspace tests passing with `0` `unsafe` blocks and `0` CVEs):
+Beast Search gives you transparent, repeatable performance numbers—and lets you record live responses once and replay them offline with zero network calls so testing never hammers your home IP.
+
+Who it's for:
+
+- **Maintainers & contributors** verifying search reliability, fetch pass rates, and memory usage before cutting a release.
+- **Self-hosters & power users** running polite, cooldown-aware checks against their own network without tripping rate limits.
+- **CI pipelines** replaying saved snapshots completely offline for fast, deterministic regression testing.
+
+---
+
+## Part 2 — Technical Reference
+
+In the verified `v0.2.0` reference run (`26.647 MiB` stripped Fat-LTO binary, `54.16 ms` warm startup, `688` workspace tests passing with `0` `unsafe` blocks and `0` CVEs):
 
 - **Live search (`--search`):** **`29 / 30` (`96.67%`)**, `0.7565 s` median, `1.3159 s` p95, `20.57 MiB` RSS.
 - **Bot-protected fetch (`--bots`):** **`44 / 61` (`72.13%`)**, `1.4579 s` median, `5.1848 s` p95, `41.42 MiB` RSS.
 - **HTML parse (`bs_5000`):** `1.0099 ms` avg (`0.5272 ms` parse, `0.1564 ms` CSS).
-
-It replaces brittle one-off shell scripts and external load-testing runners when validating a local build or comparing upgrades.
-
-## Part 2 — Technical Reference
 
 ### Architecture Diagram
 
@@ -27,9 +35,12 @@ flowchart LR
     E --> F["Semaphore (concurrency)"]
     F --> G["BeastFetcher::fetch"]
     B -- "--search" --> H["SEARCH_QUERIES (30 queries)"]
-    H --> I["Serialized Rate-Limit Queue (1)"]
+    H --> R{"--replay-dir / --record-dir?"}
+    R -- "Replay hit" --> K["collect_suite (median / p95)"]
+    R -- "Live" --> CB["EngineHealth (engine_health.json)"]
+    CB --> I["Serialized Delay (1200ms + 0-400ms jitter)"]
     I --> J["MetaSearchEngine::search"]
-    G --> K["collect_suite (median / p95)"]
+    G --> K
     J --> K
     K --> L["query_peak_rss_bytes"]
     L --> M["Text or JSON BenchReport"]
@@ -49,6 +60,12 @@ bs bench [OPTIONS]
 | `--bots-file <PATH>` | embedded `testdata/bots_sites.json` | Custom path to a `bots_sites.json` fixture file. |
 | `--limit <N>` | none | Cap the number of sites, queries, or smoke cases executed. |
 | `--concurrency <N>` | `6` | Maximum concurrent benchmark tasks (clamped to `1` for `--search` to avoid rate-limit trips). |
+| `--delay-ms <MS>` | `1200` | Polite delay in milliseconds between consecutive live search queries, plus deterministic `0–400 ms` SHA-256 jitter (never applied on replayed queries). |
+| `--cooldown-aware <BOOL>` | `true` | Honor disk-persisted circuit-breaker cooldowns (`engine_health.json`) and skip querying when all allowlisted engines are in active cooldown. |
+| `--max-queries <N>` | none | Explicit upper cap on search queries executed. |
+| `--engines <CSV>` | all engines | Optional comma-separated allowlist of engines to evaluate (e.g. `--engines ddg,brave`). |
+| `--record-dir <DIR>` | none | Save live search responses once to disk and reuse existing files on subsequent runs. |
+| `--replay-dir <DIR>` | none | Replay saved search responses strictly offline (zero network requests; skips `build_services` when `--bots` is false). |
 | `--json` | `false` | Emit structured JSON report. |
 
 Common examples:
@@ -60,8 +77,14 @@ bs bench --smoke --limit 5
 # Full bot-detection benchmark as JSON
 bs bench --bots --concurrency 6 --json
 
-# Search accuracy & latency benchmark (capped at 10 queries)
-bs bench --search --limit 10
+# Polite live search benchmark capped at 5 queries, recording snapshots
+bs bench --search --max-queries 5 --delay-ms 1200 --record-dir ./bench-cache
+
+# Pure offline replay (zero outbound requests)
+bs bench --search --replay-dir ./bench-cache --json
+
+# Evaluate a specific engine allowlist while honoring cooldowns
+bs bench --search --engines duckduckgo,mojeek --cooldown-aware true --limit 10
 
 # Custom bot fixture file
 bs bench --bots --bots-file ./my_sites.json --json
@@ -85,11 +108,20 @@ bs bench --bots --bots-file ./my_sites.json --json
     "pass_rate_pct": 96.67,
     "median_secs": 0.7565,
     "p95_secs": 1.3159,
+    "replayed_queries": 0,
+    "recorded_queries": 30,
     "failures": []
   },
   "peak_rss_bytes": 43429888
 }
 ```
+
+### IP-Safe Circuit Breaker & `Retry-After`
+
+- **Disk-persisted health cache:** `EngineHealth::with_default_persistence(...)` stores circuit-breaker state at `<cache_dir>/beast-search/engine_health.json` (`version: 1`, `{ until_epoch_ms, reason, streak }` per engine) using atomic sibling temp-file + `rename` writes, with safe fallback on unwritable paths or corrupt JSON.
+- **`Retry-After` parsing:** `parse_retry_after` / `parse_retry_after_header` accepts both delta-seconds and RFC 9110 IMF-fixdate headers, clamped to `MAX_RETRY_AFTER` (1 hour), via `trip_breaker_with_retry_after(...)`.
+- **Polite jitter:** Consecutive live queries sleep `delay_ms` plus deterministic `0..=400 ms` jitter; offline replayed queries never sleep.
+- **No bypasses:** Zero Tor rotation, zero proxy hopping, and zero CAPTCHA bypasses.
 
 ### `config.toml` Toggles
 

@@ -4,11 +4,17 @@
 
 ## Part 1 — Marketing Overview
 
-Finding a specific note, config key, disguised executable, or forgotten debugging session on a busy workstation should not require indexing your home directory into a cloud service or running a heavyweight background daemon. Developers and researchers regularly lose time jumping between editor search boxes, terminal greps, archive viewers, and scattered AI chat histories.
+Finding a specific note, setting, disguised file, or forgotten debugging session on a busy computer should not require uploading your home directory to the cloud or running a heavy background indexer.
 
-`bs local` is a local read-only file intel, MIME spoof, and duplicate scanner packaged inside a single zero-key Rust binary. By default, local access is switched off and **fail-closed** in `config.toml` until you explicitly approve directories via `--allow-local-root` (or `--root` / `--path`) or in your config file. Once approved, it combines fast path matching, BM25 content ranking, archive inspection without disk extraction, SHA-256 duplicate finding, and pure-Rust threat scanning—with zero silent destructive actions.
+Beast Search provides fast, read-only local file intelligence that stays completely locked down until you explicitly approve which folders it may read. Once enabled, you can search filenames and contents, peek inside archives without extracting them, spot duplicate files, run safety checks, and recall past AI assistant sessions—all with zero destructive actions.
 
-It replaces scattered desktop indexers, ad-hoc `find`/`grep` pipelines, and manual digging through hidden JSONL session folders when you want to recall what an AI assistant tried last week.
+Who it's for:
+
+- **Developers** searching code, notes, and past AI coding sessions without cloud indexing.
+- **Security-minded users** spotting duplicate files, disguised file types, and suspicious content locally.
+- **Researchers & power users** keeping local archives searchable while staying strictly read-only.
+
+---
 
 ## Part 2 — Technical Reference
 

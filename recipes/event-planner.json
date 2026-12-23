@@ -1,0 +1,48 @@
+{
+  "compact": true,
+  "max_concurrency": 4,
+  "steps": [
+    {
+      "id": "venue_search",
+      "tool": "maps",
+      "args": {
+        "query": "San Francisco conference centre",
+        "limit": 10
+      }
+    },
+    {
+      "id": "sponsor_signals",
+      "tool": "sponsors",
+      "args": {
+        "query": "open source developer conference",
+        "limit": 12
+      }
+    },
+    {
+      "id": "target_communities",
+      "tool": "communities",
+      "args": {
+        "query": "rust web engineering",
+        "persona": "developer",
+        "limit": 10
+      }
+    },
+    {
+      "id": "event_deals",
+      "tool": "deals",
+      "args": {
+        "query": "travel",
+        "category": "travel",
+        "limit": 8
+      }
+    },
+    {
+      "id": "local_buzz",
+      "tool": "news",
+      "args": {
+        "query": "San Francisco developer meetup conference",
+        "limit": 8
+      }
+    }
+  ]
+}

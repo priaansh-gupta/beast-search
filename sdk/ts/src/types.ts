@@ -168,6 +168,8 @@ export interface ResearchOptions {
   depth?: number;
   perDomain?: number;
   noAcademic?: boolean;
+  category?: string;
+  country?: string;
   timeoutMs?: number;
 }
 
@@ -381,5 +383,72 @@ export interface DealsOptions {
   category?: "general" | "tech" | "games" | "groceries" | "travel" | "student" | "tickets" | string;
   region?: string;
   limit?: number;
+  timeoutMs?: number;
+}
+
+// v0.3.0 options
+
+export type ProspectsMode = "b2b" | "b2c";
+
+export interface ProspectsOptions {
+  mode?: ProspectsMode;
+  sources?: readonly string[];
+  atsSlugs?: readonly string[];
+  appId?: string;
+  country?: string;
+  limit?: number;
+  timeoutMs?: number;
+}
+
+export interface LegalOptions {
+  country?: string;
+  kind?: "legislation" | "regulation" | "case-law" | "official-journal" | string;
+  limit?: number;
+  listSources?: boolean;
+  timeoutMs?: number;
+}
+
+export type SafetyCategory =
+  | "food-recall"
+  | "drug-recall"
+  | "device-recall"
+  | "drug-label"
+  | "rxnorm"
+  | "product-recall"
+  | "vehicle-recall"
+  | "financial-complaint"
+  | "drug-pricing"
+  | "food-score";
+
+export interface SafetyOptions {
+  category?: SafetyCategory | string;
+  country?: string;
+  region?: "global" | "americas" | "europe" | "asia" | "oceania" | "africa" | string;
+  year?: number;
+  limit?: number;
+  listSources?: boolean;
+  timeoutMs?: number;
+}
+
+export interface WatchStatusOptions {
+  stateFile?: string;
+  timeoutMs?: number;
+}
+
+export type WatchStockStatus = "in_stock" | "out_of_stock" | "unknown";
+
+export interface WatchPriceOptions {
+  priceCents: number;
+  currency?: string;
+  stock?: WatchStockStatus | string;
+  url?: string;
+  stateFile?: string;
+  timeoutMs?: number;
+}
+
+export interface WatchPageOptions {
+  url?: string;
+  body?: string;
+  stateFile?: string;
   timeoutMs?: number;
 }

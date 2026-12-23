@@ -8,9 +8,14 @@ Back to [Docs Index](README.md) · [Investors](investors.md) · [Sponsors](spons
 
 Tracking early-stage startups normally requires jumping between YC's directory, Hacker News Show HN, Product Hunt, SEC filings, and sponsor pages — or paying steep annual contracts for commercial startup databases.
 
-`bs startups` unifies all of those public signals in one zero-key command. Switch modes with `--mode` to scan public launches, surface funding announcements, check funded companies, browse curated launch directories, discover open-source or event sponsors via [`bs sponsors`](sponsors.md), or query investors via [`bs investors`](investors.md). Add `--batch W24` when narrowing Y Combinator lookups to a specific cohort.
+`bs startups` unifies all of those public signals in one zero-key command. Switch modes to scan public launches, surface funding announcements, check funded companies, browse curated launch directories, discover project sponsors, or look up public investors—and narrow results by cohort when needed.
 
-Founders mapping competitors, engineers evaluating new developer tools, grant seekers, and product analysts use `bs startups` to replace slow manual browsing and gated trackers.
+**Who uses `bs startups`:**
+- **Founders** mapping competitors, launch directories, and active funders in their market.
+- **Engineers & early adopters** discovering newly launched developer tools and open-source products.
+- **Grant seekers & product analysts** tracking funding activity without expensive commercial startup databases.
+
+---
 
 ## Part 2 — Technical Reference
 
@@ -62,7 +67,7 @@ bs startups "fintech" --mode investors --limit 10 --json
 
 ### MCP Tool
 
-Tool name: `startups` (available in `full`, `custom`, and `discover` modes; part of the **39-tool** `full` catalog).
+Tool name: `startups` (available in `full`, `custom`, and `discover` modes; part of the **43-tool** `full` catalog).
 
 **Request:**
 

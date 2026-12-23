@@ -6,11 +6,17 @@ Back to [Docs Index](README.md) · [Colors](colors.md) · [Design Tokens](design
 
 ## Part 1 — Marketing Overview
 
-Picking readable, matching typefaces usually takes too much guesswork. Designers bounce between foundry sites, check available weights, calculate fluid `clamp()` scales by hand, and test heading-plus-body combinations just to find a balanced pairing without commercial desktop licensing fees.
+Picking readable, matching typefaces usually takes too much guesswork. Designers bounce between foundry sites, check available weights, calculate responsive type scales by hand, and test heading-plus-body combinations just to find a balanced pairing without commercial licensing fees.
 
-`bs fonts` gives you instant answers from the terminal. Search the curated offline catalog, tap **`1,700+`** families via `--fontsource`, ask for `--pairing` recommendations tied to a visual style, generate modular `px`/`rem`/`clamp()` scales (`xs`–`4xl`) with `--scale`, and validate readability with `--hygiene`.
+Beast Search gives you instant typography answers offline. Browse curated open-source fonts, explore over 1,700 open web font families, get balanced pairing suggestions for any visual style, generate responsive type scales, and check readability hygiene in seconds.
 
-Frontend developers, designers, and solo founders use `bs fonts` to set up clean typography systems in minutes instead of browsing ad-supported font aggregators.
+Who it's for:
+
+- **Frontend developers** setting up clean, responsive typography scales in minutes.
+- **Designers** discovering open-source font pairings without ad-supported font aggregators.
+- **Solo founders** shipping legible, polished interfaces with zero commercial font licensing fees.
+
+---
 
 ## Part 2 — Technical Reference
 

@@ -15,8 +15,8 @@ workspace = true
 
 [dependencies]
 async-trait.workspace = true
-bs-core = { version = "0.2.0", path = "../bs-core" }
-bs-extract = { version = "0.2.0", path = "../bs-extract" }
+bs-core = { version = "0.3.0", path = "../bs-core" }
+bs-extract = { version = "0.3.0", path = "../bs-extract" }
 bytes.workspace = true
 cssparser = "0.38"
 redb = "2.6"

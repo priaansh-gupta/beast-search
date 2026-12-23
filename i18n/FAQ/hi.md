@@ -30,7 +30,7 @@ Beast Search (`bs`) `v0.2.0` का उपयोग करने वाले �
 
 ### `bs mcp` का न्यूनतम रीड-ओनली GHCR कंटेनर कैसे चलाएँ?
 
-`docker run --rm -i --read-only --cap-drop ALL --memory 64m ghcr.io/priaansh-gupta/beast-search:latest mcp` चलाएँ (सभी 41 टूल्स की प्रगतिशील खोज के लिए `--mode discover` जोड़ें)।
+`docker run --rm -i --read-only --cap-drop ALL --memory 64m ghcr.io/priaansh-gupta/beast-search:latest mcp` चलाएँ (सभी 43 टूल्स की प्रगतिशील खोज के लिए `--mode discover` जोड़ें)।
 
 ### `bs update --check` से अपडेट कैसे जाँचें?
 
@@ -53,9 +53,9 @@ Beast Search (`bs`) `v0.2.0` का उपयोग करने वाले �
 ## 3. MCP मोड्स, कॉन्टेक्स्ट बजट और `ErrorEnvelope`
 
 - `--mode lean` *(डिफ़ॉल्ट)*: `search` और `fetch` (`2` टूल, `1,033` RPC कैरेक्टर, `~247` टोकन)।
-- `--mode discover`: सभी **41** टूल्स पर डायनामिक मेटा-राउटर (`search_tools` + `call_tool`, `1,022` RPC कैरेक्टर, `~235` टोकन — `full` से **`-96.3%`** कम)।
-- `--mode full --compact-schemas`: सभी **41** टूल कॉम्पैक्ट स्कीमा के साथ (`12,952` RPC कैरेक्टर, **`-49.7%`** कम)।
-- `--mode full`: सभी **41** टूल (`25,680` RPC कैरेक्टर)।
+- `--mode discover`: सभी **43** टूल्स पर डायनामिक मेटा-राउटर (`search_tools` + `call_tool`, `1,022` RPC कैरेक्टर, `~235` टोकन — `full` से **`-96.3%`** कम)।
+- `--mode full --compact-schemas`: सभी **43** टूल कॉम्पैक्ट स्कीमा के साथ (`12,952` RPC कैरेक्टर, **`-49.7%`** कम)।
+- `--mode full`: सभी **43** टूल (`25,680` RPC कैरेक्टर)।
 - `--mode custom --tools <list>`: केवल चुनिंदा टूल्स की अनुमति।
 
 Streamable HTTP के लिए `BEAST_MCP_AUTH_TOKEN=secret bs mcp --http --host 127.0.0.1 --port 8080 --allowed-host localhost:8080` चलाएँ (`1 MiB` बॉडी लिमिट, `120` req/`60s` प्रति IP, Bearer ऑथ)। बड़े रिस्पॉन्स लोकल स्पिल फ़ाइल (`MAX_SPILL_FILE_BYTES = 8 MiB`) में सेव होते हैं।

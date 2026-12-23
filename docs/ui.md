@@ -8,9 +8,14 @@ Back to [Docs Index](README.md) · [Design Tokens](design.md) · [Fonts](fonts.m
 
 Starting a frontend project often turns into an hour of searching for the right React, Vue, or Svelte component library, picking a cohesive palette and typography stack, and reviewing landing-page layout principles. Bookmarks go stale and search results get crowded with sponsored listicles.
 
-`bs ui` keeps a clean, curated catalog right inside the binary. Filter libraries by framework, category, or visual style, inspect 50 ready-to-use theme presets with matching font and color tokens, or print 23 CRO frameworks before writing landing-page copy.
+`bs ui` keeps a clean, curated catalog right inside the tool. Filter component libraries by framework, category, or visual style, browse 50 ready-to-use theme presets with matching font and color tokens, or pull 23 conversion-optimization frameworks before writing landing-page copy.
 
-Designers, indie makers, and frontend engineers use `bs ui` to make faster stack decisions without leaving their terminal or IDE. It replaces scattered bookmark folders, ad-heavy UI kit roundups, and static prompt-pack PDFs.
+**Who uses `bs ui`:**
+- **Frontend engineers** picking modern component libraries without wading through sponsored listicles.
+- **Designers & indie makers** choosing cohesive theme presets, fonts, and color tokens offline.
+- **Product marketers** referencing proven landing-page layout and psychology frameworks right from the terminal.
+
+---
 
 ## Part 2 — Technical Reference
 
@@ -54,7 +59,7 @@ bs ui --cro
 
 ### MCP Tool
 
-Tool name: `ui` (available in `full`, `custom`, and `discover` modes; part of the **39-tool** `full` catalog). Runs offline (`openWorldHint: false`).
+Tool name: `ui` (available in `full`, `custom`, and `discover` modes; part of the **43-tool** `full` catalog). Runs offline (`openWorldHint: false`).
 
 **Request:**
 

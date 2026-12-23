@@ -1,6 +1,6 @@
 # beast-search Go SDK
 
-Idiomatic zero-dependency Go module wrapping the Beast Search (`bs`) CLI (`v0.2.0`).
+Idiomatic zero-dependency Go module wrapping the Beast Search (`bs`) CLI (`v0.3.0` feature set).
 
 - Module: `github.com/priaansh-gupta/beast-search/sdk/go`
 - Go version: `1.22+`
@@ -59,9 +59,9 @@ Checks, in order:
 
 Typed methods wrapping `--json` calls via `exec.CommandContext` (never shell-interpolated):
 - **Core search, fetch & docs**: `Search`, `Fetch`, `Extract`, `Docs`, `Research`, `Git`, `Pkg`, `Papers`
-- **Discovery, funding & travel**: `Jobs`, `Startups` (supports `Mode: "investors"`), `Investors`, `Sponsors`, `Visas`, `Communities`, `Music` (supports `Kind: "sfx"`), `AcademiaUni`, `AcademiaScholarships`, `AcademiaTests`, `AcademiaVisa`, `AcademiaExchanges`
+- **Discovery, funding & travel**: `Jobs`, `Startups` (supports `Mode: "investors"`), `Investors`, `Sponsors`, `Visas`, `Communities`, `Music` (supports `Kind: "sfx"`), `Shop`, `Deals`, `AcademiaUni`, `AcademiaScholarships`, `AcademiaTests`, `AcademiaVisa`, `AcademiaExchanges`
+- **Lead finder, legal, consumer safety & watch (`v0.3.0`)**: `Prospects` (`Mode: "b2b" | "b2c"`), `Legal`, `Safety` (recalls, drug labels/pricing, CFPB complaints, food scores), `WatchStatus`, `WatchPrice`, `WatchPage`
 - **Audits, recon, design & local intel**: `Audit`, `Hunter` (Identity Lookup), `Colors`, `Local` (strictly read-only local file intel)
-- **CLI extras**: `bs shop` (Shopping & Product Lookup) and `bs deals` (Deals & Coupons) run directly via `bs --json` ([docs/shop.md](../../docs/shop.md), [docs/deals.md](../../docs/deals.md)).
 - **Config & source overlays**: `ConfigGet`, `ConfigSet`, `ConfigList`, `ConfigReset`, `ConfigSourcesList`, `ConfigSourcesInit`, `ConfigSourcesValidate`, `ConfigSourcesImportOPML`, `ConfigSourcesExportOPML`
 - **Optional local AI**: `LocalAIStatus`, `LocalAISetTier` (`off | low | medium | high`)
 

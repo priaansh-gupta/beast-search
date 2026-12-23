@@ -6,16 +6,17 @@ Back to [Docs Index](README.md) · [Skill Search](skill-search.md) · [Jobs](job
 
 ## Part 1 — Marketing Overview
 
-Checking whether a brand handle is taken, confirming who registered a suspicious domain, or verifying whether an indicator appears in recent threat feeds usually means juggling five separate web tools. Many of those sites hide results behind rate limits, CAPTCHAs, or monthly security subscriptions.
+Checking whether a brand handle is taken, confirming who registered a suspicious domain, or verifying whether an indicator appears in recent threat feeds usually means juggling five separate web tools. Many of those sites hide results behind rate limits, verification prompts, or monthly security subscriptions.
 
-Identity Lookup packs those passive reconnaissance checks into a single binary Rust OSINT username and domain recon CLI. Security analysts use it to triage phishing domains and check indicators of compromise (IOCs). Founders use it to check handle availability before announcing a product name. Developers use it to inspect a public site's technology stack or domain expiry via RDAP in seconds.
+Beast Search packs those passive reconnaissance checks into one fast, zero-key lookup. Check handle availability across hundreds of public platforms, inspect domain registration details and certificate subdomains, identify a public site's technology stack, and review fresh threat-intel indicators—all without launching a browser or managing API keys.
 
-It replaces scattered web-based WHOIS forms, standalone username checkers, and entry-level paid threat-intel lookup portals—without launching a browser, installing Python packages, or managing API keys.
+Who it's for:
 
-**Who uses Identity Lookup:**
-- **Security analysts & SOC teams** triaging suspicious URLs, IPs, domains, and file hashes against IOC mode.
-- **Founders & brand teams** checking username availability across hundreds of public platforms.
-- **Developers & engineers** inspecting public HTTP headers, tech stacks, certificate subdomains, and RDAP expiry dates.
+- **Security analysts & SOC teams** triaging suspicious domains, addresses, and file hashes quickly.
+- **Founders & brand teams** checking username availability before announcing a new product or project.
+- **Developers & engineers** inspecting public site stacks, subdomains, and domain expiry dates in seconds.
+
+---
 
 ## Part 2 — Technical Reference
 

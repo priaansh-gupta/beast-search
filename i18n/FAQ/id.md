@@ -34,7 +34,7 @@ Jalankan `bs uninstall` (alias `bs uninstall-mcp`). Perintah ini hanya menghapus
 
 ### Bagaimana cara menjalankan kontainer GHCR read-only minimal untuk `bs mcp`?
 
-Jalankan `docker run --rm -i --read-only --cap-drop ALL --memory 64m ghcr.io/priaansh-gupta/beast-search:latest mcp`. Tambahkan `--mode discover` untuk penemuan progresif atas seluruh 41 alat.
+Jalankan `docker run --rm -i --read-only --cap-drop ALL --memory 64m ghcr.io/priaansh-gupta/beast-search:latest mcp`. Tambahkan `--mode discover` untuk penemuan progresif atas seluruh 43 alat.
 
 ### Bagaimana cara memeriksa dan memasang pembaruan melalui `bs update --check`?
 
@@ -71,17 +71,17 @@ Beast Search mendukung **14 overlay `sources/`** yang aman dari kegagalan untuk 
 ### Apa perbedaan antara mode `lean`, `discover`, `full`, dan `custom`?
 
 - `--mode lean` *(default)* mengekspos `search` dan `fetch` dengan overhead sangat rendah.
-- `--mode discover` mengekspos `search_tools` dan `call_tool` sebagai meta-router atas seluruh **41** alat.
-- `--mode full` mengekspos seluruh **41** alat secara langsung (tambahkan `--compact-schemas` agar lebih ringkas).
+- `--mode discover` mengekspos `search_tools` dan `call_tool` sebagai meta-router atas seluruh **43** alat.
+- `--mode full` mengekspos seluruh **43** alat secara langsung (tambahkan `--compact-schemas` agar lebih ringkas).
 - `--mode custom --tools <daftar>` hanya membuka daftar alat yang diizinkan (atau `enabled_tools` di `config.toml`).
 
 ### Berapa banyak karakter yang dipakai `discover` dibanding `full`?
 
-`discover` menggunakan `2` alat dan `1,022` karakter RPC (`941` JSON alat, `~235` token) — penghematan **`-96.3%`** dibanding `full` (`41` alat, `25,680` karakter RPC, `~6,400` token). `lean` menggunakan `1,033` karakter RPC (`~247` token).
+`discover` menggunakan `2` alat dan `1,022` karakter RPC (`941` JSON alat, `~235` token) — penghematan **`-96.3%`** dibanding `full` (`43` alat, `25,680` karakter RPC, `~6,400` token). `lean` menggunakan `1,033` karakter RPC (`~247` token).
 
 ### Kapan saya sebaiknya memakai `bs mcp --mode full --compact-schemas`?
 
-Saat klien Anda tidak dapat memanggil meta-router dengan mudah dan ingin seluruh 41 alat terlihat sekaligus: `12,952` karakter RPC (`~3,218` token, **`-49.7%`** dibanding `full`).
+Saat klien Anda tidak dapat memanggil meta-router dengan mudah dan ingin seluruh 43 alat terlihat sekaligus: `12,952` karakter RPC (`~3,218` token, **`-49.7%`** dibanding `full`).
 
 ### Bagaimana cara menjalankan `bs mcp` melalui Streamable HTTP dengan autentikasi Bearer?
 
@@ -121,7 +121,7 @@ Router Rust deterministik 4 tahap: (1) klasifikasi niat & perencanaan, (2) penca
 
 ### Apakah ada bobot model yang dibundel di dalam `bs`?
 
-Tidak. `local_ai.tier` bernilai `off` secara default dengan nol bobot bawaan dan nol C FFI di dalam 14 crate Rust aman. Hook opsional `compact_stt` mendukung `en`, `es`, `fr`, `de`, `it`, `pt`, dan `nl`. Seluruh alur kerja inti dan 41 alat MCP bekerja 100% tanpa sidecar.
+Tidak. `local_ai.tier` bernilai `off` secara default dengan nol bobot bawaan dan nol C FFI di dalam 14 crate Rust aman. Hook opsional `compact_stt` mendukung `en`, `es`, `fr`, `de`, `it`, `pt`, dan `nl`. Seluruh alur kerja inti dan 43 alat MCP bekerja 100% tanpa sidecar.
 
 ---
 

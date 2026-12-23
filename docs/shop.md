@@ -8,14 +8,16 @@ Back to [Docs Index](README.md) · [Deals & Coupons](deals.md) · [Smart Extract
 
 Comparing prices across countries, verifying a barcode against open nutrition/product catalogs, or checking whether a listing is genuinely cheaper after shipping and currency conversion usually means clicking through ad-heavy aggregators and fighting bot walls.
 
-`bs shop` focuses on **open, verifiable commerce data** and **honest reporting**. Instead of faking scraped prices from Amazon or Walmart behind residential proxies, it queries open public registries (Open Food Facts, Open Products Facts, Open Beauty Facts, Open Pet Food Facts, Open Prices, and Wikidata `wdt:P3962`), converts currencies with cached Frankfurter FX rates (24-hour TTL), and emits deterministic comparison deep links for flights and trains. When you point it at a gated marketplace URL, it tells you honestly when a host returns `blocked_waf` or `captcha_required`.
+`bs shop` focuses on **open, verifiable commerce data** and **honest reporting**. Instead of faking scraped prices from gated retail giants behind residential proxies, it queries open public product catalogs, crowd-sourced price observations, and global barcode registries, converts currencies with live exchange rates, and builds clean comparison links for flights and trains. When you point it at a restricted marketplace, it tells you honestly instead of returning misleading results.
 
-When fetching merchant pages directly (e.g., Shopify or WooCommerce storefronts, or any site emitting JSON-LD `Product`/`Offer`/`AggregateOffer`), `bs-extract::commerce` parses prices using fixed-point integer `Money` math (zero `f64` drift), calculates landed and unit prices (`per_100g`, `per_kg`, `per_100ml`, `per_l`, `per_count`), and strictly isolates `New` items ahead of `Refurbished`, `Used`, and `Unknown` listings.
+When reading merchant pages directly, Beast Search computes exact landed and unit prices with rounding-safe currency math and strictly keeps new items ahead of refurbished or used listings.
 
 **Who uses `bs shop`:**
 - **Consumers & deal researchers** comparing products, barcodes, and unit prices across open catalogs and currencies.
-- **Travelers** generating clean, deterministic flight and train comparison deep links without affiliate clutter.
-- **AI agents & automation pipelines** parsing JSON-LD, Shopify `/products.json`, and WooCommerce Store API payloads with exact integer currency math.
+- **Travelers** generating clean flight and train comparison links without affiliate clutter.
+- **AI agents & automation pipelines** reading structured storefront pricing with accurate currency conversion.
+
+---
 
 ## Part 2 — Technical Reference
 
@@ -82,7 +84,7 @@ bs shop "LON to PAR" --kind trains --json
 
 ### MCP Tool
 
-Tool name: `shop`, available in `full` (41 tools), `custom`, and `discover` (2 tools) modes.
+Tool name: `shop`, available in `full` (43 tools), `custom`, and `discover` (2 tools) modes.
 
 **Request:**
 

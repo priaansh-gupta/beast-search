@@ -8,9 +8,14 @@ Back to [Docs Index](README.md) · [Docs Lookup](docs.md) · [Git Intelligence](
 
 Before adding or bumping a library, developers usually open three browser tabs: one for the registry page to check the latest version and license, one for maintenance signals, and another to see if any known security advisories affect that version. Repeating that across an entire dependency manifest is tedious and easy to skip during a deadline.
 
-`bs pkg` brings those checks into a single fast command. Inspect one package from Rust, JavaScript, Python, Go, Java, .NET, Ruby, PHP, Elixir, Dart, Swift, or Homebrew, or point it at a manifest like `Cargo.toml` or `package.json` to audit every listed dependency for OSV advisories, semver impact, and inferred changelog links in one pass.
+`bs pkg` brings those checks into a single fast command. Inspect one package across 12 major language ecosystems, or point it at a local dependency file to audit every listed library for known vulnerabilities, version impact, and inferred changelog links in one pass.
 
-Security reviewers, DevOps engineers, and solo builders use `bs pkg` to vet dependencies and plan upgrades without OAuth logins, per-seat billing, or uploading private manifests to external SaaS portals.
+**Who uses `bs pkg`:**
+- **Software developers** checking the latest version, license, and maintenance signals before adding a dependency.
+- **Security reviewers & DevOps engineers** auditing local manifests against public vulnerability advisories without uploading private files.
+- **Solo builders & AI agents** generating clean upgrade plans with zero OAuth logins or per-seat billing.
+
+---
 
 ## Part 2 — Technical Reference
 
@@ -78,7 +83,7 @@ bs pkg --upgrade-plan Cargo.toml --json
 
 ### MCP Tool
 
-Tool name: `pkg` (available in `full`, `custom`, and `discover` modes; part of the **39-tool** `full` catalog).
+Tool name: `pkg` (available in `full`, `custom`, and `discover` modes; part of the **43-tool** `full` catalog).
 
 **Request:**
 

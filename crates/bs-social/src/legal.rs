@@ -1,0 +1,1324 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+#![forbid(unsafe_code)]
+//! Zero-key public legal, regulatory, legislation, and case-law discovery (`bs legal`).
+//!
+//! Covers official public government and intergovernmental endpoints across:
+//! - `US`: Federal Register API, eCFR search API, GovInfo RSS (`bills.xml`, `fr.xml`)
+//! - `GB`: Find Case Law (The National Archives) Atom, `legislation.gov.uk` Atom
+//! - `EU`: EUR-Lex SPARQL & Official Journal RSS, ECHR HUDOC RSS
+//! - `DE`: Gesetze im Internet RSS, Rechtsprechung im Internet RSS
+//! - `CA`: Supreme Court of Canada RSS, Justice Laws XML
+//! - `AU`: Federal Register of Legislation RSS
+//! - `JP`: e-Gov Law API v2 (JSON)
+//!
+//! Zero mandatory API keys, zero personal-data scraping, zero CAPTCHA bypasses.
+//! Every [`LegalReport`] and formatted output carries [`LEGAL_DISCLAIMER`].
+
+use std::fmt;
+use std::str::FromStr;
+use std::sync::Arc;
+use std::time::Instant;
+
+use bs_core::traits::Fetcher;
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+
+use crate::types::{PlatformDiagnostic, SocialError, SocialResult};
+use crate::util::{
+    api_get, api_post_json, elapsed_ms, encode_param, fetch_text, parse_feed_entries,
+    strip_html_tags, truncate_chars,
+};
+
+/// Mandatory non-legal-advice disclaimer embedded in every [`LegalReport`].
+pub const LEGAL_DISCLAIMER: &str = "Informational reference only. This output is NOT legal advice and does not create an attorney-client relationship. Always verify current statutory text, regulations, and case law on the linked official government portal.";
+
+/// Default maximum legal documents returned per query.
+pub const DEFAULT_LEGAL_LIMIT: usize = 15;
+
+/// Hard upper bound for legal document result limits.
+pub const MAX_LEGAL_LIMIT: usize = 50;
+
+/// Official US Federal Register v1 documents JSON endpoint.
+pub const FEDERAL_REGISTER_API_URL: &str = "https://www.federalregister.gov/api/v1/documents.json";
+
+/// Official US eCFR search v1 JSON endpoint.
+pub const ECFR_SEARCH_API_URL: &str = "https://www.ecfr.gov/api/search/v1/results";
+
+/// Official US eCFR titles metadata v1 JSON endpoint.
+pub const ECFR_TITLES_API_URL: &str = "https://www.ecfr.gov/api/versioner/v1/titles.json";
+
+/// Official US GovInfo Congressional Bills RSS feed.
+pub const GOVINFO_BILLS_RSS_URL: &str = "https://www.govinfo.gov/rss/bills.xml";
+
+/// Official US GovInfo Federal Register RSS feed.
+pub const GOVINFO_FR_RSS_URL: &str = "https://www.govinfo.gov/rss/fr.xml";
+
+/// Official UK Find Case Law Atom feed.
+pub const UK_FIND_CASE_LAW_ATOM_URL: &str = "https://caselaw.nationalarchives.gov.uk/atom.xml";
+
+/// Official UK legislation.gov.uk Atom feed.
+pub const UK_LEGISLATION_ATOM_URL: &str = "https://www.legislation.gov.uk/new/data.feed";
+
+/// Official EU EUR-Lex CELLAR SPARQL endpoint.
+pub const EURLEX_SPARQL_URL: &str = "https://publications.europa.eu/webapi/rdf/sparql";
+
+/// Official EU EUR-Lex Official Journal daily RSS feed.
+pub const EURLEX_OJ_RSS_URL: &str = "https://eur-lex.europa.eu/oj/daily-view/rss.xml";
+
+/// Official European Court of Human Rights (HUDOC) RSS feed.
+pub const ECHR_HUDOC_RSS_URL: &str = "https://hudoc.echr.coe.int/eng/rss";
+
+/// Official German Gesetze im Internet RSS feed.
+pub const DE_GESETZE_RSS_URL: &str = "https://www.gesetze-im-internet.de/aktuell.xml";
+
+/// Official German Rechtsprechung im Internet RSS feed.
+pub const DE_RECHTSPRECHUNG_RSS_URL: &str =
+    "https://www.rechtsprechung-im-internet.de/jportal/docs/bsjrs/index.xml";
+
+/// Official Supreme Court of Canada RSS feed.
+pub const CA_SCC_RSS_URL: &str = "https://www.scc-csc.ca/case-dossier/cms-sgd/rss-eng.aspx";
+
+/// Official Australian Federal Register of Legislation RSS feed.
+pub const AU_LEGISLATION_RSS_URL: &str = "https://www.legislation.gov.au/RSS/WhatsNew.xml";
+
+/// Official Japanese e-Gov Law API v2 JSON endpoint.
+pub const JP_EGOV_V2_URL: &str = "https://laws.e-gov.go.jp/api/2/laws";
+
+/// Supported legal jurisdictions.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "UPPERCASE")]
+pub enum LegalJurisdiction {
+    /// United States federal legal sources.
+    Us,
+    /// United Kingdom legal and case-law sources.
+    Gb,
+    /// European Union & ECHR legal sources.
+    Eu,
+    /// Germany federal legislation and court decisions.
+    De,
+    /// Canada federal legislation and Supreme Court.
+    Ca,
+    /// Australia federal register of legislation.
+    Au,
+    /// Japan e-Gov Law API v2.
+    Jp,
+}
+
+impl LegalJurisdiction {
+    /// All supported jurisdictions in canonical order.
+    #[must_use]
+    pub const fn all() -> &'static [Self] {
+        &[
+            Self::Us,
+            Self::Gb,
+            Self::Eu,
+            Self::De,
+            Self::Ca,
+            Self::Au,
+            Self::Jp,
+        ]
+    }
+
+    /// Uppercase ISO-2 / region code.
+    #[must_use]
+    pub const fn code(self) -> &'static str {
+        match self {
+            Self::Us => "US",
+            Self::Gb => "GB",
+            Self::Eu => "EU",
+            Self::De => "DE",
+            Self::Ca => "CA",
+            Self::Au => "AU",
+            Self::Jp => "JP",
+        }
+    }
+
+    /// Lowercase slug identifier.
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Us => "us",
+            Self::Gb => "gb",
+            Self::Eu => "eu",
+            Self::De => "de",
+            Self::Ca => "ca",
+            Self::Au => "au",
+            Self::Jp => "jp",
+        }
+    }
+
+    /// Parses a country/jurisdiction code or common alias.
+    #[must_use]
+    pub fn parse(input: &str) -> Option<Self> {
+        match input.trim().to_ascii_lowercase().as_str() {
+            "us" | "usa" | "united-states" => Some(Self::Us),
+            "gb" | "uk" | "united-kingdom" => Some(Self::Gb),
+            "eu" | "europe" | "eea" => Some(Self::Eu),
+            "de" | "germany" | "deutschland" => Some(Self::De),
+            "ca" | "canada" => Some(Self::Ca),
+            "au" | "australia" => Some(Self::Au),
+            "jp" | "japan" => Some(Self::Jp),
+            _ => None,
+        }
+    }
+}
+
+impl fmt::Display for LegalJurisdiction {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.code())
+    }
+}
+
+impl FromStr for LegalJurisdiction {
+    type Err = SocialError;
+
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        Self::parse(s).ok_or_else(|| {
+            SocialError::InvalidInput(format!(
+                "unknown legal jurisdiction '{s}'; expected one of: US, GB, EU, DE, CA, AU, JP"
+            ))
+        })
+    }
+}
+
+/// Category of public legal instrument or feed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum LegalSourceKind {
+    /// Enacted statutes, bills, or acts.
+    Legislation,
+    /// Executive/agency regulations and rulemaking.
+    Regulation,
+    /// Judicial opinions, judgments, and tribunal decisions.
+    CaseLaw,
+    /// Official daily journal or gazette.
+    OfficialJournal,
+}
+
+impl LegalSourceKind {
+    /// Canonical kebab-case slug.
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Legislation => "legislation",
+            Self::Regulation => "regulation",
+            Self::CaseLaw => "case-law",
+            Self::OfficialJournal => "official-journal",
+        }
+    }
+
+    /// Parses a legal source kind slug or common alias.
+    #[must_use]
+    pub fn parse(input: &str) -> Option<Self> {
+        let norm = input.trim().to_ascii_lowercase().replace(['_', ' '], "-");
+        match norm.as_str() {
+            "legislation" | "statute" | "statutes" | "law" | "laws" | "bill" | "bills" => {
+                Some(Self::Legislation)
+            }
+            "regulation" | "regulations" | "rule" | "rules" | "cfr" => Some(Self::Regulation),
+            "case-law" | "caselaw" | "case" | "cases" | "judgment" | "judgments" => {
+                Some(Self::CaseLaw)
+            }
+            "official-journal" | "journal" | "gazette" => Some(Self::OfficialJournal),
+            _ => None,
+        }
+    }
+}
+
+impl fmt::Display for LegalSourceKind {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
+
+impl FromStr for LegalSourceKind {
+    type Err = SocialError;
+
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        Self::parse(s).ok_or_else(|| {
+            SocialError::InvalidInput(format!(
+                "unknown legal source kind '{s}'; expected one of: legislation, regulation, case-law, official-journal"
+            ))
+        })
+    }
+}
+
+/// Static descriptor for a zero-key official legal source.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+pub struct LegalSourceEntry {
+    /// Stable unique source identifier.
+    pub id: &'static str,
+    /// Official display name.
+    pub name: &'static str,
+    /// Jurisdiction code.
+    pub jurisdiction: LegalJurisdiction,
+    /// Primary legal document kind.
+    pub kind: LegalSourceKind,
+    /// Wire format (`json`, `rss`, `atom`, `sparql-json`, `xml`).
+    pub format: &'static str,
+    /// Canonical endpoint URL.
+    pub url: &'static str,
+    /// Whether the endpoint requires zero API keys.
+    pub zero_key: bool,
+}
+
+/// Embedded registry of zero-key official legal and case-law sources.
+pub const LEGAL_SOURCE_REGISTRY: &[LegalSourceEntry] = &[
+    LegalSourceEntry {
+        id: "us-federal-register",
+        name: "US Federal Register",
+        jurisdiction: LegalJurisdiction::Us,
+        kind: LegalSourceKind::Regulation,
+        format: "json",
+        url: FEDERAL_REGISTER_API_URL,
+        zero_key: true,
+    },
+    LegalSourceEntry {
+        id: "us-ecfr",
+        name: "US eCFR",
+        jurisdiction: LegalJurisdiction::Us,
+        kind: LegalSourceKind::Regulation,
+        format: "json",
+        url: ECFR_SEARCH_API_URL,
+        zero_key: true,
+    },
+    LegalSourceEntry {
+        id: "us-govinfo-bills-rss",
+        name: "US GovInfo Bills RSS",
+        jurisdiction: LegalJurisdiction::Us,
+        kind: LegalSourceKind::Legislation,
+        format: "rss",
+        url: GOVINFO_BILLS_RSS_URL,
+        zero_key: true,
+    },
+    LegalSourceEntry {
+        id: "us-govinfo-fr-rss",
+        name: "US GovInfo Federal Register RSS",
+        jurisdiction: LegalJurisdiction::Us,
+        kind: LegalSourceKind::OfficialJournal,
+        format: "rss",
+        url: GOVINFO_FR_RSS_URL,
+        zero_key: true,
+    },
+    LegalSourceEntry {
+        id: "gb-find-case-law",
+        name: "UK Find Case Law",
+        jurisdiction: LegalJurisdiction::Gb,
+        kind: LegalSourceKind::CaseLaw,
+        format: "atom",
+        url: UK_FIND_CASE_LAW_ATOM_URL,
+        zero_key: true,
+    },
+    LegalSourceEntry {
+        id: "gb-legislation",
+        name: "UK legislation.gov.uk",
+        jurisdiction: LegalJurisdiction::Gb,
+        kind: LegalSourceKind::Legislation,
+        format: "atom",
+        url: UK_LEGISLATION_ATOM_URL,
+        zero_key: true,
+    },
+    LegalSourceEntry {
+        id: "eu-eurlex-sparql",
+        name: "EU EUR-Lex SPARQL",
+        jurisdiction: LegalJurisdiction::Eu,
+        kind: LegalSourceKind::Legislation,
+        format: "sparql-json",
+        url: EURLEX_SPARQL_URL,
+        zero_key: true,
+    },
+    LegalSourceEntry {
+        id: "eu-eurlex-oj-rss",
+        name: "EU EUR-Lex Official Journal RSS",
+        jurisdiction: LegalJurisdiction::Eu,
+        kind: LegalSourceKind::OfficialJournal,
+        format: "rss",
+        url: EURLEX_OJ_RSS_URL,
+        zero_key: true,
+    },
+    LegalSourceEntry {
+        id: "eu-echr-hudoc-rss",
+        name: "ECHR HUDOC RSS",
+        jurisdiction: LegalJurisdiction::Eu,
+        kind: LegalSourceKind::CaseLaw,
+        format: "rss",
+        url: ECHR_HUDOC_RSS_URL,
+        zero_key: true,
+    },
+    LegalSourceEntry {
+        id: "de-gesetze-im-internet",
+        name: "DE Gesetze im Internet",
+        jurisdiction: LegalJurisdiction::De,
+        kind: LegalSourceKind::Legislation,
+        format: "rss",
+        url: DE_GESETZE_RSS_URL,
+        zero_key: true,
+    },
+    LegalSourceEntry {
+        id: "de-rechtsprechung-im-internet",
+        name: "DE Rechtsprechung im Internet",
+        jurisdiction: LegalJurisdiction::De,
+        kind: LegalSourceKind::CaseLaw,
+        format: "rss",
+        url: DE_RECHTSPRECHUNG_RSS_URL,
+        zero_key: true,
+    },
+    LegalSourceEntry {
+        id: "ca-scc-rss",
+        name: "CA Supreme Court of Canada RSS",
+        jurisdiction: LegalJurisdiction::Ca,
+        kind: LegalSourceKind::CaseLaw,
+        format: "rss",
+        url: CA_SCC_RSS_URL,
+        zero_key: true,
+    },
+    LegalSourceEntry {
+        id: "au-federal-register-legislation",
+        name: "AU Federal Register of Legislation",
+        jurisdiction: LegalJurisdiction::Au,
+        kind: LegalSourceKind::Legislation,
+        format: "rss",
+        url: AU_LEGISLATION_RSS_URL,
+        zero_key: true,
+    },
+    LegalSourceEntry {
+        id: "jp-egov-v2",
+        name: "JP e-Gov Law API v2",
+        jurisdiction: LegalJurisdiction::Jp,
+        kind: LegalSourceKind::Legislation,
+        format: "json",
+        url: JP_EGOV_V2_URL,
+        zero_key: true,
+    },
+];
+
+/// Lists embedded legal sources, optionally filtered by jurisdiction.
+#[must_use]
+pub fn list_legal_sources(country: Option<LegalJurisdiction>) -> Vec<&'static LegalSourceEntry> {
+    LEGAL_SOURCE_REGISTRY
+        .iter()
+        .filter(|entry| country.is_none_or(|c| entry.jurisdiction == c))
+        .collect()
+}
+
+/// Query parameters for [`search_legal`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LegalQuery {
+    /// Free-text search query (matched server-side where supported, or client-side on RSS/Atom feeds).
+    pub query: String,
+    /// Optional jurisdiction filter (`None` queries US, GB, EU core sources).
+    pub country: Option<LegalJurisdiction>,
+    /// Optional legal document kind filter.
+    pub kind: Option<LegalSourceKind>,
+    /// Maximum total items returned (`1..=50`).
+    pub limit: usize,
+    /// Trim summaries for compact context output.
+    pub text_only: bool,
+}
+
+impl LegalQuery {
+    /// Creates a new [`LegalQuery`] with defaults (`limit = 15`).
+    #[must_use]
+    pub fn new(query: impl Into<String>) -> Self {
+        Self {
+            query: query.into(),
+            country: None,
+            kind: None,
+            limit: DEFAULT_LEGAL_LIMIT,
+            text_only: false,
+        }
+    }
+
+    /// Sets the jurisdiction filter.
+    #[must_use]
+    pub fn with_country(mut self, country: Option<LegalJurisdiction>) -> Self {
+        self.country = country;
+        self
+    }
+
+    /// Sets the document kind filter.
+    #[must_use]
+    pub fn with_kind(mut self, kind: Option<LegalSourceKind>) -> Self {
+        self.kind = kind;
+        self
+    }
+
+    /// Sets the result limit, clamped to `1..=50`.
+    #[must_use]
+    pub fn with_limit(mut self, limit: usize) -> Self {
+        self.limit = limit.clamp(1, MAX_LEGAL_LIMIT);
+        self
+    }
+
+    /// Enables compact text-only summaries.
+    #[must_use]
+    pub fn with_text_only(mut self, text_only: bool) -> Self {
+        self.text_only = text_only;
+        self
+    }
+}
+
+/// Normalized legal, regulatory, or case-law document record.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LegalDocument {
+    /// Source registry ID (e.g. `"us-federal-register"`, `"gb-find-case-law"`).
+    pub source: String,
+    /// Jurisdiction code.
+    pub jurisdiction: LegalJurisdiction,
+    /// Document category.
+    pub kind: LegalSourceKind,
+    /// Document or judgment title.
+    pub title: String,
+    /// Official canonical URL.
+    pub url: String,
+    /// Official citation, document number, CELEX ID, or law number if available.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub citation: Option<String>,
+    /// Publication or decision date string if available.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub published: Option<String>,
+    /// Plain-text abstract or summary snippet.
+    pub summary: String,
+    /// Issuing agency, court, or legislative body if available.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub agency_or_court: Option<String>,
+}
+
+/// Envelope returned by [`search_legal`], always carrying [`LEGAL_DISCLAIMER`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LegalReport {
+    /// Normalized query string.
+    pub query: String,
+    /// Jurisdictions queried.
+    pub jurisdictions: Vec<LegalJurisdiction>,
+    /// Returned legal documents.
+    pub items: Vec<LegalDocument>,
+    /// Source IDs consulted.
+    pub sources_consulted: Vec<String>,
+    /// Non-fatal diagnostics from partial upstream failures.
+    pub warnings: Vec<PlatformDiagnostic>,
+    /// Total elapsed milliseconds.
+    pub elapsed_ms: u64,
+    /// Mandatory non-legal-advice disclaimer.
+    pub disclaimer: String,
+}
+
+impl LegalReport {
+    /// Formats the report as concise Markdown, always including [`LEGAL_DISCLAIMER`].
+    #[must_use]
+    pub fn format_markdown(&self) -> String {
+        let mut out = String::new();
+        out.push_str(&format!("# Legal Research Report: {}\n\n", self.query));
+        out.push_str(&format!("> **Disclaimer:** {}\n\n", self.disclaimer));
+        if self.items.is_empty() {
+            out.push_str("_No matching documents found._\n");
+            return out;
+        }
+        for (idx, doc) in self.items.iter().enumerate() {
+            let cite = doc
+                .citation
+                .as_deref()
+                .map(|c| format!(" ({c})"))
+                .unwrap_or_default();
+            let date = doc
+                .published
+                .as_deref()
+                .map(|d| format!(" — {d}"))
+                .unwrap_or_default();
+            out.push_str(&format!(
+                "{}. **[{}]({})**{} [{} · {}]{}\n",
+                idx + 1,
+                doc.title,
+                doc.url,
+                cite,
+                doc.jurisdiction,
+                doc.kind,
+                date
+            ));
+            if !doc.summary.is_empty() {
+                out.push_str(&format!("   {}\n", doc.summary));
+            }
+        }
+        out
+    }
+}
+
+/// Builds the official US Federal Register search JSON URL.
+#[must_use]
+pub fn build_federal_register_url(query: &str, limit: usize) -> String {
+    let clamped = limit.clamp(1, MAX_LEGAL_LIMIT);
+    format!(
+        "{FEDERAL_REGISTER_API_URL}?conditions%5Bterm%5D={}&per_page={clamped}",
+        encode_param(query)
+    )
+}
+
+/// Parses a US Federal Register v1 documents JSON response.
+pub fn parse_federal_register_json(json: &str, limit: usize) -> SocialResult<Vec<LegalDocument>> {
+    let val: Value = serde_json::from_str(json).map_err(|e| SocialError::Parse {
+        source_name: "us-federal-register".to_string(),
+        detail: e.to_string(),
+    })?;
+    let results = val
+        .get("results")
+        .and_then(Value::as_array)
+        .map(Vec::as_slice)
+        .unwrap_or(&[]);
+    let mut out = Vec::new();
+    for item in results.iter().take(limit.clamp(1, MAX_LEGAL_LIMIT)) {
+        let title = item
+            .get("title")
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .trim()
+            .to_string();
+        let url = item
+            .get("html_url")
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .trim()
+            .to_string();
+        if title.is_empty() || url.is_empty() {
+            continue;
+        }
+        let citation = item
+            .get("document_number")
+            .and_then(Value::as_str)
+            .map(str::to_string)
+            .or_else(|| {
+                item.get("citation")
+                    .and_then(Value::as_str)
+                    .map(str::to_string)
+            });
+        let published = item
+            .get("publication_date")
+            .and_then(Value::as_str)
+            .map(str::to_string);
+        let summary = item
+            .get("abstract")
+            .and_then(Value::as_str)
+            .map(|s| truncate_chars(&strip_html_tags(s), 400))
+            .unwrap_or_default();
+        let agency_or_court = item
+            .get("agencies")
+            .and_then(Value::as_array)
+            .and_then(|arr| arr.first())
+            .and_then(|a| a.get("name"))
+            .and_then(Value::as_str)
+            .map(str::to_string);
+        out.push(LegalDocument {
+            source: "us-federal-register".to_string(),
+            jurisdiction: LegalJurisdiction::Us,
+            kind: LegalSourceKind::Regulation,
+            title,
+            url,
+            citation,
+            published,
+            summary,
+            agency_or_court,
+        });
+    }
+    Ok(out)
+}
+
+/// Builds the official US eCFR search JSON URL.
+#[must_use]
+pub fn build_ecfr_search_url(query: &str, limit: usize) -> String {
+    let clamped = limit.clamp(1, MAX_LEGAL_LIMIT);
+    format!(
+        "{ECFR_SEARCH_API_URL}?query={}&per_page={clamped}",
+        encode_param(query)
+    )
+}
+
+/// Builds the official US eCFR titles metadata URL.
+#[must_use]
+pub fn build_ecfr_titles_url() -> String {
+    ECFR_TITLES_API_URL.to_string()
+}
+
+/// Parses a US eCFR search v1 JSON response.
+pub fn parse_ecfr_search_json(json: &str, limit: usize) -> SocialResult<Vec<LegalDocument>> {
+    let val: Value = serde_json::from_str(json).map_err(|e| SocialError::Parse {
+        source_name: "us-ecfr".to_string(),
+        detail: e.to_string(),
+    })?;
+    let results = val
+        .get("results")
+        .and_then(Value::as_array)
+        .map(Vec::as_slice)
+        .unwrap_or(&[]);
+    let mut out = Vec::new();
+    for item in results.iter().take(limit.clamp(1, MAX_LEGAL_LIMIT)) {
+        let headings = item.get("headings");
+        let title = headings
+            .and_then(|h| h.get("section").or_else(|| h.get("title")))
+            .and_then(Value::as_str)
+            .or_else(|| item.get("label").and_then(Value::as_str))
+            .unwrap_or_default()
+            .trim()
+            .to_string();
+        let citation = item
+            .get("hierarchy_headings")
+            .and_then(|h| h.get("section").or_else(|| h.get("part")))
+            .and_then(Value::as_str)
+            .map(str::to_string)
+            .or_else(|| {
+                item.get("hierarchy")
+                    .and_then(|h| h.get("title"))
+                    .and_then(Value::as_str)
+                    .map(|t| format!("Title {t} CFR"))
+            });
+        let url = item
+            .get("hierarchy")
+            .and_then(|h| {
+                let t = h.get("title").and_then(Value::as_str)?;
+                let sec = h.get("section").and_then(Value::as_str);
+                Some(match sec {
+                    Some(s) => format!("https://www.ecfr.gov/current/title-{t}/section-{s}"),
+                    None => format!("https://www.ecfr.gov/current/title-{t}"),
+                })
+            })
+            .unwrap_or_else(|| "https://www.ecfr.gov/".to_string());
+        if title.is_empty() {
+            continue;
+        }
+        let summary = item
+            .get("full_text_excerpt")
+            .and_then(Value::as_str)
+            .map(|s| truncate_chars(&strip_html_tags(s), 400))
+            .unwrap_or_default();
+        let published = item
+            .get("starts_on")
+            .and_then(Value::as_str)
+            .map(str::to_string);
+        out.push(LegalDocument {
+            source: "us-ecfr".to_string(),
+            jurisdiction: LegalJurisdiction::Us,
+            kind: LegalSourceKind::Regulation,
+            title,
+            url,
+            citation,
+            published,
+            summary,
+            agency_or_court: Some("Office of the Federal Register".to_string()),
+        });
+    }
+    Ok(out)
+}
+
+/// Builds the official Japanese e-Gov Law API v2 search URL.
+#[must_use]
+pub fn build_egov_jp_url(keyword: &str, limit: usize) -> String {
+    let clamped = limit.clamp(1, MAX_LEGAL_LIMIT);
+    format!(
+        "{JP_EGOV_V2_URL}?keyword={}&limit={clamped}",
+        encode_param(keyword)
+    )
+}
+
+/// Parses a Japanese e-Gov Law API v2 JSON response.
+pub fn parse_egov_jp_json(json: &str, limit: usize) -> SocialResult<Vec<LegalDocument>> {
+    let val: Value = serde_json::from_str(json).map_err(|e| SocialError::Parse {
+        source_name: "jp-egov-v2".to_string(),
+        detail: e.to_string(),
+    })?;
+    let laws = val
+        .get("laws")
+        .and_then(Value::as_array)
+        .map(Vec::as_slice)
+        .unwrap_or(&[]);
+    let mut out = Vec::new();
+    for item in laws.iter().take(limit.clamp(1, MAX_LEGAL_LIMIT)) {
+        let info = item.get("law_info");
+        let rev = item.get("revision_info");
+        let law_id = info
+            .and_then(|i| i.get("law_id"))
+            .and_then(Value::as_str)
+            .unwrap_or_default();
+        let law_num = info
+            .and_then(|i| i.get("law_num"))
+            .and_then(Value::as_str)
+            .map(str::to_string);
+        let title = rev
+            .and_then(|r| r.get("law_title"))
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .trim()
+            .to_string();
+        if title.is_empty() {
+            continue;
+        }
+        let published = info
+            .and_then(|i| i.get("promulgation_date"))
+            .and_then(Value::as_str)
+            .map(str::to_string);
+        let url = if law_id.is_empty() {
+            "https://laws.e-gov.go.jp/".to_string()
+        } else {
+            format!("https://laws.e-gov.go.jp/law/{law_id}")
+        };
+        let summary = rev
+            .and_then(|r| r.get("category"))
+            .and_then(Value::as_str)
+            .map(|c| format!("Category: {c}"))
+            .unwrap_or_default();
+        out.push(LegalDocument {
+            source: "jp-egov-v2".to_string(),
+            jurisdiction: LegalJurisdiction::Jp,
+            kind: LegalSourceKind::Legislation,
+            title,
+            url,
+            citation: law_num,
+            published,
+            summary,
+            agency_or_court: Some("Digital Agency (e-Gov Japan)".to_string()),
+        });
+    }
+    Ok(out)
+}
+
+/// Builds a read-only SPARQL query for the EU EUR-Lex CELLAR endpoint.
+#[must_use]
+pub fn build_eurlex_sparql_query(keyword: &str, limit: usize) -> String {
+    let clamped = limit.clamp(1, MAX_LEGAL_LIMIT);
+    let safe_kw: String = keyword
+        .chars()
+        .filter(|c| c.is_alphanumeric() || c.is_whitespace() || *c == '-' || *c == '_')
+        .collect();
+    format!(
+        "PREFIX cdm: <http://publications.europa.eu/ontology/cdm#>\n\
+         SELECT DISTINCT ?work ?title ?celex ?date WHERE {{\n\
+           ?work cdm:resource_legal_id_celex ?celex .\n\
+           ?work cdm:work_date_document ?date .\n\
+           ?exp cdm:expression_belongs_to_work ?work .\n\
+           ?exp cdm:expression_title ?title .\n\
+           FILTER(CONTAINS(LCASE(STR(?title)), LCASE(\"{safe_kw}\")))\n\
+         }} ORDER BY DESC(?date) LIMIT {clamped}"
+    )
+}
+
+/// Parses an EU EUR-Lex SPARQL JSON results payload.
+pub fn parse_eurlex_sparql_json(json: &str, limit: usize) -> SocialResult<Vec<LegalDocument>> {
+    let val: Value = serde_json::from_str(json).map_err(|e| SocialError::Parse {
+        source_name: "eu-eurlex-sparql".to_string(),
+        detail: e.to_string(),
+    })?;
+    let bindings = val
+        .get("results")
+        .and_then(|r| r.get("bindings"))
+        .and_then(Value::as_array)
+        .map(Vec::as_slice)
+        .unwrap_or(&[]);
+    let mut out = Vec::new();
+    for row in bindings.iter().take(limit.clamp(1, MAX_LEGAL_LIMIT)) {
+        let field = |name: &str| {
+            row.get(name)
+                .and_then(|o| o.get("value"))
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(str::to_string)
+        };
+        let Some(title) = field("title") else {
+            continue;
+        };
+        let celex = field("celex");
+        let url = celex
+            .as_deref()
+            .map(|c| format!("https://eur-lex.europa.eu/legal-content/EN/TXT/?uri=CELEX:{c}"))
+            .or_else(|| field("work"))
+            .unwrap_or_else(|| "https://eur-lex.europa.eu/".to_string());
+        let published = field("date");
+        out.push(LegalDocument {
+            source: "eu-eurlex-sparql".to_string(),
+            jurisdiction: LegalJurisdiction::Eu,
+            kind: LegalSourceKind::Legislation,
+            title,
+            url,
+            citation: celex,
+            published,
+            summary: String::new(),
+            agency_or_court: Some("Publications Office of the European Union".to_string()),
+        });
+    }
+    Ok(out)
+}
+
+/// Parses an RSS or Atom feed XML document into normalized [`LegalDocument`] records.
+#[must_use]
+pub fn parse_legal_feed_xml(
+    xml: &str,
+    source_name: &str,
+    jurisdiction: LegalJurisdiction,
+    kind: LegalSourceKind,
+    query_filter: Option<&str>,
+    limit: usize,
+) -> Vec<LegalDocument> {
+    let needle = query_filter
+        .map(|q| q.trim().to_ascii_lowercase())
+        .filter(|q| !q.is_empty());
+    parse_feed_entries(xml, source_name)
+        .into_iter()
+        .filter(|entry| {
+            let Some(ref q) = needle else { return true };
+            entry.title.to_ascii_lowercase().contains(q)
+                || entry.summary.to_ascii_lowercase().contains(q)
+        })
+        .take(limit.clamp(1, MAX_LEGAL_LIMIT))
+        .map(|entry| LegalDocument {
+            source: source_name.to_string(),
+            jurisdiction,
+            kind,
+            title: entry.title,
+            url: entry.url,
+            citation: None,
+            published: entry.published,
+            summary: entry.summary,
+            agency_or_court: entry.author,
+        })
+        .collect()
+}
+
+/// Executes a zero-key public legal search across the requested jurisdiction(s).
+///
+/// Always populates [`LegalReport::disclaimer`] with [`LEGAL_DISCLAIMER`].
+/// Partial upstream failures are recorded in [`LegalReport::warnings`].
+pub async fn search_legal(
+    fetcher: Arc<dyn Fetcher>,
+    query: LegalQuery,
+) -> SocialResult<LegalReport> {
+    let trimmed = query.query.trim();
+    if trimmed.is_empty() {
+        return Err(SocialError::EmptyQuery);
+    }
+    let started = Instant::now();
+    let limit = query.limit.clamp(1, MAX_LEGAL_LIMIT);
+    let jurisdictions = match query.country {
+        Some(c) => vec![c],
+        None => vec![
+            LegalJurisdiction::Us,
+            LegalJurisdiction::Gb,
+            LegalJurisdiction::Eu,
+        ],
+    };
+
+    let mut items = Vec::new();
+    let mut sources_consulted = Vec::new();
+    let mut warnings = Vec::new();
+
+    for jur in &jurisdictions {
+        match jur {
+            LegalJurisdiction::Us => {
+                if query.kind.is_none() || query.kind == Some(LegalSourceKind::Regulation) {
+                    sources_consulted.push("us-federal-register".to_string());
+                    let url = build_federal_register_url(trimmed, limit);
+                    match fetch_text(fetcher.as_ref(), api_get(url), "us-federal-register").await {
+                        Ok(body) => match parse_federal_register_json(&body, limit) {
+                            Ok(docs) => items.extend(docs),
+                            Err(e) => warnings.push(PlatformDiagnostic::SchemaChanged {
+                                platform: "us-federal-register".to_string(),
+                                detail: e.to_string(),
+                            }),
+                        },
+                        Err(e) => warnings.push(PlatformDiagnostic::SourceError {
+                            platform: "us-federal-register".to_string(),
+                            detail: e.to_string(),
+                        }),
+                    }
+                }
+                if query.kind.is_none() || query.kind == Some(LegalSourceKind::Legislation) {
+                    sources_consulted.push("us-govinfo-bills-rss".to_string());
+                    match fetch_text(
+                        fetcher.as_ref(),
+                        api_get(GOVINFO_BILLS_RSS_URL),
+                        "us-govinfo-bills-rss",
+                    )
+                    .await
+                    {
+                        Ok(xml) => items.extend(parse_legal_feed_xml(
+                            &xml,
+                            "us-govinfo-bills-rss",
+                            LegalJurisdiction::Us,
+                            LegalSourceKind::Legislation,
+                            Some(trimmed),
+                            limit,
+                        )),
+                        Err(e) => warnings.push(PlatformDiagnostic::SourceError {
+                            platform: "us-govinfo-bills-rss".to_string(),
+                            detail: e.to_string(),
+                        }),
+                    }
+                }
+            }
+            LegalJurisdiction::Gb => {
+                if query.kind.is_none() || query.kind == Some(LegalSourceKind::CaseLaw) {
+                    sources_consulted.push("gb-find-case-law".to_string());
+                    let url = format!(
+                        "{UK_FIND_CASE_LAW_ATOM_URL}?query={}",
+                        encode_param(trimmed)
+                    );
+                    match fetch_text(fetcher.as_ref(), api_get(url), "gb-find-case-law").await {
+                        Ok(xml) => items.extend(parse_legal_feed_xml(
+                            &xml,
+                            "gb-find-case-law",
+                            LegalJurisdiction::Gb,
+                            LegalSourceKind::CaseLaw,
+                            None,
+                            limit,
+                        )),
+                        Err(e) => warnings.push(PlatformDiagnostic::SourceError {
+                            platform: "gb-find-case-law".to_string(),
+                            detail: e.to_string(),
+                        }),
+                    }
+                }
+                if query.kind.is_none() || query.kind == Some(LegalSourceKind::Legislation) {
+                    sources_consulted.push("gb-legislation".to_string());
+                    match fetch_text(
+                        fetcher.as_ref(),
+                        api_get(UK_LEGISLATION_ATOM_URL),
+                        "gb-legislation",
+                    )
+                    .await
+                    {
+                        Ok(xml) => items.extend(parse_legal_feed_xml(
+                            &xml,
+                            "gb-legislation",
+                            LegalJurisdiction::Gb,
+                            LegalSourceKind::Legislation,
+                            Some(trimmed),
+                            limit,
+                        )),
+                        Err(e) => warnings.push(PlatformDiagnostic::SourceError {
+                            platform: "gb-legislation".to_string(),
+                            detail: e.to_string(),
+                        }),
+                    }
+                }
+            }
+            LegalJurisdiction::Eu => {
+                if query.kind.is_none() || query.kind == Some(LegalSourceKind::Legislation) {
+                    sources_consulted.push("eu-eurlex-sparql".to_string());
+                    let sparql = build_eurlex_sparql_query(trimmed, limit);
+                    let mut req = api_post_json(
+                        format!("{EURLEX_SPARQL_URL}?format=application%2Fsparql-results%2Bjson"),
+                        sparql.into_bytes(),
+                    );
+                    req.content_type = Some("application/sparql-query".to_string());
+                    match fetch_text(fetcher.as_ref(), req, "eu-eurlex-sparql").await {
+                        Ok(body) => match parse_eurlex_sparql_json(&body, limit) {
+                            Ok(docs) => items.extend(docs),
+                            Err(e) => warnings.push(PlatformDiagnostic::SchemaChanged {
+                                platform: "eu-eurlex-sparql".to_string(),
+                                detail: e.to_string(),
+                            }),
+                        },
+                        Err(e) => warnings.push(PlatformDiagnostic::SourceError {
+                            platform: "eu-eurlex-sparql".to_string(),
+                            detail: e.to_string(),
+                        }),
+                    }
+                }
+                if query.kind.is_none() || query.kind == Some(LegalSourceKind::CaseLaw) {
+                    sources_consulted.push("eu-echr-hudoc-rss".to_string());
+                    match fetch_text(
+                        fetcher.as_ref(),
+                        api_get(ECHR_HUDOC_RSS_URL),
+                        "eu-echr-hudoc-rss",
+                    )
+                    .await
+                    {
+                        Ok(xml) => items.extend(parse_legal_feed_xml(
+                            &xml,
+                            "eu-echr-hudoc-rss",
+                            LegalJurisdiction::Eu,
+                            LegalSourceKind::CaseLaw,
+                            Some(trimmed),
+                            limit,
+                        )),
+                        Err(e) => warnings.push(PlatformDiagnostic::SourceError {
+                            platform: "eu-echr-hudoc-rss".to_string(),
+                            detail: e.to_string(),
+                        }),
+                    }
+                }
+            }
+            LegalJurisdiction::De => {
+                sources_consulted.push("de-gesetze-im-internet".to_string());
+                match fetch_text(
+                    fetcher.as_ref(),
+                    api_get(DE_GESETZE_RSS_URL),
+                    "de-gesetze-im-internet",
+                )
+                .await
+                {
+                    Ok(xml) => items.extend(parse_legal_feed_xml(
+                        &xml,
+                        "de-gesetze-im-internet",
+                        LegalJurisdiction::De,
+                        LegalSourceKind::Legislation,
+                        Some(trimmed),
+                        limit,
+                    )),
+                    Err(e) => warnings.push(PlatformDiagnostic::SourceError {
+                        platform: "de-gesetze-im-internet".to_string(),
+                        detail: e.to_string(),
+                    }),
+                }
+            }
+            LegalJurisdiction::Ca => {
+                sources_consulted.push("ca-scc-rss".to_string());
+                match fetch_text(fetcher.as_ref(), api_get(CA_SCC_RSS_URL), "ca-scc-rss").await {
+                    Ok(xml) => items.extend(parse_legal_feed_xml(
+                        &xml,
+                        "ca-scc-rss",
+                        LegalJurisdiction::Ca,
+                        LegalSourceKind::CaseLaw,
+                        Some(trimmed),
+                        limit,
+                    )),
+                    Err(e) => warnings.push(PlatformDiagnostic::SourceError {
+                        platform: "ca-scc-rss".to_string(),
+                        detail: e.to_string(),
+                    }),
+                }
+            }
+            LegalJurisdiction::Au => {
+                sources_consulted.push("au-federal-register-legislation".to_string());
+                match fetch_text(
+                    fetcher.as_ref(),
+                    api_get(AU_LEGISLATION_RSS_URL),
+                    "au-federal-register-legislation",
+                )
+                .await
+                {
+                    Ok(xml) => items.extend(parse_legal_feed_xml(
+                        &xml,
+                        "au-federal-register-legislation",
+                        LegalJurisdiction::Au,
+                        LegalSourceKind::Legislation,
+                        Some(trimmed),
+                        limit,
+                    )),
+                    Err(e) => warnings.push(PlatformDiagnostic::SourceError {
+                        platform: "au-federal-register-legislation".to_string(),
+                        detail: e.to_string(),
+                    }),
+                }
+            }
+            LegalJurisdiction::Jp => {
+                sources_consulted.push("jp-egov-v2".to_string());
+                let url = build_egov_jp_url(trimmed, limit);
+                match fetch_text(fetcher.as_ref(), api_get(url), "jp-egov-v2").await {
+                    Ok(body) => match parse_egov_jp_json(&body, limit) {
+                        Ok(docs) => items.extend(docs),
+                        Err(e) => warnings.push(PlatformDiagnostic::SchemaChanged {
+                            platform: "jp-egov-v2".to_string(),
+                            detail: e.to_string(),
+                        }),
+                    },
+                    Err(e) => warnings.push(PlatformDiagnostic::SourceError {
+                        platform: "jp-egov-v2".to_string(),
+                        detail: e.to_string(),
+                    }),
+                }
+            }
+        }
+    }
+
+    if query.text_only {
+        for doc in &mut items {
+            doc.summary = truncate_chars(&doc.summary, 160);
+        }
+    }
+    items.truncate(limit);
+
+    Ok(LegalReport {
+        query: trimmed.to_string(),
+        jurisdictions,
+        items,
+        sources_consulted,
+        warnings,
+        elapsed_ms: elapsed_ms(started),
+        disclaimer: LEGAL_DISCLAIMER.to_string(),
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::test_support::MockFetcher;
+
+    const FIXTURE_FEDERAL_REGISTER: &str = r#"{
+        "results": [
+            {
+                "title": "AI Safety Reporting Requirements",
+                "document_number": "2026-01234",
+                "html_url": "https://www.federalregister.gov/documents/2026/01/15/2026-01234/ai-safety",
+                "publication_date": "2026-01-15",
+                "abstract": "Establishes <b>voluntary</b> reporting procedures for frontier models.",
+                "agencies": [{"name": "Department of Commerce"}]
+            }
+        ]
+    }"#;
+
+    const FIXTURE_ECFR: &str = r#"{
+        "results": [
+            {
+                "headings": {"section": "§ 164.312 Technical safeguards"},
+                "hierarchy": {"title": "45", "section": "164.312"},
+                "hierarchy_headings": {"section": "45 CFR § 164.312"},
+                "starts_on": "2024-01-01",
+                "full_text_excerpt": "Implement technical policies for <em>electronic</em> PHI."
+            }
+        ]
+    }"#;
+
+    const FIXTURE_JP_EGOV: &str = r#"{
+        "laws": [
+            {
+                "law_info": {
+                    "law_id": "415AC0000000057",
+                    "law_num": "平成十五年法律第五十七号",
+                    "promulgation_date": "2003-05-30"
+                },
+                "revision_info": {
+                    "law_title": "個人情報の保護に関する法律",
+                    "category": "産業"
+                }
+            }
+        ]
+    }"#;
+
+    const FIXTURE_EURLEX_SPARQL: &str = r#"{
+        "results": {
+            "bindings": [
+                {
+                    "work": {"value": "http://publications.europa.eu/resource/cellar/abc"},
+                    "title": {"value": "Regulation (EU) 2024/1689 (Artificial Intelligence Act)"},
+                    "celex": {"value": "32024R1689"},
+                    "date": {"value": "2024-06-13"}
+                }
+            ]
+        }
+    }"#;
+
+    const FIXTURE_ATOM_UK_CASELAW: &str = r#"<?xml version="1.0" encoding="utf-8"?>
+    <feed xmlns="http://www.w3.org/2005/Atom">
+      <entry>
+        <title>Smith v Secretary of State [2026] UKSC 4</title>
+        <link href="https://caselaw.nationalarchives.gov.uk/uksc/2026/4" rel="alternate"/>
+        <updated>2026-02-10T10:00:00Z</updated>
+        <summary>Judicial review of administrative guidance.</summary>
+        <author><name>UK Supreme Court</name></author>
+      </entry>
+    </feed>"#;
+
+    #[test]
+    fn registry_covers_all_jurisdictions() {
+        for jur in LegalJurisdiction::all() {
+            let sources = list_legal_sources(Some(*jur));
+            assert!(!sources.is_empty(), "missing sources for {jur}");
+            assert!(sources.iter().all(|s| s.zero_key));
+        }
+    }
+
+    #[test]
+    fn parse_federal_register_extracts_fields() {
+        let docs = parse_federal_register_json(FIXTURE_FEDERAL_REGISTER, 10).expect("parse");
+        assert_eq!(docs.len(), 1);
+        assert_eq!(docs[0].jurisdiction, LegalJurisdiction::Us);
+        assert_eq!(docs[0].citation.as_deref(), Some("2026-01234"));
+        assert_eq!(
+            docs[0].agency_or_court.as_deref(),
+            Some("Department of Commerce")
+        );
+        assert!(docs[0].summary.contains("voluntary"));
+        assert!(!docs[0].summary.contains("<b>"));
+    }
+
+    #[test]
+    fn parse_ecfr_extracts_section_and_url() {
+        let docs = parse_ecfr_search_json(FIXTURE_ECFR, 10).expect("parse");
+        assert_eq!(docs.len(), 1);
+        assert_eq!(
+            docs[0].url,
+            "https://www.ecfr.gov/current/title-45/section-164.312"
+        );
+        assert_eq!(docs[0].citation.as_deref(), Some("45 CFR § 164.312"));
+    }
+
+    #[test]
+    fn parse_jp_egov_v2_extracts_law() {
+        let docs = parse_egov_jp_json(FIXTURE_JP_EGOV, 10).expect("parse");
+        assert_eq!(docs.len(), 1);
+        assert_eq!(docs[0].jurisdiction, LegalJurisdiction::Jp);
+        assert_eq!(docs[0].url, "https://laws.e-gov.go.jp/law/415AC0000000057");
+        assert_eq!(docs[0].published.as_deref(), Some("2003-05-30"));
+    }
+
+    #[test]
+    fn parse_eurlex_sparql_builds_celex_url() {
+        let docs = parse_eurlex_sparql_json(FIXTURE_EURLEX_SPARQL, 10).expect("parse");
+        assert_eq!(docs.len(), 1);
+        assert_eq!(docs[0].citation.as_deref(), Some("32024R1689"));
+        assert!(docs[0].url.contains("CELEX:32024R1689"));
+    }
+
+    #[test]
+    fn parse_legal_feed_filters_by_query() {
+        let matched = parse_legal_feed_xml(
+            FIXTURE_ATOM_UK_CASELAW,
+            "gb-find-case-law",
+            LegalJurisdiction::Gb,
+            LegalSourceKind::CaseLaw,
+            Some("administrative"),
+            10,
+        );
+        assert_eq!(matched.len(), 1);
+        let empty = parse_legal_feed_xml(
+            FIXTURE_ATOM_UK_CASELAW,
+            "gb-find-case-law",
+            LegalJurisdiction::Gb,
+            LegalSourceKind::CaseLaw,
+            Some("unmatched-keyword"),
+            10,
+        );
+        assert!(empty.is_empty());
+    }
+
+    #[tokio::test]
+    async fn search_legal_us_includes_disclaimer() {
+        let mock = Arc::new(
+            MockFetcher::new()
+                .with_json("federalregister.gov", FIXTURE_FEDERAL_REGISTER)
+                .with_xml(
+                    "govinfo.gov/rss/bills.xml",
+                    "<rss><channel></channel></rss>",
+                ),
+        );
+        let report = search_legal(
+            mock,
+            LegalQuery::new("AI safety")
+                .with_country(Some(LegalJurisdiction::Us))
+                .with_limit(5),
+        )
+        .await
+        .expect("search_legal");
+        assert_eq!(report.disclaimer, LEGAL_DISCLAIMER);
+        assert_eq!(report.items.len(), 1);
+        let md = report.format_markdown();
+        assert!(md.contains("NOT legal advice"));
+    }
+
+    #[test]
+    fn empty_query_is_rejected() {
+        let rt = tokio::runtime::Runtime::new().expect("rt");
+        let mock = Arc::new(MockFetcher::new());
+        let err = rt
+            .block_on(search_legal(mock, LegalQuery::new("   ")))
+            .expect_err("should fail");
+        assert!(matches!(err, SocialError::EmptyQuery));
+    }
+}

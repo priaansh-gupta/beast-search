@@ -1,0 +1,317 @@
+# Beast Search declarative zero-key global consumer safety & recall source registry.
+# License: AGPL-3.0-only
+#
+# All entries are official government or intergovernmental public endpoints
+# requiring zero mandatory API keys and zero personal-data scraping.
+# Mandatory notice: Informational public safety data only — NOT medical, legal, or financial advice.
+
+schema_version = 1
+domain = "safety"
+disclaimer = "Informational public safety data only. This output is NOT medical, legal, or financial advice. Always consult a qualified healthcare professional, manufacturer recall notice, or official regulator before taking action."
+
+# --- Americas ---
+
+[[sources]]
+id = "us-openfda-food"
+name = "US openFDA Food Enforcement"
+region = "americas"
+country = "US"
+kind = "food-recall"
+format = "json"
+auth = "none"
+url = "https://api.fda.gov/food/enforcement.json"
+query_url = "https://api.fda.gov/food/enforcement.json?search={query}&limit={limit}"
+notes = "Official FDA food enforcement and recall reports."
+
+[[sources]]
+id = "us-openfda-drug"
+name = "US openFDA Drug Enforcement"
+region = "americas"
+country = "US"
+kind = "drug-recall"
+format = "json"
+auth = "none"
+url = "https://api.fda.gov/drug/enforcement.json"
+query_url = "https://api.fda.gov/drug/enforcement.json?search={query}&limit={limit}"
+notes = "Official FDA pharmaceutical enforcement and recall reports."
+
+[[sources]]
+id = "us-openfda-device"
+name = "US openFDA Device Enforcement"
+region = "americas"
+country = "US"
+kind = "device-recall"
+format = "json"
+auth = "none"
+url = "https://api.fda.gov/device/enforcement.json"
+query_url = "https://api.fda.gov/device/enforcement.json?search={query}&limit={limit}"
+notes = "Official FDA medical device enforcement and recall reports."
+
+[[sources]]
+id = "us-dailymed"
+name = "US DailyMed v2 SPL Labels"
+region = "americas"
+country = "US"
+kind = "drug-label"
+format = "json"
+auth = "none"
+url = "https://dailymed.nlm.nih.gov/dailymed/services/v2/spls.json"
+query_url = "https://dailymed.nlm.nih.gov/dailymed/services/v2/spls.json?drug_name={query}&pagesize={limit}"
+notes = "Official NLM FDA Structured Product Labels (SPL)."
+
+[[sources]]
+id = "us-rxnorm"
+name = "US NLM RxNorm"
+region = "americas"
+country = "US"
+kind = "rxnorm"
+format = "json"
+auth = "none"
+url = "https://rxnav.nlm.nih.gov/REST/drugs.json"
+query_url = "https://rxnav.nlm.nih.gov/REST/drugs.json?name={query}"
+notes = "Normalized clinical drug names and RxCUI identifiers."
+
+[[sources]]
+id = "us-cpsc"
+name = "US CPSC SaferProducts Recalls"
+region = "americas"
+country = "US"
+kind = "product-recall"
+format = "json"
+auth = "none"
+url = "https://www.saferproducts.gov/RestWebServices/Recall"
+query_url = "https://www.saferproducts.gov/RestWebServices/Recall?format=json&ProductName={query}"
+notes = "US Consumer Product Safety Commission recalls."
+
+[[sources]]
+id = "us-nhtsa"
+name = "US NHTSA Vehicle Recalls"
+region = "americas"
+country = "US"
+kind = "vehicle-recall"
+format = "json"
+auth = "none"
+url = "https://api.nhtsa.gov/recalls/recallsByVehicle"
+query_url = "https://api.nhtsa.gov/recalls/recallsByVehicle?make={make}&model={model}&modelYear={year}"
+notes = "US National Highway Traffic Safety Administration vehicle recalls."
+
+[[sources]]
+id = "us-cfpb"
+name = "US CFPB Consumer Complaints"
+region = "americas"
+country = "US"
+kind = "financial-complaint"
+format = "json"
+auth = "none"
+url = "https://www.consumerfinance.gov/data-research/consumer-complaints/search/api/v1/"
+query_url = "https://www.consumerfinance.gov/data-research/consumer-complaints/search/api/v1/?search_term={query}&size={limit}"
+notes = "Public consumer financial complaint database."
+
+[[sources]]
+id = "us-medicaid-nadac"
+name = "US Medicaid NADAC Drug Pricing"
+region = "americas"
+country = "US"
+kind = "drug-pricing"
+format = "json"
+auth = "none"
+url = "https://data.medicaid.gov/api/1/datastore/query/dfd914c4-0b44-41c8-856f-6d1e8b12a1c4/0"
+notes = "National Average Drug Acquisition Cost benchmark prices."
+
+[[sources]]
+id = "ca-health-canada-recalls"
+name = "Health Canada Recalls and Safety Alerts"
+region = "americas"
+country = "CA"
+kind = "product-recall"
+format = "json"
+auth = "none"
+url = "https://healthycanadians.gc.ca/recall-alert-rappel-avis/api/search"
+query_url = "https://healthycanadians.gc.ca/recall-alert-rappel-avis/api/search?search={query}&lang=en&lim={limit}&off=0"
+notes = "Official Health Canada recalls and safety alerts JSON API (food, health products, consumer products, vehicles)."
+
+# --- Europe ---
+
+[[sources]]
+id = "gb-fsa-food-alerts"
+name = "UK Food Standards Agency (FSA) Food Alerts"
+region = "europe"
+country = "GB"
+kind = "food-recall"
+format = "json"
+auth = "none"
+url = "https://data.food.gov.uk/food-alerts/id"
+query_url = "https://data.food.gov.uk/food-alerts/id?search={query}&_limit={limit}"
+notes = "Official UK FSA food allergy alerts and product recall notices JSON API."
+
+[[sources]]
+id = "gb-mhra-alerts"
+name = "UK MHRA Alerts and Recalls"
+region = "europe"
+country = "GB"
+kind = "drug-recall"
+format = "atom"
+auth = "none"
+url = "https://www.gov.uk/drug-device-alerts.atom"
+notes = "UK Medicines and Healthcare products Regulatory Agency alerts Atom feed."
+
+[[sources]]
+id = "eu-safety-gate"
+name = "EU Safety Gate (RAPEX)"
+region = "europe"
+country = "EU"
+kind = "product-recall"
+format = "rss"
+auth = "none"
+url = "https://ec.europa.eu/safety-gate-alerts/public/rss/weeklyReports"
+notes = "EU rapid alert system for dangerous non-food consumer products."
+
+[[sources]]
+id = "eu-rasff"
+name = "EU RASFF Food and Feed Safety Alerts"
+region = "europe"
+country = "EU"
+kind = "food-recall"
+format = "rss"
+auth = "none"
+url = "https://webgate.ec.europa.eu/rasff-window/backend/public/notification/rss/"
+notes = "EU Rapid Alert System for Food and Feed notifications."
+
+[[sources]]
+id = "eu-ema-alerts"
+name = "European Medicines Agency (EMA) News & Alerts"
+region = "europe"
+country = "EU"
+kind = "drug-recall"
+format = "rss"
+auth = "none"
+url = "https://www.ema.europa.eu/en/news.xml"
+notes = "Official EMA medicines safety communications and regulatory updates RSS feed."
+
+# --- Asia ---
+
+[[sources]]
+id = "in-fssai"
+name = "India FSSAI Food Safety Updates"
+region = "asia"
+country = "IN"
+kind = "food-recall"
+format = "rss"
+auth = "none"
+url = "https://www.fssai.gov.in/cms/food-safety-alerts.php"
+notes = "Food Safety and Standards Authority of India public advisories and alerts portal."
+
+[[sources]]
+id = "in-cdsco"
+name = "India CDSCO Drug & Medical Device Alerts"
+region = "asia"
+country = "IN"
+kind = "drug-recall"
+format = "rss"
+auth = "none"
+url = "https://cdsco.gov.in/opencms/opencms/en/Notifications/Alerts/"
+notes = "Central Drugs Standard Control Organization public drug safety alerts portal."
+
+[[sources]]
+id = "sg-sfa-recalls"
+name = "Singapore Food Agency (SFA) Recalls"
+region = "asia"
+country = "SG"
+kind = "food-recall"
+format = "rss"
+auth = "none"
+url = "https://www.sfa.gov.sg/food-information/food-safety-alerts-and-recalls"
+notes = "Official Singapore Food Agency food recall and safety alerts."
+
+[[sources]]
+id = "jp-caa-mhlw-recalls"
+name = "Japan CAA / MHLW Recall Information"
+region = "asia"
+country = "JP"
+kind = "product-recall"
+format = "rss"
+auth = "none"
+url = "https://www.recall.caa.go.jp/rss/index.xml"
+notes = "Japan Consumer Affairs Agency / MHLW national recall information portal RSS feed."
+
+[[sources]]
+id = "hk-cfs-alerts"
+name = "Hong Kong Centre for Food Safety (CFS) Alerts"
+region = "asia"
+country = "HK"
+kind = "food-recall"
+format = "rss"
+auth = "none"
+url = "https://www.cfs.gov.hk/english/whatsnew/whatsnew_fa/rss.xml"
+notes = "Official Hong Kong Centre for Food Safety food alerts RSS feed."
+
+# --- Oceania ---
+
+[[sources]]
+id = "au-accc-product-safety"
+name = "Australia ACCC Product Safety Recalls"
+region = "oceania"
+country = "AU"
+kind = "product-recall"
+format = "rss"
+auth = "none"
+url = "https://www.productsafety.gov.au/rss/recalls.xml"
+notes = "Australian Competition and Consumer Commission national product recalls RSS feed."
+
+[[sources]]
+id = "au-tga-alerts"
+name = "Australia TGA Safety Alerts"
+region = "oceania"
+country = "AU"
+kind = "drug-recall"
+format = "rss"
+auth = "none"
+url = "https://www.tga.gov.au/feeds/alerts.xml"
+notes = "Australian Therapeutic Goods Administration medicines and device safety alerts RSS feed."
+
+[[sources]]
+id = "au-fsanz-recalls"
+name = "FSANZ Food Recalls (Australia & New Zealand)"
+region = "oceania"
+country = "AU"
+kind = "food-recall"
+format = "rss"
+auth = "none"
+url = "https://www.foodstandards.gov.au/industry/foodrecalls/rss"
+notes = "Food Standards Australia New Zealand food recall RSS feed."
+
+# --- Africa & Global ---
+
+[[sources]]
+id = "za-sahpra-alerts"
+name = "South Africa SAHPRA Safety Alerts"
+region = "africa"
+country = "ZA"
+kind = "drug-recall"
+format = "rss"
+auth = "none"
+url = "https://www.sahpra.org.za/feed/"
+notes = "South African Health Products Regulatory Authority safety communications feed."
+
+[[sources]]
+id = "global-who-medical-alerts"
+name = "WHO Medical Product Alerts"
+region = "global"
+country = "GLOBAL"
+kind = "drug-recall"
+format = "rss"
+auth = "none"
+url = "https://www.who.int/rss-feeds/news-english.xml"
+notes = "World Health Organization medical product alerts and safety advisories feed."
+
+[[sources]]
+id = "global-open-food-facts"
+name = "Open Food Facts Product Database"
+region = "global"
+country = "GLOBAL"
+kind = "food-score"
+format = "json"
+auth = "none"
+url = "https://world.openfoodfacts.org/api/v2/product"
+query_url = "https://world.openfoodfacts.org/api/v2/product/{barcode}.json"
+notes = "Global open grocery product database used for deterministic Yuka-style 0-100 scoring."

@@ -45,9 +45,9 @@ Google Antigravity, Claude Code, Claude Desktop, OpenAI Codex CLI, Cursor, OpenC
 ## 3. MCP মোড, কনটেক্সট বাজেট ও `ErrorEnvelope`
 
 - `--mode lean` *(ডিফল্ট)*: `search` ও `fetch` (`2` টুল, `1,033` RPC অক্ষর, `~247` টোকেন)।
-- `--mode discover`: **41**টি টুলের ওপর মেটা-রাউটার (`search_tools` ও `call_tool`, `1,022` RPC অক্ষর, `~235` টোকেন, `-96.3%`)।
-- `--mode full --compact-schemas`: একসাথে সব **41**টি টুল (`12,952` RPC অক্ষর, `~3,218` টোকেন, `-49.7%`)।
-- `--mode full`: পূর্ণ **41**-টুল ক্যাটালগ (`25,680` RPC অক্ষর)।
+- `--mode discover`: **43**টি টুলের ওপর মেটা-রাউটার (`search_tools` ও `call_tool`, `1,022` RPC অক্ষর, `~235` টোকেন, `-96.3%`)।
+- `--mode full --compact-schemas`: একসাথে সব **43**টি টুল (`12,952` RPC অক্ষর, `~3,218` টোকেন, `-49.7%`)।
+- `--mode full`: পূর্ণ **43**-টুল ক্যাটালগ (`25,680` RPC অক্ষর)।
 - `--mode custom --tools <list>`: নির্দিষ্ট টুলের অনুমোদিত তালিকা।
 
 HTTP মোড: `BEAST_MCP_AUTH_TOKEN=secret bs mcp --http --host 127.0.0.1 --port 8080 --allowed-host localhost:8080` (`1 MiB` বডি সীমা, `120` রিকোয়েস্ট/`60` সেকেন্ড)। বড় আউটপুট স্পিল ফাইলে (`MAX_SPILL_FILE_BYTES = 8 MiB`) সংরক্ষিত হয়। ত্রুটির সময় `isError: true`-সহ সেলফ-হিলিং `ErrorEnvelope` (`code`, `message`, `retryable`, `did_you_mean`, `retry_example`, `hint`) ফেরত আসে। টোকেন বাঁচাতে `--text-only`, `--max-chars`, `--budget-tokens` এবং `--wrap-untrusted` ব্যবহার করুন।
@@ -68,7 +68,7 @@ HTTP মোড: `BEAST_MCP_AUTH_TOKEN=secret bs mcp --http --host 127.0.0.1 --po
 
 ## 6. ঐচ্ছিক লোকাল AI সাইডকার (`Vision, OCR & Embeddings`)
 
-`bs` বাইনারিতে **কোনো মডেল ওয়েট বান্ডেল করা নেই** এবং `local_ai.tier` ডিফল্টভাবে `off`। 14টি ক্রেটের কোনোটিতেই C FFI নেই। ঐচ্ছিক CPU-only `compact_stt` 7টি ভাষা (`en`, `es`, `fr`, `de`, `it`, `pt`, `nl`) সমর্থন করে। সাইডকার ছাড়াই সব মূল ফিচার ও 41টি MCP টুল 100% কার্যকর।
+`bs` বাইনারিতে **কোনো মডেল ওয়েট বান্ডেল করা নেই** এবং `local_ai.tier` ডিফল্টভাবে `off`। 14টি ক্রেটের কোনোটিতেই C FFI নেই। ঐচ্ছিক CPU-only `compact_stt` 7টি ভাষা (`en`, `es`, `fr`, `de`, `it`, `pt`, `nl`) সমর্থন করে। সাইডকার ছাড়াই সব মূল ফিচার ও 43টি MCP টুল 100% কার্যকর।
 
 ---
 

@@ -6,11 +6,17 @@ Back to [Docs Index](README.md) · [Docs Lookup](docs.md) · [Packages](pkg.md)
 
 ## Part 1 — Marketing Overview
 
-Reading an unfamiliar codebase usually takes an hour of clicking through folders, opening nested files, and guessing which module imports what. When you want an AI assistant to explain a library, map its architecture, or draft a system design ADR, pasting files by hand wastes context and misses the bigger picture.
+Reading an unfamiliar codebase usually takes an hour of clicking through folders, opening nested files, and guessing which module imports what. When you want an AI assistant to explain a library, map its architecture, or draft a design decision record, pasting files by hand wastes context and misses the bigger picture.
 
-`bs git` solves that in seconds across GitHub and other supported git forges, or completely offline on a local repository. Point it at `owner/repo`, a URL, or a local path to generate a compressed digest, a 4-layer Personalized PageRank symbol map with `--arch`, or a 1-page ADR complete with storage/API/cache/queue trade-offs, CAP/PACELC posture, QPS/storage/egress sizing, and a Mermaid diagram via `--advise`.
+Beast Search turns any local or public repository into a crisp digest in seconds. Generate a ranked map of key symbols and layers, or draft a practical architecture decision record complete with storage, caching, scaling trade-offs, and a visual diagram.
 
-Engineers onboarding onto open-source dependencies, architects drafting technical specs, and AI coding agents navigating large repositories use `bs git` to replace heavy cloning workflows and paid code-indexing platforms.
+Who it's for:
+
+- **Engineers** onboarding onto unfamiliar libraries and open-source projects without slow manual exploration.
+- **Architects & tech leads** drafting clear architecture records and system trade-offs rapidly.
+- **AI coding agents** navigating large repositories compactly instead of stuffing entire files into context.
+
+---
 
 ## Part 2 — Technical Reference
 

@@ -14,7 +14,7 @@ description = "Pure safe Rust SDK for invoking Beast Search (bs) with lifecycle 
 workspace = true
 
 [dependencies]
-bs-core = { version = "0.2.0", path = "../bs-core" }
+bs-core = { version = "0.3.0", path = "../bs-core" }
 serde.workspace = true
 serde_json = "1"
 thiserror.workspace = true

@@ -34,7 +34,7 @@ Run `bs uninstall` (alias `bs uninstall-mcp`). It surgically removes only the `b
 
 ### How do I run the minimal read-only GHCR container for `bs mcp`?
 
-Run `docker run --rm -i --read-only --cap-drop ALL --memory 64m ghcr.io/priaansh-gupta/beast-search:latest mcp`. For progressive discovery across all 41 tools, append `--mode discover`.
+Run `docker run --rm -i --read-only --cap-drop ALL --memory 64m ghcr.io/priaansh-gupta/beast-search:latest mcp`. For progressive discovery across all 43 tools, append `--mode discover`.
 
 ### How do I verify and install updates via `bs update --check`?
 
@@ -79,21 +79,21 @@ Beast Search supports **14 fail-safe `sources/` overlays** for adding custom reg
 ### What is the difference between `lean`, `discover`, `full`, and `custom` MCP modes?
 
 - `--mode lean` *(default)* exposes `search` and `fetch` for ultra-low context overhead.
-- `--mode discover` exposes `search_tools` and `call_tool` as a dynamic meta-router over all **41** tools.
-- `--mode full` exposes all **41** tools directly (add `--compact-schemas` to trim prose).
+- `--mode discover` exposes `search_tools` and `call_tool` as a dynamic meta-router over all **43** tools.
+- `--mode full` exposes all **43** tools directly (add `--compact-schemas` to trim prose).
 - `--mode custom --tools <list>` exposes only the exact comma-separated allowlist you need (or `enabled_tools` from `config.toml`).
 
 ### How many tools and characters does `discover` mode use compared to `full`?
 
-`discover` exposes `2` tools using `1,022` RPC chars (`941` tools JSON, `~235` tokens)—a **`-96.3%`** reduction versus `full` (`41` tools, `25,680` RPC chars, `25,599` tools JSON, `~6,400` tokens). `lean` uses `2` tools and `1,033` RPC chars (`989` tools JSON, `~247` tokens), staying under the `1,100`-char cap.
+`discover` exposes `2` tools using `1,022` RPC chars (`941` tools JSON, `~235` tokens)—a **`-96.3%`** reduction versus `full` (`43` tools, `25,680` RPC chars, `25,599` tools JSON, `~6,400` tokens). `lean` uses `2` tools and `1,033` RPC chars (`989` tools JSON, `~247` tokens), staying under the `1,100`-char cap.
 
 ### How does `discover` mode prevent MCP tool bloat on Turn 0?
 
-Instead of injecting 41 verbose JSON schemas into every conversation prompt, `discover` advertises only `search_tools` and `call_tool`. The agent searches for relevant tools on demand, pulls only the schema it needs, and invokes it immediately—keeping Turn 0 context lean.
+Instead of injecting 43 verbose JSON schemas into every conversation prompt, `discover` advertises only `search_tools` and `call_tool`. The agent searches for relevant tools on demand, pulls only the schema it needs, and invokes it immediately—keeping Turn 0 context lean.
 
 ### When should I use `bs mcp --mode full --compact-schemas`?
 
-Use `--mode full --compact-schemas` when your client cannot easily call a meta-router and wants all 41 tools immediately visible at half the token cost. It uses `12,952` RPC chars (`12,871` tools JSON, `~3,218` tokens)—**`-49.7%`** versus full verbose schemas.
+Use `--mode full --compact-schemas` when your client cannot easily call a meta-router and wants all 43 tools immediately visible at half the token cost. It uses `12,952` RPC chars (`12,871` tools JSON, `~3,218` tokens)—**`-49.7%`** versus full verbose schemas.
 
 ### How do I enable only specific MCP tools with `--mode custom`?
 
@@ -229,7 +229,7 @@ No. All 14 workspace crates enforce `#![forbid(unsafe_code)]` with zero `unsafe 
 
 ### Does `bs` stay 100% functional with zero AI sidecars installed?
 
-Yes. Every core workflow—search, fetch, Markdown extraction, 4-stage research, shopping/deals, YouTube `--list-tracks` captions, local file intel, audits, and all 41 MCP tools—works completely with pure-Rust fallbacks and zero AI sidecars.
+Yes. Every core workflow—search, fetch, Markdown extraction, 4-stage research, shopping/deals, YouTube `--list-tracks` captions, local file intel, audits, and all 43 MCP tools—works completely with pure-Rust fallbacks and zero AI sidecars.
 
 ---
 

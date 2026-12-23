@@ -6,9 +6,14 @@ Beast Search supports **14 fail-safe `sources/` overlays** and **OPML 2.0** feed
 
 Every organization tracks its own internal docs, regional job boards, niche academic repositories, and curated RSS feeds. Hard-coding those lists into a binary forces forks, rebuilds, and painful merge conflicts whenever a single feed URL moves.
 
-Beast Search gives you **Customizability** through declarative, fail-safe overlays under `sources/` and standard OPML 2.0 imports. Built-in catalogs stay untouched by default; you simply drop TOML, JSON, or OPML files on top to layer in your own sources. If a single entry is malformed or offline, Beast Search logs a clear diagnostic and skips it instead of crashing your workflow.
+Beast Search supports declarative, fail-safe source overlays and standard feed list imports. Built-in catalogs stay untouched by default; simply layer your own custom lists on top. If a single entry is malformed or offline, Beast Search logs a clear warning and skips it instead of crashing your workflow.
 
-Research teams, indie developers, and security-conscious enterprises use `sources/` overlays to tailor search, news, jobs, datasets, and handle rules to their exact domain—keeping everything strictly local data with zero code execution and zero API keys required.
+**Who uses custom source overlays:**
+- **Research teams** adding domain-specific repositories, feeds, and internal documentation portals.
+- **Indie developers** curating custom job boards, datasets, and niche news lists without forking the project.
+- **Security-conscious enterprises** keeping source configuration strictly local, declarative, and auditable with zero API keys.
+
+---
 
 ## Part 2 — Technical Reference
 

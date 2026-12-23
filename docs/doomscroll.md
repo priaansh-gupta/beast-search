@@ -6,11 +6,17 @@ Back to [Docs Index](README.md) · [News](news.md) · [Intent](intent.md) · [Re
 
 ## Part 1 — Marketing Overview
 
-When a new framework drops, a security incident breaks, or a market shifts, the real signal is split across platforms: engineers argue on Reddit and GitHub, headlines land in news feeds, explainers hit YouTube, and quick takes fly on X. Checking each site one by one takes twenty minutes and leaves you guessing what actually gained traction.
+When a new framework drops, a security incident breaks, or a market shifts, the real signal is split across platforms: engineers debate on forums and code hosts, headlines land in news feeds, explainers hit video channels, and quick takes fly on social feeds. Checking each site one by one takes twenty minutes and leaves you guessing what actually gained traction.
 
-`bs doomscroll` is a zero key Reddit, Hacker News, and multi-platform trend discovery CLI that queries your chosen sources in parallel and merges the hottest items into a single ranked list. You get the cross-platform pulse in seconds from your terminal or inside an AI agent workflow.
+Beast Search queries your chosen public sources in parallel and merges the hottest discussions into a single ranked feed. You get a clean cross-platform pulse in seconds—zero API keys, zero doomscrolling tabs.
 
-Founders, developer-relations engineers, journalists, and technical researchers use `bs doomscroll` to replace costly trend-monitoring subscriptions and endless manual tab switching.
+Who it's for:
+
+- **Founders & product builders** spotting emerging trends and customer conversations early.
+- **Developer-relations & journalists** tracking breaking stories across communities simultaneously.
+- **Technical researchers** replacing pricey trend-monitoring subscriptions with one fast pulse check.
+
+---
 
 ## Part 2 — Technical Reference
 

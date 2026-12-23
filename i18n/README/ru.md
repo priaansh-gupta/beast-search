@@ -4,12 +4,12 @@
 
 <p align="center">
   <a href="https://github.com/priaansh-gupta/beast-search/actions/workflows/ci.yml"><img src="https://github.com/priaansh-gupta/beast-search/actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
-  <a href="https://github.com/priaansh-gupta/beast-search/releases"><img src="https://img.shields.io/github/v/release/priaansh-gupta/beast-search?label=release&color=c74d33" alt="Релиз v0.2.0" /></a>
+  <a href="https://github.com/priaansh-gupta/beast-search/releases"><img src="https://img.shields.io/github/v/release/priaansh-gupta/beast-search?label=release&color=c74d33" alt="Релиз v0.3.0" /></a>
   <img src="https://img.shields.io/badge/rust-1.98%2B-c74d33.svg" alt="Rust 1.98+" />
   <img src="https://img.shields.io/badge/binary-26.92%20MiB-1D1B1A.svg" alt="Бинарник 26.92 MiB" />
   <img src="https://img.shields.io/badge/unsafe-0%20blocks-c7964d.svg" alt="0 блоков unsafe" />
-  <img src="https://img.shields.io/badge/MCP-41%20tools-c7964d.svg" alt="MCP 41 инструмент" />
-  <a href="../../docs/README.md"><img src="https://img.shields.io/badge/docs-56%20guides-839794.svg" alt="56 руководств" /></a>
+  <img src="https://img.shields.io/badge/MCP-43%20tools-c7964d.svg" alt="MCP 43 инструмент" />
+  <a href="../../docs/README.md"><img src="https://img.shields.io/badge/docs-62%20guides-839794.svg" alt="62 руководств" /></a>
   <a href="../../LICENSE"><img src="https://img.shields.io/badge/license-AGPL--3.0--only-839794.svg" alt="Лицензия: AGPL-3.0-only" /></a>
 </p>
 
@@ -24,7 +24,7 @@
 npx @priaansh-gupta/beast-search   # Запустите сразу и откройте интерактивный `bs install`
 ```
 
-**[Быстрая установка](#быстрая-установка-и-подключение-ии-агента)** · **[Возможности](../../FEATURES.md)** · **[Документация (56 руководств)](../../docs/README.md)** · **[Бенчмарки](../../BENCHMARKS.md)** · **[FAQ](../FAQ/ru.md)** · **[SDK](#sdk-и-пакеты)** · **[Безопасность и лицензия](#безопасность-приватность-и-лицензирование)**
+**[Быстрая установка](#быстрая-установка-и-подключение-ии-агента)** · **[Возможности](../../FEATURES.md)** · **[Документация (62 руководств)](../../docs/README.md)** · **[Бенчмарки](../../BENCHMARKS.md)** · **[FAQ](../faq/ru.md)** · **[SDK](#sdk-и-пакеты)** · **[Безопасность и лицензия](#безопасность-приватность-и-лицензирование)**
 
 ---
 
@@ -59,9 +59,9 @@ npx @priaansh-gupta/beast-search   # Запустите сразу и откро
 
 ## Бенчмарки
 
-Все значения ниже получены на проверенной сборке релиза **`v0.2.0`**. Полная разбивка по 61 сайту и команды для воспроизведения: [`BENCHMARKS.md`](../../BENCHMARKS.md).
+Все значения ниже получены на проверенной сборке релиза **`v0.3.0`**. Полная разбивка по 61 сайту и команды для воспроизведения: [`BENCHMARKS.md`](../../BENCHMARKS.md).
 
-| Метрика | Проверенный результат `v0.2.0` | Подробности |
+| Метрика | Проверенный результат `v0.3.0` | Подробности |
 | :--- | :--- | :--- |
 | **Размер бинарника** | **`26.916 MiB`** (`28,223,488` Б) | Один stripped-исполняемый файл (`bs 0.2.0`) |
 | **Тёплый старт** | **`61.28 ms`** медиана | 3 тёплых запуска (`59.64`–`90.36 ms`) |
@@ -70,14 +70,14 @@ npx @priaansh-gupta/beast-search   # Запустите сразу и откро
 | **Парсинг HTML (`bs_5000`)** | **`1.0099 ms`** среднее | В **`37.3×`** быстрее эталона на Python (`37.70 ms`) |
 | **MCP `discover` (2 инструмента)** | **`1,022` символов RPC** | `~235` токенов (**`-96.5%`** к полному каталогу) |
 | **MCP `lean` (2 инструмента)** | **`1,033` символов RPC** | `~247` токенов (лёгкий режим по умолчанию) |
-| **MCP `full --compact-schemas` (41)** | **`13,598` символов JSON** | `~3,400` токенов (`-49.6%` к полному каталогу) |
-| **MCP `full` (41 инструмент)** | **`26,993` символов JSON** | `~6,748` токенов (базовый уровень) |
+| **MCP `full --compact-schemas` (43)** | **`13,598` символов JSON** | `~3,400` токенов (`-49.6%` к полному каталогу) |
+| **MCP `full` (43 инструмент)** | **`26,993` символов JSON** | `~6,748` токенов (базовый уровень) |
 | **Тесты и безопасность** | **`710` пройдено / `0` ошибок / `0` пропущено** | `0` блоков `unsafe`, `0` известных CVE |
 
 <p align="center">
   <picture>
     <source media="(max-width: 720px)" srcset="../../assets/bs-bench-stacked.svg" />
-    <img src="../../assets/bs-bench.svg" alt="Сравнение бенчмарков Beast Search v0.2.0" width="100%" />
+    <img src="../../assets/bs-bench.svg" alt="Сравнение бенчмарков Beast Search v0.3.0" width="100%" />
   </picture>
 </p>
 
@@ -132,9 +132,9 @@ docker run --rm -i --read-only --cap-drop ALL --memory 64m ghcr.io/priaansh-gupt
 
 ```bash
 bs mcp --mode lean                         # По умолчанию: search + fetch (2 инструмента)
-bs mcp --mode discover                     # Мета-маршрутизатор для всех 41 инструментов (2 инструмента, -96.5% символов)
-bs mcp --mode full --compact-schemas       # Все 41 инструмент в сжатом виде (-49.6% символов)
-bs mcp --mode full                         # Полный каталог из 41 инструмента
+bs mcp --mode discover                     # Мета-маршрутизатор для всех 43 инструментов (2 инструмента, -96.5% символов)
+bs mcp --mode full --compact-schemas       # Все 43 инструмент в сжатом виде (-49.6% символов)
+bs mcp --mode full                         # Полный каталог из 43 инструмента
 bs mcp --mode custom --tools search,fetch,research,git
 bs mcp --http --host 127.0.0.1 --port 8080 --auth-token "$BEAST_MCP_AUTH_TOKEN"
 ```
@@ -153,14 +153,14 @@ bs mcp --http --host 127.0.0.1 --port 8080 --auth-token "$BEAST_MCP_AUTH_TOKEN"
 
 ## Каталог возможностей и документация
 
-У каждой возможности есть собственный **обзор**, **технический справочник**, **архитектурная диаграмма Mermaid** и готовые примеры CLI/MCP в **[`docs/README.md`](../../docs/README.md)** (`56` руководств):
+У каждой возможности есть собственный **обзор**, **технический справочник**, **архитектурная диаграмма Mermaid** и готовые примеры CLI/MCP в **[`docs/README.md`](../../docs/README.md)** (`62` руководств):
 
 | Категория | Руководства | Основные сценарии |
 | :--- | :---: | :--- |
-| **Веб, исследования и конфигурация** | `11` | Веб-поиск, stealth fetch, извлечение Markdown, обход и карта сайта, пакетные DAG, глубокое исследование, оверлеи, SDK |
+| **Веб, исследования и конфигурация** | `12` | Веб-поиск, stealth fetch, извлечение Markdown, обход и карта сайта, пакетные DAG, рецепты сценариев (`recipes/*.json`), глубокое исследование, оверлеи, SDK |
 | **Разработка, безопасность и дизайн** | `11` | Живые доки, архитектура git, аудит пакетов, безопасность навыков, Identity Lookup, аудит SEO/GEO/AEO, дизайн-системы, UI, шрифты, цвета, API и бесплатные тарифы |
-| **Данные, коммерция и поиск** | `26` | Покупки и купоны, вакансии, стартапы, инвесторы, гранты, спонсоры, университеты и стипендии, путешествия и визы, статьи, книги, патенты, датасеты, новости, сообщества, музыка и SFX, медиа, карты и соцсети |
-| **Локальные файлы, MCP и эксплуатация** | `8` | Read-only поиск по файлам, история ИИ-сессий, режимы MCP-сервера, навыки агентов, установщик, бенчмарки, самообновление, интерактивный шелл |
+| **Данные, коммерция и поиск** | `30` | Покупки и купоны, публичные проспекты (`prospects`), правовой поиск (`legal`), отзывы и безопасность продуктов (`safety`), калькуляторы мероприятий (`events-calc`), вакансии, стартапы, инвесторы, гранты, спонсоры, университеты и стипендии, путешествия и визы, статьи, книги, патенты, датасеты, новости, сообщества, музыка и SFX, медиа, карты и соцсети |
+| **Локальные файлы, MCP и эксплуатация** | `9` | Read-only поиск по файлам, мониторинг цен и изменений страниц (`watch`), история ИИ-сессий, режимы MCP-сервера, навыки агентов, установщик, бенчмарки, самообновление, интерактивный шелл |
 
 ---
 
@@ -170,7 +170,7 @@ bs mcp --http --host 127.0.0.1 --port 8080 --auth-token "$BEAST_MCP_AUTH_TOKEN"
 
 | Экосистема | Пакет | Для чего лучше подходит |
 | :--- | :--- | :--- |
-| **Rust** | `bs-sdk = "0.2.0"` ([гайд](../../docs/sdk.md)) | Нативные типизированные билдеры, хуки, SSRF-безопасные вебхуки и прямое подключение крейта |
+| **Rust** | `bs-sdk = "0.3.0"` ([гайд](../../docs/sdk.md)) | Нативные типизированные билдеры, хуки, SSRF-безопасные вебхуки и прямое подключение крейта |
 | **Python** | [`sdk/python/`](../../sdk/python/) (`beast-search`) | ИИ-пайплайны, обработка данных и опциональная настройка локального сайдкара |
 | **TypeScript** | [`sdk/ts/`](../../sdk/ts/) (`@priaansh-gupta/beast-search-sdk`) | Сервисы Node.js, веб-приложения и инструментарий агентов (ESM и CJS) |
 | **Go** | [`sdk/go/`](../../sdk/go/) | Лёгкие бэкенд-сервисы поверх локального CLI `bs` |
@@ -190,4 +190,4 @@ bs mcp --http --host 127.0.0.1 --port 8080 --auth-token "$BEAST_MCP_AUTH_TOKEN"
 
 ---
 
-[Участие в разработке](../../CONTRIBUTING.md) · [Кодекс поведения](../../CODE_OF_CONDUCT.md) · [Политика безопасности](../../SECURITY.md) · [Доступность](../../ACCESSIBILITY.md) · [FAQ](../FAQ/ru.md) · [Changelog](../../CHANGELOG.md) · [CLA](../../CLA.md) · [Индекс LLM](../../llms.txt) · [Полный справочник LLM](../../llms-full.txt)
+[Участие в разработке](../../CONTRIBUTING.md) · [Кодекс поведения](../../CODE_OF_CONDUCT.md) · [Политика безопасности](../../SECURITY.md) · [Доступность](../../ACCESSIBILITY.md) · [FAQ](../faq/ru.md) · [Changelog](../../CHANGELOG.md) · [CLA](../../CLA.md) · [Индекс LLM](../../llms.txt) · [Полный справочник LLM](../../llms-full.txt)

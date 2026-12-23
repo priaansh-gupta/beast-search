@@ -6,11 +6,17 @@ Back to [Docs Index](README.md) · [Media](media.md) · [Books](books.md)
 
 ## Part 1 — Marketing Overview
 
-Looking up track metadata, synced `.lrc` lyrics, high-res cover art, a live jazz radio stream, or a clean rain sound effect normally means hopping across five sites—several of which lock APIs behind paid tiers or sunsetting endpoints.
+Looking up track credits, synced lyrics, high-resolution cover art, a live radio stream, or a clean ambient sound effect normally means hopping across five sites—several of which lock information behind paid tiers or fading endpoints.
 
-`bs music` brings open music and audio discovery into one zero-key command inside the `26.647 MiB` Rust binary (`AGPL-3.0-only`). It pairs MusicBrainz metadata and Cover Art Archive imagery with ListenBrainz trends, LRCLIB synced lyrics, Radio Browser streams, Wikidata entities, and Openverse Audio/SFX search—while printing license and non-commercial warnings right where you need them.
+Beast Search brings open music and audio discovery into one zero-key lookup. Combine artist and release metadata, cover art, listening trends, synced lyrics, live radio streams, and open-license sound effects—with clear license notices right alongside every result.
 
-Game developers sourcing ambient SFX, podcasters checking audio credits, music hackers building playlists, and AI agents answering catalog queries use `bs music` with zero mandatory API keys.
+Who it's for:
+
+- **Game developers & creators** sourcing ambient sound effects and audio with transparent licensing.
+- **Podcasters & researchers** verifying track credits, release history, and cover art quickly.
+- **Music enthusiasts & builders** exploring live radio, trends, and synced lyrics with zero API keys.
+
+---
 
 ## Part 2 — Technical Reference
 

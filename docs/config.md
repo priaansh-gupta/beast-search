@@ -4,9 +4,17 @@
 
 ## Part 1 — Marketing Overview
 
-Managing dozens of command toggles through environment variables or long CLI flag lists gets messy fast. Teams also need clear **Customizability**—disabling noisy sources, keeping local filesystem access fail-closed by default, and trimming which MCP tools an AI client sees.
+Managing dozens of settings through scattered environment variables or endless command flags gets messy fast. Teams also need clear control—disabling noisy sources, keeping local file access locked down until explicitly approved, and choosing which tools an AI assistant can see.
 
-`bs config` keeps every setting in one readable TOML file inside your OS configuration directory, backed by an interactive Control Center and scriptable dot-key commands. Writes happen atomically and keep a `.bak` backup so any bad edit is trivial to reverse. Privacy-sensitive options like `local` file search, higher-noise social sources, and optional local AI sidecar hooks (`compact_extract`, `ocr_mobile`, `vision_model`) all stay **off by default** until you explicitly opt in.
+Beast Search keeps every preference in one readable, backed-up configuration file with an interactive Control Center and scriptable shortcuts. Every change saves safely with an automatic backup so rolling back a bad edit takes seconds, and privacy-sensitive features stay switched off by default until you opt in.
+
+Who it's for:
+
+- **Developers & power users** tailoring default sources, output style, and active tools from one place.
+- **Security-conscious teams** keeping local file access and high-friction sources fail-closed by default.
+- **AI workflow builders** trimming exposed tool sets to keep assistant context lean and focused.
+
+---
 
 ## Part 2 — Technical Reference
 

@@ -6,9 +6,14 @@
 
 Removing an MCP server should never mean deleting an entire editor config file or accidentally wiping sibling servers you spent time tuning. Many CLI tools leave stale entries scattered across hidden directories or overwrite shared JSON/TOML settings during cleanup.
 
-`bs uninstall` (alias `bs uninstall-mcp`) inspects all 12 supported AI clients, refuses to overwrite malformed JSON, skips symlinked plugin paths, and removes only the `beast-search` entry. Re-running it on already-cleaned clients is a safe no-op, and `--dry-run` lets you preview every change first.
+`bs uninstall` inspects all 12 supported AI clients, refuses to overwrite damaged configuration files, skips unsafe symlink paths, and removes only the Beast Search entry. Re-running it on already-cleaned clients is a safe no-op, and preview mode shows every change before touching disk.
 
-It replaces manual JSON/TOML editing and guesswork across Windows, macOS, and Linux config layouts.
+**Who uses `bs uninstall`:**
+- **Developers switching editors** who want clean removal without breaking sibling MCP servers.
+- **Team administrators** rolling back registrations safely and predictably across machines.
+- **Caution-first users** previewing every planned deletion before committing changes.
+
+---
 
 ## Part 2 — Technical Reference
 

@@ -6,11 +6,17 @@ Back to [Docs Index](README.md) · [Reddit](reddit.md) · [Intent](intent.md) ·
 
 ## Part 1 — Marketing Overview
 
-Finding the right niche community—whether it is a Discord server for Rust builders, a local founders group, a federated Lemmy instance, or a public WhatsApp Channel—usually means bouncing between cluttered directory sites filled with expired links and anti-bot gates.
+Finding the right niche community—whether it is a chat group for builders, a local founders circle, a federated forum, or a public broadcast channel—usually means bouncing between cluttered directory sites filled with expired links and pop-ups.
 
-`bs communities` gathers public, zero-key community discovery into one fast command inside a single `26.647 MiB` Rust binary (`AGPL-3.0-only`). It reads curated open community lists, public federated directories, and search dorks, and optionally hydrates public Discord invite counts politely—without asking for cookies, logins, or paid scraping plans.
+Beast Search gathers public, zero-key community discovery into one fast lookup. It searches curated open community lists and public federated directories so you can find active groups by topic without handing over cookies, logins, or paid scraping subscriptions.
 
-Founders doing audience research, developer-relations engineers, open-source maintainers, and marketers use Events & Communities to find where practitioners already talk, while staying strictly inside public, unauthenticated boundaries.
+Who it's for:
+
+- **Founders & product builders** researching where their audience already asks questions and shares feedback.
+- **Developer-relations & open-source maintainers** discovering relevant groups, meetups, and discussion spaces.
+- **Marketers & community managers** mapping public hubs while staying strictly inside open, unauthenticated spaces.
+
+---
 
 ## Part 2 — Technical Reference
 

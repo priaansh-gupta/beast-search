@@ -432,6 +432,40 @@ pub(crate) fn ext_domain_tool_definitions() -> Vec<Value> {
             },
             "annotations": {"readOnlyHint": true, "openWorldHint": true}
         }),
+        json!({
+            "name": "prospects",
+            "description": "Ethical public-signal prospect discovery (b2b/b2c) via HN, Reddit, Dev.to, Stack Exchange, ATS jobs, OSM, SEC EDGAR, GLEIF, and App Store reviews. Zero personal email scraping or LinkedIn scraping.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "query": {"type": "string", "description": "Keyword, category, industry, or product topic"},
+                    "mode": {"type": "string", "enum": ["b2b", "b2c"], "description": "Discovery mode (default b2b)"},
+                    "sources": {"type": "array", "items": {"type": "string"}, "description": "Optional source filters"},
+                    "ats_slugs": {"type": "array", "items": {"type": "string"}, "description": "Optional public ATS board slugs"},
+                    "app_id": {"type": "string", "description": "Optional Apple App Store numeric app ID for B2C reviews"},
+                    "country": {"type": "string", "description": "Country code for App Store reviews (default us)"},
+                    "limit": {"type": "number", "description": "Max deduplicated signals (default 25, max 100)"}
+                },
+                "required": ["query"]
+            },
+            "annotations": {"readOnlyHint": true, "openWorldHint": true}
+        }),
+        json!({
+            "name": "safety",
+            "description": "Zero-key public recalls, drug labels, drug pricing, CFPB complaints, and Open Food Facts Yuka-style 0-100 scores (openFDA, DailyMed, RxNorm, CPSC, NHTSA, CFPB, NADAC, Open Food Facts).",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "query": {"type": "string", "description": "Product, drug, company, vehicle (make model), or barcode"},
+                    "category": {"type": "string", "enum": ["food-recall", "drug-recall", "device-recall", "drug-label", "rxnorm", "product-recall", "vehicle-recall", "financial-complaint", "drug-pricing", "food-score"], "description": "Safety category (default food-recall)"},
+                    "model_year": {"type": "number", "description": "Optional vehicle model year for vehicle-recall"},
+                    "limit": {"type": "number", "description": "Max records (default 15, max 50)"},
+                    "text_only": {"type": "boolean", "description": "Trim summaries for compact context output"}
+                },
+                "required": ["query"]
+            },
+            "annotations": {"readOnlyHint": true, "openWorldHint": true}
+        }),
     ]
 }
 
@@ -1159,6 +1193,77 @@ pub(crate) async fn run_deals(
         dq = dq.with_region(reg);
     }
     let report = search_deals(Arc::clone(&services.fetcher), dq)
+        .await
+        .map_err(|e| e.to_string())?;
+    to_json(&report)
+}
+
+pub(crate) async fn run_prospects(
+    args: &Map<String, Value>,
+    services: &McpServices,
+) -> Result<String, String> {
+    use bs_social::{ProspectMode, ProspectSource, ProspectsQuery, discover_prospects};
+
+    let query = req_str(args, "query")?;
+    let mode = match opt_str(args, "mode") {
+        Some(raw) => raw.parse::<ProspectMode>().map_err(|e| e.to_string())?,
+        None => ProspectMode::B2b,
+    };
+    let mut pq = ProspectsQuery::new(query, mode);
+    if let Some(arr) = args.get("sources").and_then(Value::as_array) {
+        let mut sources = Vec::new();
+        for item in arr {
+            if let Some(raw) = item.as_str() {
+                let parsed = raw.parse::<ProspectSource>().map_err(|e| e.to_string())?;
+                sources.push(parsed);
+            }
+        }
+        if !sources.is_empty() {
+            pq.sources = sources;
+        }
+    }
+    if let Some(arr) = args.get("ats_slugs").and_then(Value::as_array) {
+        pq.ats_slugs = arr
+            .iter()
+            .filter_map(Value::as_str)
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_string)
+            .collect();
+    }
+    pq.app_id = opt_str(args, "app_id").map(str::to_string);
+    if let Some(cc) = opt_str(args, "country") {
+        pq.country = cc.to_ascii_lowercase();
+    }
+    pq.limit = parse_number(args.get("limit"), 25).clamp(1, 100);
+    let report = discover_prospects(Arc::clone(&services.fetcher), pq)
+        .await
+        .map_err(|e| e.to_string())?;
+    to_json(&report)
+}
+
+pub(crate) async fn run_safety(
+    args: &Map<String, Value>,
+    services: &McpServices,
+) -> Result<String, String> {
+    use bs_social::{SafetyCategory, SafetyQuery, search_safety};
+
+    let query = req_str(args, "query")?;
+    let category = match opt_str(args, "category") {
+        Some(raw) => raw.parse::<SafetyCategory>().map_err(|e| e.to_string())?,
+        None => SafetyCategory::FoodRecall,
+    };
+    let mut sq = SafetyQuery::new(query, category).with_limit(parse_number(args.get("limit"), 15));
+    if args.get("model_year").is_some() {
+        let year = parse_number(args.get("model_year"), 0);
+        if year > 0 && year <= u16::MAX as usize {
+            sq = sq.with_model_year(Some(year as u16));
+        }
+    }
+    if let Some(text_only) = args.get("text_only").and_then(Value::as_bool) {
+        sq = sq.with_text_only(text_only);
+    }
+    let report = search_safety(Arc::clone(&services.fetcher), sq)
         .await
         .map_err(|e| e.to_string())?;
     to_json(&report)

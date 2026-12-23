@@ -8,9 +8,15 @@ Back to [Docs Index](README.md) · [Facebook](facebook.md) · [TikTok](tiktok.md
 
 Brand teams, creators, and researchers often need to locate a public Instagram account or verify a recent public campaign post without getting pulled into a mobile app or paying for a social-analytics platform.
 
-`bs insta` runs a quick lookup for a keyword or public URL and emits clean text or structured JSON. It stays disabled by default in `config.toml` until you decide to enable it.
+Beast Search runs a focused lookup for public profiles and posts with zero unnecessary overhead, and stays switched off by default until you choose to enable it.
 
-It replaces casual manual checks and lightweight scraping scripts when you need public profile discovery rather than a full social-media management suite.
+Who it's for:
+
+- **Brand & marketing teams** verifying public accounts and recent campaign posts quickly.
+- **Creators & community managers** finding relevant public profiles without app distractions.
+- **Researchers** performing occasional public social checks without full analytics subscriptions.
+
+---
 
 ## Part 2 — Technical Reference
 

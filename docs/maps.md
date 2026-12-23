@@ -6,11 +6,17 @@ Back to [Docs Index](README.md) · [APIs](apis.md) · [Jobs](jobs.md)
 
 ## Part 1 — Marketing Overview
 
-Looking up an address, finding nearby cafes, or querying structured amenities usually means paying for Google Places API credits or manually clicking around a browser map. For most location lookups, OpenStreetMap already holds rich, open, zero-key data.
+Looking up an address, finding nearby cafes, or querying structured amenities usually means paying for commercial mapping credits or manually clicking around a browser map. For most location lookups, open community data already covers everything you need.
 
-`bs maps` defaults to OpenStreetMap (`--osm`), combining Nominatim geocoding with Overpass POI queries. Power users can send raw Overpass QL directly via `--overpass-ql`, and anyone needing Google Maps coverage can opt into `--google`.
+Beast Search defaults to OpenStreetMap for zero-key address geocoding and point-of-interest discovery, supports custom structured map queries for power users, and includes optional public-transit and routing helpers for rail journeys and travel directions.
 
-Developers prototyping location features, travelers building itineraries, and local researchers use `bs maps` to replace metered mapping APIs for everyday geocoding and POI discovery.
+Who it's for:
+
+- **Developers & builders** prototyping location-aware features without metered mapping API keys.
+- **Travelers & expats** researching neighborhoods, nearby amenities, and rail connections in one place.
+- **Local researchers** extracting structured points of interest across cities and regions.
+
+---
 
 ## Part 2 — Technical Reference
 
@@ -107,6 +113,19 @@ ansi = true
 error: unrecognized subcommand 'mapz'
 hint: did you mean 'bs maps'?
 ```
+
+### Open-Transit & Routing Helpers (`bs-social::maps`)
+
+In addition to place search, `crates/bs-social/src/maps.rs` provides zero-key open-transit and point-to-point routing URL builders and JSON parsers (enforcing a polite `<= 1 req/s` interval via `TRANSIT_POLITE_MIN_INTERVAL_MS = 1_000`):
+
+| Helper / Provider | Base URL Constant | Purpose |
+| --- | --- | --- |
+| **Swiss Federal Railways (SBB)** | `SBB_OPENDATA_BASE_URL` = `https://transport.opendata.ch/v1` | `build_sbb_connections_url`, `parse_sbb_connections_json` — public rail/transit connections |
+| **Deutsche Bahn HAFAS (`db.transport.rest`)** | `DB_TRANSPORT_REST_BASE_URL` = `https://v6.db.transport.rest` | `build_db_journeys_url`, `parse_db_journeys_json` — European rail journeys |
+| **Valhalla (FOSSGIS public)** | `VALHALLA_PUBLIC_ROUTE_URL` = `https://valhalla1.openstreetmap.de/route` | `build_valhalla_route_url`, `parse_valhalla_route_json` — route distance/duration via `RoutingProfile::valhalla_costing` |
+| **OSRM (public demo)** | `OSRM_PUBLIC_ROUTE_URL` = `https://router.project-osrm.org/route/v1` | `build_osrm_route_url`, `parse_osrm_route_json` — route summary via `RoutingProfile::osrm_profile` |
+
+Shared types: `RoutingProfile`, `TransitRouteLeg`, `TransitConnection`, `RouteSummary`.
 
 ### Honest Zero-Key Boundaries
 

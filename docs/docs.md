@@ -6,11 +6,17 @@ Back to [Docs Index](README.md) · [Packages](pkg.md) · [Git Intelligence](git.
 
 ## Part 1 — Marketing Overview
 
-AI coding assistants often guess outdated API signatures from training data, and hopping between browser tabs to copy current library docs breaks focus. Hosted docs-lookup services solve part of that problem, but they add external accounts, API keys, and latency.
+AI coding assistants often guess outdated library signatures from memory, and hopping between browser tabs to copy current documentation breaks focus. Hosted documentation services solve part of that problem, but they add external accounts, API keys, and extra latency.
 
-`bs docs` queries authoritative documentation sources directly from your machine. Give it a library name, RFC number, or direct docs URL, optionally pin a version or pass a topic query, and get back the most relevant sections without broken code blocks. Use `--llms` to prefer `/llms-full.txt` and `/llms.txt`, `--diff` to compare two cached versions, or `--stackoverflow` to pull accepted answers from Stack Exchange API v2.3 with zero API keys.
+Beast Search queries authoritative documentation sources directly from your machine. Look up a library, technical standard, or docs page—optionally pinning a version or topic—and get back the most relevant sections with intact code examples, version comparisons, and community-verified answers.
 
-Developers and coding agents use `bs docs` to verify crate APIs, web standards, package methods, and upgrade deltas before writing code.
+Who it's for:
+
+- **Software developers** checking current APIs, standards, and upgrade differences without leaving their workflow.
+- **AI coding agents** verifying real signatures before writing code instead of guessing stale patterns.
+- **Technical writers & reviewers** comparing documentation across versions cleanly and fast.
+
+---
 
 ## Part 2 — Technical Reference
 

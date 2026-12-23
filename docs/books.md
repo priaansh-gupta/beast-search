@@ -6,11 +6,17 @@ Back to [Docs Index](README.md) · [Papers](papers.md) · [Universities & Schola
 
 ## Part 1 — Marketing Overview
 
-Finding a legitimately free textbook, classic novel, or peer-reviewed monograph online means bouncing between separate catalogs with completely different search filters. Worse, search engines routinely bury open-access editions beneath broken links or unauthorized mirrors.
+Finding a legitimately free textbook, classic novel, or peer-reviewed monograph online means bouncing between separate catalogs with completely different search filters. Worse, general search engines routinely bury open-access editions beneath broken links or unauthorized mirrors.
 
-`bs books` pulls strictly from six legal, established catalogs in one pass. OpenStax covers peer-reviewed college textbooks, DOAB covers open-access academic books, Gutendex indexes public-domain Project Gutenberg titles, Internet Archive and Open Library provide library metadata and lawful public-domain items, and Google Books fills in bibliographic details.
+Beast Search pulls strictly from six legal, established catalogs in one pass—combining peer-reviewed college textbooks, open-access academic books, public-domain classics, library archives, and bibliographic metadata. You can locate citable editions and save lawful open-access texts directly for reading or study.
 
-Students, educators, librarians, and developers building reading lists use `bs books` to locate citable, lawful editions and pull open-access texts with `--extract` or `--download` without paying for redundant API wrappers or risking questionable mirrors.
+Who it's for:
+
+- **Students & educators** discovering free, peer-reviewed textbooks and public-domain course readings.
+- **Librarians & researchers** verifying bibliographic details and open-access availability across major catalogs.
+- **Builders & reading-list curators** sourcing lawful texts without paying for redundant API wrappers.
+
+---
 
 ## Part 2 — Technical Reference
 

@@ -90,7 +90,9 @@ impl MetaSearchEngine {
     /// Creates a [`MetaSearchEngine`] with explicit [`MetaSearchConfig`].
     #[must_use]
     pub fn with_config(fetcher: Arc<dyn Fetcher>, config: MetaSearchConfig) -> Self {
-        let health = Arc::new(EngineHealth::new(config.circuit_breaker_cooldown));
+        let health = Arc::new(EngineHealth::with_default_persistence(
+            config.circuit_breaker_cooldown,
+        ));
         Self {
             fetcher,
             config,

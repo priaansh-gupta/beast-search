@@ -1,8 +1,8 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 848" width="100%" role="img" aria-label="Beast Search v0.2.0 Stacked Benchmark Comparison for Mobile and Compact Views">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 848" width="100%" role="img" aria-label="Beast Search v0.3.0 Stacked Benchmark Comparison for Mobile and Compact Views">
   <rect width="720" height="848" rx="14" fill="#1D1B1A"/>
   <rect x="1" y="1" width="718" height="846" rx="13" fill="none" stroke="#3d322e" stroke-width="1.5"/>
 
-  <text x="26" y="38" fill="#f5efe8" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif" font-size="20" font-weight="700">Beast Search (bs) v0.2.0 — Benchmark Summary</text>
+  <text x="26" y="38" fill="#f5efe8" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif" font-size="20" font-weight="700">Beast Search (bs) v0.3.0 — Benchmark Summary</text>
   <text x="26" y="60" fill="#b8aba0" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="11.8">Stripped Fat LTO · 26.647 MiB static binary · 54.16 ms med startup · AGPL-3.0-only</text>
 
   <!-- Section 1: Bot-Protected Pages (%) -->
@@ -86,7 +86,7 @@
     <line x1="18" y1="38" x2="654" y2="38" stroke="#3d322e"/>
 
     <g font-family="system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif" font-size="12.5">
-      <text x="200" y="62" text-anchor="end" fill="#f5efe8" font-weight="700">bs discover (2 of 39)</text>
+      <text x="200" y="62" text-anchor="end" fill="#f5efe8" font-weight="700">bs discover (2 of 43)</text>
       <rect x="210" y="49" width="85.8" height="16" rx="4" fill="#c7964d"/>
       <text x="304" y="62" fill="#dfb168" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="12" font-weight="700">1,022 chars (-96.3%)</text>
 
@@ -102,7 +102,7 @@
       <rect x="210" y="124" width="204.1" height="16" rx="4" fill="#5a4b46"/>
       <text x="422" y="137" fill="#b8aba0" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="12">2,430 chars</text>
 
-      <text x="200" y="162" text-anchor="end" fill="#b8aba0">bs full (39 tools)</text>
+      <text x="200" y="162" text-anchor="end" fill="#b8aba0">bs full (43 tools)</text>
       <rect x="210" y="149" width="285" height="16" rx="4" fill="#7c5c32" fill-opacity="0.85"/>
       <path d="M460 147 L466 167 M466 147 L472 167" stroke="#241e1c" stroke-width="2.5"/>
       <text x="503" y="162" fill="#dfb168" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="12">25,680 chars</text>

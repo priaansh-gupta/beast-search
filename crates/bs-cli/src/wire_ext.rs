@@ -142,8 +142,16 @@ pub async fn run_research(
     budget_tokens: usize,
     per_domain: usize,
     no_academic: bool,
+    category: Option<String>,
+    country: Option<String>,
     as_json: bool,
 ) -> Result<()> {
+    let category_override = match category.as_deref() {
+        Some(raw) => Some(bs_research::parse_research_category(raw).map_err(BeastError::Config)?),
+        None => None,
+    };
+    let route =
+        bs_research::route_query_with_options(&query, category_override, country.as_deref());
     let svc = build_services(false)?;
     let config = ResearchConfig {
         depth: depth.clamp(1, 3),
@@ -154,7 +162,34 @@ pub async fn run_research(
     };
     let engine = ResearchEngine::with_search_provider(svc.fetcher, svc.search, config);
     let dossier = engine.research(&query).await.map_err(ext_err)?;
-    print_json_or_pretty(&dossier, as_json, &dossier.summary_markdown);
+    if as_json {
+        let mut payload = serde_json::to_value(&dossier).unwrap_or_default();
+        if let Some(obj) = payload.as_object_mut() {
+            obj.insert(
+                "categories".to_string(),
+                serde_json::to_value(&route.categories).unwrap_or_default(),
+            );
+            obj.insert(
+                "tool_plan".to_string(),
+                serde_json::to_value(&route.tool_plan).unwrap_or_default(),
+            );
+            if let Some(code) = &route.country {
+                obj.insert(
+                    "country".to_string(),
+                    serde_json::Value::String(code.clone()),
+                );
+            }
+            if let Some(note) = &route.country_note {
+                obj.insert(
+                    "country_note".to_string(),
+                    serde_json::Value::String(note.clone()),
+                );
+            }
+        }
+        print_json_or_pretty(&payload, true, &dossier.summary_markdown);
+    } else {
+        print_json_or_pretty(&dossier, false, &dossier.summary_markdown);
+    }
     Ok(())
 }
 
