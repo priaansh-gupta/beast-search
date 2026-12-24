@@ -138,7 +138,25 @@ async fn read_bounded_line<R: AsyncRead + Unpin>(
 
 async fn write_json_line<W: AsyncWrite + Unpin>(writer: &Arc<Mutex<BufWriter<W>>>, payload: &str) {
     let mut guard = writer.lock().await;
-    let _ = guard.write_all(payload.as_bytes()).await;
+    let max_payload_bytes = MAX_STDIO_LINE_BYTES.saturating_sub(1);
+    if payload.len() > max_payload_bytes {
+        let fallback = serde_json::json!({
+            "jsonrpc": "2.0",
+            "id": null,
+            "error": {
+                "code": -32603,
+                "message": format!(
+                    "Response payload exceeded stdio frame limit ({} bytes > {} bytes); truncated. Retry with smaller max_chars/budget_tokens.",
+                    payload.len(),
+                    max_payload_bytes
+                )
+            }
+        });
+        let encoded = fallback.to_string();
+        let _ = guard.write_all(encoded.as_bytes()).await;
+    } else {
+        let _ = guard.write_all(payload.as_bytes()).await;
+    }
     let _ = guard.write_all(b"\n").await;
     let _ = guard.flush().await;
 }
@@ -202,4 +220,39 @@ where
 
     let mut guard = writer.lock().await;
     guard.flush().await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn write_json_line_guards_outbound_overflow() {
+        let out = Arc::new(Mutex::new(BufWriter::new(Vec::<u8>::new())));
+        let oversized = "x".repeat(MAX_STDIO_LINE_BYTES + 128);
+        write_json_line(&out, &oversized).await;
+
+        let bytes = out.lock().await.get_ref().clone();
+        assert!(bytes.len() <= MAX_STDIO_LINE_BYTES);
+        assert!(bytes.ends_with(b"\n"));
+        let line = std::str::from_utf8(&bytes[..bytes.len() - 1]).expect("utf8");
+        let parsed: serde_json::Value = serde_json::from_str(line).expect("valid json");
+        assert_eq!(parsed["error"]["code"], serde_json::json!(-32603));
+        assert!(
+            parsed["error"]["message"]
+                .as_str()
+                .expect("msg")
+                .contains("exceeded stdio frame limit")
+        );
+    }
+
+    #[tokio::test]
+    async fn write_json_line_passes_through_within_limit() {
+        let out = Arc::new(Mutex::new(BufWriter::new(Vec::<u8>::new())));
+        let payload = r#"{"jsonrpc":"2.0","id":1,"result":{}}"#;
+        write_json_line(&out, payload).await;
+
+        let bytes = out.lock().await.get_ref().clone();
+        assert_eq!(bytes, format!("{payload}\n").into_bytes());
+    }
 }
