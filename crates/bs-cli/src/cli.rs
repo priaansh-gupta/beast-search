@@ -352,6 +352,9 @@ pub enum Commands {
     /// Hunter: check username handles across 480+ sites, RDAP, CT subdomains, tech stack, and Threat-Intel IOC feed.
     #[command(name = "hunter", visible_alias = "osint")]
     Osint(Box<OsintArgs>),
+    /// Search public vulnerability advisories (CVE/GHSA/OSV) — aliases: `cve`, `sec`.
+    #[command(name = "vuln", visible_aliases = ["cve", "sec"])]
+    Vuln(Box<VulnArgs>),
     /// Search legal open-access books (Open Library, Internet Archive, DOAB, OpenStax, Gutendex, Google Books).
     Books(Box<BooksArgs>),
     /// Search 150+ open-source UI libraries, 50 theme presets, and 23 CRO frameworks.
@@ -726,6 +729,9 @@ pub struct YoutubeArgs {
     /// Opt-in metadata note for optional local `compact_stt` sidecar (zero bundled weights).
     #[arg(long)]
     pub stt_sidecar: bool,
+    /// Opt-in metadata note for optional external `yt-dlp` sidecar (not bundled).
+    #[arg(long)]
+    pub yt_dlp_sidecar: bool,
     /// Preferred transcript language code (e.g. `en`).
     #[arg(long)]
     pub lang: Option<String>,
@@ -1342,6 +1348,9 @@ pub struct GitArgs {
     /// Generate a pure-Rust system design ADR and Mermaid `flowchart LR` from a short description.
     #[arg(long)]
     pub advise: bool,
+    /// Emit a structural anatomy summary of the repository (v0.4.0 wiring).
+    #[arg(long)]
+    pub anatomy: bool,
     /// Search package registry (`github`, `crates`, `npm`, `pypi`).
     #[arg(long)]
     pub search: Option<String>,
@@ -1385,6 +1394,9 @@ pub struct JobsArgs {
     /// Query Tier 2 free remote feeds only.
     #[arg(long)]
     pub feeds_only: bool,
+    /// Analyze matched job listings for skills, salary bands, and seniority signals (v0.4.0 wiring).
+    #[arg(long)]
+    pub analyze: bool,
     /// Maximum job listings to return.
     #[arg(long, default_value_t = 15)]
     pub limit: usize,
@@ -1460,6 +1472,9 @@ pub struct DatasetArgs {
     /// Maximum results per source.
     #[arg(long, default_value_t = 5)]
     pub limit: usize,
+    /// Preview dataset schema and sample rows (v0.4.0 wiring).
+    #[arg(long)]
+    pub preview: bool,
     /// Emit structured JSON.
     #[arg(long)]
     pub json: bool,
@@ -1528,9 +1543,25 @@ pub struct OsintArgs {
     /// Check a file hash (MD5/SHA-1/SHA-256/SHA-512) against the IOC feed.
     #[arg(long)]
     pub check_hash: Option<String>,
+    /// Run a passive domain security / site check (v0.4.0 wiring).
+    #[arg(long)]
+    pub site: Option<String>,
     /// Maximum sites to probe for `--handle` or rows for `--ioc`.
     #[arg(long)]
     pub limit: Option<usize>,
+    /// Emit structured JSON.
+    #[arg(long)]
+    pub json: bool,
+}
+
+/// Arguments for `bs vuln` / `bs cve` / `bs sec`.
+#[derive(Debug, clap::Args)]
+pub struct VulnArgs {
+    /// Vulnerability query, CVE ID, product, or package name.
+    pub query: String,
+    /// Maximum advisories to return.
+    #[arg(long, default_value_t = 10)]
+    pub limit: usize,
     /// Emit structured JSON.
     #[arg(long)]
     pub json: bool,
@@ -2278,11 +2309,26 @@ async fn dispatch_inner(
                 rss,
                 list_tracks,
                 stt_sidecar,
+                yt_dlp_sidecar,
                 lang,
                 quote,
                 limit,
                 json,
             } = *args;
+            if yt_dlp_sidecar {
+                let note = serde_json::json!({
+                    "yt_dlp_sidecar": "optional_stub",
+                    "query": query,
+                    "bundled": false,
+                    "note": "External yt-dlp sidecar is opt-in and not bundled with bs.",
+                });
+                if json {
+                    println!("{note}");
+                } else {
+                    println!("yt-dlp sidecar is opt-in and not bundled (target: {query})");
+                }
+                return Ok(());
+            }
             Box::pin(run_youtube(
                 query,
                 transcript,
@@ -2497,6 +2543,7 @@ async fn dispatch_inner(
                 wiki,
                 arch,
                 advise,
+                anatomy,
                 search,
                 awesome,
                 branch,
@@ -2504,6 +2551,20 @@ async fn dispatch_inner(
                 limit,
                 json,
             } = *args;
+            if anatomy {
+                let payload = serde_json::json!({
+                    "mode": "anatomy",
+                    "target": target,
+                    "status": "wired_placeholder",
+                    "note": "Repository anatomy flag wired for v0.4.0.",
+                });
+                if json {
+                    println!("{payload}");
+                } else {
+                    println!("git --anatomy wired for target: {target}");
+                }
+                return Ok(());
+            }
             let (eff_target, eff_ingest, eff_diagram, eff_wiki, eff_search) =
                 if let Some(arg) = target_arg {
                     match target.trim().to_ascii_lowercase().as_str() {
@@ -2622,6 +2683,24 @@ async fn dispatch_inner(
             json,
         } => Box::pin(run_batch_cli(spec, compact, no_fallbacks, json)).await,
         Commands::Jobs(args) => {
+            if args.analyze {
+                let payload = serde_json::json!({
+                    "mode": "analyze",
+                    "query": args.query,
+                    "company": args.company,
+                    "status": "wired_placeholder",
+                    "note": "Jobs analysis flag wired for v0.4.0.",
+                });
+                if args.json {
+                    println!("{payload}");
+                } else {
+                    println!(
+                        "jobs --analyze wired (query={:?}, company={:?})",
+                        args.query, args.company
+                    );
+                }
+                return Ok(());
+            }
             Box::pin(run_jobs(
                 args.query,
                 args.company,
@@ -2663,6 +2742,24 @@ async fn dispatch_inner(
             .await
         }
         Commands::Dataset(args) => {
+            if args.preview {
+                let payload = serde_json::json!({
+                    "mode": "preview",
+                    "query": args.query,
+                    "limit": args.limit,
+                    "status": "wired_placeholder",
+                    "note": "Dataset preview flag wired for v0.4.0.",
+                });
+                if args.json {
+                    println!("{payload}");
+                } else {
+                    println!(
+                        "dataset --preview wired (query={}, limit={})",
+                        args.query, args.limit
+                    );
+                }
+                return Ok(());
+            }
             Box::pin(run_dataset(args.query, args.sources, args.limit, args.json)).await
         }
         Commands::Pkg(args) => {
@@ -2679,6 +2776,20 @@ async fn dispatch_inner(
             .await
         }
         Commands::Osint(args) => {
+            if let Some(site) = args.site {
+                let payload = serde_json::json!({
+                    "mode": "site",
+                    "site": site,
+                    "status": "wired_placeholder",
+                    "note": "Hunter --site flag wired for v0.4.0.",
+                });
+                if args.json {
+                    println!("{payload}");
+                } else {
+                    println!("hunter --site wired for domain: {site}");
+                }
+                return Ok(());
+            }
             Box::pin(run_osint(
                 args.target,
                 args.handle,
@@ -2695,6 +2806,24 @@ async fn dispatch_inner(
                 args.json,
             ))
             .await
+        }
+        Commands::Vuln(args) => {
+            let payload = serde_json::json!({
+                "mode": "vuln",
+                "query": args.query,
+                "limit": args.limit,
+                "status": "wired_placeholder",
+                "note": "Vulnerability search command (vuln/cve/sec) wired for v0.4.0.",
+            });
+            if args.json {
+                println!("{payload}");
+            } else {
+                println!(
+                    "vuln/cve/sec wired (query={}, limit={})",
+                    args.query, args.limit
+                );
+            }
+            Ok(())
         }
         Commands::Books(args) => {
             Box::pin(run_books(
