@@ -137,6 +137,84 @@ pub fn classify_pdf(bytes: &[u8]) -> PdfClassification {
     }
 }
 
+/// Map `anydoc`'s `NeedsOcr { pages, page_count }` signal onto [`PdfClassification`].
+///
+/// Any document reporting one or more pages requiring OCR is classified as
+/// [`PdfClassification::Scanned`]. Never triggers hosted OCR uploads.
+#[must_use]
+pub const fn classify_from_needs_ocr(pages_len: usize, page_count: usize) -> PdfClassification {
+    if page_count > 0 || pages_len > 0 {
+        PdfClassification::Scanned
+    } else {
+        PdfClassification::TextBased
+    }
+}
+
+/// Optional pure-Rust `anydoc` adapter hooks (enabled via `--features anydoc`).
+///
+/// Delegates document extraction (DOCX/PPTX/XLSX/ODF/RTF/EPUB/CSV/PDF) to
+/// `anydoc` locally with zero network calls. `ConvertError::NeedsOcr` is mapped
+/// onto [`PdfClassification::Scanned`] without ever auto-uploading to hosted OCR APIs.
+#[cfg(feature = "anydoc")]
+pub mod anydoc_adapter {
+    use super::*;
+
+    /// Extract Markdown/text locally using `anydoc`, enforcing `limits`.
+    pub fn extract_with_anydoc(
+        bytes: &[u8],
+        kind: DocKind,
+        limits: ExtractLimits,
+    ) -> Result<ExtractedDoc, String> {
+        if bytes.len() > limits.max_compressed_bytes {
+            return Err(format!(
+                "compressed input exceeds limit ({} > {} bytes)",
+                bytes.len(),
+                limits.max_compressed_bytes
+            ));
+        }
+
+        match anydoc::to_markdown_bytes(bytes, None) {
+            Ok(md) => {
+                let mut text = String::new();
+                let mut truncated = false;
+                append_limited(&mut text, &md, limits.max_output_bytes, &mut truncated);
+                Ok(ExtractedDoc {
+                    kind,
+                    markdown: text.clone(),
+                    text,
+                    pages_or_sheets: 1,
+                    is_scanned: false,
+                    truncated,
+                })
+            }
+            Err(anydoc::ConvertError::NeedsOcr { pages, page_count }) => {
+                let classification = classify_from_needs_ocr(pages.len(), page_count);
+                Ok(ExtractedDoc {
+                    kind,
+                    text: String::new(),
+                    markdown: String::new(),
+                    pages_or_sheets: page_count.max(pages.len()),
+                    is_scanned: classification == PdfClassification::Scanned,
+                    truncated: false,
+                })
+            }
+            Err(err) => Err(format!("anydoc extraction failed: {err}")),
+        }
+    }
+
+    /// Classify a PDF using `anydoc`, mapping `NeedsOcr` to [`PdfClassification::Scanned`].
+    #[must_use]
+    pub fn classify_pdf_with_anydoc(bytes: &[u8]) -> PdfClassification {
+        match anydoc::to_markdown_bytes(bytes, None) {
+            Ok(_) => PdfClassification::TextBased,
+            Err(anydoc::ConvertError::NeedsOcr { pages, page_count }) => {
+                classify_from_needs_ocr(pages.len(), page_count)
+            }
+            Err(_) => classify_pdf(bytes),
+        }
+    }
+}
+
 /// Extract text and Markdown from a binary document using default bomb limits.
 pub fn extract_binary_doc(bytes: &[u8], kind: DocKind) -> Result<ExtractedDoc, String> {
     extract_binary_doc_with_limits(bytes, kind, ExtractLimits::default())
@@ -2001,5 +2079,16 @@ mod tests {
         let zip2 = build_stored_zip(&[("a.txt", b"one"), ("b.txt", b"two")]);
         let err2 = extract_binary_doc_with_limits(&zip2, DocKind::Zip, many_entries).unwrap_err();
         assert!(err2.contains("entry count exceeds limit"));
+    }
+
+    #[test]
+    fn maps_needs_ocr_to_pdf_classification() {
+        assert_eq!(
+            classify_from_needs_ocr(0, 0),
+            PdfClassification::TextBased
+        );
+        assert_eq!(classify_from_needs_ocr(1, 0), PdfClassification::Scanned);
+        assert_eq!(classify_from_needs_ocr(0, 3), PdfClassification::Scanned);
+        assert_eq!(classify_from_needs_ocr(2, 5), PdfClassification::Scanned);
     }
 }
