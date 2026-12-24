@@ -32,8 +32,9 @@ pub async fn fetch_source(
 
     match source {
         DatasetSource::HuggingFace => {
-            let url =
-                format!("https://huggingface.co/api/datasets?search={encoded}&limit={clamped}");
+            let url = format!(
+                "https://huggingface.co/api/datasets?search={encoded}&limit={clamped}&sort=downloads&direction=-1"
+            );
             let resp = get_raw(fetcher, &url, "application/json").await?;
             let json = parse_json(&resp)?;
             Ok((parse_huggingface(&json, clamped), None))

@@ -4,6 +4,48 @@ use serde_json::Value;
 
 use super::{DatasetEntry, DatasetSource};
 
+/// Extracts a normalized license string from Hugging Face `tags` or `cardData.license`.
+fn extract_hf_license(item: &Value) -> Option<String> {
+    if let Some(tags) = item["tags"].as_array() {
+        for tag in tags.iter().filter_map(Value::as_str) {
+            if let Some(lic) = tag.strip_prefix("license:") {
+                let trimmed = lic.trim();
+                if !trimmed.is_empty() {
+                    return Some(trimmed.to_string());
+                }
+            }
+        }
+    }
+    let card_lic = &item["cardData"]["license"];
+    if let Some(s) = card_lic.as_str().map(str::trim).filter(|s| !s.is_empty()) {
+        return Some(s.to_string());
+    }
+    if let Some(arr) = card_lic.as_array() {
+        if let Some(s) = arr
+            .iter()
+            .filter_map(Value::as_str)
+            .map(str::trim)
+            .find(|s| !s.is_empty())
+        {
+            return Some(s.to_string());
+        }
+    }
+    None
+}
+
+/// Extracts an arXiv paper URL (`https://arxiv.org/abs/<id>`) from Hugging Face `tags`.
+#[must_use]
+pub fn extract_hf_paper_url(tags: &[String]) -> Option<String> {
+    tags.iter().find_map(|tag| {
+        let id = tag.strip_prefix("arxiv:")?.trim();
+        if id.is_empty() {
+            None
+        } else {
+            Some(format!("https://arxiv.org/abs/{id}"))
+        }
+    })
+}
+
 /// Parses Hugging Face Datasets API response (`/api/datasets?search=...`).
 #[must_use]
 pub fn parse_huggingface(json: &Value, limit: usize) -> Vec<DatasetEntry> {
@@ -13,16 +55,19 @@ pub fn parse_huggingface(json: &Value, limit: usize) -> Vec<DatasetEntry> {
                 .take(limit)
                 .filter_map(|item| {
                     let id = item["id"].as_str()?;
-                    let tags = item["tags"]
-                        .as_array()
-                        .map(|t| {
-                            t.iter()
-                                .filter_map(Value::as_str)
-                                .take(8)
-                                .map(ToString::to_string)
-                                .collect()
-                        })
-                        .unwrap_or_default();
+                    let license = extract_hf_license(item);
+                    let mut tags: Vec<String> = Vec::new();
+                    if let Some(raw_tags) = item["tags"].as_array() {
+                        for tag in raw_tags.iter().filter_map(Value::as_str) {
+                            if tag.starts_with("arxiv:") || tag.starts_with("license:") {
+                                if !tags.iter().any(|t| t == tag) {
+                                    tags.push(tag.to_string());
+                                }
+                            } else if tags.len() < 8 {
+                                tags.push(tag.to_string());
+                            }
+                        }
+                    }
                     Some(DatasetEntry {
                         source: DatasetSource::HuggingFace,
                         id: id.to_string(),
@@ -30,7 +75,7 @@ pub fn parse_huggingface(json: &Value, limit: usize) -> Vec<DatasetEntry> {
                         description: item["description"].as_str().unwrap_or("").to_string(),
                         url: format!("https://huggingface.co/datasets/{id}"),
                         downloads: item["downloads"].as_u64(),
-                        license: None,
+                        license,
                         updated: item["lastModified"].as_str().map(ToString::to_string),
                         tags,
                     })
