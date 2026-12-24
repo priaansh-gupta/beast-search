@@ -1,0 +1,33 @@
+{
+  "compact": true,
+  "max_concurrency": 3,
+  "steps": [
+    {
+      "id": "find_papers",
+      "tool": "papers",
+      "args": {
+        "query": "open weights retrieval augmented generation benchmark",
+        "sources": ["arxiv", "openalex", "europe_pmc", "biorxiv", "medrxiv", "crossref"],
+        "limit": 10
+      }
+    },
+    {
+      "id": "audit_repo_code",
+      "tool": "git",
+      "args": {
+        "query": "retrieval augmented generation benchmark implementation",
+        "mode": "anatomy",
+        "limit": 8
+      }
+    },
+    {
+      "id": "check_datasets",
+      "tool": "dataset",
+      "args": {
+        "query": "retrieval augmented generation benchmark",
+        "preview": true,
+        "limit": 8
+      }
+    }
+  ]
+}
