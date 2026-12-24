@@ -3,6 +3,7 @@
 
 pub mod adapters;
 pub mod parsers;
+pub mod quality;
 
 use std::path::Path;
 
@@ -261,11 +262,205 @@ pub async fn search_datasets(
         }
     }
 
+    rerank_entries(&mut entries, query);
+
     Ok(DatasetSearchResult {
         query: query.to_string(),
         entries,
         errors,
         data_gov_rate,
+    })
+}
+
+/// Deterministic cross-source reranker:
+/// exact `owner/repo` ID match > title match > log downloads.
+pub fn rerank_entries(entries: &mut [DatasetEntry], query: &str) {
+    let q = query.trim().to_ascii_lowercase();
+    entries.sort_by(|a, b| {
+        let sa = entry_rank_score(a, &q);
+        let sb = entry_rank_score(b, &q);
+        sb.total_cmp(&sa)
+            .then_with(|| a.source.as_str().cmp(b.source.as_str()))
+            .then_with(|| a.id.cmp(&b.id))
+    });
+}
+
+fn entry_rank_score(entry: &DatasetEntry, query_lower: &str) -> f64 {
+    let id_lower = entry.id.to_ascii_lowercase();
+    let title_lower = entry.title.to_ascii_lowercase();
+
+    let id_score = if !query_lower.is_empty() && id_lower == query_lower {
+        1_000.0
+    } else if !query_lower.is_empty() && id_lower.ends_with(&format!("/{query_lower}")) {
+        800.0
+    } else {
+        0.0
+    };
+
+    let title_score = if !query_lower.is_empty() && title_lower == query_lower {
+        400.0
+    } else if !query_lower.is_empty() && title_lower.contains(query_lower) {
+        200.0
+    } else {
+        0.0
+    };
+
+    let dl_score = entry
+        .downloads
+        .map(|d| (d as f64 + 1.0).ln())
+        .unwrap_or(0.0);
+
+    id_score + title_score + dl_score
+}
+
+/// Request parameters for previewing a Hugging Face dataset via the Datasets Server API.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DatasetPreviewRequest {
+    /// Hugging Face dataset identifier (e.g. `"squad"` or `"allenai/c4"`).
+    pub dataset: String,
+    /// Optional dataset config/subset name.
+    pub config: Option<String>,
+    /// Optional split name (e.g. `"train"`).
+    pub split: Option<String>,
+    /// Starting row offset for `/rows`.
+    pub offset: usize,
+    /// Number of rows to fetch (clamped to `1..=100`).
+    pub length: usize,
+}
+
+impl DatasetPreviewRequest {
+    /// Creates a new preview request for the given Hugging Face dataset ID.
+    #[must_use]
+    pub fn new(dataset: impl Into<String>) -> Self {
+        Self {
+            dataset: dataset.into(),
+            config: None,
+            split: None,
+            offset: 0,
+            length: 10,
+        }
+    }
+}
+
+/// Preview payload returned from the Hugging Face Datasets Server (`/info`, `/first-rows`, `/rows`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DatasetPreview {
+    /// Hugging Face dataset identifier.
+    pub dataset: String,
+    /// Resolved config name if available.
+    pub config: Option<String>,
+    /// Resolved split name if available.
+    pub split: Option<String>,
+    /// Previewed row objects.
+    pub rows: Vec<serde_json::Value>,
+    /// Rough token estimate across previewed rows (`chars / 4`).
+    pub tokens_estimate: usize,
+    /// License identifier if exposed by `/info` or Hub tags.
+    pub license: Option<String>,
+    /// Paper URL (e.g. `https://arxiv.org/abs/...`) if available.
+    pub paper_url: Option<String>,
+}
+
+/// Builds the Hugging Face Datasets Server URLs for `/info`, `/first-rows`, and `/rows`.
+#[must_use]
+pub fn hf_datasets_server_urls(req: &DatasetPreviewRequest) -> (String, String, String) {
+    let enc_ds = url::form_urlencoded::byte_serialize(req.dataset.as_bytes()).collect::<String>();
+    let info = format!("https://datasets-server.huggingface.co/info?dataset={enc_ds}");
+    let mut query = format!("dataset={enc_ds}");
+    if let Some(cfg) = req.config.as_deref().filter(|s| !s.trim().is_empty()) {
+        let enc_cfg = url::form_urlencoded::byte_serialize(cfg.as_bytes()).collect::<String>();
+        query.push_str(&format!("&config={enc_cfg}"));
+    }
+    if let Some(split) = req.split.as_deref().filter(|s| !s.trim().is_empty()) {
+        let enc_split = url::form_urlencoded::byte_serialize(split.as_bytes()).collect::<String>();
+        query.push_str(&format!("&split={enc_split}"));
+    }
+    let first_rows = format!("https://datasets-server.huggingface.co/first-rows?{query}");
+    let length = req.length.clamp(1, 100);
+    let rows = format!(
+        "https://datasets-server.huggingface.co/rows?{query}&offset={}&length={length}",
+        req.offset
+    );
+    (info, first_rows, rows)
+}
+
+/// Fetches a preview of a Hugging Face dataset via `/info`, `/first-rows`, and `/rows`.
+pub async fn preview_hf_dataset(
+    fetcher: &dyn Fetcher,
+    req: &DatasetPreviewRequest,
+) -> Result<DatasetPreview> {
+    use bs_core::traits::{FetchRequest, HttpMethod};
+
+    let (info_url, first_rows_url, rows_url) = hf_datasets_server_urls(req);
+
+    let fetch_json = |url: String| async move {
+        let r = FetchRequest {
+            url,
+            method: HttpMethod::Get,
+            allow_fallbacks: false,
+            solve_challenges: false,
+            headers: vec![
+                ("Accept".to_string(), "application/json".to_string()),
+                ("User-Agent".to_string(), "beast-search/0.1".to_string()),
+            ],
+            ..Default::default()
+        };
+        let resp = fetcher.fetch(r).await?;
+        if resp.status >= 400 {
+            return Err(BeastError::HttpStatus(resp.status));
+        }
+        serde_json::from_slice::<serde_json::Value>(&resp.body)
+            .map_err(|e| BeastError::ExtractionFailed(format!("invalid preview JSON: {e}")))
+    };
+
+    let info_json = fetch_json(info_url).await.ok();
+    let rows_json = match fetch_json(rows_url).await {
+        Ok(v) => v,
+        Err(_) => fetch_json(first_rows_url).await?,
+    };
+
+    let rows: Vec<serde_json::Value> = rows_json["rows"]
+        .as_array()
+        .cloned()
+        .unwrap_or_default();
+
+    let total_chars: usize = rows.iter().map(|r| r.to_string().len()).sum();
+    let tokens_estimate = total_chars / 4;
+
+    let license = info_json
+        .as_ref()
+        .and_then(|j| {
+            j["dataset_info"]
+                .as_object()
+                .and_then(|m| m.values().next())
+                .and_then(|v| v["license"].as_str())
+                .filter(|s| !s.trim().is_empty())
+                .map(ToString::to_string)
+        });
+
+    let paper_url = info_json.as_ref().and_then(|j| {
+        j["dataset_info"]
+            .as_object()
+            .and_then(|m| m.values().next())
+            .and_then(|v| v["citation"].as_str())
+            .and_then(|cit| {
+                let idx = cit.find("arxiv.org/abs/")?;
+                let rest = &cit[idx..];
+                let end = rest
+                    .find(|c: char| c.is_whitespace() || c == '}' || c == ',' || c == '"')
+                    .unwrap_or(rest.len());
+                Some(format!("https://{}", &rest[..end]))
+            })
+    });
+
+    Ok(DatasetPreview {
+        dataset: req.dataset.clone(),
+        config: req.config.clone(),
+        split: req.split.clone(),
+        rows,
+        tokens_estimate,
+        license,
+        paper_url,
     })
 }
 
@@ -282,10 +477,15 @@ mod tests {
     impl Fetcher for DatasetMockFetcher {
         async fn fetch(&self, req: FetchRequest) -> Result<FetchResponse> {
             let (status, ct, body, headers) = if req.url.contains("huggingface.co") {
+                assert!(
+                    req.url.contains("sort=downloads&direction=-1"),
+                    "expected HF sort=downloads&direction=-1, got {}",
+                    req.url
+                );
                 (
                     200,
                     "application/json",
-                    r#"[{"id":"squad","description":"QA dataset","downloads":999,"tags":["nlp"]}]"#,
+                    r#"[{"id":"squad","description":"QA dataset","downloads":999,"tags":["nlp","license:cc-by-sa-4.0","arxiv:1606.05250"]}]"#,
                     vec![],
                 )
             } else if req.url.contains("zenodo.org") {
@@ -412,5 +612,97 @@ url = "http://127.0.0.1:9000/data"
         assert!(ov.items.iter().any(|d| d.id == "custom-stats"));
         assert!(!ov.items.iter().any(|d| d.id == "bad-local"));
         assert!(!ov.diagnostics.is_empty());
+    }
+
+    #[test]
+    fn parses_hf_license_and_arxiv_tags() {
+        let json = serde_json::json!([
+            {
+                "id": "allenai/c4",
+                "description": "Common Crawl",
+                "downloads": 50000,
+                "tags": ["en", "license:odc-by", "arxiv:1910.10683"]
+            },
+            {
+                "id": "org/card-only",
+                "description": "Card data fallback",
+                "downloads": 10,
+                "cardData": { "license": "mit" },
+                "tags": ["text"]
+            }
+        ]);
+        let entries = parsers::parse_huggingface(&json, 10);
+        assert_eq!(entries.len(), 2);
+        assert_eq!(entries[0].license.as_deref(), Some("odc-by"));
+        assert_eq!(
+            parsers::extract_hf_paper_url(&entries[0].tags).as_deref(),
+            Some("https://arxiv.org/abs/1910.10683")
+        );
+        assert_eq!(entries[1].license.as_deref(), Some("mit"));
+    }
+
+    #[test]
+    fn reranker_orders_exact_id_then_title_then_downloads() {
+        let mk = |source, id: &str, title: &str, downloads| DatasetEntry {
+            source,
+            id: id.to_string(),
+            title: title.to_string(),
+            description: String::new(),
+            url: "https://example.org".to_string(),
+            downloads,
+            license: None,
+            updated: None,
+            tags: Vec::new(),
+        };
+        let mut items = vec![
+            mk(DatasetSource::Zenodo, "99", "Other dataset", Some(1_000_000)),
+            mk(DatasetSource::Zenodo, "100", "allenai/c4 mirror", Some(5)),
+            mk(DatasetSource::HuggingFace, "allenai/c4", "allenai/c4", Some(1)),
+        ];
+        rerank_entries(&mut items, "allenai/c4");
+        assert_eq!(items[0].id, "allenai/c4");
+        assert_eq!(items[1].id, "100");
+        assert_eq!(items[2].id, "99");
+    }
+
+    #[tokio::test]
+    async fn previews_hf_dataset_via_datasets_server() {
+        struct PreviewMock;
+
+        #[async_trait]
+        impl Fetcher for PreviewMock {
+            async fn fetch(&self, req: FetchRequest) -> Result<FetchResponse> {
+                let body = if req.url.contains("/info?") {
+                    r#"{"dataset_info":{"default":{"license":"apache-2.0","citation":"See https://arxiv.org/abs/2301.00001"}}}"#
+                } else if req.url.contains("/rows?") {
+                    r#"{"rows":[{"row":{"text":"Hello open dataset world!"}},{"row":{"text":"Second preview row."}}]}"#
+                } else {
+                    r#"{"rows":[]}"#
+                };
+                Ok(FetchResponse {
+                    url: req.url,
+                    status: 200,
+                    content_type: "application/json".to_string(),
+                    charset: Some("utf-8".to_string()),
+                    headers: vec![],
+                    body: Bytes::from(body.as_bytes().to_vec()),
+                    title: None,
+                    text: None,
+                    elapsed_ms: 1,
+                })
+            }
+        }
+
+        let mut req = DatasetPreviewRequest::new("allenai/c4");
+        req.config = Some("en".to_string());
+        req.split = Some("train".to_string());
+        let preview = preview_hf_dataset(&PreviewMock, &req).await.unwrap();
+        assert_eq!(preview.rows.len(), 2);
+        assert!(preview.tokens_estimate > 0);
+        assert_eq!(preview.license.as_deref(), Some("apache-2.0"));
+        assert_eq!(
+            preview.paper_url.as_deref(),
+            Some("https://arxiv.org/abs/2301.00001")
+        );
     }
 }
