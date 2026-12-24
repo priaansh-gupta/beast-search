@@ -649,4 +649,49 @@ mod tests {
             "https://example.com/clean"
         );
     }
+
+    #[test]
+    fn figranium_ssrf_bypass_regressions() {
+        // IPv6-mapped IPv4 and AWS IPv6 metadata endpoints.
+        for ip in [
+            "::ffff:127.0.0.1",
+            "::ffff:169.254.169.254",
+            "169.254.169.254",
+            "fd00:ec2::254",
+        ] {
+            let parsed: IpAddr = ip.parse().expect("valid ip");
+            assert!(!is_public_ip(parsed), "{ip} should not be public");
+        }
+
+        // URL-level bypass attempts: mapped IPv6, decimal/octal/hex IP, metadata, userinfo `@`.
+        for bad in [
+            "http://[::ffff:127.0.0.1]/",
+            "http://[::ffff:169.254.169.254]/latest/meta-data/",
+            "http://2130706433/",
+            "http://0177.0.0.1/",
+            "http://0x7f000001/",
+            "http://169.254.169.254/latest/meta-data/",
+            "http://[fd00:ec2::254]/latest/meta-data/",
+            "https://public.example@127.0.0.1/",
+        ] {
+            assert!(validate_url(bad).is_err(), "{bad} should be rejected by validate_url");
+            assert!(
+                validate_public_http_url(bad).is_err(),
+                "{bad} should be rejected by validate_public_http_url"
+            );
+        }
+
+        // Redirect-to-metadata / private IP / userinfo spoofing.
+        for loc in [
+            "http://169.254.169.254/latest/meta-data/",
+            "http://[fd00:ec2::254]/latest/meta-data/",
+            "http://[::ffff:169.254.169.254]/latest/meta-data/",
+            "https://public.example@127.0.0.1/",
+        ] {
+            assert!(
+                resolve_and_validate_redirect("https://example.com/start", loc).is_err(),
+                "redirect to {loc} should be rejected"
+            );
+        }
+    }
 }
