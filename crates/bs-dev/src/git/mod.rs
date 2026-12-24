@@ -1,6 +1,7 @@
 //! Repository digesting, architecture diagramming, wiki synthesis, and
 //! developer ecosystem registry search (`bs git`).
 
+pub mod anatomy;
 pub mod arch_advise;
 pub mod arch_map;
 pub mod diagram;
@@ -14,6 +15,12 @@ pub mod wiki;
 
 use serde::{Deserialize, Serialize};
 
+pub use anatomy::{
+    AnatomyEdge, CachedFileAnatomy, ContentFingerprintCache, ExportedSymbol, FileAnatomy,
+    RepoAnatomyReport, TokenSavingsReceipt, build_repo_anatomy, build_repo_anatomy_cached,
+    build_repo_anatomy_with_diff, content_fingerprint, estimate_tokens_saved,
+    extract_exported_symbols,
+};
 pub use arch_advise::{
     ArchAdvisorReport, ArchAdvisorRequest, ArchDecision, CapacityEstimate, FailureMode,
     advise_architecture,
