@@ -267,6 +267,227 @@ fn truncate_excerpt(s: &str, max_chars: usize) -> String {
     }
 }
 
+/// Verification state of a citation record in the provenance ledger.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum VerificationStatus {
+    /// Not yet cross-checked against a primary source or repo.
+    #[default]
+    Unverified,
+    /// Metadata or claim matched the linked source.
+    Verified,
+    /// Source conflicted with the recorded claim.
+    Mismatch,
+    /// Identifier or URL could not be resolved.
+    NotFound,
+}
+
+impl VerificationStatus {
+    /// Short stable label for Markdown tables and exports.
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Unverified => "unverified",
+            Self::Verified => "verified",
+            Self::Mismatch => "mismatch",
+            Self::NotFound => "not_found",
+        }
+    }
+}
+
+/// Citation record extended with backwards-compatible provenance ledger metadata.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct ProvenanceRecord {
+    /// Base numbered citation entry.
+    pub entry: CitationEntry,
+    /// Originating scholarly or web API (e.g. `biorxiv`, `medrxiv`, `crossref`).
+    #[serde(default)]
+    pub source_api: Option<String>,
+    /// ISO-8601 retrieval timestamp.
+    #[serde(default)]
+    pub retrieved_at: Option<String>,
+    /// Content hash (e.g. SHA-256 hex digest) for reproducibility.
+    #[serde(default)]
+    pub content_hash: Option<String>,
+    /// Digital Object Identifier if available.
+    #[serde(default)]
+    pub doi: Option<String>,
+    /// arXiv identifier if available.
+    #[serde(default)]
+    pub arxiv_id: Option<String>,
+    /// License label or URI if available.
+    #[serde(default)]
+    pub license: Option<String>,
+    /// Verification status against primary sources.
+    #[serde(default)]
+    pub verification_status: VerificationStatus,
+}
+
+impl ProvenanceRecord {
+    /// Wraps a base [`CitationEntry`] with default empty provenance fields.
+    #[must_use]
+    pub fn from_citation(entry: CitationEntry) -> Self {
+        let source_api = if entry.engine.is_empty() {
+            None
+        } else {
+            Some(entry.engine.clone())
+        };
+        Self {
+            entry,
+            source_api,
+            retrieved_at: None,
+            content_hash: None,
+            doi: None,
+            arxiv_id: None,
+            license: None,
+            verification_status: VerificationStatus::Unverified,
+        }
+    }
+}
+
+fn bibtex_key(rec: &ProvenanceRecord) -> String {
+    let domain_slug: String = rec
+        .entry
+        .domain
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric())
+        .take(12)
+        .collect();
+    let yr = rec
+        .entry
+        .published_year
+        .map(|y| y.to_string())
+        .unwrap_or_else(|| "nd".to_string());
+    format!(
+        "{}{}{}",
+        if domain_slug.is_empty() {
+            "ref"
+        } else {
+            &domain_slug
+        },
+        yr,
+        rec.entry.index
+    )
+}
+
+fn escape_bibtex(s: &str) -> String {
+    s.replace('\\', "\\\\")
+        .replace('{', "\\{")
+        .replace('}', "\\}")
+}
+
+/// Exports provenance citation records as pure-Rust BibTeX (`@misc` / `@article`).
+#[must_use]
+pub fn export_bibtex(records: &[ProvenanceRecord]) -> String {
+    let mut out = String::new();
+    for rec in records {
+        let entry_type = if rec.doi.is_some() || rec.arxiv_id.is_some() {
+            "article"
+        } else {
+            "misc"
+        };
+        out.push('@');
+        out.push_str(entry_type);
+        out.push('{');
+        out.push_str(&bibtex_key(rec));
+        out.push_str(",\n");
+        out.push_str(&format!(
+            "  title = {{{}}},\n",
+            escape_bibtex(&rec.entry.title)
+        ));
+        if let Some(year) = rec.entry.published_year {
+            out.push_str(&format!("  year = {{{year}}},\n"));
+        }
+        if let Some(doi) = &rec.doi {
+            out.push_str(&format!("  doi = {{{}}},\n", escape_bibtex(doi)));
+        }
+        if let Some(arxiv) = &rec.arxiv_id {
+            out.push_str(&format!("  eprint = {{{}}},\n", escape_bibtex(arxiv)));
+            out.push_str("  archivePrefix = {arXiv},\n");
+        }
+        out.push_str(&format!("  url = {{{}}},\n", escape_bibtex(&rec.entry.url)));
+        if let Some(api) = &rec.source_api {
+            out.push_str(&format!(
+                "  note = {{source_api={}; verification={}}},\n",
+                escape_bibtex(api),
+                rec.verification_status.as_str()
+            ));
+        }
+        out.push_str("}\n\n");
+    }
+    out
+}
+
+/// Exports provenance citation records as pure-Rust RIS format.
+#[must_use]
+pub fn export_ris(records: &[ProvenanceRecord]) -> String {
+    let mut out = String::new();
+    for rec in records {
+        let ty = if rec.doi.is_some() || rec.arxiv_id.is_some() {
+            "JOUR"
+        } else {
+            "ELEC"
+        };
+        out.push_str(&format!("TY  - {ty}\n"));
+        out.push_str(&format!("TI  - {}\n", rec.entry.title));
+        if let Some(year) = rec.entry.published_year {
+            out.push_str(&format!("PY  - {year}\n"));
+        }
+        if let Some(doi) = &rec.doi {
+            out.push_str(&format!("DO  - {doi}\n"));
+        }
+        out.push_str(&format!("UR  - {}\n", rec.entry.url));
+        if let Some(api) = &rec.source_api {
+            out.push_str(&format!("DB  - {api}\n"));
+        }
+        out.push_str(&format!(
+            "N1  - verification={}; license={}\n",
+            rec.verification_status.as_str(),
+            rec.license.as_deref().unwrap_or("unknown")
+        ));
+        out.push_str("ER  - \n\n");
+    }
+    out
+}
+
+/// Renders a structured Markdown literature comparison matrix across citation records.
+#[must_use]
+pub fn render_comparison_matrix(records: &[ProvenanceRecord]) -> String {
+    let mut out = String::new();
+    out.push_str("| # | Title | Year | Source API | DOI / arXiv | License | Status |\n");
+    out.push_str("|---|---|---|---|---|---|---|\n");
+    for rec in records {
+        let year = rec
+            .entry
+            .published_year
+            .map(|y| y.to_string())
+            .unwrap_or_else(|| "n/d".to_string());
+        let api = rec
+            .source_api
+            .as_deref()
+            .unwrap_or(rec.entry.engine.as_str());
+        let id = rec
+            .doi
+            .as_deref()
+            .or(rec.arxiv_id.as_deref())
+            .unwrap_or("-");
+        let license = rec.license.as_deref().unwrap_or("-");
+        let title = rec.entry.title.replace('|', "\\|");
+        out.push_str(&format!(
+            "| [{}] | [{}]({}) | {} | {} | {} | {} | {} |\n",
+            rec.entry.index,
+            title,
+            rec.entry.url,
+            year,
+            api,
+            id,
+            license,
+            rec.verification_status.as_str()
+        ));
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -374,5 +595,69 @@ mod tests {
         assert!(filtered[0].undated);
         let md = render_dossier_markdown("guide", &filtered, &[], &[], &[], 0, 8000);
         assert!(md.contains("[undated]"));
+    }
+
+    #[test]
+    fn exports_bibtex_ris_and_comparison_matrix() {
+        let entry = CitationEntry {
+            index: 1,
+            url: "https://doi.org/10.1101/2026.01.01.123456".to_string(),
+            domain: "doi.org".to_string(),
+            title: "Sparse Retrieval {BM25}".to_string(),
+            source_kind: SourceKind::Academic,
+            engine: "biorxiv".to_string(),
+            published_date: Some("2026-01-05".to_string()),
+            published_year: Some(2026),
+            stale: false,
+            undated: false,
+            rrf_score: 0.95,
+            snippet: "Evaluates BM25 variants.".to_string(),
+        };
+        let mut rec = ProvenanceRecord::from_citation(entry);
+        rec.doi = Some("10.1101/2026.01.01.123456".to_string());
+        rec.license = Some("cc_by_40".to_string());
+        rec.verification_status = VerificationStatus::Verified;
+
+        let bib = export_bibtex(std::slice::from_ref(&rec));
+        assert!(bib.contains("@article{doiorg20261,"));
+        assert!(bib.contains(r"title = {Sparse Retrieval \{BM25\}},"));
+        assert!(bib.contains("doi = {10.1101/2026.01.01.123456},"));
+
+        let ris = export_ris(std::slice::from_ref(&rec));
+        assert!(ris.contains("TY  - JOUR"));
+        assert!(ris.contains("DO  - 10.1101/2026.01.01.123456"));
+        assert!(ris.contains("DB  - biorxiv"));
+        assert!(ris.contains("ER  - "));
+
+        let matrix = render_comparison_matrix(std::slice::from_ref(&rec));
+        assert!(
+            matrix.contains("| # | Title | Year | Source API | DOI / arXiv | License | Status |")
+        );
+        assert!(matrix.contains("| [1] | [Sparse Retrieval {BM25}]"));
+        assert!(matrix.contains("| biorxiv | 10.1101/2026.01.01.123456 | cc_by_40 | verified |"));
+    }
+
+    #[test]
+    fn provenance_record_defaults_missing_fields_on_deserialize() {
+        let legacy_json = r#"{
+            "entry": {
+                "index": 1,
+                "url": "https://example.org/p",
+                "domain": "example.org",
+                "title": "Legacy",
+                "source_kind": "academic",
+                "engine": "arxiv",
+                "published_date": "2025",
+                "published_year": 2025,
+                "stale": false,
+                "rrf_score": 0.5,
+                "snippet": "s"
+            }
+        }"#;
+        let rec: ProvenanceRecord = serde_json::from_str(legacy_json).expect("deserialize legacy");
+        assert!(rec.doi.is_none());
+        assert!(rec.arxiv_id.is_none());
+        assert!(rec.content_hash.is_none());
+        assert_eq!(rec.verification_status, VerificationStatus::Unverified);
     }
 }
