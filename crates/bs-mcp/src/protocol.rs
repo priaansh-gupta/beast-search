@@ -27,6 +27,11 @@ pub const SUPPORTED_PROTOCOL_VERSIONS: &[&str] = &["2026-07-28", "2025-11-25"];
 /// Cache TTL hint (ms) advertised on static discovery/tool-list responses.
 pub const DEFAULT_CACHE_TTL_MS: u64 = 300_000;
 
+/// Default outbound character cap applied to MCP tool responses when callers omit
+/// `max_chars` and `budget_tokens`, ensuring spill-to-disk and compaction engage
+/// before payloads can overflow the `stdio` JSON-RPC frame limit.
+pub const DEFAULT_MCP_MAX_CHARS: usize = 120_000;
+
 /// Compact, non-blocking one-time onboarding hint (4 plain options, zero key/OTP prompts).
 #[must_use]
 pub fn onboarding_hint() -> Value {
@@ -616,20 +621,20 @@ fn format_tool_response_text(
     compact_opts: &CompactOptions,
     wrap_untrusted: bool,
 ) -> String {
-    if compact_opts.is_noop() {
+    let char_cap = Some(match (compact_opts.max_chars, compact_opts.budget_tokens) {
+        (Some(m), Some(t)) => m.min(t.saturating_mul(bs_core::compact::CHARS_PER_TOKEN)),
+        (Some(m), None) => m,
+        (None, Some(t)) => t.saturating_mul(bs_core::compact::CHARS_PER_TOKEN),
+        (None, None) => DEFAULT_MCP_MAX_CHARS,
+    });
+
+    if compact_opts.is_noop() && char_cap.is_some_and(|limit| raw.chars().count() <= limit) {
         return if wrap_untrusted {
             delimit_untrusted(tool_name, raw)
         } else {
             raw.to_string()
         };
     }
-
-    let char_cap = match (compact_opts.max_chars, compact_opts.budget_tokens) {
-        (Some(m), Some(t)) => Some(m.min(t.saturating_mul(bs_core::compact::CHARS_PER_TOKEN))),
-        (Some(m), None) => Some(m),
-        (None, Some(t)) => Some(t.saturating_mul(bs_core::compact::CHARS_PER_TOKEN)),
-        (None, None) => None,
-    };
 
     // For JSON object responses without text_only conversion, preserve the JSON object
     // shape directly (no `{ "preview": ... }` wrapper) and record truncation in `_meta.truncation`.
@@ -1210,6 +1215,53 @@ mod tests {
             keep_urls: true,
         };
         let rendered = format_tool_response_text("papers", &big_json, &opts, false);
+        let parsed: Value = serde_json::from_str(&rendered).expect("valid json");
+        assert_eq!(parsed["_meta"]["truncation"]["truncated"], json!(true));
+        let path_part = parsed["_meta"]["truncation"]["spillPath"]
+            .as_str()
+            .expect("spillPath in _meta.truncation");
+        let spill = std::fs::read_to_string(path_part).expect("spill file readable");
+        assert_eq!(spill, big_json);
+        let _ = std::fs::remove_file(path_part);
+    }
+
+    #[test]
+    fn default_mcp_max_chars_engages_spill_when_limits_omitted() {
+        let big = "a".repeat(DEFAULT_MCP_MAX_CHARS + 500);
+        let opts = CompactOptions::default();
+        assert!(opts.is_noop());
+
+        let rendered = format_tool_response_text("fetch", &big, &opts, false);
+        assert!(
+            rendered.chars().count() <= DEFAULT_MCP_MAX_CHARS,
+            "exceeded DEFAULT_MCP_MAX_CHARS: {}",
+            rendered.chars().count()
+        );
+        assert!(
+            rendered.contains("[Truncated — Full output saved: "),
+            "missing spill-file hint"
+        );
+        let path_part = rendered
+            .split("[Truncated — Full output saved: ")
+            .nth(1)
+            .and_then(|s| s.strip_suffix(']'))
+            .expect("spill path");
+        let spill = std::fs::read_to_string(path_part).expect("spill file readable");
+        assert_eq!(spill, big);
+        let _ = std::fs::remove_file(path_part);
+    }
+
+    #[test]
+    fn default_mcp_max_chars_compacts_oversized_json_object_in_place() {
+        let big_json = serde_json::json!({
+            "items": (0..4_000)
+                .map(|i| format!("entry number {i} with enough padding text to exceed cap"))
+                .collect::<Vec<_>>()
+        })
+        .to_string();
+        assert!(big_json.chars().count() > DEFAULT_MCP_MAX_CHARS);
+
+        let rendered = format_tool_response_text("papers", &big_json, &CompactOptions::default(), false);
         let parsed: Value = serde_json::from_str(&rendered).expect("valid json");
         assert_eq!(parsed["_meta"]["truncation"]["truncated"], json!(true));
         let path_part = parsed["_meta"]["truncation"]["spillPath"]
