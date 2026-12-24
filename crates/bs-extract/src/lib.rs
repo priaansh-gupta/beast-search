@@ -30,10 +30,12 @@ pub mod markdown;
 mod markdown_fmt;
 mod meta_extract;
 pub mod negotiate;
+pub mod pageindex;
 pub mod parser;
 mod postprocess;
 pub mod presets;
 pub mod prune;
+pub mod quality;
 pub mod refs;
 pub mod selector;
 pub mod streamed;
@@ -57,8 +59,16 @@ pub use negotiate::{
     ACCEPT_MARKDOWN_HEADER, ContentSignal, MarkdownNegotiation, is_markdown_content_type,
     parse_content_signal, parse_markdown_headers,
 };
+pub use pageindex::{
+    DEFAULT_PREVIEW_CHARS, PageIndex, PageIndexSection, build_page_index,
+    build_page_index_compact, extract_section, flatten_sections, search_sections,
+};
 pub use parser::Document;
 pub use presets::{ExtractionPreset, extract_preset, extract_tables_json};
+pub use quality::{
+    BlockScore, GroundedHint, PdfInspectionHint, extract_grounded_hints,
+    filter_boilerplate_markdown, inspect_pdf_hints, normalize_markdown_tables, score_boilerplate,
+};
 pub use refs::{RefItem, RefOutline, extract_refs, extract_refs_html};
 pub use selector::{Element, RegexSearchOptions, Selector, TextSearchOptions};
 
