@@ -372,6 +372,345 @@ pub fn format_watch_alert(alert: &WatchAlert) -> String {
     }
 }
 
+/// Selector strategy for field-level page/JSON diff watching (for field-level diff watching).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum WatchSelectorKind {
+    /// Lightweight JSONPath expression (e.g. `$.price`, `$.items[*].title`, `$.offers[0].amount`).
+    JsonPath,
+    /// Lightweight CSS selector (e.g. `.price`, `#stock-status`, `span.price`).
+    Css,
+    /// Watch the full normalized body text without field filtering.
+    #[default]
+    FullText,
+}
+
+/// Field-level watch expression defining which slice of a document is fingerprinted.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WatchSelector {
+    /// Selector engine kind.
+    pub kind: WatchSelectorKind,
+    /// Expression string interpreted according to `kind`.
+    pub expression: String,
+}
+
+impl WatchSelector {
+    /// Creates a JSONPath watch selector.
+    #[must_use]
+    pub fn json_path(expression: impl Into<String>) -> Self {
+        Self {
+            kind: WatchSelectorKind::JsonPath,
+            expression: expression.into(),
+        }
+    }
+
+    /// Creates a CSS watch selector.
+    #[must_use]
+    pub fn css(expression: impl Into<String>) -> Self {
+        Self {
+            kind: WatchSelectorKind::Css,
+            expression: expression.into(),
+        }
+    }
+
+    /// Creates a full-text watch selector.
+    #[must_use]
+    pub fn full_text() -> Self {
+        Self {
+            kind: WatchSelectorKind::FullText,
+            expression: String::new(),
+        }
+    }
+}
+
+/// Result of evaluating a [`WatchSelector`] against a response body.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WatchFilterResult {
+    /// Whether the selector matched at least one value/element.
+    pub matched: bool,
+    /// Extracted normalized text fragments in document order.
+    pub extracted: Vec<String>,
+    /// SHA-256 hex digest of the joined extracted fragments.
+    pub fingerprint_sha256: String,
+}
+
+/// Evaluates a [`WatchSelector`] against `body` using zero-dependency JSONPath / CSS matchers.
+#[must_use]
+pub fn evaluate_watch_selector(selector: &WatchSelector, body: &str) -> WatchFilterResult {
+    let extracted = match selector.kind {
+        WatchSelectorKind::FullText => {
+            let normalized = body.split_whitespace().collect::<Vec<_>>().join(" ");
+            if normalized.is_empty() {
+                Vec::new()
+            } else {
+                vec![normalized]
+            }
+        }
+        WatchSelectorKind::JsonPath => extract_json_path(body, &selector.expression),
+        WatchSelectorKind::Css => extract_css_selector(body, &selector.expression),
+    };
+    let joined = extracted.join("\n");
+    WatchFilterResult {
+        matched: !extracted.is_empty(),
+        extracted,
+        fingerprint_sha256: sha256_hex_str(&joined),
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum JsonSegment<'a> {
+    Key(&'a str),
+    Index(usize),
+    Wildcard,
+}
+
+fn parse_json_path_segments(expr: &str) -> Vec<JsonSegment<'_>> {
+    let mut s = expr.trim();
+    if let Some(rest) = s.strip_prefix('$') {
+        s = rest;
+    }
+    let mut segments = Vec::new();
+    let bytes = s.as_bytes();
+    let mut i = 0;
+    while i < bytes.len() {
+        match bytes[i] {
+            b'.' => i += 1,
+            b'[' => {
+                i += 1;
+                let start = i;
+                while i < bytes.len() && bytes[i] != b']' {
+                    i += 1;
+                }
+                let inner = s[start..i].trim();
+                if inner == "*" {
+                    segments.push(JsonSegment::Wildcard);
+                } else if let Ok(idx) = inner.parse::<usize>() {
+                    segments.push(JsonSegment::Index(idx));
+                } else {
+                    let unquoted = inner.trim_matches(|c| c == '"' || c == '\'');
+                    if !unquoted.is_empty() {
+                        segments.push(JsonSegment::Key(unquoted));
+                    }
+                }
+                if i < bytes.len() {
+                    i += 1;
+                }
+            }
+            _ => {
+                let start = i;
+                while i < bytes.len() && bytes[i] != b'.' && bytes[i] != b'[' {
+                    i += 1;
+                }
+                let key = s[start..i].trim();
+                if key == "*" {
+                    segments.push(JsonSegment::Wildcard);
+                } else if !key.is_empty() {
+                    segments.push(JsonSegment::Key(key));
+                }
+            }
+        }
+    }
+    segments
+}
+
+fn json_value_to_string(value: &serde_json::Value) -> String {
+    match value {
+        serde_json::Value::String(s) => s.trim().to_string(),
+        other => other.to_string(),
+    }
+}
+
+fn extract_json_path(body: &str, expr: &str) -> Vec<String> {
+    let Ok(root) = serde_json::from_str::<serde_json::Value>(body) else {
+        return Vec::new();
+    };
+    let segments = parse_json_path_segments(expr);
+    let mut current = vec![&root];
+    for seg in segments {
+        let mut next = Vec::new();
+        for val in current {
+            match (&seg, val) {
+                (JsonSegment::Key(k), serde_json::Value::Object(map)) => {
+                    if let Some(child) = map.get(*k) {
+                        next.push(child);
+                    }
+                }
+                (JsonSegment::Index(idx), serde_json::Value::Array(arr)) => {
+                    if let Some(child) = arr.get(*idx) {
+                        next.push(child);
+                    }
+                }
+                (JsonSegment::Wildcard, serde_json::Value::Array(arr)) => {
+                    next.extend(arr.iter());
+                }
+                (JsonSegment::Wildcard, serde_json::Value::Object(map)) => {
+                    next.extend(map.values());
+                }
+                _ => {}
+            }
+        }
+        current = next;
+        if current.is_empty() {
+            break;
+        }
+    }
+    current.into_iter().map(json_value_to_string).collect()
+}
+
+struct SimpleCssToken<'a> {
+    tag: Option<&'a str>,
+    id: Option<&'a str>,
+    classes: Vec<&'a str>,
+}
+
+fn parse_simple_css_token(raw: &str) -> SimpleCssToken<'_> {
+    let mut token = SimpleCssToken {
+        tag: None,
+        id: None,
+        classes: Vec::new(),
+    };
+    let s = raw.trim();
+    if s.is_empty() {
+        return token;
+    }
+    let bytes = s.as_bytes();
+    let mut i = 0;
+    while i < bytes.len() {
+        let marker = bytes[i];
+        if marker == b'#' || marker == b'.' {
+            i += 1;
+            let start = i;
+            while i < bytes.len() && bytes[i] != b'#' && bytes[i] != b'.' {
+                i += 1;
+            }
+            let ident = &s[start..i];
+            if !ident.is_empty() {
+                if marker == b'#' {
+                    token.id = Some(ident);
+                } else {
+                    token.classes.push(ident);
+                }
+            }
+        } else {
+            let start = i;
+            while i < bytes.len() && bytes[i] != b'#' && bytes[i] != b'.' {
+                i += 1;
+            }
+            let ident = &s[start..i];
+            if !ident.is_empty() {
+                token.tag = Some(ident);
+            }
+        }
+    }
+    token
+}
+
+fn parse_attr_value<'a>(attrs: &'a str, name: &str) -> Option<&'a str> {
+    let lower = attrs.to_ascii_lowercase();
+    let needle = format!("{name}=");
+    let pos = lower.find(&needle)?;
+    let rest = attrs[pos + needle.len()..].trim_start();
+    let quote = rest.as_bytes().first().copied()?;
+    if quote == b'"' || quote == b'\'' {
+        let inner = &rest[1..];
+        let end = inner.find(quote as char)?;
+        Some(&inner[..end])
+    } else {
+        let end = rest.find(char::is_whitespace).unwrap_or(rest.len());
+        Some(&rest[..end])
+    }
+}
+
+fn open_tag_matches(tag_name: &str, attrs: &str, token: &SimpleCssToken<'_>) -> bool {
+    if let Some(expected_tag) = token.tag
+        && expected_tag != "*"
+        && !tag_name.eq_ignore_ascii_case(expected_tag)
+    {
+        return false;
+    }
+    if let Some(expected_id) = token.id
+        && parse_attr_value(attrs, "id") != Some(expected_id)
+    {
+        return false;
+    }
+    if !token.classes.is_empty() {
+        let Some(class_attr) = parse_attr_value(attrs, "class") else {
+            return false;
+        };
+        let present: Vec<&str> = class_attr.split_whitespace().collect();
+        if !token.classes.iter().all(|c| present.contains(c)) {
+            return false;
+        }
+    }
+    true
+}
+
+fn strip_html_tags(input: &str) -> String {
+    let mut out = String::with_capacity(input.len());
+    let mut in_tag = false;
+    for ch in input.chars() {
+        match ch {
+            '<' => in_tag = true,
+            '>' => {
+                in_tag = false;
+                out.push(' ');
+            }
+            _ if !in_tag => out.push(ch),
+            _ => {}
+        }
+    }
+    out.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+fn extract_css_selector(html: &str, expr: &str) -> Vec<String> {
+    let token = parse_simple_css_token(expr.split_whitespace().last().unwrap_or(""));
+    if token.tag.is_none() && token.id.is_none() && token.classes.is_empty() {
+        return Vec::new();
+    }
+    let mut results = Vec::new();
+    let mut cursor = 0;
+    let bytes = html.as_bytes();
+    while cursor < bytes.len() {
+        let Some(rel_lt) = html[cursor..].find('<') else {
+            break;
+        };
+        let lt = cursor + rel_lt;
+        let Some(rel_gt) = html[lt..].find('>') else {
+            break;
+        };
+        let gt = lt + rel_gt;
+        let inside = html[lt + 1..gt].trim();
+        cursor = gt + 1;
+        if inside.is_empty() || inside.starts_with('/') || inside.starts_with('!') {
+            continue;
+        }
+        let self_closing = inside.ends_with('/');
+        let inside = inside.trim_end_matches('/').trim();
+        let (tag_name, attrs) = match inside.find(char::is_whitespace) {
+            Some(ws) => (&inside[..ws], inside[ws..].trim()),
+            None => (inside, ""),
+        };
+        if !open_tag_matches(tag_name, attrs, &token) {
+            continue;
+        }
+        if self_closing {
+            continue;
+        }
+        let close_needle = format!("</{}", tag_name.to_ascii_lowercase());
+        let lower_rest = html[cursor..].to_ascii_lowercase();
+        let inner_end = lower_rest
+            .find(&close_needle)
+            .map(|rel| cursor + rel)
+            .unwrap_or(html.len());
+        let text = strip_html_tags(&html[cursor..inner_end]);
+        if !text.is_empty() {
+            results.push(text);
+        }
+        cursor = inner_end;
+    }
+    results
+}
+
 fn sha256_hex_str(input: &str) -> String {
     let mut hasher = Sha256::new();
     hasher.update(input.as_bytes());
@@ -603,5 +942,50 @@ mod tests {
         assert_eq!(kb.atl_price_cents, Some(9999));
         assert_eq!(kb.last_stock, StockStatus::InStock);
         assert_eq!(kb.history.len(), 3);
+    }
+
+    #[test]
+    fn watch_selector_matches_json_path_and_css_and_full_text() {
+        let json = r#"{
+            "product": {
+                "name": "Mechanical Keyboard",
+                "offers": [
+                    { "price": 99.95, "in_stock": true },
+                    { "price": 109.00, "in_stock": false }
+                ]
+            }
+        }"#;
+
+        let res_price = evaluate_watch_selector(&WatchSelector::json_path("$.product.offers[0].price"), json);
+        assert!(res_price.matched);
+        assert_eq!(res_price.extracted, vec!["99.95"]);
+
+        let res_all = evaluate_watch_selector(&WatchSelector::json_path("$.product.offers[*].price"), json);
+        assert!(res_all.matched);
+        assert_eq!(res_all.extracted, vec!["99.95", "109.0"]);
+
+        let res_miss = evaluate_watch_selector(&WatchSelector::json_path("$.product.missing"), json);
+        assert!(!res_miss.matched);
+        assert!(res_miss.extracted.is_empty());
+
+        let html = r#"
+            <html><body>
+              <div id="banner">Sale ends soon</div>
+              <span class="price main-price">$99.95</span>
+              <span class="price">$109.00</span>
+            </body></html>
+        "#;
+
+        let css_id = evaluate_watch_selector(&WatchSelector::css("#banner"), html);
+        assert!(css_id.matched);
+        assert_eq!(css_id.extracted, vec!["Sale ends soon"]);
+
+        let css_cls = evaluate_watch_selector(&WatchSelector::css("span.price"), html);
+        assert!(css_cls.matched);
+        assert_eq!(css_cls.extracted, vec!["$99.95", "$109.00"]);
+
+        let ft = evaluate_watch_selector(&WatchSelector::full_text(), "  hello   world \n");
+        assert!(ft.matched);
+        assert_eq!(ft.extracted, vec!["hello world"]);
     }
 }

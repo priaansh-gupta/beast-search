@@ -1,0 +1,46 @@
+{
+  "compact": true,
+  "max_concurrency": 4,
+  "steps": [
+    {
+      "id": "trend_pulse",
+      "tool": "doomscroll",
+      "args": {
+        "topic": "Rust AI agents",
+        "limit": 12
+      }
+    },
+    {
+      "id": "recent_news",
+      "tool": "news",
+      "args": {
+        "query": "Rust AI agents",
+        "limit": 10
+      }
+    },
+    {
+      "id": "community_buzz",
+      "tool": "communities",
+      "args": {
+        "query": "Rust AI agents",
+        "limit": 10
+      }
+    },
+    {
+      "id": "pain_signals",
+      "tool": "intent",
+      "args": {
+        "topic": "Rust AI agents",
+        "limit": 10
+      }
+    },
+    {
+      "id": "recent_papers",
+      "tool": "papers",
+      "args": {
+        "query": "LLM agent tooling Rust",
+        "limit": 5
+      }
+    }
+  ]
+}

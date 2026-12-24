@@ -1,0 +1,46 @@
+{
+  "compact": true,
+  "max_concurrency": 4,
+  "steps": [
+    {
+      "id": "topic_overview",
+      "tool": "research",
+      "args": {
+        "query": "local-first software architecture",
+        "limit": 10
+      }
+    },
+    {
+      "id": "primary_sources",
+      "tool": "sources",
+      "args": {
+        "query": "local-first software CRDT",
+        "limit": 8
+      }
+    },
+    {
+      "id": "academic_evidence",
+      "tool": "papers",
+      "args": {
+        "query": "conflict-free replicated data types local-first",
+        "limit": 8
+      }
+    },
+    {
+      "id": "practitioner_views",
+      "tool": "communities",
+      "args": {
+        "query": "local-first software tradeoffs",
+        "limit": 10
+      }
+    },
+    {
+      "id": "recent_developments",
+      "tool": "news",
+      "args": {
+        "query": "local-first software",
+        "limit": 8
+      }
+    }
+  ]
+}
