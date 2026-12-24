@@ -15,8 +15,10 @@
 
 pub mod ats;
 pub mod dorks;
+pub mod facets;
 pub mod feeds;
 pub mod intel;
+pub mod jsonld;
 pub mod normalize;
 pub mod rank;
 pub mod registry;
@@ -34,10 +36,16 @@ use bs_core::traits::{Fetcher, SearchProvider};
 use bs_search::MetaSearchEngine;
 
 pub use dorks::{DorkPlan, hit_to_job_record, plan_dorks};
+pub use facets::{
+    FacetClassification, JobAnalytics, SalaryStats, analyze_jobs, classify_category,
+    classify_employment_type, classify_facets, classify_seniority, classify_work_mode,
+    enrich_job_facets, extract_skills,
+};
 pub use intel::{
     AuthenticityFlag, CvMatchResult, JobAuthenticity, JobSnapshotDiff, STALE_POSTING_SECS,
     classify_job_authenticity, diff_job_snapshots, repost_key, score_cv_match,
 };
+pub use jsonld::extract_jsonld_jobs;
 pub use normalize::{
     ParsedSalary, canonicalize_url, dedup_key, detect_remote, infer_country, parse_salary,
     strip_html_snippet,
