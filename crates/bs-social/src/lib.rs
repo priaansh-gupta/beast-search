@@ -206,9 +206,11 @@ pub use visas::{
 };
 pub use youtube::{
     COMPACT_STT_SUPPORTED_LANGUAGES, CaptionTrack, CompactSttConfig, TimestampQuote,
-    TranscriptSegment, YouTubeTranscript, YouTubeVideo, compact_stt_hook, fetch_transcript,
-    is_compact_stt_language_supported, list_caption_tracks, search_transcript_quotes,
-    search_youtube, watch_channel_rss,
+    TranscriptSegment, VideoChapter, YouTubeOEmbed, YouTubeTranscript, YouTubeVideo,
+    YouTubeVideoDetails, YtDlpSidecarConfig, compact_stt_hook, fetch_oembed, fetch_transcript,
+    is_compact_stt_language_supported, list_caption_tracks, parse_description_chapters,
+    parse_video_details, search_transcript_quotes, search_youtube, watch_channel_rss,
+    yt_dlp_sidecar_hook,
 };
 
 /// Unified facade for `bs-cli` and `bs-mcp` to dispatch all social/community searches.
