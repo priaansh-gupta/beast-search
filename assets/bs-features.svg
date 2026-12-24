@@ -138,10 +138,10 @@
       <circle cx="56.6" cy="626.0" r="17.0"
               fill="#332618" stroke="#c7964d" stroke-width="1.25" stroke-opacity="0.78"/>
       <g transform="translate(45.8,615.2) scale(0.9000)" fill="none" stroke="#e5ba73" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3.5l7.5 4.2v8.6L12 20.5l-7.5-4.2V7.7L12 3.5z"/><path d="M4.5 7.7L12 12l7.5-4.3M12 12v8.5"/></g>
-      <line x1="308.2" y1="626.0" x2="425.2" y2="626.0" stroke="#c7964d" stroke-width="1.35" stroke-opacity="0.65"/><circle cx="308.2" cy="626.0" r="2.8" fill="#221b14" stroke="#c7964d" stroke-width="1.35"/>
+      <line x1="340.0" y1="626.0" x2="425.2" y2="626.0" stroke="#c7964d" stroke-width="1.35" stroke-opacity="0.65"/><circle cx="340.0" cy="626.0" r="2.8" fill="#221b14" stroke="#c7964d" stroke-width="1.35"/>
       <text x="88.6" y="632.3" fill="#f7f0e4" text-anchor="start"
             font-family="ui-sans-serif, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif"
-            font-size="18.5" font-weight="700">Packages &amp; Security</text>
+            font-size="18.5" font-weight="700">Packages, CVE &amp; Security</text>
     </g>
     <g filter="url(#pill-shadow)">
       <rect x="38.9" y="656.0" width="823.1" height="46.0" rx="23.0"
@@ -149,10 +149,10 @@
       <circle cx="62.9" cy="679.0" r="17.0"
               fill="#321c19" stroke="#c74d33" stroke-width="1.25" stroke-opacity="0.78"/>
       <g transform="translate(52.1,668.2) scale(0.9000)" fill="none" stroke="#e47b60" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><circle cx="7" cy="6.5" r="2"/><circle cx="7" cy="17.5" r="2"/><circle cx="17" cy="12" r="2"/><path d="M7 8.5v7M9 6.5h3a3 3 0 0 1 3 3V10"/></g>
-      <line x1="283.3" y1="679.0" x2="443.8" y2="679.0" stroke="#c74d33" stroke-width="1.35" stroke-opacity="0.65"/><circle cx="283.3" cy="679.0" r="2.8" fill="#221515" stroke="#c74d33" stroke-width="1.35"/>
+      <line x1="305.0" y1="679.0" x2="443.8" y2="679.0" stroke="#c74d33" stroke-width="1.35" stroke-opacity="0.65"/><circle cx="305.0" cy="679.0" r="2.8" fill="#221515" stroke="#c74d33" stroke-width="1.35"/>
       <text x="94.9" y="685.3" fill="#f6ece8" text-anchor="start"
             font-family="ui-sans-serif, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif"
-            font-size="18.5" font-weight="700">Git Intelligence</text>
+            font-size="18.5" font-weight="700">Git Anatomy &amp; Intel</text>
     </g>
     <g filter="url(#pill-shadow)">
       <rect x="47.3" y="709.0" width="814.7" height="46.0" rx="23.0"
@@ -303,10 +303,10 @@
       <circle cx="1709.7" cy="467.0" r="17.0"
               fill="#332618" stroke="#c7964d" stroke-width="1.25" stroke-opacity="0.78"/>
       <g transform="translate(1698.9,456.2) scale(0.9000)" fill="none" stroke="#e5ba73" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="7" width="17" height="12" rx="2"/><path d="M9 7V5.5A1.5 1.5 0 0 1 10.5 4h3A1.5 1.5 0 0 1 15 5.5V7M3.5 12h17"/></g>
-      <line x1="1614.1" y1="467.0" x2="1352.8" y2="467.0" stroke="#c7964d" stroke-width="1.35" stroke-opacity="0.65"/><circle cx="1614.1" cy="467.0" r="2.8" fill="#221b14" stroke="#c7964d" stroke-width="1.35"/>
+      <line x1="1555.0" y1="467.0" x2="1352.8" y2="467.0" stroke="#c7964d" stroke-width="1.35" stroke-opacity="0.65"/><circle cx="1555.0" cy="467.0" r="2.8" fill="#221b14" stroke="#c7964d" stroke-width="1.35"/>
       <text x="1677.7" y="473.3" fill="#f7f0e4" text-anchor="end"
             font-family="ui-sans-serif, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif"
-            font-size="18.5" font-weight="700">Jobs</text>
+            font-size="18.5" font-weight="700">Jobs &amp; ATS</text>
     </g>
     <g filter="url(#pill-shadow)">
       <rect x="898.0" y="497.0" width="835.7" height="46.0" rx="23.0"
@@ -314,10 +314,10 @@
       <circle cx="1709.7" cy="520.0" r="17.0"
               fill="#321c19" stroke="#c74d33" stroke-width="1.25" stroke-opacity="0.78"/>
       <g transform="translate(1698.9,509.2) scale(0.9000)" fill="none" stroke="#e47b60" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M2.8 12s3.4-6 9.2-6 9.2 6 9.2 6-3.4 6-9.2 6-9.2-6-9.2-6z"/><circle cx="12" cy="12" r="2.6"/></g>
-      <line x1="1499.7" y1="520.0" x2="1352.8" y2="520.0" stroke="#c74d33" stroke-width="1.35" stroke-opacity="0.65"/><circle cx="1499.7" cy="520.0" r="2.8" fill="#221515" stroke="#c74d33" stroke-width="1.35"/>
+      <line x1="1450.0" y1="520.0" x2="1352.8" y2="520.0" stroke="#c74d33" stroke-width="1.35" stroke-opacity="0.65"/><circle cx="1450.0" cy="520.0" r="2.8" fill="#221515" stroke="#c74d33" stroke-width="1.35"/>
       <text x="1677.7" y="526.3" fill="#f6ece8" text-anchor="end"
             font-family="ui-sans-serif, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif"
-            font-size="18.5" font-weight="700">Identity Lookup</text>
+            font-size="18.5" font-weight="700">Web Check &amp; Identity</text>
     </g>
     <g filter="url(#pill-shadow)">
       <rect x="898.0" y="550.0" width="833.6" height="46.0" rx="23.0"
