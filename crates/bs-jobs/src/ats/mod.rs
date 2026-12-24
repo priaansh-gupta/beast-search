@@ -3,6 +3,7 @@
 
 pub mod parsers_a;
 pub mod parsers_b;
+pub mod wave_b2;
 
 use std::sync::Arc;
 
