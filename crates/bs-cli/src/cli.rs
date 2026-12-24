@@ -2316,18 +2316,32 @@ async fn dispatch_inner(
                 json,
             } = *args;
             if yt_dlp_sidecar {
-                let note = serde_json::json!({
-                    "yt_dlp_sidecar": "optional_stub",
-                    "query": query,
-                    "bundled": false,
-                    "note": "External yt-dlp sidecar is opt-in and not bundled with bs.",
-                });
-                if json {
-                    println!("{note}");
-                } else {
-                    println!("yt-dlp sidecar is opt-in and not bundled (target: {query})");
+                let version = std::process::Command::new("yt-dlp")
+                    .arg("--version")
+                    .output()
+                    .ok()
+                    .filter(|o| o.status.success())
+                    .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string());
+                let available = version.is_some();
+                if let Some(ref ver) = version {
+                    let payload = serde_json::json!({
+                        "yt_dlp_sidecar": "available",
+                        "version": ver,
+                        "query": query,
+                        "bundled": false,
+                    });
+                    if json {
+                        println!("{payload}");
+                    } else {
+                        println!("yt-dlp sidecar available (v{ver}) for target: {query}");
+                    }
+                    return Ok(());
                 }
-                return Ok(());
+                // Fall back to native zero-key bs-social YouTube pipeline when yt-dlp is absent.
+                eprintln!(
+                    "note: external yt-dlp binary not found on PATH; falling back to native bs-social YouTube"
+                );
+                let _ = available;
             }
             Box::pin(run_youtube(
                 query,
@@ -2552,16 +2566,35 @@ async fn dispatch_inner(
                 json,
             } = *args;
             if anatomy {
-                let payload = serde_json::json!({
-                    "mode": "anatomy",
-                    "target": target,
-                    "status": "wired_placeholder",
-                    "note": "Repository anatomy flag wired for v0.4.0.",
-                });
-                if json {
-                    println!("{payload}");
+                let path = std::path::Path::new(&target);
+                let digest = if path.exists() {
+                    let req = bs_dev::git::RepoIngestRequest::new(&target);
+                    bs_dev::git::ingest_local_dir(path, &req).map_err(|e| {
+                        bs_core::BeastError::Parse(format!("git --anatomy ingest failed: {e}"))
+                    })?
                 } else {
-                    println!("git --anatomy wired for target: {target}");
+                    let svc = crate::wire_ext::build_services_for_cli(false)?;
+                    let dev = bs_dev::DevService::new(svc.fetcher);
+                    let req = bs_dev::git::RepoIngestRequest::new(&target);
+                    dev.ingest_repo(&req).await.map_err(|e| {
+                        bs_core::BeastError::Parse(format!("git --anatomy ingest failed: {e}"))
+                    })?
+                };
+                let report = bs_dev::git::build_repo_anatomy(&digest);
+                if json {
+                    println!(
+                        "{}",
+                        serde_json::to_string_pretty(&report)
+                            .unwrap_or_else(|_| serde_json::json!({"target": target}).to_string())
+                    );
+                } else {
+                    println!(
+                        "Anatomy for {}: {} files, {} edges (est. {} tokens saved)",
+                        target,
+                        report.files.len(),
+                        report.edges.len(),
+                        report.token_savings.estimated_tokens_saved
+                    );
                 }
                 return Ok(());
             }
@@ -2684,20 +2717,50 @@ async fn dispatch_inner(
         } => Box::pin(run_batch_cli(spec, compact, no_fallbacks, json)).await,
         Commands::Jobs(args) => {
             if args.analyze {
-                let payload = serde_json::json!({
-                    "mode": "analyze",
-                    "query": args.query,
-                    "company": args.company,
-                    "status": "wired_placeholder",
-                    "note": "Jobs analysis flag wired for v0.4.0.",
-                });
+                let svc = crate::wire_ext::build_services_for_cli(false)?;
+                let jobs = bs_jobs::JobService::with_search_provider(svc.fetcher, svc.search);
+                let q_text = args.query.clone().unwrap_or_default();
+                let mut jq = bs_jobs::JobQuery::new(q_text);
+                if let Some(c) = args.company.clone() {
+                    jq.companies = vec![c];
+                    jq.tiers = bs_jobs::TierMask::ats_only();
+                } else if args.ats_only {
+                    jq.tiers = bs_jobs::TierMask::ats_only();
+                } else if args.feeds_only {
+                    jq.tiers = bs_jobs::TierMask {
+                        ats: false,
+                        feeds: true,
+                        dorks: false,
+                    };
+                }
+                if let Some(c) = args.country.clone() {
+                    jq.country = Some(c);
+                }
+                if let Some(r) = args.region.clone() {
+                    jq.region = Some(r);
+                }
+                jq.remote_only = args.remote;
+                jq.limit = args.limit.clamp(1, 100);
+                let resp = jobs.search(jq).await.map_err(|e| {
+                    bs_core::BeastError::Parse(format!("jobs --analyze failed: {e}"))
+                })?;
+                let analytics = bs_jobs::analyze_jobs(&resp.jobs);
                 if args.json {
-                    println!("{payload}");
+                    println!(
+                        "{}",
+                        serde_json::to_string_pretty(&analytics).unwrap_or_else(|_| {
+                            serde_json::json!({"total_jobs": analytics.total_jobs}).to_string()
+                        })
+                    );
                 } else {
                     println!(
-                        "jobs --analyze wired (query={:?}, company={:?})",
-                        args.query, args.company
+                        "Jobs analysis: {} jobs analyzed, {} top skills",
+                        analytics.total_jobs,
+                        analytics.top_skills.len()
                     );
+                    for (skill, count) in analytics.top_skills.iter().take(10) {
+                        println!("  - {skill}: {count}");
+                    }
                 }
                 return Ok(());
             }
@@ -2743,20 +2806,54 @@ async fn dispatch_inner(
         }
         Commands::Dataset(args) => {
             if args.preview {
+                let svc = crate::wire_ext::build_services_for_cli(false)?;
+                let mut req = bs_dev::dataset::DatasetSearchRequest::new(&args.query);
+                req.limit_per_source = args.limit.clamp(1, 25);
+                let res = bs_dev::dataset::search_datasets(svc.fetcher.as_ref(), &req).await?;
+                let qcfg = bs_dev::dataset::quality::QualityConfig::default();
+                let previews: Vec<serde_json::Value> = res
+                    .entries
+                    .iter()
+                    .take(args.limit.clamp(1, 10))
+                    .map(|e| {
+                        let sample = e.description.as_deref().unwrap_or(&e.title);
+                        let quality = bs_dev::dataset::quality::score_text(sample, &qcfg);
+                        serde_json::json!({
+                            "source": e.source,
+                            "title": e.title,
+                            "url": e.url,
+                            "quality_score": quality.score,
+                            "quality_passed": quality.passed,
+                            "line_count": quality.line_count,
+                        })
+                    })
+                    .collect();
                 let payload = serde_json::json!({
                     "mode": "preview",
                     "query": args.query,
-                    "limit": args.limit,
-                    "status": "wired_placeholder",
-                    "note": "Dataset preview flag wired for v0.4.0.",
+                    "count": previews.len(),
+                    "previews": previews,
                 });
                 if args.json {
-                    println!("{payload}");
+                    println!(
+                        "{}",
+                        serde_json::to_string_pretty(&payload)
+                            .unwrap_or_else(|_| payload.to_string())
+                    );
                 } else {
                     println!(
-                        "dataset --preview wired (query={}, limit={})",
-                        args.query, args.limit
+                        "Dataset preview ({} entries for '{}'):",
+                        previews.len(),
+                        args.query
                     );
+                    for (i, p) in previews.iter().enumerate() {
+                        println!(
+                            "  {}. {} (quality={:.2})",
+                            i + 1,
+                            p["title"].as_str().unwrap_or(""),
+                            p["quality_score"].as_f64().unwrap_or(0.0)
+                        );
+                    }
                 }
                 return Ok(());
             }
@@ -2777,16 +2874,36 @@ async fn dispatch_inner(
         }
         Commands::Osint(args) => {
             if let Some(site) = args.site {
+                let svc = crate::wire_ext::build_services_for_cli(false)?;
+                let url = if site.starts_with("http://") || site.starts_with("https://") {
+                    site.clone()
+                } else {
+                    format!("https://{site}")
+                };
+                let resp = svc.fetcher.fetch(bs_core::FetchRequest::new(&url)).await?;
+                let mut hdrs = std::collections::BTreeMap::new();
+                for (k, v) in &resp.headers {
+                    hdrs.insert(k.to_ascii_lowercase(), v.clone());
+                }
+                let report = bs_osint::sec::site_check::grade_security_headers(&hdrs);
                 let payload = serde_json::json!({
                     "mode": "site",
                     "site": site,
-                    "status": "wired_placeholder",
-                    "note": "Hunter --site flag wired for v0.4.0.",
+                    "url": url,
+                    "status_code": resp.status,
+                    "headers_report": report,
                 });
                 if args.json {
-                    println!("{payload}");
+                    println!(
+                        "{}",
+                        serde_json::to_string_pretty(&payload)
+                            .unwrap_or_else(|_| payload.to_string())
+                    );
                 } else {
-                    println!("hunter --site wired for domain: {site}");
+                    println!(
+                        "hunter --site {} (HTTP {}): grade={:?}, score={}",
+                        site, resp.status, report.grade, report.score
+                    );
                 }
                 return Ok(());
             }
@@ -2808,20 +2925,41 @@ async fn dispatch_inner(
             .await
         }
         Commands::Vuln(args) => {
+            let svc = crate::wire_ext::build_services_for_cli(false)?;
+            let q = args.query.trim();
+            let reports = if q.to_ascii_uppercase().starts_with("CVE-") {
+                bs_osint::sec::vuln::fetch_nvd_cve(svc.fetcher.as_ref(), q)
+                    .await
+                    .map_err(|e| bs_core::BeastError::Parse(format!("vuln lookup failed: {e}")))?
+            } else if q.to_ascii_uppercase().starts_with("GHSA-") {
+                bs_osint::sec::vuln::fetch_ghsa_advisory(svc.fetcher.as_ref(), q)
+                    .await
+                    .map_err(|e| bs_core::BeastError::Parse(format!("vuln lookup failed: {e}")))?
+            } else {
+                bs_osint::sec::vuln::fetch_osv_vuln(svc.fetcher.as_ref(), q)
+                    .await
+                    .map_err(|e| bs_core::BeastError::Parse(format!("vuln lookup failed: {e}")))?
+            };
             let payload = serde_json::json!({
                 "mode": "vuln",
                 "query": args.query,
-                "limit": args.limit,
-                "status": "wired_placeholder",
-                "note": "Vulnerability search command (vuln/cve/sec) wired for v0.4.0.",
+                "count": reports.len(),
+                "reports": reports,
             });
             if args.json {
-                println!("{payload}");
+                println!(
+                    "{}",
+                    serde_json::to_string_pretty(&payload).unwrap_or_else(|_| payload.to_string())
+                );
             } else {
                 println!(
-                    "vuln/cve/sec wired (query={}, limit={})",
-                    args.query, args.limit
+                    "Vulnerability results for '{}' ({}):",
+                    args.query,
+                    reports.len()
                 );
+                for r in reports.iter().take(args.limit.max(1)) {
+                    println!("  - {} [{:?}] {}", r.id, r.severity, r.summary);
+                }
             }
             Ok(())
         }
