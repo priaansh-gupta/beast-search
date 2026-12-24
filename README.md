@@ -38,22 +38,35 @@ npx @priaansh-gupta/beast-search   # Run immediately & launch interactive `bs in
 | :--- | :--- |
 | **Web Search** — Clean, ranked results across multiple search engines with zero API keys | **Startups, Investors & Grants** — Track new launches, active funding, investor filings, and non-dilutive grants |
 | **Stealth Fetch** — Read modern, protected web pages cleanly without bloated browser memory | **Events, Vendors & Sponsors** — Find venues, local vendors, public communities, and past event sponsors |
-| **Smart Extract** — Turn cluttered pages, PDFs, docs, and sheets into crisp, readable Markdown | **Shopping & Coupons** — Compare products worldwide, check currency-adjusted prices, and find honest deals |
+| **Smart Extract** — Turn cluttered pages, PDFs, docs, and sheets into Markdown (optional pure-Rust `anydoc`) | **Shopping & Coupons** — Compare products worldwide, check currency-adjusted prices, and find honest deals |
 | **Site Crawl & Map** — Discover an entire site's structure, sitemaps, and key pages in seconds | **APIs & Free Tiers** — Browse curated public APIs and build a zero-cost starter stack for any project |
 | **Deep Research** — Get structured, cited briefs built from corroborated sources and fresh results | **Customizability** — Add your own feeds, directories, and preferences without risking built-in defaults |
-| **Batch Workflows** — Chain dozens of steps together so multi-part research runs in one go | **Jobs** — Search verified employers, live feeds, and regional boards with smart role matching |
-| **Vision, OCR & Embeddings**\* — Optional local add-ons that read images and save AI tokens | **Identity Lookup** — Check public usernames, domains, tech stacks, and online footprints in one pass |
+| **Batch Workflows** — Chain dozens of steps together so multi-part research runs in one go | **Jobs & ATS** — Freehire-powered adapters, `JobPosting` JSON-LD, zero-LLM facets & `bs jobs --analyze` |
+| **Vision, OCR & Embeddings**\* — Optional local add-ons that read images and save AI tokens | **Web Check & Identity** — Passive `bs hunter --site` (headers, TLS, DoH DNS, blocklists) + footprints |
 | **Skill Search** — Discover agent skills and scan them for risks before they touch your setup | **Universities & Scholarships** — Compare global schools, scholarships, entrance exams, and exchange programs |
-| **Live Docs** — Pull up-to-date framework, library, and language docs without stale guesses | **Papers, Books & Patents** — Search legal open-access papers, public-domain books, and global patents |
-| **Open Datasets** — Find clean public datasets for research, analytics, and machine learning | **News & Trends** — Follow global and local news, economic calendars, and rising community topics |
-| **Packages & Security** — Audit dependencies, spot known vulnerabilities, and plan safe upgrades | **Media, Music & Sound** — Find free images, videos, icons, tracks, lyrics, radio, and sound effects |
-| **Git Intelligence** — Understand unfamiliar repos fast with architecture maps and change insights | **Reddit & Discord** — Surface real discussions, pain points, and active public servers |
+| **Live Docs** — Pull up-to-date framework, library, and language docs without stale guesses | **Papers, Books & Patents** — arXiv, bioRxiv, medRxiv, Crossref, BibTeX/RIS & provenance ledgers |
+| **Open Datasets** — Cross-source reranker, HF licenses & preview, plus DataTrove quality heuristics | **News & Trends** — Follow global and local news, economic calendars, and rising community topics |
+| **Packages, CVE & Security** — `bs vuln`/`cve`/`sec` (NVD 2.0, KEV, EPSS, OSV, GHSA, MITRE) + static rules | **Media, Music & Sound** — Find free images, videos, icons, tracks, lyrics, radio, and sound effects |
+| **Git Anatomy & Intel** — `bs git --anatomy`, fingerprint cache, and `estimated_tokens_saved` receipts | **Reddit & Discord** — Surface real discussions, pain points, and active public servers |
 | **SEO, GEO & AEO** — Spot ranking gaps, AI-readiness issues, keywords, and accessibility fixes | **X & Threads** — Track public conversations, updates, and discussions across microblogs |
-| **Design Systems** — Capture colors, spacing, and tokens from live sites into ready-to-use specs | **YouTube, IG & Facebook** — Search videos, captions, transcripts, and public creator profiles |
+| **Design Systems** — Capture colors, spacing, and tokens from live sites into ready-to-use specs | **YouTube, IG & Facebook** — Shorts/embed/live IDs, `oEmbed`, `json3`/`srv3`, optional `--yt-dlp-sidecar` |
 | **UI & Themes** — Pick from curated component libraries, theme presets, and conversion patterns | **Travel, Visas & Maps** — Explore official government visa guides and rich local place discovery |
 | **Fonts & Colors** — Explore open fonts, build fluid type scales, and check accessible palettes | **File Search** — Inspect local files safely for duplicates, metadata, threats, and past AI chats |
 
 *\*Optional **Vision, OCR & Embeddings** hooks are off by default, include zero bundled model weights, and fall back cleanly when not configured.*
+
+### What's New in `v0.4.0`
+
+All `v0.4.0` capabilities remain **zero-key, passive, pure-Rust** (`#![forbid(unsafe_code)]`), and **`AGPL-3.0-only`**:
+
+| Area | Highlights |
+| :--- | :--- |
+| **Cybersecurity & Vulnerability Search** | `bs vuln` / `bs cve` / `bs sec` unify **NVD 2.0**, **CISA KEV**, **FIRST EPSS**, **OSV**, **GHSA**, and read-only **MITRE ATT&CK / D3FEND / ATLAS** cross-refs |
+| **Passive Web Check & Static Rules** | `bs hunter --site` scores security headers (A–F), TLS certs, DoH DNS posture, **AdvisoryGroup** triage, and **URLHaus / PhishTank** blocklists alongside deterministic static rules |
+| **Freehire-Powered Jobs Upgrade** | Multi-wave zero-key ATS adapters, generic **`schema.org/JobPosting` JSON-LD** parsing, zero-LLM deterministic facets, and **`bs jobs --analyze`** |
+| **YouTube & Media Fixes** | Parses `/shorts/`, `/embed/`, `/live/`, and `/v/` URLs; reports empty-200 `timedtext` diagnostics; adds `oEmbed`, `json3`/`srv3`, and opt-in `--yt-dlp-sidecar` |
+| **Academic & Dataset Upgrades** | Adds **bioRxiv**, **medRxiv**, and **Crossref**; provenance ledger, **BibTeX/RIS** export, and comparison matrix; HF reranker, license parsing, `--preview`, and DataTrove quality heuristics |
+| **Document Parsing & Git Anatomy** | Optional pure-Rust `--features anydoc` extraction (`bs-extract`) and **`bs git --anatomy`** with incremental fingerprint caching and `estimated_tokens_saved` receipts |
 
 ---
 
