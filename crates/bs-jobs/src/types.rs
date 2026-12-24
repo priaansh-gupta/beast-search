@@ -216,6 +216,21 @@ pub struct JobRecord {
     /// Computed relevance / RRF ranking score.
     #[serde(default)]
     pub score: f64,
+    /// Work arrangement (`"remote"`, `"hybrid"`, `"onsite"`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub work_mode: Option<String>,
+    /// Seniority level (`"intern"`, `"junior"`, `"mid"`, `"senior"`, `"staff"`, `"lead"`, `"principal"`, `"director"`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub seniority: Option<String>,
+    /// Engineering/role category (`"backend"`, `"frontend"`, `"fullstack"`, `"ml"`, `"devops"`, `"mobile"`, `"security"`, `"data"`, `"design"`, `"product"`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub category: Option<String>,
+    /// Normalized skill tags extracted from title/snippet/description.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub skills: Vec<String>,
+    /// Employment type (`"full_time"`, `"part_time"`, `"contract"`, `"internship"`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub employment_type: Option<String>,
 }
 
 const fn default_tier() -> JobTier {
@@ -249,6 +264,21 @@ pub struct JobQuery {
     pub tiers: TierMask,
     /// Optional free-text location hint added to dork queries.
     pub location: Option<String>,
+    /// Optional work-mode filter (`"remote"`, `"hybrid"`, `"onsite"`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub work_mode: Option<String>,
+    /// Optional seniority filter (`"intern"`, `"junior"`, `"mid"`, `"senior"`, `"staff"`, `"lead"`, `"principal"`, `"director"`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub seniority: Option<String>,
+    /// Optional role category filter (`"backend"`, `"frontend"`, `"fullstack"`, `"ml"`, `"devops"`, `"mobile"`, `"security"`, `"data"`, `"design"`, `"product"`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub category: Option<String>,
+    /// Optional required skill tags filter.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub skills: Vec<String>,
+    /// Optional employment type filter (`"full_time"`, `"part_time"`, `"contract"`, `"internship"`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub employment_type: Option<String>,
 }
 
 impl JobQuery {
@@ -268,6 +298,11 @@ impl JobQuery {
             sort: JobSort::Relevance,
             tiers: TierMask::default(),
             location: None,
+            work_mode: None,
+            seniority: None,
+            category: None,
+            skills: Vec::new(),
+            employment_type: None,
         }
     }
 }
