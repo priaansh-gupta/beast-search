@@ -14,14 +14,17 @@
 //!    canonicalization and RRF deduplication.
 
 pub mod ats;
+pub mod csv_export;
 pub mod dorks;
 pub mod facets;
 pub mod feeds;
 pub mod intel;
 pub mod jsonld;
+pub mod match_score;
 pub mod normalize;
 pub mod rank;
 pub mod registry;
+pub mod simplify;
 pub mod types;
 
 #[cfg(test)]
@@ -35,6 +38,9 @@ use std::time::Instant;
 use bs_core::traits::{Fetcher, SearchProvider};
 use bs_search::MetaSearchEngine;
 
+pub use csv_export::{
+    CSV_HEADERS, NormalizedJobRow, escape_csv_field, jobs_to_csv, normalize_for_export,
+};
 pub use dorks::{DorkPlan, hit_to_job_record, plan_dorks};
 pub use facets::{
     FacetClassification, JobAnalytics, SalaryStats, analyze_jobs, classify_category,
@@ -46,6 +52,7 @@ pub use intel::{
     classify_job_authenticity, diff_job_snapshots, repost_key, score_cv_match,
 };
 pub use jsonld::extract_jsonld_jobs;
+pub use match_score::{MatchScoreReport, score_resume_for_job, score_resume_jd};
 pub use normalize::{
     ParsedSalary, canonicalize_url, dedup_key, detect_remote, infer_country, parse_salary,
     strip_html_snippet,
@@ -54,6 +61,7 @@ pub use rank::{RRF_K, dedup_and_rank, passes_filters, score_job, sort_jobs};
 pub use registry::{
     ats_companies, detect_ats_target, detect_from_url, filter_job_boards, job_boards,
 };
+pub use simplify::{SimplifyListing, parse_simplify_feed};
 pub use types::{
     AtsCompany, AtsPlatform, JobBoardEntry, JobError, JobQuery, JobRecord, JobResult,
     JobSearchResponse, JobSort, JobTier, SourceDiagnostic, TierMask,
