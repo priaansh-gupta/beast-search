@@ -74,6 +74,52 @@ pub struct YouTubeTranscript {
     pub segments: Vec<TranscriptSegment>,
     /// Matching timestamped quotes if a quote query was supplied.
     pub quotes: Vec<TimestampQuote>,
+    /// Non-fatal diagnostic warnings (e.g. empty 200 OK timedtext response).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub warnings: Vec<String>,
+}
+
+/// Zero-key YouTube `oEmbed` metadata fallback.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct YouTubeOEmbed {
+    /// Video title from `oEmbed`.
+    pub title: Option<String>,
+    /// Channel / author display name.
+    pub author_name: Option<String>,
+    /// Channel / author URL.
+    pub author_url: Option<String>,
+    /// Video thumbnail URL.
+    pub thumbnail_url: Option<String>,
+}
+
+/// Timestamped chapter parsed from a video's `shortDescription`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct VideoChapter {
+    /// Chapter start offset in seconds.
+    pub start_secs: u64,
+    /// Formatted `HH:MM:SS` or `MM:SS` timestamp.
+    pub timestamp: String,
+    /// Chapter title text.
+    pub title: String,
+}
+
+/// Structured metadata extracted from `ytInitialPlayerResponse.videoDetails`.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct YouTubeVideoDetails {
+    /// 11-character YouTube video ID.
+    pub video_id: String,
+    /// Video title if present.
+    pub title: Option<String>,
+    /// Channel / author name if present.
+    pub author: Option<String>,
+    /// Video description text (`shortDescription`).
+    pub short_description: Option<String>,
+    /// Video duration in seconds (`lengthSeconds`).
+    pub length_seconds: Option<u64>,
+    /// Keywords/tags listed on the video.
+    pub keywords: Vec<String>,
+    /// Chapters parsed from timestamp lines in `shortDescription`.
+    pub chapters: Vec<VideoChapter>,
 }
 
 /// Searches YouTube without an API key by parsing `ytInitialData` from the search HTML.
@@ -235,6 +281,209 @@ pub fn compact_stt_hook(config: &CompactSttConfig) -> SocialResult<YouTubeTransc
     })
 }
 
+/// Configuration for the optional external `yt-dlp` sidecar hook.
+///
+/// Disabled by default (`enabled = false`). Beast Search NEVER bundles a `yt-dlp`
+/// binary, downloads media, solves PO-tokens, or scrapes browser cookies.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct YtDlpSidecarConfig {
+    /// Opt-in flag (defaults to `false`).
+    pub enabled: bool,
+    /// YouTube video ID or URL to pass to the user-installed `yt-dlp` binary.
+    pub url_or_id: Option<String>,
+    /// Optional preferred subtitle language code (defaults to `"en"`).
+    pub language: Option<String>,
+    /// Optional subtitle format (`"vtt"` or `"json3"`, defaults to `"json3"`).
+    pub sub_format: Option<String>,
+    /// Optional path to a user-installed `yt-dlp` binary.
+    pub binary_path: Option<String>,
+}
+
+/// Optional `yt-dlp` sidecar hook stub mirroring [`compact_stt_hook`].
+///
+/// Disabled by default. Validates configuration and returns a structured diagnostic
+/// instructing callers how to invoke their own user-installed `yt-dlp` binary in
+/// read-only metadata/subtitle mode (`--skip-download`).
+pub fn yt_dlp_sidecar_hook(config: &YtDlpSidecarConfig) -> SocialResult<YouTubeTranscript> {
+    if !config.enabled {
+        return Err(SocialError::InvalidInput(
+            "yt-dlp sidecar hook is disabled by default; public timedtext captions are fetched first"
+                .to_string(),
+        ));
+    }
+    let target = config
+        .url_or_id
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .ok_or_else(|| {
+            SocialError::InvalidInput("yt-dlp sidecar requires a url_or_id".to_string())
+        })?;
+    let lang = config
+        .language
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .unwrap_or("en");
+    let sub_format = config
+        .sub_format
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .unwrap_or("json3");
+    let bin = config
+        .binary_path
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .unwrap_or("yt-dlp");
+
+    Err(SocialError::SchemaChanged {
+        platform: "youtube_yt_dlp_sidecar".to_string(),
+        detail: format!(
+            "no yt-dlp binary bundled; run user-installed sidecar manually: {bin} --skip-download --write-auto-sub --write-sub --sub-lang {lang} --sub-format {sub_format} --dump-json {target}"
+        ),
+    })
+}
+
+/// Fetches zero-key `oEmbed` metadata for a YouTube video ID or URL.
+pub async fn fetch_oembed(
+    fetcher: Arc<dyn Fetcher>,
+    video_id_or_url: &str,
+) -> SocialResult<YouTubeOEmbed> {
+    let video_id = extract_video_id(video_id_or_url)
+        .ok_or_else(|| SocialError::InvalidInput("invalid YouTube video ID or URL".to_string()))?;
+    let watch_url = format!("https://www.youtube.com/watch?v={video_id}");
+    let oembed_url = format!(
+        "https://www.youtube.com/oembed?url={}&format=json",
+        encode_param(&watch_url)
+    );
+    let body = fetch_text(&*fetcher, api_get(oembed_url), "youtube_oembed").await?;
+    let json: Value = serde_json::from_str(&body).map_err(|e| SocialError::SchemaChanged {
+        platform: "youtube_oembed".to_string(),
+        detail: format!("invalid oEmbed JSON: {e}"),
+    })?;
+    Ok(YouTubeOEmbed {
+        title: json.get("title").and_then(Value::as_str).map(str::to_string),
+        author_name: json
+            .get("author_name")
+            .and_then(Value::as_str)
+            .map(str::to_string),
+        author_url: json
+            .get("author_url")
+            .and_then(Value::as_str)
+            .map(str::to_string),
+        thumbnail_url: json
+            .get("thumbnail_url")
+            .and_then(Value::as_str)
+            .map(str::to_string),
+    })
+}
+
+/// Extracts `videoDetails` (`shortDescription`, `lengthSeconds`, `keywords`, chapters)
+/// from a parsed `ytInitialPlayerResponse` payload.
+#[must_use]
+pub fn parse_video_details(player: &Value, video_id: &str) -> Option<YouTubeVideoDetails> {
+    let details = player.get("videoDetails")?;
+    let resolved_id = details
+        .get("videoId")
+        .and_then(Value::as_str)
+        .unwrap_or(video_id)
+        .to_string();
+    let short_description = details
+        .get("shortDescription")
+        .and_then(Value::as_str)
+        .map(str::to_string);
+    let chapters = short_description
+        .as_deref()
+        .map(parse_description_chapters)
+        .unwrap_or_default();
+    let length_seconds = details
+        .get("lengthSeconds")
+        .and_then(|v| v.as_u64().or_else(|| v.as_str()?.parse::<u64>().ok()));
+    let keywords = details
+        .get("keywords")
+        .and_then(Value::as_array)
+        .map(|arr| {
+            arr.iter()
+                .filter_map(Value::as_str)
+                .map(str::to_string)
+                .collect()
+        })
+        .unwrap_or_default();
+
+    Some(YouTubeVideoDetails {
+        video_id: resolved_id,
+        title: details
+            .get("title")
+            .and_then(Value::as_str)
+            .map(str::to_string),
+        author: details
+            .get("author")
+            .and_then(Value::as_str)
+            .map(str::to_string),
+        short_description,
+        length_seconds,
+        keywords,
+        chapters,
+    })
+}
+
+/// Parses timestamp chapter lines (e.g. `0:00 Intro`, `01:23 - Setup`, `1:02:03 Wrap`)
+/// from a video description.
+#[must_use]
+pub fn parse_description_chapters(description: &str) -> Vec<VideoChapter> {
+    let mut chapters = Vec::new();
+    for line in description.lines() {
+        let trimmed = line.trim();
+        let Some((ts_token, rest)) = trimmed.split_once(char::is_whitespace) else {
+            continue;
+        };
+        let Some(start_secs) = parse_timestamp_token(ts_token) else {
+            continue;
+        };
+        let title = rest
+            .trim()
+            .trim_start_matches(['-', '–', '—', ':'])
+            .trim()
+            .to_string();
+        if title.is_empty() {
+            continue;
+        }
+        chapters.push(VideoChapter {
+            start_secs,
+            timestamp: format_timestamp(start_secs),
+            title,
+        });
+    }
+    chapters
+}
+
+fn parse_timestamp_token(token: &str) -> Option<u64> {
+    let clean = token.trim_matches(['(', ')', '[', ']']);
+    let parts: Vec<&str> = clean.split(':').collect();
+    match parts.as_slice() {
+        [m, s] => {
+            let mins = m.parse::<u64>().ok()?;
+            let secs = s.parse::<u64>().ok()?;
+            if secs >= 60 {
+                return None;
+            }
+            Some(mins * 60 + secs)
+        }
+        [h, m, s] => {
+            let hrs = h.parse::<u64>().ok()?;
+            let mins = m.parse::<u64>().ok()?;
+            let secs = s.parse::<u64>().ok()?;
+            if mins >= 60 || secs >= 60 {
+                return None;
+            }
+            Some(hrs * 3600 + mins * 60 + secs)
+        }
+        _ => None,
+    }
+}
+
 /// Lists all public timedtext/subtitle tracks exposed by a YouTube watch page (0 MB, instant).
 pub async fn list_caption_tracks(
     fetcher: Arc<dyn Fetcher>,
@@ -345,8 +594,17 @@ pub async fn fetch_transcript(
         })?;
 
     let actual_lang = chosen.language_code.clone();
-    let xml = fetch_text(&*fetcher, api_get(&chosen.base_url), "youtube_captions").await?;
-    let segments = parse_timedtext_xml(&xml);
+    let body = fetch_text(&*fetcher, api_get(&chosen.base_url), "youtube_captions").await?;
+    let mut warnings = Vec::new();
+    let segments = if body.trim().is_empty() {
+        warnings.push(
+            "YouTube timedtext returned an empty 200 OK response (track may be PO-token-gated or unavailable); retry with optional --stt-sidecar or --yt-dlp-sidecar"
+                .to_string(),
+        );
+        Vec::new()
+    } else {
+        parse_timedtext_body(&body)
+    };
     let quotes = quote_query
         .map(str::trim)
         .filter(|q| !q.is_empty())
@@ -358,6 +616,7 @@ pub async fn fetch_transcript(
         language: actual_lang,
         segments,
         quotes,
+        warnings,
     })
 }
 
@@ -398,6 +657,105 @@ fn format_timestamp(total_secs: u64) -> String {
     }
 }
 
+fn parse_timedtext_body(body: &str) -> Vec<TranscriptSegment> {
+    let trimmed = body.trim();
+    if trimmed.starts_with('{') {
+        return parse_timedtext_json3(trimmed);
+    }
+    if trimmed.contains("<p ") || trimmed.contains("<p>") {
+        let srv3 = parse_timedtext_srv3(trimmed);
+        if !srv3.is_empty() {
+            return srv3;
+        }
+    }
+    parse_timedtext_xml(trimmed)
+}
+
+fn parse_timedtext_json3(json: &str) -> Vec<TranscriptSegment> {
+    let Ok(val) = serde_json::from_str::<Value>(json) else {
+        return Vec::new();
+    };
+    let Some(events) = val.get("events").and_then(Value::as_array) else {
+        return Vec::new();
+    };
+    let mut out = Vec::new();
+    for event in events {
+        let Some(segs) = event.get("segs").and_then(Value::as_array) else {
+            continue;
+        };
+        let text: String = segs
+            .iter()
+            .filter_map(|s| s.get("utf8").and_then(Value::as_str))
+            .collect();
+        let clean = text.replace('\n', " ").trim().to_string();
+        if clean.is_empty() {
+            continue;
+        }
+        let start_secs = event
+            .get("tStartMs")
+            .and_then(Value::as_f64)
+            .unwrap_or(0.0)
+            / 1000.0;
+        let duration_secs = event
+            .get("dDurationMs")
+            .and_then(Value::as_f64)
+            .unwrap_or(0.0)
+            / 1000.0;
+        out.push(TranscriptSegment {
+            start_secs,
+            duration_secs,
+            text: clean,
+        });
+    }
+    out
+}
+
+fn parse_timedtext_srv3(xml: &str) -> Vec<TranscriptSegment> {
+    let mut out = Vec::new();
+    for block in extract_blocks(xml, "p") {
+        let Some(gt) = block.find('>') else { continue };
+        let open_tag = &block[..gt];
+        let inner = block[gt + 1..]
+            .strip_suffix("</p>")
+            .unwrap_or(&block[gt + 1..]);
+        let start_secs = extract_attr(open_tag, "t")
+            .and_then(|v| v.parse::<f64>().ok())
+            .unwrap_or(0.0)
+            / 1000.0;
+        let duration_secs = extract_attr(open_tag, "d")
+            .and_then(|v| v.parse::<f64>().ok())
+            .unwrap_or(0.0)
+            / 1000.0;
+        let stripped = strip_inline_tags(inner);
+        let text = decode_xml_entities(&stripped)
+            .replace('\n', " ")
+            .trim()
+            .to_string();
+        if !text.is_empty() {
+            out.push(TranscriptSegment {
+                start_secs,
+                duration_secs,
+                text,
+            });
+        }
+    }
+    out
+}
+
+fn strip_inline_tags(input: &str) -> String {
+    let mut out = String::with_capacity(input.len());
+    let mut in_tag = false;
+    for ch in input.chars() {
+        match ch {
+            '<' => in_tag = true,
+            '>' => in_tag = false,
+            _ if !in_tag => out.push(ch),
+            _ => {}
+        }
+    }
+    out
+}
+
 fn parse_timedtext_xml(xml: &str) -> Vec<TranscriptSegment> {
     let mut out = Vec::new();
     for block in extract_blocks(xml, "text") {
@@ -423,6 +781,9 @@ fn parse_timedtext_xml(xml: &str) -> Vec<TranscriptSegment> {
                 text,
             });
         }
+    }
+    if out.is_empty() && (xml.contains("<p ") || xml.contains("<p>")) {
+        return parse_timedtext_srv3(xml);
     }
     out
 }
@@ -594,11 +955,16 @@ pub fn extract_video_id(input: &str) -> Option<String> {
             return Some(id);
         }
     }
-    if let Some(idx) = s.find("youtu.be/") {
-        let rest = &s[idx + 9..];
-        let id: String = rest.chars().take_while(|&c| c != '?' && c != '/').collect();
-        if !id.is_empty() {
-            return Some(id);
+    for prefix in ["youtu.be/", "/shorts/", "/embed/", "/live/", "/v/"] {
+        if let Some(idx) = s.find(prefix) {
+            let rest = &s[idx + prefix.len()..];
+            let id: String = rest
+                .chars()
+                .take_while(|&c| c != '?' && c != '#' && c != '&' && c != '/')
+                .collect();
+            if !id.is_empty() {
+                return Some(id);
+            }
         }
     }
     None
@@ -721,5 +1087,111 @@ mod tests {
         };
         let err = compact_stt_hook(&enabled).expect_err("no weights bundled");
         assert!(err.to_string().contains("no STT weights bundled"));
+    }
+
+    #[test]
+    fn extract_video_id_supports_all_url_shapes() {
+        assert_eq!(extract_video_id("dQw4w9WgXcQ").as_deref(), Some("dQw4w9WgXcQ"));
+        assert_eq!(
+            extract_video_id("https://www.youtube.com/watch?v=dQw4w9WgXcQ&t=10s").as_deref(),
+            Some("dQw4w9WgXcQ")
+        );
+        assert_eq!(
+            extract_video_id("https://youtu.be/dQw4w9WgXcQ?si=abc").as_deref(),
+            Some("dQw4w9WgXcQ")
+        );
+        assert_eq!(
+            extract_video_id("https://www.youtube.com/shorts/abc12345678?feature=share").as_deref(),
+            Some("abc12345678")
+        );
+        assert_eq!(
+            extract_video_id("https://www.youtube.com/embed/xyz98765432").as_deref(),
+            Some("xyz98765432")
+        );
+        assert_eq!(
+            extract_video_id("https://www.youtube.com/live/liv12345678?si=1").as_deref(),
+            Some("liv12345678")
+        );
+        assert_eq!(
+            extract_video_id("https://www.youtube.com/v/old12345678").as_deref(),
+            Some("old12345678")
+        );
+        assert_eq!(extract_video_id("https://example.com/not-youtube"), None);
+    }
+
+    #[tokio::test]
+    async fn empty_200_timedtext_returns_diagnostic_warning() {
+        let watch_html = r#"<html><script>var ytInitialPlayerResponse = {"captions":{"playerCaptionsTracklistRenderer":{"captionTracks":[{"baseUrl":"https://www.youtube.com/api/timedtext?v=abc12345678&fmt=json3","languageCode":"en"}]}}};</script></html>"#;
+        let mock = Arc::new(
+            MockFetcher::new()
+                .with_html("youtube.com/watch", watch_html)
+                .with_xml("api/timedtext", ""),
+        );
+        let tr = fetch_transcript(mock.clone(), "abc12345678", Some("en"), None)
+            .await
+            .expect("empty 200 transcript");
+        mock.assert_no_fallbacks();
+        assert!(tr.segments.is_empty());
+        assert_eq!(tr.warnings.len(), 1);
+        assert!(tr.warnings[0].contains("--stt-sidecar"));
+        assert!(tr.warnings[0].contains("--yt-dlp-sidecar"));
+    }
+
+    #[test]
+    fn parses_json3_and_srv3_captions() {
+        let json3 = r#"{"events":[{"tStartMs":1500,"dDurationMs":2500,"segs":[{"utf8":"Hello "},{"utf8":"Rust"}]},{"tStartMs":4000,"dDurationMs":1000,"segs":[{"utf8":"\n"}]}]}"#;
+        let segs = parse_timedtext_body(json3);
+        assert_eq!(segs.len(), 1);
+        assert!((segs[0].start_secs - 1.5).abs() < f64::EPSILON);
+        assert!((segs[0].duration_secs - 2.5).abs() < f64::EPSILON);
+        assert_eq!(segs[0].text, "Hello Rust");
+
+        let srv3 = r#"<timedtext><body><p t="2000" d="3000"><s>First</s> <s>line</s></p><p t="5500" d="1500">Second &amp; final</p></body></timedtext>"#;
+        let srv_segs = parse_timedtext_body(srv3);
+        assert_eq!(srv_segs.len(), 2);
+        assert!((srv_segs[0].start_secs - 2.0).abs() < f64::EPSILON);
+        assert_eq!(srv_segs[0].text, "First line");
+        assert_eq!(srv_segs[1].text, "Second & final");
+    }
+
+    #[tokio::test]
+    async fn oembed_fallback_and_video_details_parse_correctly() {
+        let oembed_json = r#"{"title":"Demo Video","author_name":"Demo Channel","author_url":"https://www.youtube.com/@demo","thumbnail_url":"https://i.ytimg.com/vi/abc12345678/hqdefault.jpg"}"#;
+        let mock = Arc::new(MockFetcher::new().with_json("youtube.com/oembed", oembed_json));
+        let oembed = fetch_oembed(mock.clone(), "https://www.youtube.com/shorts/abc12345678")
+            .await
+            .expect("oembed");
+        mock.assert_no_fallbacks();
+        assert_eq!(oembed.title.as_deref(), Some("Demo Video"));
+        assert_eq!(oembed.author_name.as_deref(), Some("Demo Channel"));
+
+        let player: Value = serde_json::from_str(
+            r#"{"videoDetails":{"videoId":"abc12345678","title":"Deep Dive","author":"Chan","lengthSeconds":"365","keywords":["rust","search"],"shortDescription":"0:00 Intro\n01:30 - Architecture\n1:02:03 Wrap up"}}"#,
+        )
+        .expect("player json");
+        let details = parse_video_details(&player, "abc12345678").expect("details");
+        assert_eq!(details.length_seconds, Some(365));
+        assert_eq!(details.keywords, vec!["rust", "search"]);
+        assert_eq!(details.chapters.len(), 3);
+        assert_eq!(details.chapters[0].start_secs, 0);
+        assert_eq!(details.chapters[1].title, "Architecture");
+        assert_eq!(details.chapters[2].start_secs, 3723);
+    }
+
+    #[test]
+    fn yt_dlp_sidecar_hook_is_opt_in_and_never_bundles_binary() {
+        assert!(!YtDlpSidecarConfig::default().enabled);
+        assert!(yt_dlp_sidecar_hook(&YtDlpSidecarConfig::default()).is_err());
+
+        let enabled = YtDlpSidecarConfig {
+            enabled: true,
+            url_or_id: Some("https://www.youtube.com/shorts/abc12345678".to_string()),
+            language: Some("en".to_string()),
+            sub_format: Some("json3".to_string()),
+            binary_path: None,
+        };
+        let err = yt_dlp_sidecar_hook(&enabled).expect_err("no binary bundled");
+        assert!(err.to_string().contains("--skip-download"));
+        assert!(err.to_string().contains("no yt-dlp binary bundled"));
     }
 }
