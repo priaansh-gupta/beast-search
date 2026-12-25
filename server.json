@@ -2,7 +2,7 @@
   "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
   "name": "io.github.priaansh-gupta/beast-search",
   "title": "Beast Search (bs)",
-  "description": "Zero-key Rust search, BoringSSL stealth fetch, crawler, domain intelligence, local search, and 989-char lean MCP server.",
+  "description": "Zero-key Rust web search, stealth TLS fetch, crawler, local file intel, and 45-tool MCP server.",
   "version": "0.4.0",
   "icons": [
     {

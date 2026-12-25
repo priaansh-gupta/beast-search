@@ -25,6 +25,6 @@ Installers:
       - RelativeFilePath: bs.exe
         PortableCommandAlias: bs
     InstallerUrl: https://github.com/priaansh-gupta/beast-search/releases/download/v0.4.0/bs-x86_64-pc-windows-msvc.zip
-    InstallerSha256: REPLACE_WITH_SHA256_WINDOWS_X64_UPPERCASE
+    InstallerSha256: AE7AF325ADE2360288AD37BB3830F22C0310153EC30A870595AAA3B8B928E86F
 ManifestType: singleton
 ManifestVersion: 1.9.0

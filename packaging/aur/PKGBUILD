@@ -12,8 +12,8 @@ provides=('beast-search' 'bs')
 conflicts=('beast-search')
 source_x86_64=("${pkgname}-${pkgver}-x86_64.tar.gz::${url}/releases/download/v${pkgver}/bs-x86_64-unknown-linux-musl.tar.gz")
 source_aarch64=("${pkgname}-${pkgver}-aarch64.tar.gz::${url}/releases/download/v${pkgver}/bs-aarch64-unknown-linux-musl.tar.gz")
-sha256sums_x86_64=('REPLACE_WITH_SHA256_LINUX_X64')
-sha256sums_aarch64=('REPLACE_WITH_SHA256_LINUX_ARM64')
+sha256sums_x86_64=('74d31d3acf608ca7e60d81fe0657482fd9f30aabab7c62efb04c85c9c559d8e4')
+sha256sums_aarch64=('aa417c9ca954dc13127aa58c6e712b6abd7bc3a84ca4954cc5ba58e65e000ffd')
 
 package() {
   install -Dm755 "${srcdir}/bs" "${pkgdir}/usr/bin/bs"
