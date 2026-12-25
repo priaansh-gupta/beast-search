@@ -4,6 +4,15 @@ All notable changes to Beast Search (`bs`) are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.4.1] - 2026-12-25
+
+### Fixed & Changed
+- **Dependencies:** Updated `tokio` from `1.54.2` to `1.55.0` (supersedes Dependabot PR `#18`).
+- **Official MCP Registry:** Shortened `server.json` description to `95` characters to satisfy the `<= 100` character schema limit.
+- **CI & Formatting:** Formatted `crates/bs-osint/src/sec/rules.rs` test fixtures (`cargo fmt --all -- --check` clean across all OSes).
+- **Release Automation:** Added `pypi-cli` GitHub Actions environment so both `beast-search` (Python SDK) and `beast-search-cli` (Python launcher) publish automatically via PyPI Trusted Publishing.
+- **Distribution Docs:** Updated install documentation for live **Homebrew** (`priaansh-gupta/homebrew-search`), **Scoop** (`priaansh-gupta/search-scoop`), **cargo-binstall**, **npm SDK** (`@priaansh-gupta/beast-search-sdk`), **PyPI**, **Go SDK** (`sdk/go/v0.4.1`), and **multi-arch Docker** (`linux/amd64`, `linux/arm64`).
+
 ## [0.4.0] - 2026-12-25
 
 ### Added
