@@ -1,4 +1,4 @@
-# Homebrew formula template for priaansh-gupta/homebrew-tap
+# Homebrew formula template for priaansh-gupta/homebrew-search
 # Place at: Formula/beast-search.rb
 # After v0.4.0 GitHub Release is published, fill each REPLACE_WITH_SHA256_*
 # from the matching *.sha256 release asset.
