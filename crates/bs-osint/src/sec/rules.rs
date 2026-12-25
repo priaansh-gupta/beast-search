@@ -679,11 +679,16 @@ diff --git a/app.py b/app.py
         let engine = StaticRuleEngine::builtin();
         // Constructed via concat! so static secret scanners do not flag test fixtures.
         let risky = concat!(
-            "slack = \"xo", "xb-1234567890-abcdef1234567890\"\n",
-            "stripe = \"sk_", "live_51ExampleKeyABCDEF1234567890\"\n",
-            "google = \"AI", "zaSyA1234567890abcdef1234567890_-abcd\"\n",
-            "openai = \"sk-", "proj-1234567890abcdef1234567890\"\n",
-            "sendgrid = \"S", "G.abcdefghijklmnopqrstuv.1234567890123456789012345678901234567890123\"\n",
+            "slack = \"xo",
+            "xb-1234567890-abcdef1234567890\"\n",
+            "stripe = \"sk_",
+            "live_51ExampleKeyABCDEF1234567890\"\n",
+            "google = \"AI",
+            "zaSyA1234567890abcdef1234567890_-abcd\"\n",
+            "openai = \"sk-",
+            "proj-1234567890abcdef1234567890\"\n",
+            "sendgrid = \"S",
+            "G.abcdefghijklmnopqrstuv.1234567890123456789012345678901234567890123\"\n",
         );
         let report = engine.scan_text(".env.example", risky);
         let ids: Vec<&str> = report.findings.iter().map(|f| f.rule_id.as_str()).collect();
