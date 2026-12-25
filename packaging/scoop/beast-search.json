@@ -6,7 +6,7 @@
   "architecture": {
     "64bit": {
       "url": "https://github.com/priaansh-gupta/beast-search/releases/download/v0.4.0/bs-x86_64-pc-windows-msvc.zip",
-      "hash": "REPLACE_WITH_SHA256_WINDOWS_X64"
+      "hash": "ae7af325ade2360288ad37bb3830f22c0310153ec30a870595aaa3b8b928e86f"
     }
   },
   "bin": "bs.exe",
