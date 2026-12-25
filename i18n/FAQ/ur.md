@@ -98,7 +98,7 @@ HTTP موڈ: `BEAST_MCP_AUTH_TOKEN=secret bs mcp --http --host 127.0.0.1 --port 
 
 - `bs git` (`--arch`، `--advise`)، `bs docs` (`--llms`، `--diff`، `--stackoverflow`)، `bs pkg` (**12 رجسٹریز**، OSV، `--upgrade-plan`)، `bs design`، `bs ui` (**156 UI لائبریریاں**)، `bs fonts` (**113 + 1,700+** Fontsource)، `bs colors` (`32 MiB` PNG گارڈ، WCAG/APCA)، `bs audit` (125+ SEO/GEO/AEO قواعد، `--keywords`، `--a11y`)۔
 - `bs local` (`bs find`): **100% ریڈ اونلی** اور MCP میں fail-closed؛ حساس پاتھز (`.git`، `.ssh`، `.env*`) بلاک کرتا ہے؛ `--sessions` 9 AI کوڈنگ ٹولز میں تلاش کرتا ہے (`20,000` فائل حد)۔ دیکھیں [docs/local.md](../../docs/local.md)۔
-- لائسنس: **`AGPL-3.0-only`** ([LICENSE](../../LICENSE))؛ کمرشل ڈوئل لائسنس دستیاب ہے ([CLA.md](../../CLA.md))؛ `CC BY 4.0` حوالہ جات [NOTICE](../../NOTICE) میں ہیں۔ SDKs: Rust، Python، TypeScript، Go۔ تمام 14 کریٹس میں `#![forbid(unsafe_code)]` اور `0` CVE ہیں۔
+- لائسنس: **`AGPL-3.0-only`** ([LICENSE](../../LICENSE))؛ کمرشل ڈوئل لائسنس دستیاب ہے ([CLA.md](../../CLA.md))؛ `CC BY 4.[forbid(unsafe_code)]` اور `0` CVE ہیں۔
 
 ---
 

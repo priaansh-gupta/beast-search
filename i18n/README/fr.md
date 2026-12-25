@@ -182,7 +182,7 @@ Intégrez Beast Search directement dans vos applications, agents ou pipelines CI
 - **Protection anti-usurpation visas officiels :** `bs visas` limite les portails aux domaines gouvernementaux officiels vérifiés et évite les tarifs figés obsolètes.
 - **`bs local` en lecture seule :** Fail-closed dans MCP sauf si `allow_local_roots` est configuré ; bloque `.git`, `.ssh`, `.env*` et identifiants.
 - **BYOK optionnel réservé au social :** Les secrets sont masqués dans les logs `Debug`, les modèles `${...}` absents basculent en mode anonyme et les profils navigateur personnels ne sont jamais lus.
-- **Licence :** Publié sous **[`AGPL-3.0-only`](../../LICENSE)**. Une **double licence commerciale** est disponible pour les organisations ne pouvant adopter `AGPL-3.0-only` (voir [`CLA.md`](../../CLA.md)). Attributions tierces `CC BY 4.0` dans [`NOTICE`](../../NOTICE).
+- **Licence :** Publié sous **[`AGPL-3.0-only`](../../LICENSE)**. Une **double licence commerciale** est disponible pour les organisations ne pouvant adopter `AGPL-3.0-only` (voir [`CLA.md`](../../CLA.md)). Attributions tierces `CC BY 4.
 
 ---
 

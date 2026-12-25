@@ -182,7 +182,7 @@ Beast Search'ü doğrudan kendi uygulamalarınıza, ajanlarınıza veya CI hatla
 - **Sahtecilik Karşıtı Resmî Vize Koruması:** `bs visas`, portalları doğrulanmış resmî hükümet alan adlarıyla sınırlar ve eski sabit kodlanmış ücretlerden kaçınır.
 - **Salt Okunur `bs local`:** `allow_local_roots` açıkça yapılandırılmadığı sürece MCP'de varsayılan olarak kapalıdır; `.git`, `.ssh`, `.env*` ve kimlik bilgisi dosyalarını engeller.
 - **İsteğe Bağlı Sosyal BYOK:** Gizli anahtarlar `Debug` günlüklerinde sansürlenir, ayarlanmamış `${...}` şablonları anonim moda geri döner ve kişisel tarayıcı profilleri asla okunmaz veya otomatikleştirilmez.
-- **Lisans:** **[`AGPL-3.0-only`](../../LICENSE)** altında yayınlanmıştır. `AGPL-3.0-only` lisansını benimseyemeyen kuruluşlar için **Ticari Çift Lisans** mevcuttur ([`CLA.md`](../../CLA.md) dosyasına bakın). Üçüncü taraf `CC BY 4.0` veri atıfları [`NOTICE`](../../NOTICE) dosyasındadır.
+- **Lisans:** **[`AGPL-3.0-only`](../../LICENSE)** altında yayınlanmıştır. `AGPL-3.0-only` lisansını benimseyemeyen kuruluşlar için **Ticari Çift Lisans** mevcuttur ([`CLA.md`](../../CLA.md) dosyasına bakın). Üçüncü taraf `CC BY 4.
 
 ---
 

@@ -27,7 +27,7 @@ You can expect an initial acknowledgment within **72 hours**, followed by an ass
 
 - **Memory safety:** `#![forbid(unsafe_code)]` across all **14 workspace crates** and `bs-cli/src/main.rs` (`0` `unsafe {` blocks).
 - **`cargo-audit`:** **`0` known CVEs**. *(Note: `fxhash@0.2.1` triggers an unmaintained-crate informational warning via a transitive dependency; it has no known CVE.)*
-- **`cargo-deny`:** License policy enforced for **`AGPL-3.0-only`** compatibility across the dependency graph (see [`LICENSE`](LICENSE) and [`NOTICE`](NOTICE)).
+- **`cargo-deny`:** License policy enforced for **`AGPL-3.0-only`** compatibility across the dependency graph (see [`LICENSE`](LICENSE)).
 
 ## Security Design Scope
 

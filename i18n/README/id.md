@@ -182,7 +182,7 @@ Sematkan Beast Search langsung ke dalam aplikasi, agen, atau pipeline CI Anda â€
 - **Pelindung Anti-Spoofing Visa Resmi:** `bs visas` membatasi portal ke domain resmi pemerintah yang terverifikasi dan menghindari biaya usang yang di-hardcode.
 - **`bs local` Read-Only:** Fail-closed di MCP kecuali `allow_local_roots` dikonfigurasi secara eksplisit; memblokir `.git`, `.ssh`, `.env*`, dan file kredensial.
 - **BYOK Opsional Khusus Sosial:** Rahasia disamarkan di log `Debug`, template `${...}` yang tidak diatur kembali ke mode anonim, dan profil browser pribadi tidak pernah dibaca atau diotomatisasi.
-- **Lisensi:** Diterbitkan di bawah **[`AGPL-3.0-only`](../../LICENSE)**. **Lisensi Ganda Komersial** tersedia bagi organisasi yang tidak dapat menggunakan `AGPL-3.0-only` (lihat [`CLA.md`](../../CLA.md)). Atribusi data pihak ketiga `CC BY 4.0` tersedia di [`NOTICE`](../../NOTICE).
+- **Lisensi:** Diterbitkan di bawah **[`AGPL-3.0-only`](../../LICENSE)**. **Lisensi Ganda Komersial** tersedia bagi organisasi yang tidak dapat menggunakan `AGPL-3.0-only` (lihat [`CLA.md`](../../CLA.md)). Atribusi data pihak ketiga `CC BY 4.
 
 ---
 

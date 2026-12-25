@@ -82,7 +82,7 @@ Workspace crates (**15** pure-safe-Rust crates, all `#![forbid(unsafe_code)]`):
 - `bs research <q>`: zero-LLM 4-stage router (`ResearchIntent`, `FreshnessWindow` `24h..5y` decay, `score_with_confidence` combining RRF `k=60` + corroboration + BM25F/`q-log` + authority prior, `FallbackMeta`), MinHash dedup, MMR reranking, 2-hop expansion, inline `[1]..[N]` citations, conflict detection.
 
 ### Jobs & `Identity Lookup` (`bs-jobs`, `bs-osint`)
-- `bs jobs <q>`: `120` dedicated pure-Rust ATS parsers + `399` Freehire specs, curated tech job feed, `match_score` CV/role scoring, RFC 4180 CSV export with formula-injection neutralization, authenticity scoring.
+- `bs jobs <q>`: `120` dedicated pure-Rust ATS parsers + `399` multi-board specs, curated tech job feed, `match_score` CV/role scoring, RFC 4180 CSV export with formula-injection neutralization, authenticity scoring.
 - `bs hunter <target>` (alias `osint`): passive OSINT v2, 480 handle signatures, 60 Wappalyzer-compatible tech fingerprints, passive CT subdomains, soft-404 filtering, favicon hashing, IANA RDAP, domain pivot scoring, TweetFeed v1 IOC mode, `site_check`, and `vuln`.
 
 ### Developer, Audit, Security & Design (`bs-dev`)
@@ -542,7 +542,7 @@ Alongside SEC EDGAR, `bs investors` searches OpenVC, Colaeb, FindFunding.vc, Fis
 
 ### What `CC BY 4.0` datasets power `bs free` and `bs startups --mode launch`?
 
-`bs free` incorporates `curated startup credits catalog` (`CC BY 4.0`), and `bs startups --mode launch` incorporates `curated launch directory catalog` (`CC BY 4.0`). Full attributions are listed in [NOTICE](NOTICE).
+`bs free` incorporates `curated startup credits catalog` (`CC BY 4.0`), and `bs startups --mode launch` incorporates `curated launch directory catalog` (`CC BY 4.0`).
 
 ### How does `bs free --stack` recommend a zero-cost starter stack?
 
@@ -712,9 +712,9 @@ Yes, read-only: `--list-archive <PATH>` inspects `.zip`, `.tar`, and `.tar.gz` w
 
 Beast Search `v0.4.0` is licensed under the **GNU Affero General Public License v3.0 only (`AGPL-3.0-only`)** ([LICENSE](LICENSE)). Organizations that cannot adopt `AGPL-3.0-only` may request a **Commercial Dual License** via the repository maintainer (see [CLA.md](CLA.md)).
 
-### What third-party `CC BY 4.0` attributions are documented in `NOTICE` and `CLA.md`?
+### What third-party `CC BY 4.0` attributions are documented in `CLA.md`?
 
-[NOTICE](NOTICE) documents `CC BY 4.0` attributions for `curated startup credits catalog` (used in `bs free`) and `curated launch directory catalog` (used in `bs startups --mode launch`). [CLA.md](CLA.md) covers contributor copyright/patent grants and commercial dual-licensing terms.
+See [CLA.md](CLA.md) for contributor copyright/patent grants and commercial dual-licensing terms.
 
 ### Which SDKs ship with `bs`?
 

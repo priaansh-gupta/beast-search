@@ -1,13 +1,13 @@
 # Beast Search (`bs`)
 
-> Zero-key, single-binary Rust (`27.774 MiB`, `93.57 ms` warm startup) web search, stealth TLS fetcher (`--preset`), Markdown extractor, bounded crawler, categorized deep research router (`--category`, `--country`), `Shopping & Coupons` (`bs shop`, `bs deals`), price/restock/page/JSONPath watch (`bs watch`), Lead Finder (`bs prospects`), Consumer Safety (`bs safety`), legal search (`bs legal`), agent skill security scanner, 3-tier job search (`120` ATS parsers + `399` Freehire specs + curated tech job feed), `Identity Lookup` (`bs hunter`/`bs osint` + `site_check` + `vuln`), docs/dataset/package lookup, legal OA `Papers, Books & Patents`, `Universities & Scholarships` (`bs academia`), `Travel, Visas & Maps` (`bs visas`, `bs maps`), `Startups, Investors & Grants` (`bs startups`, `bs investors`, `bs free`), `Events, Vendors & Sponsors` (`bs sponsors`), `bs communities`, `Media, Music & Sound` (`bs media`, `bs music --kind sfx`), **258** verified RSS/Atom news feeds + OPML 2.0, **14** fail-safe `sources/` overlays, `Git Intelligence` (`--arch`/`--advise`/`--anatomy`), design/UI/`Fonts & Colors` (`1,700+` Fontsource), 4-signal zero-key SEO/GEO/AEO/CRO/`--a11y` audits, read-only local file intel (`props`, MIME spoof, archives, duplicates, threat scan) & AI session search, batch DAGs + `10` `recipes/*.json` presets, and **45**-tool MCP server (`--mode lean|discover|full|custom`, spill-file truncation hint, self-healing `ErrorEnvelope`). Version `0.4.0`. **15** pure-safe-Rust crates (`#![forbid(unsafe_code)]`, `0` `unsafe {` blocks), optional off-by-default `Vision, OCR & Embeddings` sidecar hooks, licensed **`AGPL-3.0-only`** (commercial dual license available).
+> Zero-key, single-binary Rust (`27.774 MiB`, `93.57 ms` warm startup) web search, stealth TLS fetcher (`--preset`), Markdown extractor, bounded crawler, categorized deep research router (`--category`, `--country`), `Shopping & Coupons` (`bs shop`, `bs deals`), price/restock/page/JSONPath watch (`bs watch`), Lead Finder (`bs prospects`), Consumer Safety (`bs safety`), legal search (`bs legal`), agent skill security scanner, 3-tier job search (`120` ATS parsers + `399` multi-board specs + curated tech job feed), `Identity Lookup` (`bs hunter`/`bs osint` + `site_check` + `vuln`), docs/dataset/package lookup, legal OA `Papers, Books & Patents`, `Universities & Scholarships` (`bs academia`), `Travel, Visas & Maps` (`bs visas`, `bs maps`), `Startups, Investors & Grants` (`bs startups`, `bs investors`, `bs free`), `Events, Vendors & Sponsors` (`bs sponsors`), `bs communities`, `Media, Music & Sound` (`bs media`, `bs music --kind sfx`), **258** verified RSS/Atom news feeds + OPML 2.0, **14** fail-safe `sources/` overlays, `Git Intelligence` (`--arch`/`--advise`/`--anatomy`), design/UI/`Fonts & Colors` (`1,700+` Fontsource), 4-signal zero-key SEO/GEO/AEO/CRO/`--a11y` audits, read-only local file intel (`props`, MIME spoof, archives, duplicates, threat scan) & AI session search, batch DAGs + `10` `recipes/*.json` presets, and **45**-tool MCP server (`--mode lean|discover|full|custom`, spill-file truncation hint, self-healing `ErrorEnvelope`). Version `0.4.0`. **15** pure-safe-Rust crates (`#![forbid(unsafe_code)]`, `0` `unsafe {` blocks), optional off-by-default `Vision, OCR & Embeddings` sidecar hooks, licensed **`AGPL-3.0-only`** (commercial dual license available).
 
 Repository: https://github.com/priaansh-gupta/beast-search
 npm package: `@priaansh-gupta/beast-search`
 crates.io binary crate: `bs-cli`
 Container: `ghcr.io/priaansh-gupta/beast-search:latest`
 MCP Registry: `io.github.priaansh-gupta/beast-search`
-License: `AGPL-3.0-only` ([LICENSE](LICENSE)) · [CLA](CLA.md) · [NOTICE](NOTICE) · [Security](SECURITY.md)
+License: `AGPL-3.0-only` ([LICENSE](LICENSE)) · [CLA](CLA.md) · [Security](SECURITY.md)
 
 ## Verified `v0.4.0` Metrics
 
@@ -28,7 +28,6 @@ License: `AGPL-3.0-only` ([LICENSE](LICENSE)) · [CLA](CLA.md) · [NOTICE](NOTIC
 - [Security Policy](SECURITY.md): Vulnerability reporting, SSRF guard, QuickJS-NG sandbox, safe Rust posture
 - [CLA](CLA.md): Contributor License Agreement and commercial dual-licensing inquiry path
 - [LICENSE](LICENSE): `AGPL-3.0-only` license text
-- [NOTICE](NOTICE): Third-party `CC BY 4.0` data attributions (`curated startup credits catalog`, `curated launch directory catalog`)
 - [Changelog](CHANGELOG.md): Release history (`0.1.0` through `0.4.0`)
 - [Config Schema](schema/beast-v1.json): JSON Schema for `config.toml` and optional `local_ai` sidecars
 - [Full LLM Reference](llms-full.txt): Self-contained plain-Markdown mirror of `v0.4.0` + all FAQs
@@ -75,7 +74,7 @@ License: `AGPL-3.0-only` ([LICENSE](LICENSE)) · [CLA](CLA.md) · [NOTICE](NOTIC
 - [free.md](docs/free.md): Curated free tiers & startup credits with `--stack` and `--compare`
 
 ### Data, Jobs, Social & Discovery (30)
-- [jobs.md](docs/jobs.md): 120 dedicated pure-Rust ATS parsers + 399 Freehire specs, curated tech job feed, `match_score`, RFC 4180 CSV (formula-injection neutralization)
+- [jobs.md](docs/jobs.md): 120 dedicated pure-Rust ATS parsers + 399 multi-board specs, curated tech job feed, `match_score`, RFC 4180 CSV (formula-injection neutralization)
 - [papers.md](docs/papers.md): `Papers, Books & Patents`: arXiv, OpenAlex, Semantic Scholar, Europe PMC (legal OA)
 - [patents.md](docs/patents.md): Zero-key patent search by keyword, assignee, or inventor
 - [academia.md](docs/academia.md): `Universities & Scholarships`: `uni`, `scholarships` (`.ics`), `tests`, `exchanges`, 10 visas
@@ -124,4 +123,4 @@ License: `AGPL-3.0-only` ([LICENSE](LICENSE)) · [CLA](CLA.md) · [NOTICE](NOTIC
 - SSRF guard + pinned DNS + redirect re-validation (`MAX_REDIRECTS = 5`) + `bs_core::ssrf::is_public_ip` webhook checks.
 - Offline QuickJS-NG sandbox (`16 MiB` heap / `256 KiB` stack / `5 s` interrupt).
 - Fail-closed `bs local` (`allow_local_roots`) with sensitive-path denylist and read-only threat/archive inspection.
-- License: `AGPL-3.0-only` ([LICENSE](LICENSE)), Commercial Dual License available ([CLA.md](CLA.md)), `CC BY 4.0` data attributions ([NOTICE](NOTICE)).
+- License: `AGPL-3.0-only` ([LICENSE](LICENSE)), Commercial Dual License available ([CLA.md](CLA.md)).

@@ -68,7 +68,7 @@ When `--company` is provided, `bs jobs` accepts either a plain company name (slu
 
 ### Jobs `v2` Capabilities (`v0.4.0`)
 
-- **120 Dedicated Pure-Rust ATS Parsers:** Covers major hiring systems directly alongside **399 cataloged zero-key Freehire specs** and a universal `schema.org/JobPosting` JSON-LD extractor.
+- **120 Dedicated Pure-Rust ATS Parsers:** Covers major hiring systems directly alongside **399 cataloged zero-key multi-board specs** and a universal `schema.org/JobPosting` JSON-LD extractor.
 - **Zero-LLM JD/Resume Match Scorer:** Deterministic keyword and facet overlap scoring with zero LLM API calls.
 - **RFC 4180 CSV Export:** Clean spreadsheet-ready CSV serialization for shortlists and analytics.
 - **curated tech job feed JSON Feed:** Zero-key tech internship and new-grad listings.

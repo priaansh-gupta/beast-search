@@ -42,43 +42,26 @@ uvx --from beast-search-cli bs --version                # Python launcher (zero 
 | :--- | :--- |
 | **Web Search** — Clean, ranked results across multiple search engines with zero API keys | **Startups, Investors & Grants** — Track new launches, active funding, investor filings, and non-dilutive grants |
 | **Stealth Fetch** — Read modern, protected web pages cleanly without bloated browser memory | **Lead Finder** — Surface ethical B2B/B2C public company and community buying signals |
-| **Smart Extract** — Turn cluttered pages, PDFs, docs, and sheets into Markdown (optional pure-Rust `anydoc`) | **Events, Vendors & Sponsors** — Find venues, local vendors, public communities, and past event sponsors |
-| **Document Index** — Zero-embedding PageIndex section trees, boilerplate scoring, and clean table extraction | **Shopping & Coupons** — Compare products worldwide, check currency-adjusted prices, and find honest deals |
+| **Smart Extract** — Turn cluttered pages, PDFs, docs, and sheets into Markdown | **Events, Vendors & Sponsors** — Find venues, local vendors, public communities, and past event sponsors |
+| **Document Index** — Zero-embedding Section Tree section trees, boilerplate scoring, and clean table extraction | **Shopping & Coupons** — Compare products worldwide, check currency-adjusted prices, and find honest deals |
 | **Site Crawl & Map** — Discover an entire site's structure, sitemaps, and key pages in seconds | **Legal & Finance** — Search official legislation, regulations, case law, and public filings across 7 jurisdictions |
 | **Deep Research** — Get structured, cited briefs built from corroborated sources and fresh results | **Consumer Safety** — Check global recalls, drug labels, pricing, and food scores across 26 sources |
 | **Batch & Recipes** — Chain multi-step research DAGs with 10 ready-to-run `recipes/*.json` workflow presets | **APIs & Free Tiers** — Browse curated public APIs and build a zero-cost starter stack for any project |
 | **Price & Page Watch** — Track all-time-low prices, restock flips, and JSONPath/CSS page diffs locally | **Customizability** — Add your own feeds, directories, and preferences without risking built-in defaults |
-| **Vision, OCR & Embeddings**\* — Optional local add-ons that read images and save AI tokens | **Jobs & ATS** — 120 pure-Rust ATS parsers, 399 Freehire specs, JSON-LD, zero-LLM facets & `bs jobs --analyze` |
+| **Vision, OCR & Embeddings**\* — Optional local add-ons that read images and save AI tokens | **Jobs & ATS** — 120 pure-Rust ATS parsers, 399 multi-board specs, JSON-LD, zero-LLM facets & `bs jobs --analyze` |
 | **Skill Search** — Discover agent skills and scan them for risks before they touch your setup | **Web & Identity Check** — Passive `bs hunter --site` (headers, TLS, DoH DNS, blocklists) + footprints |
 | **Live Docs** — Pull up-to-date framework, library, and language docs without stale guesses | **Universities & Scholarships** — Compare global schools, scholarships, entrance exams, and exchange programs |
-| **Open Datasets** — Cross-source reranker, HF licenses & preview, plus DataTrove quality heuristics | **Papers, Books & Patents** — arXiv, bioRxiv, medRxiv, Crossref, BibTeX/RIS & provenance ledgers |
+| **Open Datasets** — Cross-source reranker, HF licenses & preview, plus heuristic quality heuristics | **Papers, Books & Patents** — arXiv, bioRxiv, medRxiv, Crossref, BibTeX/RIS & provenance ledgers |
 | **Packages, CVE & Security** — `bs vuln`/`cve`/`sec` (NVD 2.0, KEV, EPSS, OSV, GHSA, MITRE) + static rules | **News & Trends** — Follow global and local news, economic calendars, and rising community topics |
 | **Security Scanner** — Passive static secret secret rules, OWASP links, PR diff-gating & triage schemas | **Media, Music & Sound** — Find free images, videos, icons, tracks, lyrics, radio, and sound effects |
 | **Git Intelligence** — `bs git --anatomy`, fingerprint cache, and `estimated_tokens_saved` receipts | **Reddit & Discord** — Surface real discussions, pain points, and active public servers |
 | **SEO, GEO & AEO** — Spot ranking gaps, AI-readiness issues, keywords, and accessibility fixes | **X & Threads** — Track public conversations, updates, and discussions across microblogs |
-| **Design Systems** — Capture colors, spacing, and tokens from live sites into ready-to-use specs | **YouTube, TikTok & IG** — Shorts/embed/live IDs, `oEmbed`, `json3`/`srv3`, optional `--yt-dlp-sidecar` |
+| **Design Systems** — Capture colors, spacing, and tokens from live sites into ready-to-use specs | **YouTube, TikTok & IG** — Shorts/embed/live IDs, `oEmbed`, `json3`/`srv3`, optional `--media-sidecar` |
 | **UI & Themes** — Pick from curated component libraries, theme presets, and conversion patterns | **Travel, Visas & Maps** — Explore official government visa guides and rich local place discovery |
 | **Fonts & Colors** — Explore open fonts, build fluid type scales, and check accessible palettes | **File Search** — Inspect local files safely for duplicates, metadata, threats, and past AI chats |
-| **Intent & Pain Points** — Surface buyer-intent discussions, complaints, and comparisons with sentiment scoring | **MCP & Agent SDKs** — 46 MCP tools across `lean`/`discover`/`full` modes plus Rust, Python, TS & Go SDKs |
+| **Intent & Pain Points** — Surface buyer-intent discussions, complaints, and comparisons with sentiment scoring | **MCP & Agent SDKs** — 45 MCP tools across `lean`/`discover`/`full` modes plus Rust, Python, TS & Go SDKs |
 
 *\*Optional **Vision, OCR & Embeddings** hooks are off by default, include zero bundled model weights, and fall back cleanly when not configured.*
-
-### What's New in `v0.4.0`
-
-All `v0.4.0` capabilities remain **zero-key, passive, pure-Rust** (`#![forbid(unsafe_code)]`), and **`AGPL-3.0-only`**:
-
-| Area | Highlights |
-| :--- | :--- |
-| **Cybersecurity & Vulnerability Search** | `bs vuln` / `bs cve` / `bs sec` unify **NVD 2.0**, **CISA KEV**, **FIRST EPSS**, **OSV**, **GHSA**, and read-only **MITRE ATT&CK / D3FEND / ATLAS** cross-refs |
-| **Passive Web Check & Static Rules** | `bs hunter --site` scores security headers (A–F), TLS certs, DoH DNS posture, **AdvisoryGroup** triage, and **URLHaus / PhishTank** blocklists alongside deterministic static rules |
-| **Freehire-Powered Jobs Upgrade (`v2`)** | **120** dedicated pure-Rust ATS parsers (`10` original w/ `533` company slugs + `7` Wave B2 + **103** dedicated Freehire Go→Rust parsers), **399** cataloged zero-key Freehire specs, universal `schema.org/JobPosting` JSON-LD extractor, **zero-LLM JD/resume match scorer**, **RFC 4180 CSV export**, **curated tech job feed JSON feed**, zero-LLM deterministic facets & **`bs jobs --analyze`** |
-| **News Intelligence (`bs-news`)** | Zero-key feeds powered by **global news feeds**, **real-time headlines**, **trend detection**, and **GDELT** alongside 258 verified RSS/Atom feeds and Forex Factory |
-| **Extract `v2` (`bs-extract`)** | **PageIndex** zero-embedding section tree index, boilerplate scoring, Markdown table cleanup, grounded extraction hints, PDF inspection hints, and optional pure-Rust `--features anydoc` extraction |
-| **Security `v2` (Passive/Static Only)** | **static secret** secret rules, **OWASP Cheat Sheet** links, kill-chain taxonomy, read-only triage report schema, **OSINT entity-link graph JSON**, and **PR diff-gating** |
-| **Recipes & Watch Expressions** | New **`recipes/last30days-pulse.json`** and **`recipes/storm-brief.json`** workflow presets plus **JSONPath/CSS** watch expressions in `bs watch` |
-| **YouTube & Media Fixes** | Parses `/shorts/`, `/embed/`, `/live/`, and `/v/` URLs; reports empty-200 `timedtext` diagnostics; adds `oEmbed`, `json3`/`srv3`, and opt-in `--yt-dlp-sidecar` |
-| **Academic & Dataset Upgrades** | Adds **bioRxiv**, **medRxiv**, and **Crossref**; provenance ledger, **BibTeX/RIS** export, and comparison matrix; HF reranker, license parsing, `--preview`, and DataTrove quality heuristics |
-| **Git Anatomy** | **`bs git --anatomy`** with incremental fingerprint caching and `estimated_tokens_saved` receipts |
 
 ---
 
@@ -208,7 +191,7 @@ Embed Beast Search directly inside your own apps, agents, or CI pipelines — sa
 - **Anti-Spoofing Official Visa Guard:** `bs visas` restricts portals to verified official government domains and avoids hardcoded stale fees.
 - **Read-Only `bs local`:** Fail-closed in MCP unless `allow_local_roots` is explicitly configured; blocks `.git`, `.ssh`, `.env*`, and credential files.
 - **Optional Social-Only BYOK:** Secrets are redacted in `Debug` logs, unset `${...}` templates fall back to anonymous mode, and personal browser profiles are never read or automated.
-- **License:** Published under **[`AGPL-3.0-only`](LICENSE)**. A **Commercial Dual License** is available for organizations that cannot adopt `AGPL-3.0-only` (see [`CLA.md`](CLA.md)). Third-party `CC BY 4.0` data attributions live in [`NOTICE`](NOTICE).
+- **License:** Published under **[`AGPL-3.0-only`](LICENSE)**. A **Commercial Dual License** is available for organizations that cannot adopt `AGPL-3.0-only` (see [`CLA.md`](CLA.md)).
 
 ---
 

@@ -413,7 +413,7 @@ Odpytuje CheapShark, kanały RSS OzBargain i DealNews, oficjalne strony `/deals`
 
 ### Które zbiory danych `CC BY 4.0` zasilają `bs free` i `bs startups --mode launch`?
 
-`curated startup credits catalog` (`CC BY 4.0`) oraz `curated launch directory catalog` (`CC BY 4.0`). Pełne atrybucje znajdują się w [NOTICE](../../NOTICE).
+`curated startup credits catalog` (`CC BY 4.0`) oraz `curated launch directory catalog` (`CC BY 4.0`).
 
 ### Jak `bs free --stack` rekomenduje bezkosztowy stos startowy?
 
@@ -583,9 +583,9 @@ Claude Code, Claude Desktop, OpenAI Codex, Cursor, Antigravity, Pi, Prime Agent,
 
 Beast Search `v0.4.0` jest udostępniany na licencji **GNU Affero General Public License v3.0 only (`AGPL-3.0-only`)** ([LICENSE](../../LICENSE)). Organizacje, które nie mogą przyjąć `AGPL-3.0-only`, mogą wystąpić o **komercyjną licencję podwójną** (zobacz [CLA.md](../../CLA.md)).
 
-### Jakie atrybucje `CC BY 4.0` są opisane w `NOTICE` i `CLA.md`?
+### Jakie atrybucje `CC BY 4.0` są opisane w `CLA.md`?
 
-[NOTICE](../../NOTICE) zawiera atrybucje dla `curated startup credits catalog` (`bs free`) oraz `curated launch directory catalog` (`bs startups --mode launch`).
+
 
 ### Jakie SDK zawiera `bs`?
 

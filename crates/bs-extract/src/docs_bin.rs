@@ -139,7 +139,7 @@ pub fn classify_pdf(bytes: &[u8]) -> PdfClassification {
     }
 }
 
-/// Map `anydoc`'s `NeedsOcr { pages, page_count }` signal onto [`PdfClassification`].
+/// Map an OCR-needed page count signal onto [`PdfClassification`].
 ///
 /// Any document reporting one or more pages requiring OCR is classified as
 /// [`PdfClassification::Scanned`]. Never triggers hosted OCR uploads.
@@ -149,73 +149,6 @@ pub const fn classify_from_needs_ocr(pages_len: usize, page_count: usize) -> Pdf
         PdfClassification::Scanned
     } else {
         PdfClassification::TextBased
-    }
-}
-
-/// Optional pure-Rust `anydoc` adapter hooks (enabled via `--features anydoc`).
-///
-/// Delegates document extraction (DOCX/PPTX/XLSX/ODF/RTF/EPUB/CSV/PDF) to
-/// `anydoc` locally with zero network calls. `ConvertError::NeedsOcr` is mapped
-/// onto [`PdfClassification::Scanned`] without ever auto-uploading to hosted OCR APIs.
-#[cfg(feature = "anydoc")]
-pub mod anydoc_adapter {
-    use super::*;
-
-    /// Extract Markdown/text locally using `anydoc`, enforcing `limits`.
-    pub fn extract_with_anydoc(
-        bytes: &[u8],
-        kind: DocKind,
-        limits: ExtractLimits,
-    ) -> Result<ExtractedDoc, String> {
-        if bytes.len() > limits.max_compressed_bytes {
-            return Err(format!(
-                "compressed input exceeds limit ({} > {} bytes)",
-                bytes.len(),
-                limits.max_compressed_bytes
-            ));
-        }
-
-        match anydoc::to_markdown_bytes(bytes, None) {
-            Ok(md) => {
-                let mut text = String::new();
-                let mut truncated = false;
-                append_limited(&mut text, &md, limits.max_output_bytes, &mut truncated);
-                Ok(ExtractedDoc {
-                    kind,
-                    markdown: text.clone(),
-                    text,
-                    pages_or_sheets: 1,
-                    is_scanned: false,
-                    truncated,
-                })
-            }
-            Err(anydoc::ConvertError::NeedsOcr { pages, page_count }) => {
-                let page_count = usize::try_from(page_count).unwrap_or(usize::MAX);
-                let classification = classify_from_needs_ocr(pages.len(), page_count);
-                Ok(ExtractedDoc {
-                    kind,
-                    text: String::new(),
-                    markdown: String::new(),
-                    pages_or_sheets: page_count.max(pages.len()),
-                    is_scanned: classification == PdfClassification::Scanned,
-                    truncated: false,
-                })
-            }
-            Err(err) => Err(format!("anydoc extraction failed: {err}")),
-        }
-    }
-
-    /// Classify a PDF using `anydoc`, mapping `NeedsOcr` to [`PdfClassification::Scanned`].
-    #[must_use]
-    pub fn classify_pdf_with_anydoc(bytes: &[u8]) -> PdfClassification {
-        match anydoc::to_markdown_bytes(bytes, None) {
-            Ok(_) => PdfClassification::TextBased,
-            Err(anydoc::ConvertError::NeedsOcr { pages, page_count }) => {
-                let page_count = usize::try_from(page_count).unwrap_or(usize::MAX);
-                classify_from_needs_ocr(pages.len(), page_count)
-            }
-            Err(_) => classify_pdf(bytes),
-        }
     }
 }
 

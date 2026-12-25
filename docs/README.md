@@ -48,7 +48,7 @@ flowchart LR
 | --- | --- | --- |
 | `bs search` / `bs search-batch` | [search.md](search.md) | Concurrent zero-key meta-search with deduplicated results. |
 | `bs fetch` | [fetch.md](fetch.md) | Stealth TLS page fetching (`--preset`) to clean Markdown, text, or HTML. |
-| `bs extract` | [extract.md](extract.md) | HTTP requests with CSS selector, `pageindex`, `quality`, optional `anydoc`, and export. |
+| `bs extract` | [extract.md](extract.md) | HTTP requests with CSS selector, `section-tree`, `quality`, and export. |
 | `bs crawl` | [crawl.md](crawl.md) | Bounded site crawling with `redb` checkpoint resume. |
 | `bs map` | [map.md](map.md) | Site URL discovery via `/llms.txt`, `/robots.txt`, and sitemaps. |
 | `bs batch` | [batch.md](batch.md) | Concurrent DAG workflows with `$prev.<id>` output chaining. |
@@ -67,7 +67,7 @@ flowchart LR
 | `bs git` | [git.md](git.md) | Git Intelligence: multi-forge ingest, `--anatomy`, `--arch` PageRank map, and `--advise` ADR. |
 | `bs pkg` | [pkg.md](pkg.md) | 12 registries, OSV advisories, `--latest`, `--check-manifest`, `--upgrade-plan`. |
 | `bs audit` (`seo`) | [audit.md](audit.md) | 125+ SEO/GEO/AEO rules, 4-signal zero-key `--keywords`, `--a11y`, `--cro`, `redb` PageRank. |
-| `bs hunter` (`osint`) | [hunter.md](hunter.md) | Passive OSINT v2: handles, RDAP, CT, tech stack, `gitleaks`-style rules, OWASP links, entity graph, diff-gate. |
+| `bs hunter` (`osint`) | [hunter.md](hunter.md) | Passive OSINT v2: handles, RDAP, CT, tech stack, `static secret`-style rules, OWASP links, entity graph, diff-gate. |
 | `bs design` | [design.md](design.md) | `DESIGN.md` extraction, `--lint`, `--export dtcg\|css\|tailwind`, `--patterns`, `--breakpoints`. |
 | `bs ui` | [ui.md](ui.md) | Search 150+ UI libraries, 50 theme presets, and 23 CRO frameworks. |
 | `bs fonts` | [fonts.md](fonts.md) | Fonts & Colors: 113 curated + 1,700+ Fontsource fonts, `--scale`, and `--hygiene`. |
@@ -79,7 +79,7 @@ flowchart LR
 
 | Command | Guide | Summary |
 | --- | --- | --- |
-| `bs jobs` | [jobs.md](jobs.md) | 120 dedicated pure-Rust ATS parsers + 399 Freehire specs, `match_score`, RFC 4180 CSV, curated tech job feed. |
+| `bs jobs` | [jobs.md](jobs.md) | 120 dedicated pure-Rust ATS parsers + 399 multi-board specs, `match_score`, RFC 4180 CSV, curated tech job feed. |
 | `bs papers` | [papers.md](papers.md) | Academic search (arXiv, OpenAlex, Semantic Scholar, Europe PMC) + legal OA `--extract`/`--download`. |
 | `bs patents` | [patents.md](patents.md) | Zero-key public Google Patents search by keyword, assignee, or inventor. |
 | `bs academia` | [academia.md](academia.md) | Universities & Scholarships (`.ics`, `--compare` Wikidata, `--live-dates`, 10 student visa portals). |

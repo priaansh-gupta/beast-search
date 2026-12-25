@@ -77,7 +77,7 @@ bs watch status [--state-file <PATH>] [--json]
 
 ### JSONPath & CSS Watch Expressions (`v0.4.0`)
 
-In `v0.4.0`, `bs watch` supports **JSONPath** and **CSS selector** watch expressions (inspired by `changedetection.io`) so page diffs can target specific fields, prices, or DOM regions instead of hashing noisy full-page HTML.
+In `v0.4.0`, `bs watch` supports **JSONPath** and **CSS selector** watch expressions (inspired by `field-level diff`) so page diffs can target specific fields, prices, or DOM regions instead of hashing noisy full-page HTML.
 
 ### State Persistence
 

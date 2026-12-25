@@ -119,7 +119,7 @@ Google Antigravity、Claude Code、Claude Desktop、OpenAI Codex CLI、Cursor、
 - `bs startups --mode`：`launches`, `funding`, `funded`, `launch`, `sponsors`, `investors`。
 - `bs investors`：SEC EDGAR `Form D`/`Form C`・`Form ADV`（`110 ms` レート制御）＋ OpenVC, Colaeb, FindFunding.vc, FishTank, NFX Signal。
 - `bs sponsors`：OpenCollective GraphQL v2、GitHub Sponsors、JSON-LD、ProPublica 990。
-- `bs free`：無料枠・クレジット（`--stack`, `--compare`）。`CC BY 4.0` 帰属は [NOTICE](../../NOTICE) 参照。
+- `bs free`：無料枠・クレジット（`--stack`, `--compare`）。`CC BY 4.
 - `bs shop`：商品・バーコード・Frankfurter為替（`24h` TTL）・航空/鉄道比較リンク。
 - `bs deals`：CheapShark・OzBargain・DealNews・Reddit（`BLOCKED_COUPON_FARM_DOMAINS` でSEOクーポンサイトを除外）。
 

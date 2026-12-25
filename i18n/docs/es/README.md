@@ -124,6 +124,6 @@ Beast Search **no requiere modelos de IA locales ni en la nube** para funcionar.
 
 ## Licencia y diseño honesto sin claves
 
-Beast Search se distribuye bajo licencia **`AGPL-3.0-only`** (consulta [`LICENSE`](../../../LICENSE) y [`NOTICE`](../../../NOTICE) para las atribuciones de datasets `CC BY 4.0`).
+Beast Search se distribuye bajo licencia **`AGPL-3.0-only`** (consulta [`LICENSE`](../../..0`).
 
 La búsqueda principal, la descarga, la extracción, el rastreo, el mapeo, la consulta de documentación, la investigación, los metadatos de paquetes y los datasets abiertos requieren cero claves API. Las plataformas sociales con muros de inicio de sesión estrictos pueden devolver resultados públicos parciales salvo que pases archivos de cookies opcionales o un endpoint CDP externo. Cada llamada de red aplica comprobaciones SSRF para bloquear de forma predeterminada direcciones privadas, loopback y de metadatos en la nube.

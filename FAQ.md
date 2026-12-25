@@ -409,7 +409,7 @@ Alongside SEC EDGAR, `bs investors` searches OpenVC, Colaeb, FindFunding.vc, Fis
 
 ### What `CC BY 4.0` datasets power `bs free` and `bs startups --mode launch`?
 
-`bs free` incorporates `curated startup credits catalog` (`CC BY 4.0`), and `bs startups --mode launch` incorporates `curated launch directory catalog` (`CC BY 4.0`). Full attributions are listed in [NOTICE](NOTICE).
+`bs free` incorporates `curated startup credits catalog` (`CC BY 4.0`), and `bs startups --mode launch` incorporates `curated launch directory catalog` (`CC BY 4.0`).
 
 ### How does `bs free --stack` recommend a zero-cost starter stack?
 
@@ -579,9 +579,9 @@ Yes, read-only: `--list-archive <PATH>` inspects `.zip`, `.tar`, and `.tar.gz` w
 
 Beast Search `v0.4.0` is licensed under the **GNU Affero General Public License v3.0 only (`AGPL-3.0-only`)** ([LICENSE](LICENSE)). Organizations that cannot adopt `AGPL-3.0-only` may request a **Commercial Dual License** via the repository maintainer (see [CLA.md](CLA.md)).
 
-### What third-party `CC BY 4.0` attributions are documented in `NOTICE` and `CLA.md`?
+### What third-party `CC BY 4.0` attributions are documented in `CLA.md`?
 
-[NOTICE](NOTICE) documents `CC BY 4.0` attributions for `curated startup credits catalog` (used in `bs free`) and `curated launch directory catalog` (used in `bs startups --mode launch`). [CLA.md](CLA.md) covers contributor copyright/patent grants and commercial dual-licensing terms.
+See [CLA.md](CLA.md) for contributor copyright/patent grants and commercial dual-licensing terms.
 
 ### Which SDKs ship with `bs`?
 

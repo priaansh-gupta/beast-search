@@ -121,7 +121,7 @@
 - `bs startups --mode`: `launches` و`funding` و`funded` و`launch` و`sponsors` و`investors`.
 - `bs investors`: SEC EDGAR `Form D`/`Form C` و`Form ADV` بحد سرعة `110 ms` مع OpenVC وColaeb وFindFunding.vc وFishTank وNFX Signal.
 - `bs sponsors`: OpenCollective GraphQL v2 وGitHub Sponsors وJSON-LD وProPublica 990.
-- `bs free`: الخطط المجانية والمنح (`--stack`, `--compare`). إسنادات `CC BY 4.0` في [NOTICE](../../NOTICE).
+- `bs free`: الخطط المجانية والمنح (`--stack`, `--compare`). إسنادات `CC BY 4.
 - `bs shop`: المنتجات والباركود وأسعار الصرف Frankfurter (`24h` TTL) وروابط الطيران والقطارات.
 - `bs deals`: CheapShark وOzBargain وDealNews وReddit مع حجب مزارع الكوبونات عبر `BLOCKED_COUPON_FARM_DOMAINS`.
 

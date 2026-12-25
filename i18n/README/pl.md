@@ -182,7 +182,7 @@ Osadzaj Beast Search bezpośrednio we własnych aplikacjach, agentach lub potoka
 - **Ochrona przed podszywaniem pod oficjalne portale wizowe:** `bs visas` ogranicza portale do zweryfikowanych oficjalnych domen rządowych i unika na stałe wpisanych, nieaktualnych opłat.
 - **`bs local` tylko do odczytu:** W trybie MCP domyślnie zablokowany (fail-closed), dopóki `allow_local_roots` nie zostanie jawnie skonfigurowany; blokuje `.git`, `.ssh`, `.env*` oraz pliki z poświadczeniami.
 - **Opcjonalne BYOK wyłącznie dla serwisów społecznościowych:** Sekrety są ukrywane w logach `Debug`, nieustawione szablony `${...}` przechodzą w tryb anonimowy, a osobiste profile przeglądarek nigdy nie są odczytywane ani automatyzowane.
-- **Licencja:** Opublikowano na licencji **[`AGPL-3.0-only`](../../LICENSE)**. Dla organizacji, które nie mogą przyjąć `AGPL-3.0-only`, dostępna jest **komercyjna licencja podwójna** (zobacz [`CLA.md`](../../CLA.md)). Atrybucje danych stron trzecich na licencji `CC BY 4.0` znajdują się w [`NOTICE`](../../NOTICE).
+- **Licencja:** Opublikowano na licencji **[`AGPL-3.0-only`](../../LICENSE)**. Dla organizacji, które nie mogą przyjąć `AGPL-3.0-only`, dostępna jest **komercyjna licencja podwójna** (zobacz [`CLA.md`](../../CLA.md)). Atrybucje danych stron trzecich na licencji `CC BY 4.
 
 ---
 

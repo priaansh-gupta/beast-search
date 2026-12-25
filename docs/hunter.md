@@ -77,11 +77,11 @@ bs hunter --check-ip 203.0.113.10 --json
 All Security `v2` additions are **strictly passive and static** (zero active exploitation, zero brute-forcing):
 
 - **Passive Web Check (`bs hunter --site`):** Scores security headers (A–F), TLS certificates, DoH DNS posture, and blocklists (URLHaus / PhishTank).
-- **gitleaks-Style Secret Rules:** Static regex and entropy patterns for catching leaked tokens and credentials in text or diffs.
+- **static secret-Style Secret Rules:** Static regex and entropy patterns for catching leaked tokens and credentials in text or diffs.
 - **OWASP Cheat Sheet Links:** Deterministic remediation links mapped to static findings.
 - **Kill-Chain Taxonomy:** Passive phase tagging aligned with defensive frameworks.
 - **Read-Only Triage Report Schema:** Structured JSON summary for SOC and engineering handoffs.
-- **OSINT Entity-Link Graph JSON:** Normalized node/edge graph export (`flowsint`-style) connecting handles, domains, IPs, and certificates.
+- **OSINT Entity-Link Graph JSON:** Normalized node/edge graph export (`entity-link`-style) connecting handles, domains, IPs, and certificates.
 - **PR Diff-Gating:** Static check mode for gating pull request diffs without running untrusted code.
 
 ### MCP Tool

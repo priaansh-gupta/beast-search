@@ -413,7 +413,7 @@ Truy vấn CheapShark, OzBargain/DealNews RSS, URL khuyến mãi chính chủ v�
 
 ### Tập dữ liệu `CC BY 4.0` nào hỗ trợ `bs free` và `bs startups --mode launch`?
 
-`curated startup credits catalog` và `curated launch directory catalog`. Xem [NOTICE](../../NOTICE).
+`curated startup credits catalog` và `curated launch directory catalog`.
 
 ### `bs free --stack` đề xuất stack khởi đầu 0 đồng như thế nào?
 
@@ -583,9 +583,9 @@ Claude Code, Claude Desktop, OpenAI Codex, Cursor, Antigravity, Pi, Prime Agent,
 
 **`AGPL-3.0-only`** ([LICENSE](../../LICENSE)). Tổ chức không thể áp dụng có thể yêu cầu **Giấy phép kép thương mại** (xem [CLA.md](../../CLA.md)).
 
-### Những ghi công `CC BY 4.0` nào có trong `NOTICE` và `CLA.md`?
+### Những ghi công `CC BY 4.0` nào có trong `CLA.md`?
 
-[NOTICE](../../NOTICE) ghi nhận `curated startup credits catalog` và `curated launch directory catalog`.
+
 
 ### Những SDK nào đi kèm `bs`?
 

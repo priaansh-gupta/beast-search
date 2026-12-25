@@ -413,7 +413,7 @@ CheapShark, OzBargain/DealNews RSS, 공식 할인 URL, Reddit 딜 서브레딧�
 
 ### `bs free`와 `bs startups --mode launch`의 `CC BY 4.0` 데이터셋은 무엇인가요?
 
-`curated startup credits catalog`와 `curated launch directory catalog`이며 상세 저작자 표시는 [NOTICE](../../NOTICE)에 있습니다.
+
 
 ### `bs free --stack`은 무료 스타터 스택을 어떻게 추천하나요?
 
@@ -583,9 +583,9 @@ Claude Code, Claude Desktop, OpenAI Codex, Cursor, Antigravity, Pi, Prime Agent,
 
 **`AGPL-3.0-only`**([LICENSE](../../LICENSE))입니다. 채택이 어려운 조직은 **상용 듀얼 라이선스**를 요청할 수 있습니다([CLA.md](../../CLA.md)).
 
-### `NOTICE`와 `CLA.md`에는 어떤 `CC BY 4.0` 저작자 표시가 있나요?
+### `CLA.md`에는 어떤 `CC BY 4.0` 저작자 표시가 있나요?
 
-[NOTICE](../../NOTICE)에 `curated startup credits catalog`와 `curated launch directory catalog`가 기록되어 있습니다.
+
 
 ### 어떤 SDK가 제공되나요?
 

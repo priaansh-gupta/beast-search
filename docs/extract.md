@@ -108,11 +108,11 @@ Example self-healing error envelope:
 
 ### Extract `v2` Enhancements (`v0.4.0`)
 
-- **PageIndex Section Tree Index:** Zero-embedding hierarchical heading/section tree index for fast LLM navigation without vector databases.
-- **Boilerplate Scoring:** Deterministic content-vs-chrome heuristics inspired by `trafilatura` to drop navbars, cookie banners, and footers.
+- **Section Tree Section Tree Index:** Zero-embedding hierarchical heading/section tree index for fast LLM navigation without vector databases.
+- **Boilerplate Scoring:** Deterministic content-vs-chrome heuristics inspired by `block-density` to drop navbars, cookie banners, and footers.
 - **Markdown Table Cleanup:** Normalized column alignment and cell escaping modeled on `Jina Reader` formatting.
-- **Grounded Extraction Hints:** Structured span/anchor hint metadata (`langextract`-style) for traceable quotes and facts.
-- **PDF Inspection Hints:** Lightweight structure and metadata inspection hints for PDF documents (plus optional pure-Rust `--features anydoc`).
+- **Grounded Extraction Hints:** Structured span/anchor hint metadata (`grounded extraction`-style) for traceable quotes and facts.
+- **PDF Inspection Hints:** Lightweight structure and metadata inspection hints for PDF documents.
 
 ### Optional Local AI Sidecar Hooks (`Vision, OCR & Embeddings`)
 

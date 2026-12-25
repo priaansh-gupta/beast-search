@@ -182,7 +182,7 @@ Bette Beast Search direkt in deine eigenen Apps, Agenten oder CI-Pipelines ein �
 - **Anti-Spoofing-Wächter für offizielle Visa:** `bs visas` beschränkt Portale auf verifizierte offizielle Regierungsdomains und vermeidet hartcodierte veraltete Gebühren.
 - **Schreibgeschütztes `bs local`:** Im MCP standardmäßig Fail-Closed, sofern `allow_local_roots` nicht explizit konfiguriert ist; blockiert `.git`, `.ssh`, `.env*` und Zugangsdatendateien.
 - **Optionales Social-Only-BYOK:** Geheimnisse werden in `Debug`-Logs unkenntlich gemacht, nicht gesetzte `${...}`-Vorlagen fallen in den anonymen Modus zurück, und persönliche Browser-Profile werden niemals gelesen oder automatisiert.
-- **Lizenz:** Veröffentlicht unter **[`AGPL-3.0-only`](../../LICENSE)**. Eine **kommerzielle Dual-Lizenz** ist für Organisationen verfügbar, die `AGPL-3.0-only` nicht einsetzen können (siehe [`CLA.md`](../../CLA.md)). `CC BY 4.0`-Quellenangaben für Daten Dritter stehen in [`NOTICE`](../../NOTICE).
+- **Lizenz:** Veröffentlicht unter **[`AGPL-3.0-only`](../../LICENSE)**. Eine **kommerzielle Dual-Lizenz** ist für Organisationen verfügbar, die `AGPL-3.0-only` nicht einsetzen können (siehe [`CLA.md`](../../CLA.md)). `CC BY 4.
 
 ---
 

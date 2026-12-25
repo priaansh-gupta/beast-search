@@ -207,7 +207,7 @@ Prompt injection (`PI-001..003`), Unicode smuggling (`UNI-001..004`), eksfiltras
 
 ## 16. Lisensi, SDK & Pemecahan Masalah
 
-Beast Search `v0.4.0` menggunakan lisensi **`AGPL-3.0-only`** ([LICENSE](../../LICENSE)). **Lisensi Ganda Komersial** tersedia (lihat [CLA.md](../../CLA.md)), dan atribusi `CC BY 4.0` tercatat di [NOTICE](../../NOTICE). Empat SDK: Rust (`crates/bs-sdk`), Python (`sdk/python/`), TypeScript (`sdk/ts/`), Go (`sdk/go/`). Semua **14** crate memakai `#![forbid(unsafe_code)]` (`0` blok `unsafe {`, `0` CVE). Gunakan `bs config show` dan `bs bench --smoke` untuk diagnostik.
+Beast Search `v0.4.0` menggunakan lisensi **`AGPL-3.0-only`** ([LICENSE](../../LICENSE)). **Lisensi Ganda Komersial** tersedia (lihat [CLA.md](../../CLA.md)), dan atribusi `CC BY 4. Empat SDK: Rust (`crates/bs-sdk`), Python (`sdk/python/`), TypeScript (`sdk/ts/`), Go (`sdk/go/`). Semua **14** crate memakai `#![forbid(unsafe_code)]` (`0` blok `unsafe {`, `0` CVE). Gunakan `bs config show` dan `bs bench --smoke` untuk diagnostik.
 
 ---
 

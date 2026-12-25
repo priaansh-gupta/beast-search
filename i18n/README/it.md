@@ -182,7 +182,7 @@ Integra Beast Search direttamente nelle tue app, nei tuoi agenti o nelle pipelin
 - **Protezione visti ufficiali anti-spoofing:** `bs visas` limita i portali ai domini governativi ufficiali verificati ed evita tariffe obsolete cablate nel codice.
 - **`bs local` in sola lettura:** Disabilitato in sicurezza in MCP se `allow_local_roots` non è configurato esplicitamente; blocca `.git`, `.ssh`, `.env*` e file di credenziali.
 - **BYOK opzionale solo per social:** I segreti vengono oscurati nei log `Debug`, i template `${...}` non impostati ripiegano in modalità anonima e i profili personali del browser non vengono mai letti o automatizzati.
-- **Licenza:** Pubblicato con licenza **[`AGPL-3.0-only`](../../LICENSE)**. È disponibile una **Doppia licenza commerciale** per le organizzazioni che non possono adottare `AGPL-3.0-only` (vedi [`CLA.md`](../../CLA.md)). Le attribuzioni di terze parti `CC BY 4.0` si trovano in [`NOTICE`](../../NOTICE).
+- **Licenza:** Pubblicato con licenza **[`AGPL-3.0-only`](../../LICENSE)**. È disponibile una **Doppia licenza commerciale** per le organizzazioni che non possono adottare `AGPL-3.0-only` (vedi [`CLA.md`](../../CLA.md)). Le attribuzioni di terze parti `CC BY 4.
 
 ---
 

@@ -98,7 +98,7 @@ HTTP মোড: `BEAST_MCP_AUTH_TOKEN=secret bs mcp --http --host 127.0.0.1 --po
 
 - `bs git` (`--arch`, `--advise`), `bs docs` (`--llms`, `--diff`, `--stackoverflow`), `bs pkg` (**12 রেজিস্ট্রি**, OSV, `--upgrade-plan`), `bs design`, `bs ui` (**156 UI লাইব্রেরি**), `bs fonts` (**113 + 1,700+** Fontsource), `bs colors` (`32 MiB` PNG গার্ড, WCAG/APCA), `bs audit` (125+ SEO/GEO/AEO নিয়ম, `--keywords`, `--a11y`)।
 - `bs local` (`bs find`): **100% রিড-অনলি** ও MCP-তে fail-closed; সংবেদনশীল পাথ (`.git`, `.ssh`, `.env*`) ব্লক করে; `--sessions` 9টি AI কোডিং টুল অনুসন্ধান করে (`20,000` ফাইল সীমা)। দেখুন [docs/local.md](../../docs/local.md)।
-- লাইসেন্স: **`AGPL-3.0-only`** ([LICENSE](../../LICENSE)); বাণিজ্যিক ডুয়াল লাইসেন্স উপলব্ধ ([CLA.md](../../CLA.md)); `CC BY 4.0` অ্যাট্রিবিউশন [NOTICE](../../NOTICE)-এ। SDK: Rust, Python, TypeScript, Go। 14টি ক্রেটে `#![forbid(unsafe_code)]`, `0` CVE।
+- লাইসেন্স: **`AGPL-3.0-only`** ([LICENSE](../../LICENSE)); বাণিজ্যিক ডুয়াল লাইসেন্স উপলব্ধ ([CLA.md](../../CLA.md)); `CC BY 4. SDK: Rust, Python, TypeScript, Go। 14টি ক্রেটে `#![forbid(unsafe_code)]`, `0` CVE।
 
 ---
 

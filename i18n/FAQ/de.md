@@ -293,7 +293,7 @@ Ja. Standardmäßig ist `features.local.enabled = false` und `allow_local_roots`
 
 ### Welche Lizenz nutzt Beast Search und welche SDKs gibt es?
 
-Beast Search `v0.4.0` steht unter **`AGPL-3.0-only`** ([LICENSE](../../LICENSE)). Eine **kommerzielle Dual-Lizenz** ist verfügbar (siehe [CLA.md](../../CLA.md)). `CC BY 4.0`-Quellen stehen in [NOTICE](../../NOTICE). SDKs: Rust (`crates/bs-sdk`), Python (`sdk/python/`), TypeScript (`sdk/ts/`), Go (`sdk/go/`). Alle **15** Workspace-Crates nutzen `#![forbid(unsafe_code)]` (`0` `unsafe {`-Blöcke, `0` CVEs).
+Beast Search `v0.4.0` steht unter **`AGPL-3.0-only`** ([LICENSE](../../LICENSE)). Eine **kommerzielle Dual-Lizenz** ist verfügbar (siehe [CLA.md](../../CLA.md)). `CC BY 4. SDKs: Rust (`crates/bs-sdk`), Python (`sdk/python/`), TypeScript (`sdk/ts/`), Go (`sdk/go/`). Alle **15** Workspace-Crates nutzen `#![forbid(unsafe_code)]` (`0` `unsafe {`-Blöcke, `0` CVEs).
 
 ### Wie behebe ich `cooldown (CAPTCHA)`, `HTTP 429`, `auth_required` oder bot-geschützte Seiten?
 

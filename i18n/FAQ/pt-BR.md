@@ -185,7 +185,7 @@ Consolida **480 assinaturas de handle**, **60 fingerprints compatíveis com Wapp
 - `bs startups --mode`: `launches`, `funding`, `funded`, `launch`, `sponsors` e `investors`.
 - `bs investors`: SEC EDGAR `Form D`/`Form C` e links `Form ADV` com governador de `110 ms`, além de OpenVC, Colaeb, FindFunding.vc, FishTank e NFX Signal.
 - `bs sponsors`: OpenCollective GraphQL v2, GitHub Sponsors, JSON-LD e ProPublica 990.
-- `bs free`: planos gratuitos e créditos (`--stack`, `--compare`). Atribuições `CC BY 4.0` em [NOTICE](../../NOTICE).
+- `bs free`: planos gratuitos e créditos (`--stack`, `--compare`). Atribuições `CC BY 4.
 - `bs shop`: busca de produtos, códigos de barras, câmbio Frankfurter (`24h` TTL) e links de voos/trens com matemática decimal exata (`Money`).
 - `bs deals`: CheapShark, OzBargain, DealNews e Reddit bloqueando fazendas de cupons SEO via `BLOCKED_COUPON_FARM_DOMAINS`.
 

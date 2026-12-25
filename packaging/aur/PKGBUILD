@@ -1,8 +1,6 @@
 # Maintainer: priaansh-gupta <https://github.com/priaansh-gupta/beast-search>
-# AUR package template: beast-search-bin
-# After v0.4.0 release, fill sha256sums_x86_64 and sha256sums_aarch64 from *.sha256 assets.
 pkgname=beast-search-bin
-pkgver=0.4.0
+pkgver=0.4.1
 pkgrel=1
 pkgdesc="Zero-key single-binary Rust web search, stealth fetch, crawl, and MCP server (bs)"
 arch=('x86_64' 'aarch64')
@@ -12,8 +10,8 @@ provides=('beast-search' 'bs')
 conflicts=('beast-search')
 source_x86_64=("${pkgname}-${pkgver}-x86_64.tar.gz::${url}/releases/download/v${pkgver}/bs-x86_64-unknown-linux-musl.tar.gz")
 source_aarch64=("${pkgname}-${pkgver}-aarch64.tar.gz::${url}/releases/download/v${pkgver}/bs-aarch64-unknown-linux-musl.tar.gz")
-sha256sums_x86_64=('74d31d3acf608ca7e60d81fe0657482fd9f30aabab7c62efb04c85c9c559d8e4')
-sha256sums_aarch64=('aa417c9ca954dc13127aa58c6e712b6abd7bc3a84ca4954cc5ba58e65e000ffd')
+sha256sums_x86_64=('43e20e993cf034ba2d9973bf1abb5db74eb71b5a575630290b6ebc9a1d6342fc')
+sha256sums_aarch64=('65c96f8b78d0ff5836b2c8c46c712a9ca1616bb2c6c3d1d3c510a949d4510920')
 
 package() {
   install -Dm755 "${srcdir}/bs" "${pkgdir}/usr/bin/bs"

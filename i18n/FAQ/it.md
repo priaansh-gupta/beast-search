@@ -413,7 +413,7 @@ Interroga CheapShark, RSS di OzBargain/DealNews, URL ufficiali di sconto e Reddi
 
 ### Quali dataset `CC BY 4.0` alimentano `bs free` e `bs startups --mode launch`?
 
-`curated startup credits catalog` e `curated launch directory catalog`. Vedi [NOTICE](../../NOTICE).
+`curated startup credits catalog` e `curated launch directory catalog`.
 
 ### Come consiglia `bs free --stack` uno stack a costo zero?
 
@@ -583,9 +583,9 @@ Claude Code, Claude Desktop, OpenAI Codex, Cursor, Antigravity, Pi, Prime Agent,
 
 **`AGPL-3.0-only`** ([LICENSE](../../LICENSE)). Le organizzazioni che non possono adottarla possono richiedere una **Doppia licenza commerciale** (vedi [CLA.md](../../CLA.md)).
 
-### Quali attribuzioni `CC BY 4.0` sono documentate in `NOTICE` e `CLA.md`?
+### Quali attribuzioni `CC BY 4.0` sono documentate in `CLA.md`?
 
-[NOTICE](../../NOTICE) documenta `curated startup credits catalog` e `curated launch directory catalog`.
+
 
 ### Quali SDK sono inclusi?
 

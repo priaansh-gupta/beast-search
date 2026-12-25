@@ -16,7 +16,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 ## [0.4.0] - 2026-12-25
 
 ### Added
-- **Jobs ATS Expansion (`bs jobs` / `bs-jobs`):** Added `120` dedicated pure-Rust ATS parsers plus `399` Freehire specs, `match_score` ranking, RFC 4180 CSV export with formula-injection neutralization, and curated tech job feed feed support.
+- **Jobs ATS Expansion (`bs jobs` / `bs-jobs`):** Added `120` dedicated pure-Rust ATS parsers plus `399` multi-board specs, `match_score` ranking, RFC 4180 CSV export with formula-injection neutralization, and curated tech job feed feed support.
 - **Passive OSINT v2, `site_check` & `vuln` (`bs hunter` / `bs-osint`):** Added passive OSINT v2 enrichment, `site_check`, and `vuln` checks.
 - **MCP 45-Tool Catalog (`bs-mcp`):** Added `site_check` and `vuln` to `full` mode (`43 -> 45` tools; `lean` = `2` and `discover` = `2` unchanged).
 - **Watch Enhancements (`bs watch` / `bs-local`):** Added JSONPath/CSS selector targeting with a `16 MiB` state cap.
@@ -77,7 +77,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - **Skill Security & Rug-Pull Pinning (`bs skill-search`):** Added discovery (`skills.sh`, GitHub, MCP Registry) with 100% static prompt-injection, Unicode smuggling, exfil, exec, MCP-poisoning, typosquatting, and SPDX checks plus SHA-256 `--pin` / `--verify-pin`.
 - **Fonts, Colors, Design, Docs, Pkg, APIs, Free, Git & Audit (`bs-dev`):** Added Fontsource **`1,700+`** catalog + `--scale`/`--hygiene`; pure-Rust PNG palette extraction (`--from-image`), `--combos`, `--shadcn`; `DESIGN.md` `--lint`, spec merger, `--export dtcg|css|tailwind`, `--patterns`, `--breakpoints`; `apis --check` live HTTP/TLS probe; `free --stack`/`--compare`; `docs --llms`/`--diff`/`--stackoverflow`; `pkg --latest`/`--check-manifest`/`--upgrade-plan`; `git --arch` Personalized PageRank map & `--advise` ADR/capacity advisor; 4-signal zero-key `audit --keywords` & static HTML `--a11y`.
 - **Fetch, Search, Crawl, OSINT & Core Primitives:** Added coherent TLS/header/UA persona engine, `BlockKind`, AIMD backoff, Wayback CDX helper, `fetch --preset`, `maps --preset`, native SHA-256 Anubis PoW solver, Soft-429/SPA detection, `docs_bin.rs`, Markdown content negotiation, CSS pruning, `@eN` refs, tracker scrubbing, wildcard domain matching, `similar.rs`, `TtlLruCache`, bounded atomic `FileCache`, and OSINT confidence/pivot/favicon/soft-404 analysis.
-- **Governance & Licensing:** Relicensed workspace, manifests, and plugin metadata to **`AGPL-3.0-only`** with Commercial Dual License option documented in [`CLA.md`](CLA.md) and `CC BY 4.0` attributions in [`NOTICE`](NOTICE).
+- **Governance & Licensing:** Relicensed workspace, manifests, and plugin metadata to **`AGPL-3.0-only`** with Commercial Dual License option documented in [`CLA.md`](CLA.md).
 - **Optional Local AI Sidecar Hooks:** Added off-by-default **Vision, OCR & Embeddings** trait interfaces in `crates/bs-core/src/local_ai.rs` (zero bundled weights, zero C FFI, pure-Rust fallback).
 - **Brand Graphics:** Refreshed `assets/bs-banner.svg`, `assets/bs-architecture.svg` (14 crates + optional sidecar hooks), `assets/bs-bench.svg`, `assets/bs-bench-stacked.svg`, and consolidated `assets/bs-features.{json,svg}` to **32** bold Rusty-themed capsules (`16/16`).
 

@@ -42,6 +42,10 @@ unsafe_code = "forbid"
 
 [profile.dev]
 debug = "line-tables-only"
+incremental = false
+
+[profile.dev.package."*"]
+debug = false
 
 [profile.release]
 opt-level = 3

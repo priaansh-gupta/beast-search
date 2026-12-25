@@ -413,7 +413,7 @@ OpenCollective GraphQL v2, GitHub Sponsors herkese açık HTML, etkinlik JSON-LD
 
 ### `bs free` ve `bs startups --mode launch` hangi `CC BY 4.0` veri setlerini kullanır?
 
-`bs free`, `curated startup credits catalog` (`CC BY 4.0`) ve `bs startups --mode launch`, `curated launch directory catalog` (`CC BY 4.0`) veri setlerini içerir. Tam atıflar [NOTICE](../../NOTICE) dosyasındadır.
+`bs free`, `curated startup credits catalog` (`CC BY 4.0`) ve `bs startups --mode launch`, `curated launch directory catalog` (`CC BY 4.0`) veri setlerini içerir.
 
 ### `bs free --stack` sıfır maliyetli bir başlangıç yığınını nasıl önerir?
 
@@ -583,9 +583,9 @@ Claude Code, Claude Desktop, OpenAI Codex, Cursor, Antigravity, Pi, Prime Agent,
 
 Beast Search `v0.4.0`, **GNU Affero General Public License v3.0 only (`AGPL-3.0-only`)** ([LICENSE](../../LICENSE)) altında lisanslanmıştır. `AGPL-3.0-only` lisansını benimseyemeyen kuruluşlar **Ticari Çift Lisans** talep edebilir ([CLA.md](../../CLA.md)).
 
-### `NOTICE` ve `CLA.md` dosyalarında hangi üçüncü taraf `CC BY 4.0` atıfları belgelenmiştir?
+### `CLA.md` dosyasında hangi üçüncü taraf `CC BY 4.0` atıfları belgelenmiştir?
 
-[NOTICE](../../NOTICE), `curated startup credits catalog` ve `curated launch directory catalog` için `CC BY 4.0` atıflarını belgeler. [CLA.md](../../CLA.md) ise katkıda bulunan telif/patent haklarını ve ticari çift lisanslama koşullarını kapsar.
+0` atıflarını belgeler. [CLA.md](../../CLA.md) ise katkıda bulunan telif/patent haklarını ve ticari çift lisanslama koşullarını kapsar.
 
 ### `bs` ile hangi SDK'lar gelir?
 

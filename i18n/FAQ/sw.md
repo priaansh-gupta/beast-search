@@ -236,7 +236,7 @@ Binari ya `bs` haina uzani wowote wa modeli. `local_ai.tier` imezimwa (`off`) kw
 
 ## 16. Leseni, SDK na Utatuzi
 
-- **Leseni:** **`AGPL-3.0-only`** ([LICENSE](../../LICENSE)); leseni pacha ya kibiashara: [CLA.md](../../CLA.md). Sifa za `CC BY 4.0`: [NOTICE](../../NOTICE).
+- **Leseni:** **`AGPL-3.0-only`** ([LICENSE](../../LICENSE)); leseni pacha ya kibiashara: [CLA.md](../../CLA.md). Sifa za `CC BY 4.
 - **SDK:** Rust (`crates/bs-sdk`), Python (`sdk/python/`), TypeScript (`sdk/ts/`), Go (`sdk/go/`).
 - **Usalama:** Crate zote **14** zina `#![forbid(unsafe_code)]`, vitalu `0` vya `unsafe {`, majaribio `918` yamepita / `0` yameshindwa, `0` CVE.
 - **Utatuzi:** Endesha `bs config show` na `bs bench --smoke`.

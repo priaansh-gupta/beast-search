@@ -25,3 +25,7 @@ Thumbs.db
 # Generated asset cache / scripts
 assets/__pycache__/
 assets/generate_features_svg.py
+
+# Private local docs
+RELEASING.md
+*_plan.md

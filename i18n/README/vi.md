@@ -182,7 +182,7 @@ Nhúng Beast Search trực tiếp vào ứng dụng, agent hoặc pipeline CI c�
 - **Bảo vệ thị thực chính thức chống giả mạo:** `bs visas` giới hạn cổng thông tin ở các tên miền chính phủ đã xác minh và tránh ghi cứng mức phí cũ.
 - **`bs local` chỉ đọc:** Đóng an toàn theo mặc định trong MCP trừ khi cấu hình rõ `allow_local_roots`; chặn `.git`, `.ssh`, `.env*` và các tệp thông tin đăng nhập.
 - **BYOK tùy chọn chỉ cho mạng xã hội:** Bí mật được ẩn trong log `Debug`, mẫu `${...}` chưa thiết lập tự động quay về chế độ ẩn danh, và hồ sơ trình duyệt cá nhân không bao giờ bị đọc hay tự động hóa.
-- **Giấy phép:** Phát hành theo **[`AGPL-3.0-only`](../../LICENSE)**. Có sẵn **Giấy phép kép thương mại (Commercial Dual License)** cho các tổ chức không thể áp dụng `AGPL-3.0-only` (xem [`CLA.md`](../../CLA.md)). Ghi công dữ liệu bên thứ ba `CC BY 4.0` nằm trong [`NOTICE`](../../NOTICE).
+- **Giấy phép:** Phát hành theo **[`AGPL-3.0-only`](../../LICENSE)**. Có sẵn **Giấy phép kép thương mại (Commercial Dual License)** cho các tổ chức không thể áp dụng `AGPL-3.0-only` (xem [`CLA.md`](../../CLA.md)). Ghi công dữ liệu bên thứ ba `CC BY 4.
 
 ---
 

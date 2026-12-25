@@ -1,8 +1,6 @@
-# winget manifest template (singleton) for microsoft/winget-pkgs
-# Replace InstallerSha256 from bs-x86_64-pc-windows-msvc.zip.sha256 after v0.4.0 release.
 # yaml-language-server: $schema=https://aka.ms/winget-manifest.singleton.1.9.0.schema.json
 PackageIdentifier: priaansh-gupta.BeastSearch
-PackageVersion: 0.4.0
+PackageVersion: 0.4.1
 PackageLocale: en-US
 Publisher: priaansh-gupta
 PublisherUrl: https://github.com/priaansh-gupta
@@ -24,7 +22,7 @@ Installers:
     NestedInstallerFiles:
       - RelativeFilePath: bs.exe
         PortableCommandAlias: bs
-    InstallerUrl: https://github.com/priaansh-gupta/beast-search/releases/download/v0.4.0/bs-x86_64-pc-windows-msvc.zip
-    InstallerSha256: AE7AF325ADE2360288AD37BB3830F22C0310153EC30A870595AAA3B8B928E86F
+    InstallerUrl: https://github.com/priaansh-gupta/beast-search/releases/download/v0.4.1/bs-x86_64-pc-windows-msvc.zip
+    InstallerSha256: D89C9BA529ACDA5817C3A00F519CABA8E2A94AB0AD2562FA737F43BB0CC5F952
 ManifestType: singleton
 ManifestVersion: 1.9.0

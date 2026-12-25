@@ -409,7 +409,7 @@ En `bs free`, con `--stack` para stacks gratuitos y `--compare` para matrices Ma
 
 ### ¿Qué conjuntos de datos `CC BY 4.0` se utilizan?
 
-`curated startup credits catalog` (`bs free`) y `curated launch directory catalog` (`bs startups --mode launch`). Atribuciones en [NOTICE](../../NOTICE).
+`curated startup credits catalog` (`bs free`) y `curated launch directory catalog` (`bs startups --mode launch`).
 
 ---
 
@@ -499,7 +499,7 @@ Metadatos + SHA-256 (`64 MiB`) + detección de spoofing MIME (`--props`), inspec
 
 ### ¿Qué licencia usa Beast Search y cómo solicitar una licencia comercial dual?
 
-**`AGPL-3.0-only`** ([LICENSE](../../LICENSE)). Las organizaciones que no puedan adoptarla pueden solicitar una **licencia comercial dual** (ver [CLA.md](../../CLA.md)). Atribuciones `CC BY 4.0` en [NOTICE](../../NOTICE).
+**`AGPL-3.0-only`** ([LICENSE](../../LICENSE)). Las organizaciones que no puedan adoptarla pueden solicitar una **licencia comercial dual** (ver [CLA.md](../../CLA.md)). Atribuciones `CC BY 4.
 
 ### ¿Qué SDKs se incluyen?
 

@@ -413,7 +413,7 @@ IOC 模式从 TweetFeed v1 拉取公开威胁情报指标（IP、域名、URL、
 
 ### `bs free` 与 `bs startups --mode launch` 使用哪些 `CC BY 4.0` 数据集？
 
-`bs free` 集成 `curated startup credits catalog`（`CC BY 4.0`），`bs startups --mode launch` 集成 `curated launch directory catalog`（`CC BY 4.0`）。完整署名见 [NOTICE](../../NOTICE)。
+`bs free` 集成 `curated startup credits catalog`（`CC BY 4.0`），`bs startups --mode launch` 集成 `curated launch directory catalog`（`CC BY 4.0`）。
 
 ### `bs free --stack` 如何推荐零成本起步技术栈？
 
@@ -583,9 +583,9 @@ MCP 包与插件通过原生掩码字段（`user_config`、`userConfig`、`varia
 
 Beast Search `v0.4.0` 采用 **GNU Affero General Public License v3.0 only (`AGPL-3.0-only`)**（[LICENSE](../../LICENSE)）。无法采用 `AGPL-3.0-only` 的组织可通过仓库维护者申请**商业双重许可**（详见 [CLA.md](../../CLA.md)）。
 
-### `NOTICE` 和 `CLA.md` 中记录了哪些第三方 `CC BY 4.0` 署名？
+### `CLA.md` 中记录了哪些第三方 `CC BY 4.0` 署名？
 
-[NOTICE](../../NOTICE) 记录了 `curated startup credits catalog`（用于 `bs free`）与 `curated launch directory catalog`（用于 `bs startups --mode launch`）的 `CC BY 4.0` 署名。[CLA.md](../../CLA.md) 涵盖贡献者版权/专利授权与商业双重许可条款。
+0` 署名。[CLA.md](../../CLA.md) 涵盖贡献者版权/专利授权与商业双重许可条款。
 
 ### `bs` 提供哪些 SDK？
 

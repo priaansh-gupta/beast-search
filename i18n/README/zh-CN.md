@@ -182,7 +182,7 @@ bs mcp --http --host 127.0.0.1 --port 8080 --auth-token "$BEAST_MCP_AUTH_TOKEN"
 - **防伪造官方签证保护：** `bs visas` 将门户限制为经核验的官方政府域名，避免硬编码过时费用。
 - **只读 `bs local`：** 除非显式配置 `allow_local_roots`，否则在 MCP 中默认拒绝（fail-closed）；拦截 `.git`、`.ssh`、`.env*` 及凭据文件。
 - **可选的仅限社交 BYOK：** 密钥在 `Debug` 日志中自动脱敏，未设置的 `${...}` 模板回退至匿名模式，绝不读取或自动化个人浏览器配置文件。
-- **许可证：** 采用 **[`AGPL-3.0-only`](../../LICENSE)** 发布。无法采用 `AGPL-3.0-only` 的组织可申请**商业双重许可**（见 [`CLA.md`](../../CLA.md)）。第三方 `CC BY 4.0` 数据署名列于 [`NOTICE`](../../NOTICE)。
+- **许可证：** 采用 **[`AGPL-3.0-only`](../../LICENSE)** 发布。无法采用 `AGPL-3.0-only` 的组织可申请**商业双重许可**（见 [`CLA.md`](../../CLA.md)）。第三方 `CC BY 4.
 
 ---
 

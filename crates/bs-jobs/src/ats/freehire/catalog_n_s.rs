@@ -2,7 +2,6 @@
 //
 // Catalog of zero-key, unauthenticated job sources (letters `n`..=`s`) ported from
 // public ATS specs (`internal/ingest/sources/`) — MIT licensed:
-// Copyright (c) 2025 strelov1 (public ATS endpoints)
 
 #![forbid(unsafe_code)]
 

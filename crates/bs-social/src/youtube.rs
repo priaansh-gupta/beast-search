@@ -281,33 +281,33 @@ pub fn compact_stt_hook(config: &CompactSttConfig) -> SocialResult<YouTubeTransc
     })
 }
 
-/// Configuration for the optional external `yt-dlp` sidecar hook.
+/// Configuration for the optional external media sidecar sidecar hook.
 ///
-/// Disabled by default (`enabled = false`). Beast Search NEVER bundles a `yt-dlp`
+/// Disabled by default (`enabled = false`). Beast Search NEVER bundles a media sidecar
 /// binary, downloads media, solves PO-tokens, or scrapes browser cookies.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub struct YtDlpSidecarConfig {
+pub struct MediaSidecarConfig {
     /// Opt-in flag (defaults to `false`).
     pub enabled: bool,
-    /// YouTube video ID or URL to pass to the user-installed `yt-dlp` binary.
+    /// YouTube video ID or URL to pass to the user-installed media sidecar binary.
     pub url_or_id: Option<String>,
     /// Optional preferred subtitle language code (defaults to `"en"`).
     pub language: Option<String>,
     /// Optional subtitle format (`"vtt"` or `"json3"`, defaults to `"json3"`).
     pub sub_format: Option<String>,
-    /// Optional path to a user-installed `yt-dlp` binary.
+    /// Optional path to a user-installed media sidecar binary.
     pub binary_path: Option<String>,
 }
 
-/// Optional `yt-dlp` sidecar hook stub mirroring [`compact_stt_hook`].
+/// Optional media sidecar sidecar hook stub mirroring [`compact_stt_hook`].
 ///
 /// Disabled by default. Validates configuration and returns a structured diagnostic
-/// instructing callers how to invoke their own user-installed `yt-dlp` binary in
+/// instructing callers how to invoke their own user-installed media sidecar binary in
 /// read-only metadata/subtitle mode (`--skip-download`).
-pub fn yt_dlp_sidecar_hook(config: &YtDlpSidecarConfig) -> SocialResult<YouTubeTranscript> {
+pub fn media_sidecar_hook(config: &MediaSidecarConfig) -> SocialResult<YouTubeTranscript> {
     if !config.enabled {
         return Err(SocialError::InvalidInput(
-            "yt-dlp sidecar hook is disabled by default; public timedtext captions are fetched first"
+            "media sidecar hook is disabled by default; public timedtext captions are fetched first"
                 .to_string(),
         ));
     }
@@ -317,7 +317,7 @@ pub fn yt_dlp_sidecar_hook(config: &YtDlpSidecarConfig) -> SocialResult<YouTubeT
         .map(str::trim)
         .filter(|s| !s.is_empty())
         .ok_or_else(|| {
-            SocialError::InvalidInput("yt-dlp sidecar requires a url_or_id".to_string())
+            SocialError::InvalidInput("media sidecar requires a url_or_id".to_string())
         })?;
     let lang = config
         .language
@@ -336,12 +336,12 @@ pub fn yt_dlp_sidecar_hook(config: &YtDlpSidecarConfig) -> SocialResult<YouTubeT
         .as_deref()
         .map(str::trim)
         .filter(|s| !s.is_empty())
-        .unwrap_or("yt-dlp");
+        .unwrap_or("media-sidecar");
 
     Err(SocialError::SchemaChanged {
-        platform: "youtube_yt_dlp_sidecar".to_string(),
+        platform: "youtube_media_sidecar".to_string(),
         detail: format!(
-            "no yt-dlp binary bundled; run user-installed sidecar manually: {bin} --skip-download --write-auto-sub --write-sub --sub-lang {lang} --sub-format {sub_format} --dump-json {target}"
+            "no media sidecar binary bundled; run user-installed sidecar manually: {bin} --skip-download --write-auto-sub --write-sub --sub-lang {lang} --sub-format {sub_format} --dump-json {target}"
         ),
     })
 }
@@ -601,7 +601,7 @@ pub async fn fetch_transcript(
     let mut warnings = Vec::new();
     let segments = if body.trim().is_empty() {
         warnings.push(
-            "YouTube timedtext returned an empty 200 OK response (track may be PO-token-gated or unavailable); retry with optional --stt-sidecar or --yt-dlp-sidecar"
+            "YouTube timedtext returned an empty 200 OK response (track may be PO-token-gated or unavailable); retry with optional --stt-sidecar or --media-sidecar"
                 .to_string(),
         );
         Vec::new()
@@ -1136,7 +1136,7 @@ mod tests {
         assert!(tr.segments.is_empty());
         assert_eq!(tr.warnings.len(), 1);
         assert!(tr.warnings[0].contains("--stt-sidecar"));
-        assert!(tr.warnings[0].contains("--yt-dlp-sidecar"));
+        assert!(tr.warnings[0].contains("--media-sidecar"));
     }
 
     #[test]
@@ -1181,19 +1181,19 @@ mod tests {
     }
 
     #[test]
-    fn yt_dlp_sidecar_hook_is_opt_in_and_never_bundles_binary() {
-        assert!(!YtDlpSidecarConfig::default().enabled);
-        assert!(yt_dlp_sidecar_hook(&YtDlpSidecarConfig::default()).is_err());
+    fn media_sidecar_hook_is_opt_in_and_never_bundles_binary() {
+        assert!(!MediaSidecarConfig::default().enabled);
+        assert!(media_sidecar_hook(&MediaSidecarConfig::default()).is_err());
 
-        let enabled = YtDlpSidecarConfig {
+        let enabled = MediaSidecarConfig {
             enabled: true,
             url_or_id: Some("https://www.youtube.com/shorts/abc12345678".to_string()),
             language: Some("en".to_string()),
             sub_format: Some("json3".to_string()),
             binary_path: None,
         };
-        let err = yt_dlp_sidecar_hook(&enabled).expect_err("no binary bundled");
+        let err = media_sidecar_hook(&enabled).expect_err("no binary bundled");
         assert!(err.to_string().contains("--skip-download"));
-        assert!(err.to_string().contains("no yt-dlp binary bundled"));
+        assert!(err.to_string().contains("no media sidecar binary bundled"));
     }
 }

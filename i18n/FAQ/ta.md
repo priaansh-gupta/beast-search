@@ -278,7 +278,7 @@ Greenhouse, Lever, Ashby போன்ற 10 ATS தளங்களில் ப�
 
 ## 16. உரிமம், SDKகள் & சிக்கல் தீர்வு
 
-- **உரிமம்:** **`AGPL-3.0-only`** ([LICENSE](../../LICENSE)); வணிக இரட்டை உரிமம்: [CLA.md](../../CLA.md). `CC BY 4.0` குறிப்புகள்: [NOTICE](../../NOTICE).
+- **உரிமம்:** **`AGPL-3.0-only`** ([LICENSE](../../LICENSE)); வணிக இரட்டை உரிமம்: [CLA.md](../../CLA.md). `CC BY 4.
 - **SDKகள்:** Rust (`crates/bs-sdk`), Python (`sdk/python/`), TypeScript (`sdk/ts/`), Go (`sdk/go/`).
 - **பாதுகாப்பு:** அனைத்து **14** crateகளும் `#![forbid(unsafe_code)]`, `0` `unsafe {` தொகுதிகள், `918` தேர்ச்சி / `0` தோல்வி, `0` CVE.
 - **சிக்கல் தீர்வு:** `bs config show` மற்றும் `bs bench --smoke` ஐ இயக்கவும்.

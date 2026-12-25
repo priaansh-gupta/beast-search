@@ -693,7 +693,7 @@ fn domain_tool_definitions(allow_local_roots: &[PathBuf]) -> Vec<Value> {
                     "video": {"type": "string", "description": "Video ID or URL for transcript extraction"},
                     "channel_id": {"type": "string", "description": "Channel ID for RSS feed"},
                     "quote": {"type": "string", "description": "Timestamped quote search in transcript"},
-                    "yt_dlp_sidecar": {"type": "boolean", "description": "Optional: use local yt-dlp sidecar when available for fallback extraction (default false)"},
+                    "media_sidecar": {"type": "boolean", "description": "Optional: use local media sidecar when available for fallback extraction (default false)"},
                     "limit": {"type": "number", "description": "Maximum results (default 8, max 50)"}
                 }
             },

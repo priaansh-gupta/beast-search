@@ -729,9 +729,9 @@ pub struct YoutubeArgs {
     /// Opt-in metadata note for optional local `compact_stt` sidecar (zero bundled weights).
     #[arg(long)]
     pub stt_sidecar: bool,
-    /// Opt-in metadata note for optional external `yt-dlp` sidecar (not bundled).
+    /// Opt-in metadata note for an optional external media sidecar (not bundled).
     #[arg(long)]
-    pub yt_dlp_sidecar: bool,
+    pub media_sidecar: bool,
     /// Preferred transcript language code (e.g. `en`).
     #[arg(long)]
     pub lang: Option<String>,
@@ -2309,14 +2309,14 @@ async fn dispatch_inner(
                 rss,
                 list_tracks,
                 stt_sidecar,
-                yt_dlp_sidecar,
+                media_sidecar,
                 lang,
                 quote,
                 limit,
                 json,
             } = *args;
-            if yt_dlp_sidecar {
-                let version = std::process::Command::new("yt-dlp")
+            if media_sidecar {
+                let version = std::process::Command::new("media-sidecar")
                     .arg("--version")
                     .output()
                     .ok()
@@ -2325,7 +2325,7 @@ async fn dispatch_inner(
                 let available = version.is_some();
                 if let Some(ref ver) = version {
                     let payload = serde_json::json!({
-                        "yt_dlp_sidecar": "available",
+                        "media_sidecar": "available",
                         "version": ver,
                         "query": query,
                         "bundled": false,
@@ -2333,13 +2333,13 @@ async fn dispatch_inner(
                     if json {
                         println!("{payload}");
                     } else {
-                        println!("yt-dlp sidecar available (v{ver}) for target: {query}");
+                        println!("media sidecar available (v{ver}) for target: {query}");
                     }
                     return Ok(());
                 }
-                // Fall back to native zero-key bs-social YouTube pipeline when yt-dlp is absent.
+                // Fall back to native zero-key bs-social YouTube pipeline when media sidecar is absent.
                 eprintln!(
-                    "note: external yt-dlp binary not found on PATH; falling back to native bs-social YouTube"
+                    "note: external media sidecar binary not found on PATH; falling back to native bs-social YouTube"
                 );
                 let _ = available;
             }

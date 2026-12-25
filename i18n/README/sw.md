@@ -182,7 +182,7 @@ Pachika Beast Search moja kwa moja ndani ya programu, ajenti au mabomba yako ya 
 - **Mlinzi Rasmi wa Visa Dhidi ya Ulaghai:** `bs visas` inazuia lango kuwa vikoa rasmi vya serikali vilivyothibitishwa na inaepuka ada za zamani zisizosasishwa.
 - **`bs local` ya Kusoma Tu:** Imefungwa kwa chaguo-msingi kwenye MCP hadi `allow_local_roots` iwekwe wazi; inazuia `.git`, `.ssh`, `.env*`, na faili za vitambulisho.
 - **BYOK ya Hiari kwa Mitandao ya Kijamii Tu:** Siri zinafichwa kwenye kumbukumbu za `Debug`, violezo vya `${...}` visivyowekwa hurejea kwenye hali isiyojulikana, na wasifu wa kivinjari cha kibinafsi hausomwi kamwe.
-- **Leseni:** Imechapishwa chini ya **[`AGPL-3.0-only`](../../LICENSE)**. **Leseni Pacha ya Kibiashara** inapatikana kwa mashirika yasiyoweza kutumia `AGPL-3.0-only` (tazama [`CLA.md`](../../CLA.md)). Sifa za data za wahusika wengine za `CC BY 4.0` ziko kwenye [`NOTICE`](../../NOTICE).
+- **Leseni:** Imechapishwa chini ya **[`AGPL-3.0-only`](../../LICENSE)**. **Leseni Pacha ya Kibiashara** inapatikana kwa mashirika yasiyoweza kutumia `AGPL-3.0-only` (tazama [`CLA.md`](../../CLA.md)). Sifa za data za wahusika wengine za `CC BY 4.
 
 ---
 

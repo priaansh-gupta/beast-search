@@ -119,7 +119,7 @@ Beast Search поддерживает **14 безопасных оверлеев
 - `bs startups --mode`: `launches`, `funding`, `funded`, `launch`, `sponsors`, `investors`.
 - `bs investors`: SEC EDGAR `Form D`/`Form C` и `Form ADV` с лимитом `110 ms`, а также OpenVC, Colaeb, FindFunding.vc, FishTank и NFX Signal.
 - `bs sponsors`: OpenCollective GraphQL v2, GitHub Sponsors, JSON-LD и ProPublica 990.
-- `bs free`: бесплатные тарифы и гранты (`--stack`, `--compare`). Атрибуции `CC BY 4.0` — в [NOTICE](../../NOTICE).
+- `bs free`: бесплатные тарифы и гранты (`--stack`, `--compare`). Атрибуции `CC BY 4.
 - `bs shop`: товары, штрихкоды, курсы Frankfurter (`24h` TTL) и ссылки на перелёты/поезда.
 - `bs deals`: CheapShark, OzBargain, DealNews и Reddit с блокировкой SEO-ферм купонов через `BLOCKED_COUPON_FARM_DOMAINS`.
 
