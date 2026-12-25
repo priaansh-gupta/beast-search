@@ -394,8 +394,9 @@ pub fn sources_by_category(category: IntelCategory) -> Vec<&'static IntelSourceE
 pub fn build_gdelt_doc_url(query: &str, max_records: usize, timespan: Option<&str>) -> String {
     let encoded_q = utf8_percent_encode(query.trim(), QUERY_ENCODE_SET);
     let capped = max_records.clamp(1, MAX_GDELT_RECORDS);
-    let mut url =
-        format!("{GDELT_DOC_API_URL}?query={encoded_q}&mode=artlist&format=json&maxrecords={capped}");
+    let mut url = format!(
+        "{GDELT_DOC_API_URL}?query={encoded_q}&mode=artlist&format=json&maxrecords={capped}"
+    );
     if let Some(ts) = timespan.map(str::trim).filter(|s| !s.is_empty()) {
         let encoded_ts = utf8_percent_encode(ts, QUERY_ENCODE_SET);
         url.push_str("&timespan=");
@@ -410,10 +411,11 @@ pub fn parse_gdelt_doc_json(body: &str) -> IntelResult<Vec<IntelItem>> {
     if trimmed.is_empty() {
         return Ok(Vec::new());
     }
-    let value: serde_json::Value = serde_json::from_str(trimmed).map_err(|err| IntelError::Parse {
-        source_id: "gdelt".to_string(),
-        message: err.to_string(),
-    })?;
+    let value: serde_json::Value =
+        serde_json::from_str(trimmed).map_err(|err| IntelError::Parse {
+            source_id: "gdelt".to_string(),
+            message: err.to_string(),
+        })?;
     let Some(articles) = value.get("articles").and_then(serde_json::Value::as_array) else {
         return Ok(Vec::new());
     };
@@ -753,7 +755,9 @@ pub async fn fetch_gdelt_intel(
 ) -> IntelResult<Vec<IntelItem>> {
     let trimmed = query.trim();
     if trimmed.is_empty() {
-        return Err(IntelError::InvalidQuery("query must not be empty".to_string()));
+        return Err(IntelError::InvalidQuery(
+            "query must not be empty".to_string(),
+        ));
     }
     let url = build_gdelt_doc_url(trimmed, max_records, timespan);
     let req = FetchRequest {
@@ -762,11 +766,14 @@ pub async fn fetch_gdelt_intel(
         timeout_ms: FEED_TIMEOUT_MS,
         ..FetchRequest::default()
     };
-    let resp = fetcher.fetch(&req).await.map_err(|err| IntelError::Fetch {
+    let resp = fetcher.fetch(req).await.map_err(|err| IntelError::Fetch {
         source_id: "gdelt".to_string(),
         message: err.to_string(),
     })?;
-    parse_gdelt_doc_json(&resp.text())
+    let body = resp
+        .text
+        .unwrap_or_else(|| String::from_utf8_lossy(&resp.body).into_owned());
+    parse_gdelt_doc_json(&body)
 }
 
 /// Runs a compact multi-source intelligence brief using GDELT and selected registry feeds.
@@ -776,7 +783,9 @@ pub async fn fetch_intel_brief(
 ) -> IntelResult<IntelReport> {
     let trimmed = query.query.trim();
     if trimmed.is_empty() {
-        return Err(IntelError::InvalidQuery("query must not be empty".to_string()));
+        return Err(IntelError::InvalidQuery(
+            "query must not be empty".to_string(),
+        ));
     }
 
     let mut collected = Vec::new();
@@ -807,9 +816,12 @@ pub async fn fetch_intel_brief(
             timeout_ms: FEED_TIMEOUT_MS,
             ..FetchRequest::default()
         };
-        match fetcher.fetch(&req).await {
+        match fetcher.fetch(req).await {
             Ok(resp) => {
-                let parsed = parse_feed_xml(&resp.text(), src.id);
+                let body = resp
+                    .text
+                    .unwrap_or_else(|| String::from_utf8_lossy(&resp.body).into_owned());
+                let parsed = parse_feed_xml(&body, src.id);
                 let matched = parsed.into_iter().filter(|item| {
                     q_lower == "*"
                         || item.title.to_ascii_lowercase().contains(&q_lower)
@@ -962,18 +974,26 @@ mod tests {
     use bytes::Bytes;
 
     struct MockFetcher {
-        routes: Vec<(&'static str, std::result::Result<&'static str, &'static str>)>,
+        routes: Vec<(
+            &'static str,
+            std::result::Result<&'static str, &'static str>,
+        )>,
     }
 
     impl MockFetcher {
-        fn new(routes: Vec<(&'static str, std::result::Result<&'static str, &'static str>)>) -> Self {
+        fn new(
+            routes: Vec<(
+                &'static str,
+                std::result::Result<&'static str, &'static str>,
+            )>,
+        ) -> Self {
             Self { routes }
         }
     }
 
     #[async_trait]
     impl Fetcher for MockFetcher {
-        async fn fetch(&self, req: &FetchRequest) -> CoreResult<FetchResponse> {
+        async fn fetch(&self, req: FetchRequest) -> CoreResult<FetchResponse> {
             for (needle, body) in &self.routes {
                 if req.url.contains(needle) {
                     return match body {
@@ -982,15 +1002,20 @@ mod tests {
                             status: 200,
                             headers: Vec::new(),
                             body: Bytes::from_static(text.as_bytes()),
-                            content_type: Some("text/plain".to_string()),
+                            content_type: "text/plain".to_string(),
                             charset: Some("utf-8".to_string()),
+                            title: None,
+                            text: None,
                             elapsed_ms: 1,
                         }),
-                        Err(msg) => Err(BeastError::Network((*msg).to_string())),
+                        Err(msg) => Err(BeastError::Transport((*msg).to_string())),
                     };
                 }
             }
-            Err(BeastError::Network(format!("no mock route for {}", req.url)))
+            Err(BeastError::Transport(format!(
+                "no mock route for {}",
+                req.url
+            )))
         }
     }
 
@@ -1052,7 +1077,10 @@ mod tests {
         let rss_items = parse_feed_xml(rss, "bbc-world");
         assert_eq!(rss_items.len(), 1);
         assert_eq!(rss_items[0].title, "Suez Canal delay & tariff warning");
-        assert_eq!(rss_items[0].summary.as_deref(), Some("Shipping disruption reported."));
+        assert_eq!(
+            rss_items[0].summary.as_deref(),
+            Some("Shipping disruption reported.")
+        );
         assert_eq!(rss_items[0].chokepoints, vec!["suez"]);
         assert_eq!(rss_items[0].risk, RiskLevel::Elevated);
 
@@ -1067,7 +1095,10 @@ mod tests {
         </feed>"#;
         let atom_items = parse_feed_xml(atom, "aljazeera");
         assert_eq!(atom_items.len(), 1);
-        assert_eq!(atom_items[0].url, "https://atom.example.org/taiwan?ref=atom");
+        assert_eq!(
+            atom_items[0].url,
+            "https://atom.example.org/taiwan?ref=atom"
+        );
         assert_eq!(atom_items[0].chokepoints, vec!["taiwan-strait"]);
         assert_eq!(atom_items[0].risk, RiskLevel::Moderate);
     }

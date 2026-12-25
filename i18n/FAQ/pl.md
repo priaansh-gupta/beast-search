@@ -1,6 +1,6 @@
 # Beast Search (`bs`) — Najczęściej zadawane pytania (FAQ)
 
-Konkretna dokumentacja w formule „najpierw odpowiedź” dla programistów, zespołów i agentów AI korzystających z Beast Search (`bs`) `v0.2.0`.
+Konkretna dokumentacja w formule „najpierw odpowiedź” dla programistów, zespołów i agentów AI korzystających z Beast Search (`bs`) `v0.4.0`.
 
 Powrót do [README.md](../../README.md) · [Indeks dokumentacji](../../docs/README.md) · [Funkcje](../../FEATURES.md) · [Benchmarki](../../BENCHMARKS.md) · [Instalacja](../../INSTALLATION.md)
 
@@ -18,7 +18,7 @@ Nie. Skompilowany plik binarny `bs` jest samodzielny i działa bez Pythona, Node
 
 ### Jaki jest rozmiar pliku binarnego `bs` i jak szybki jest ciepły start?
 
-Oczyszczony (stripped) plik binarny `bs.exe` (`v0.2.0`) skompilowany z Fat-LTO zajmuje `26.647 MiB` (`27,941,888` bajtów), a mediana ciepłego startu wynosi `54.16 ms` (`bs --version`, 5 ciepłych uruchomień w zakresie `51.54`–`59.79 ms`).
+Oczyszczony (stripped) plik binarny `bs.exe` (`v0.4.0`) skompilowany z Fat-LTO zajmuje `27.774 MiB` (`29,123,072` bajtów), a mediana ciepłego startu wynosi `93.57 ms` (`bs --version`, 5 ciepłych uruchomień w zakresie `86.45`–`130.43 ms`).
 
 ### Które IDE do programowania z AI i klienty MCP konfiguruje `bs install` automatycznie?
 
@@ -34,7 +34,7 @@ Uruchom `bs uninstall` (alias `bs uninstall-mcp`). Narzędzie precyzyjnie usuwa 
 
 ### Jak uruchomić minimalny kontener GHCR tylko do odczytu dla `bs mcp`?
 
-Uruchom `docker run --rm -i --read-only --cap-drop ALL --memory 64m ghcr.io/priaansh-gupta/beast-search:latest mcp`. Aby włączyć progresywne odkrywanie wszystkich 43 narzędzi, dopisz `--mode discover`.
+Uruchom `docker run --rm -i --read-only --cap-drop ALL --memory 64m ghcr.io/priaansh-gupta/beast-search:latest mcp`. Aby włączyć progresywne odkrywanie wszystkich 45 narzędzi, dopisz `--mode discover`.
 
 ### Jak sprawdzić i zainstalować aktualizacje przez `bs update --check`?
 
@@ -79,8 +79,8 @@ Beast Search obsługuje **14 odpornych na błędy nakładek `sources/`**, które
 ### Jaka jest różnica między trybami MCP `lean`, `discover`, `full` i `custom`?
 
 - `--mode lean` *(domyślny)* udostępnia `search` i `fetch` dla minimalnego zużycia kontekstu.
-- `--mode discover` udostępnia `search_tools` i `call_tool` jako dynamiczny meta-router nad wszystkimi **43** narzędziami.
-- `--mode full` udostępnia bezpośrednio wszystkie **43** narzędzi (dodaj `--compact-schemas`, aby skrócić opisy).
+- `--mode discover` udostępnia `search_tools` i `call_tool` jako dynamiczny meta-router nad wszystkimi **45** narzędziami.
+- `--mode full` udostępnia bezpośrednio wszystkie **45** narzędzi (dodaj `--compact-schemas`, aby skrócić opisy).
 - `--mode custom --tools <lista>` udostępnia dokładnie wybraną listę narzędzi oddzielonych przecinkami (lub `enabled_tools` z `config.toml`).
 
 ### Ile narzędzi i znaków zużywa tryb `discover` w porównaniu z `full`?
@@ -93,7 +93,7 @@ Zamiast wstrzykiwać 43 rozbudowanych schematów JSON do każdego promptu, `disc
 
 ### Kiedy warto użyć `bs mcp --mode full --compact-schemas`?
 
-Użyj `--mode full --compact-schemas`, gdy Twój klient nie obsługuje wygodnie meta-routera i musi widzieć od razu wszystkie 43 narzędzi przy połowie kosztu tokenów. Zużywa `12,952` znaków RPC (`12,871` znaków JSON, `~3,218` tokenów) — **`-49.7%`** względem pełnych schematów.
+Użyj `--mode full --compact-schemas`, gdy Twój klient nie obsługuje wygodnie meta-routera i musi widzieć od razu wszystkie 45 narzędzi przy połowie kosztu tokenów. Zużywa `12,952` znaków RPC (`12,871` znaków JSON, `~3,218` tokenów) — **`-49.7%`** względem pełnych schematów.
 
 ### Jak włączyć tylko wybrane narzędzia MCP przez `--mode custom`?
 
@@ -129,7 +129,7 @@ Te globalne flagi działają w każdym poleceniu CLI i wywołaniu MCP. `--text-o
 
 ### Jaka jest skuteczność wyszukiwania na żywo w `bs bench --search`?
 
-W zweryfikowanym uruchomieniu `v0.2.0` polecenia `bs bench --search` Beast Search zaliczył **`29 / 30` (`96.67%`)** zapytań przy medianie opóźnienia `0.7565 s`, p95 `1.3159 s` i `20.57 MiB` RSS. Jedyny brakujący wynik to `arch linux wiki` (oczekiwano `archlinux.org`; `ddg_instant` i `wiby` zwróciły `en.wikipedia.org/wiki/Arch_Linux`, gdy kilka silników było w okresie cooldownu, a `bing`/`wikipedia`/`yahoo` zwróciły przejściowe błędy).
+W zweryfikowanym uruchomieniu `v0.4.0` polecenia `bs bench --search` Beast Search zaliczył **`29 / 30` (`96.67%`)** zapytań przy medianie opóźnienia `0.7565 s`, p95 `1.3159 s` i `20.57 MiB` RSS. Jedyny brakujący wynik to `arch linux wiki` (oczekiwano `archlinux.org`; `ddg_instant` i `wiby` zwróciły `en.wikipedia.org/wiki/Arch_Linux`, gdy kilka silników było w okresie cooldownu, a `bing`/`wikipedia`/`yahoo` zwróciły przejściowe błędy).
 
 ### Czy mogę podpiąć własną instancję SearXNG przez `BS_SEARXNG_URL`?
 
@@ -141,7 +141,7 @@ Tak. Ustaw `BS_SEARXNG_URL=http://127.0.0.1:8888` (lub adres swojej instancji), 
 
 ### Które zabezpieczenia przed botami przechodzą `bs bench --bots` i jakie są wyniki?
 
-Zweryfikowane uruchomienie `v0.2.0` zaliczyło **`44 / 61` (`72.13%`)** witryn przy medianie `1.4579 s`, p95 `5.1848 s` i `41.42 MiB` RSS. Rozkład: Akamai `8/8`, PerimeterX `6/6`, AWS WAF `3/3`, Anubis `3/3`, rozwiązania własne `7/8`, Kasada `2/3`, Cloudflare `10/16`, DataDome `5/11`, Imperva `0/2`, Fastly `0/1`.
+Zweryfikowane uruchomienie `v0.4.0` zaliczyło **`44 / 61` (`72.13%`)** witryn przy medianie `1.4579 s`, p95 `5.1848 s` i `41.42 MiB` RSS. Rozkład: Akamai `8/8`, PerimeterX `6/6`, AWS WAF `3/3`, Anubis `3/3`, rozwiązania własne `7/8`, Kasada `2/3`, Cloudflare `10/16`, DataDome `5/11`, Imperva `0/2`, Fastly `0/1`.
 
 ### Jak `bs fetch` rozwiązuje wyzwania Anubis PoW i lekkie skrypty JS offline?
 
@@ -153,7 +153,7 @@ Niezaufany kod JS wyzwań wykonuje się w odizolowanej piaskownicy QuickJS-NG og
 
 ### Jak `bs fetch --preset` wydobywa czysty Markdown, tekst lub referencje `@eN`?
 
-`bs fetch` negocjuje odpowiedzi Markdown, uruchamia szybki parser HTML w czystym Rust (benchmark `bs_5000`: średnio `1.0099 ms`, `37.3×` szybciej niż `37.70 ms` w Pythonie), wspiera przycinanie selektorami CSS i potrafi emitować referencje elementów `@eN` dla dalszych akcji agenta.
+`bs fetch` negocjuje odpowiedzi Markdown, uruchamia szybki parser HTML w czystym Rust (benchmark `bs_5000`: średnio `1.1084 ms`, `34.0×` szybciej niż `37.70 ms` w Pythonie), wspiera przycinanie selektorami CSS i potrafi emitować referencje elementów `@eN` dla dalszych akcji agenta.
 
 ### Jak `bs crawl` (zrzut na dysk `redb`) i `bs map` (`/llms.txt`, mapy witryny) unikają niekontrolowanego indeksowania?
 
@@ -205,7 +205,7 @@ Użyj `bs search-batch`, gdy chcesz surowych równoległych wyników wyszukiwani
 
 ### Czy jakiekolwiek modele Vision, OCR, Embeddings lub STT są wbudowane w plik binarny `bs`?
 
-Nie. Plik binarny `bs` jest dostarczany z **zerową liczbą wbudowanych wag modeli** i bez obowiązkowych sidecarów AI. Pozostaje kompaktowy (`26.647 MiB`) i działa w czystym Rust.
+Nie. Plik binarny `bs` jest dostarczany z **zerową liczbą wbudowanych wag modeli** i bez obowiązkowych sidecarów AI. Pozostaje kompaktowy (`27.774 MiB`) i działa w czystym Rust.
 
 ### Jak opcjonalne hooki `local_ai` pozostają domyślnie wyłączone?
 
@@ -229,7 +229,7 @@ Nie. Wszystkie 14 crate'ów workspace'u wymusza `#![forbid(unsafe_code)]` bez ż
 
 ### Czy `bs` jest w 100% funkcjonalny bez żadnych sidecarów AI?
 
-Tak. Każdy główny przepływ pracy — wyszukiwanie, pobieranie, ekstrakcja Markdown, 4-etapowe badania, zakupy/okazje, napisy YouTube `--list-tracks`, analiza plików lokalnych, audyty i wszystkie 43 narzędzi MCP — działa w pełni w czystym Rust.
+Tak. Każdy główny przepływ pracy — wyszukiwanie, pobieranie, ekstrakcja Markdown, 4-etapowe badania, zakupy/okazje, napisy YouTube `--list-tracks`, analiza plików lokalnych, audyty i wszystkie 45 narzędzi MCP — działa w pełni w czystym Rust.
 
 ---
 
@@ -581,7 +581,7 @@ Claude Code, Claude Desktop, OpenAI Codex, Cursor, Antigravity, Pi, Prime Agent,
 
 ### Jakiej licencji używa Beast Search i jak uzyskać licencję komercyjną?
 
-Beast Search `v0.2.0` jest udostępniany na licencji **GNU Affero General Public License v3.0 only (`AGPL-3.0-only`)** ([LICENSE](../../LICENSE)). Organizacje, które nie mogą przyjąć `AGPL-3.0-only`, mogą wystąpić o **komercyjną licencję podwójną** (zobacz [CLA.md](../../CLA.md)).
+Beast Search `v0.4.0` jest udostępniany na licencji **GNU Affero General Public License v3.0 only (`AGPL-3.0-only`)** ([LICENSE](../../LICENSE)). Organizacje, które nie mogą przyjąć `AGPL-3.0-only`, mogą wystąpić o **komercyjną licencję podwójną** (zobacz [CLA.md](../../CLA.md)).
 
 ### Jakie atrybucje `CC BY 4.0` są opisane w `NOTICE` i `CLA.md`?
 
@@ -596,7 +596,7 @@ Beast Search `v0.2.0` jest udostępniany na licencji **GNU Affero General Public
 
 ### Czy wszystkie 14 crate'ów Rust ma `#![forbid(unsafe_code)]` i zero bloków `unsafe`?
 
-Tak. Wszystkie **14** crate'ów wymusza `#![forbid(unsafe_code)]`, z `0` bloków `unsafe {`, `688` zaliczonych / `0` błędów / `0` pominiętych testów w 46 zestawach i `0` CVE (`cargo-audit`).
+Tak. Wszystkie **14** crate'ów wymusza `#![forbid(unsafe_code)]`, z `0` bloków `unsafe {`, `918` zaliczonych / `0` błędów / `0` pominiętych testów w 46 zestawach i `0` CVE (`cargo-audit`).
 
 ### Dlaczego `bs search` może pokazać `cooldown (CAPTCHA)` lub `HTTP 429`?
 
@@ -608,7 +608,7 @@ Użyj domyślnych źródeł bez kluczy (`Openverse`, `Wikimedia`, `NASA`, `Met C
 
 ### Dlaczego niektóre chronione strony (Imperva, Fastly, ścisły Cloudflare/DataDome) nie przechodzą w `bs fetch`?
 
-Stosują agresywne wyzwania JS lub interaktywne CAPTCHA, których Beast Search celowo nie obchodzi. W `v0.2.0` `bs fetch` zalicza `44/61` (`72.13%`) witryn. Dla stron, do których masz uprawnienia, użyj `--cdp-url` ze swoją przeglądarką lub oficjalnego API.
+Stosują agresywne wyzwania JS lub interaktywne CAPTCHA, których Beast Search celowo nie obchodzi. W `v0.4.0` `bs fetch` zalicza `44/61` (`72.13%`) witryn. Dla stron, do których masz uprawnienia, użyj `--cdp-url` ze swoją przeglądarką lub oficjalnego API.
 
 ### Jak uruchomić `bs bench --smoke` lub `bs config show`?
 
@@ -626,7 +626,7 @@ Używaj `--json` i lokalnych poleceń deterministycznych oraz zmiennych `HTTP_PR
 
 ### Jak Beast Search wypada na tle Firecrawl?
 
-Firecrawl to API chmurowe i stos Docker z rozliczeniem za kredyty. Beast Search oferuje lokalne URL-do-Markdown, ograniczone indeksowanie i mapowanie `/llms.txt` w jednym pliku binarnym `26.647 MiB` (`AGPL-3.0-only`) bez kluczy API i bez Dockera.
+Firecrawl to API chmurowe i stos Docker z rozliczeniem za kredyty. Beast Search oferuje lokalne URL-do-Markdown, ograniczone indeksowanie i mapowanie `/llms.txt` w jednym pliku binarnym `27.774 MiB` (`AGPL-3.0-only`) bez kluczy API i bez Dockera.
 
 ### Jak Beast Search wypada na tle Tavily?
 

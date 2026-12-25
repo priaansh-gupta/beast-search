@@ -95,7 +95,10 @@ const SKILL_DICTIONARY: &[(&str, &[&str])] = &[
     ("gcp", &["gcp", "google cloud"]),
     ("azure", &["azure"]),
     ("linux", &["linux"]),
-    ("ci/cd", &["ci/cd", "github actions", "gitlab ci", "jenkins"]),
+    (
+        "ci/cd",
+        &["ci/cd", "github actions", "gitlab ci", "jenkins"],
+    ),
     ("pytorch", &["pytorch"]),
     ("tensorflow", &["tensorflow"]),
     ("llm", &["llm", "llms", "large language model"]),
@@ -133,7 +136,12 @@ fn is_word_byte(b: u8) -> bool {
 
 /// Classifies work arrangement (`"remote"`, `"hybrid"`, `"onsite"`).
 #[must_use]
-pub fn classify_work_mode(title: &str, location: &str, text: &str, remote_flag: bool) -> Option<String> {
+pub fn classify_work_mode(
+    title: &str,
+    location: &str,
+    text: &str,
+    remote_flag: bool,
+) -> Option<String> {
     let combined = format!("{title} {location} {text}").to_ascii_lowercase();
     if contains_token(&combined, "hybrid") {
         return Some("hybrid".to_string());
@@ -174,7 +182,8 @@ pub fn classify_seniority(title: &str, _text: &str) -> Option<String> {
         Some("staff".to_string())
     } else if contains_token(&t, "lead") || contains_token(&t, "tech lead") {
         Some("lead".to_string())
-    } else if contains_token(&t, "senior") || contains_token(&t, "sr") || contains_token(&t, "sr.") {
+    } else if contains_token(&t, "senior") || contains_token(&t, "sr") || contains_token(&t, "sr.")
+    {
         Some("senior".to_string())
     } else if contains_token(&t, "junior")
         || contains_token(&t, "jr")
@@ -274,7 +283,11 @@ pub fn classify_category(title: &str, text: &str) -> Option<String> {
 /// Classifies employment type (`"full_time"`, `"part_time"`, `"contract"`, `"internship"`).
 #[must_use]
 pub fn classify_employment_type(title: &str, text: &str) -> Option<String> {
-    let combined = format!("{} {}", title.to_ascii_lowercase(), text.to_ascii_lowercase());
+    let combined = format!(
+        "{} {}",
+        title.to_ascii_lowercase(),
+        text.to_ascii_lowercase()
+    );
     if contains_token(&combined, "internship") || contains_token(&combined, "intern") {
         Some("internship".to_string())
     } else if contains_token(&combined, "part-time")
@@ -301,7 +314,11 @@ pub fn classify_employment_type(title: &str, text: &str) -> Option<String> {
 /// Extracts canonical skill tags from job title and description text.
 #[must_use]
 pub fn extract_skills(title: &str, text: &str) -> Vec<String> {
-    let combined = format!("{} {}", title.to_ascii_lowercase(), text.to_ascii_lowercase());
+    let combined = format!(
+        "{} {}",
+        title.to_ascii_lowercase(),
+        text.to_ascii_lowercase()
+    );
     let mut skills = Vec::new();
     for (canonical, aliases) in SKILL_DICTIONARY {
         if aliases.iter().any(|alias| contains_token(&combined, alias)) {
@@ -374,21 +391,21 @@ pub fn analyze_jobs(jobs: &[JobRecord]) -> JobAnalytics {
             *skill_counts.entry(s.clone()).or_insert(0) += 1;
         }
 
-        if let Some(ref v) = job.seniority.as_ref().or(derived.seniority.as_ref()) {
-            *seniority_counts.entry((*v).clone()).or_insert(0) += 1;
+        if let Some(v) = job.seniority.as_ref().or(derived.seniority.as_ref()) {
+            *seniority_counts.entry(v.clone()).or_insert(0) += 1;
         }
-        if let Some(ref v) = job.work_mode.as_ref().or(derived.work_mode.as_ref()) {
-            *work_mode_counts.entry((*v).clone()).or_insert(0) += 1;
+        if let Some(v) = job.work_mode.as_ref().or(derived.work_mode.as_ref()) {
+            *work_mode_counts.entry(v.clone()).or_insert(0) += 1;
         }
-        if let Some(ref v) = job.category.as_ref().or(derived.category.as_ref()) {
-            *category_counts.entry((*v).clone()).or_insert(0) += 1;
+        if let Some(v) = job.category.as_ref().or(derived.category.as_ref()) {
+            *category_counts.entry(v.clone()).or_insert(0) += 1;
         }
-        if let Some(ref v) = job
+        if let Some(v) = job
             .employment_type
             .as_ref()
             .or(derived.employment_type.as_ref())
         {
-            *employment_type_counts.entry((*v).clone()).or_insert(0) += 1;
+            *employment_type_counts.entry(v.clone()).or_insert(0) += 1;
         }
 
         match (job.salary_min, job.salary_max) {
@@ -447,7 +464,12 @@ mod tests {
     use super::*;
     use crate::types::JobTier;
 
-    fn make_job(title: &str, location: &str, snippet: &str, salary: Option<(u64, u64)>) -> JobRecord {
+    fn make_job(
+        title: &str,
+        location: &str,
+        snippet: &str,
+        salary: Option<(u64, u64)>,
+    ) -> JobRecord {
         JobRecord {
             title: title.to_string(),
             company: "Acme".to_string(),

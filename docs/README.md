@@ -48,11 +48,11 @@ flowchart LR
 | --- | --- | --- |
 | `bs search` / `bs search-batch` | [search.md](search.md) | Concurrent zero-key meta-search with deduplicated results. |
 | `bs fetch` | [fetch.md](fetch.md) | Stealth TLS page fetching (`--preset`) to clean Markdown, text, or HTML. |
-| `bs extract` | [extract.md](extract.md) | HTTP requests with CSS selector, main-content, and file export. |
+| `bs extract` | [extract.md](extract.md) | HTTP requests with CSS selector, `pageindex`, `quality`, optional `anydoc`, and export. |
 | `bs crawl` | [crawl.md](crawl.md) | Bounded site crawling with `redb` checkpoint resume. |
 | `bs map` | [map.md](map.md) | Site URL discovery via `/llms.txt`, `/robots.txt`, and sitemaps. |
 | `bs batch` | [batch.md](batch.md) | Concurrent DAG workflows with `$prev.<id>` output chaining. |
-| `recipes/*.json` | [recipes.md](recipes.md) | 6 ready-to-run JSON DAG workflow presets (`bs batch @file`). |
+| `recipes/*.json` | [recipes.md](recipes.md) | 10 ready-to-run JSON DAG workflow presets (`bs batch @file`, incl. `last30days-pulse`, `storm-brief`). |
 | `bs research` | [research.md](research.md) | 4-stage zero-LLM research router with `[1]..[N]` citations. |
 | `bs docs` | [docs.md](docs.md) | Live library docs, `--llms`, `--diff`, and `--stackoverflow`. |
 | `bs config` | [config.md](config.md) | Persistent `config.toml` toggles, Control Center, and dot-keys. |
@@ -64,10 +64,10 @@ flowchart LR
 | Command | Guide | Summary |
 | --- | --- | --- |
 | `bs skill-search` (`skill`) | [skill-search.md](skill-search.md) | Static agent skill discovery, security checks, and SHA-256 pinning. |
-| `bs git` | [git.md](git.md) | Git Intelligence: multi-forge ingest, `--arch` PageRank map, and `--advise` ADR. |
+| `bs git` | [git.md](git.md) | Git Intelligence: multi-forge ingest, `--anatomy`, `--arch` PageRank map, and `--advise` ADR. |
 | `bs pkg` | [pkg.md](pkg.md) | 12 registries, OSV advisories, `--latest`, `--check-manifest`, `--upgrade-plan`. |
 | `bs audit` (`seo`) | [audit.md](audit.md) | 125+ SEO/GEO/AEO rules, 4-signal zero-key `--keywords`, `--a11y`, `--cro`, `redb` PageRank. |
-| `bs hunter` (`osint`) | [hunter.md](hunter.md) | Identity Lookup: handle checks, RDAP, CT subdomains, tech stack, and IOC feeds. |
+| `bs hunter` (`osint`) | [hunter.md](hunter.md) | Passive OSINT v2: handles, RDAP, CT, tech stack, `gitleaks`-style rules, OWASP links, entity graph, diff-gate. |
 | `bs design` | [design.md](design.md) | `DESIGN.md` extraction, `--lint`, `--export dtcg\|css\|tailwind`, `--patterns`, `--breakpoints`. |
 | `bs ui` | [ui.md](ui.md) | Search 150+ UI libraries, 50 theme presets, and 23 CRO frameworks. |
 | `bs fonts` | [fonts.md](fonts.md) | Fonts & Colors: 113 curated + 1,700+ Fontsource fonts, `--scale`, and `--hygiene`. |
@@ -79,7 +79,7 @@ flowchart LR
 
 | Command | Guide | Summary |
 | --- | --- | --- |
-| `bs jobs` | [jobs.md](jobs.md) | Job search across ATS APIs, free remote feeds, and regional boards. |
+| `bs jobs` | [jobs.md](jobs.md) | 120 dedicated pure-Rust ATS parsers + 399 Freehire specs, `match_score`, RFC 4180 CSV, curated tech job feed. |
 | `bs papers` | [papers.md](papers.md) | Academic search (arXiv, OpenAlex, Semantic Scholar, Europe PMC) + legal OA `--extract`/`--download`. |
 | `bs patents` | [patents.md](patents.md) | Zero-key public Google Patents search by keyword, assignee, or inventor. |
 | `bs academia` | [academia.md](academia.md) | Universities & Scholarships (`.ics`, `--compare` Wikidata, `--live-dates`, 10 student visa portals). |
@@ -115,7 +115,7 @@ flowchart LR
 | Command / Topic | Guide | Summary |
 | --- | --- | --- |
 | `bs local` / `bs find` | [local.md](local.md) | Read-only local file search, props/MIME spoof, archives, duplicates, threat scan, and AI sessions. |
-| `bs watch` | [watch.md](watch.md) | Local price ATL tracking, restock flip alerts, and SHA-256 page-diff snapshots. |
+| `bs watch` | [watch.md](watch.md) | Local price ATL tracking, restock flip alerts, JSONPath/CSS selectors, and SHA-256 page-diff snapshots. |
 | `bs mcp` | [mcp.md](mcp.md) | Run the MCP server over `stdio` or Streamable HTTP (`/mcp`). |
 | Skills & Plugins | [skills.md](skills.md) | Bundled skill definitions and plugin integration guidance. |
 | `bs install` (`install-mcp`) | [install-mcp.md](install-mcp.md) | Register Beast Search with supported IDEs and AI clients. |

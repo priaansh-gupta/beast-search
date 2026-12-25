@@ -85,7 +85,7 @@ fn s<'a>(v: &'a Value, key: &str) -> &'a str {
     v.get(key).and_then(Value::as_str).unwrap_or("").trim()
 }
 
-fn non_empty<'a>(items: &[&'a str], sep: &str) -> String {
+fn non_empty(items: &[&str], sep: &str) -> String {
     items
         .iter()
         .copied()
@@ -123,8 +123,14 @@ fn make_record(
         title: title.trim().to_string(),
         company: company.trim().to_string(),
         location: location.trim().to_string(),
-        salary_min: salary_min.or_else(|| parsed_sal.as_ref().and_then(|p| p.min)),
-        salary_max: salary_max.or_else(|| parsed_sal.as_ref().and_then(|p| p.max)),
+        salary_min: salary_min
+            .filter(|v| *v >= 0.0)
+            .map(|v| v.round() as u64)
+            .or_else(|| parsed_sal.as_ref().and_then(|p| p.min)),
+        salary_max: salary_max
+            .filter(|v| *v >= 0.0)
+            .map(|v| v.round() as u64)
+            .or_else(|| parsed_sal.as_ref().and_then(|p| p.max)),
         currency: currency.or_else(|| parsed_sal.map(|p| p.currency)),
         remote: is_remote,
         posted,
@@ -160,7 +166,12 @@ fn map_work_mode(raw: &str) -> Option<&'static str> {
         Some("remote")
     } else if lower.contains("hybrid") {
         Some("hybrid")
-    } else if lower.contains("onsite") || lower.contains("on-site") || lower.contains("on_site") || lower.contains("in_office") || lower.contains("office") {
+    } else if lower.contains("onsite")
+        || lower.contains("on-site")
+        || lower.contains("on_site")
+        || lower.contains("in_office")
+        || lower.contains("office")
+    {
         Some("onsite")
     } else {
         None
@@ -176,7 +187,10 @@ fn extract_tag_text<'a>(block: &'a str, tag: &str) -> Option<&'a str> {
     let close = format!("</{tag}>");
     let end = inner.find(&close)?;
     let mut text = inner[..end].trim();
-    if let Some(stripped) = text.strip_prefix("<![CDATA[").and_then(|t| t.strip_suffix("]]>")) {
+    if let Some(stripped) = text
+        .strip_prefix("<![CDATA[")
+        .and_then(|t| t.strip_suffix("]]>"))
+    {
         text = stripped.trim();
     }
     Some(text)
@@ -185,12 +199,12 @@ fn extract_tag_text<'a>(block: &'a str, tag: &str) -> Option<&'a str> {
 fn extract_json_ld_job_postings(body: &str) -> Vec<Value> {
     let mut out = Vec::new();
     let trimmed = body.trim();
-    if trimmed.starts_with('{') || trimmed.starts_with('[') {
-        if let Ok(v) = serde_json::from_str::<Value>(trimmed) {
-            collect_job_postings(&v, &mut out);
-            if !out.is_empty() {
-                return out;
-            }
+    if (trimmed.starts_with('{') || trimmed.starts_with('['))
+        && let Ok(v) = serde_json::from_str::<Value>(trimmed)
+    {
+        collect_job_postings(&v, &mut out);
+        if !out.is_empty() {
+            return out;
         }
     }
     let mut rest = body;
@@ -220,11 +234,11 @@ fn collect_job_postings(v: &Value, out: &mut Vec<Value>) {
             }
         }
         Value::Object(map) => {
-            if let Some(t) = map.get("@type").and_then(Value::as_str) {
-                if t.eq_ignore_ascii_case("JobPosting") {
-                    out.push(v.clone());
-                    return;
-                }
+            if let Some(t) = map.get("@type").and_then(Value::as_str)
+                && t.eq_ignore_ascii_case("JobPosting")
+            {
+                out.push(v.clone());
+                return;
             }
             if let Some(graph) = map.get("@graph") {
                 collect_job_postings(graph, out);
@@ -260,7 +274,11 @@ fn parse_ld_job_posting_common(
         let desc = s(&p, "description");
         let posted = {
             let d = s(&p, "datePosted");
-            if d.is_empty() { None } else { Some(d.to_string()) }
+            if d.is_empty() {
+                None
+            } else {
+                Some(d.to_string())
+            }
         };
         let emp = map_employment_type(s(&p, "employmentType"));
         let loc_type = s(&p, "jobLocationType");
@@ -391,13 +409,21 @@ pub fn parse_talentadore(body: &str, base: &str) -> Vec<JobRecord> {
         let loc = non_empty(&[s(j, "city"), s(j, "county"), s(j, "country")], ", ");
         let desc = {
             let h = s(j, "description_html");
-            if h.is_empty() { s(j, "description_text") } else { h }
+            if h.is_empty() {
+                s(j, "description_text")
+            } else {
+                h
+            }
         };
         let posted = {
             let sd = s(j, "start_date");
             let u = s(j, "updated");
             let chosen = if sd.is_empty() { u } else { sd };
-            if chosen.is_empty() { None } else { Some(chosen.to_string()) }
+            if chosen.is_empty() {
+                None
+            } else {
+                Some(chosen.to_string())
+            }
         };
         let url = {
             let l = s(j, "link");
@@ -448,22 +474,36 @@ pub fn parse_talenthr(body: &str, base: &str) -> Vec<JobRecord> {
     if title.is_empty() {
         return Vec::new();
     }
-    let structured = non_empty(&[s(data, "city"), s(data, "region"), s(data, "country")], ", ");
+    let structured = non_empty(
+        &[s(data, "city"), s(data, "region"), s(data, "country")],
+        ", ",
+    );
     let location = if !structured.is_empty() {
         structured
     } else {
         let addr = s(data, "location_address");
-        if addr.is_empty() { s(data, "location_name").to_string() } else { addr.to_string() }
+        if addr.is_empty() {
+            s(data, "location_name").to_string()
+        } else {
+            addr.to_string()
+        }
     };
-    let is_remote = data.get("is_remote").and_then(Value::as_bool).unwrap_or(false);
-    let work_mode = map_work_mode(s(data, "employment_type"))
-        .or(if is_remote { Some("remote") } else { None });
+    let is_remote = data
+        .get("is_remote")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
+    let work_mode =
+        map_work_mode(s(data, "employment_type")).or(if is_remote { Some("remote") } else { None });
     let emp = map_employment_type(s(data, "employment_status_name"));
     let posted = {
         let pd = s(data, "publish_date");
         let ca = s(data, "created_at");
         let chosen = if pd.is_empty() { ca } else { pd };
-        if chosen.is_empty() { None } else { Some(chosen.to_string()) }
+        if chosen.is_empty() {
+            None
+        } else {
+            Some(chosen.to_string())
+        }
     };
     vec![make_record(
         "talenthr",
@@ -502,7 +542,11 @@ pub fn parse_talentstorm(body: &str, base: &str) -> Vec<JobRecord> {
     };
     let mut out = Vec::with_capacity(offers.len());
     for o in offers {
-        if !o.get("isPublished").and_then(Value::as_bool).unwrap_or(false) {
+        if !o
+            .get("isPublished")
+            .and_then(Value::as_bool)
+            .unwrap_or(false)
+        {
             continue;
         }
         let jobtype = o.get("idJobtype").and_then(Value::as_i64).unwrap_or(0);
@@ -541,7 +585,11 @@ pub fn parse_talentstorm(body: &str, base: &str) -> Vec<JobRecord> {
             _ => None,
         };
         let (sal_min, sal_max, curr) = if let Some(pay) = o.get("transparencyOfPay") {
-            if pay.get("noSalary").and_then(Value::as_bool).unwrap_or(false) {
+            if pay
+                .get("noSalary")
+                .and_then(Value::as_bool)
+                .unwrap_or(false)
+            {
                 (None, None, None)
             } else {
                 let lo = pay.get("wageMin").and_then(Value::as_f64);
@@ -554,7 +602,11 @@ pub fn parse_talentstorm(body: &str, base: &str) -> Vec<JobRecord> {
         let url = format!("{}/stellenangebote/{slug}", base.trim_end_matches('/'));
         let posted = {
             let cd = s(o, "creationDate");
-            if cd.is_empty() { None } else { Some(cd.to_string()) }
+            if cd.is_empty() {
+                None
+            } else {
+                Some(cd.to_string())
+            }
         };
         out.push(make_record(
             "talentstorm",
@@ -600,7 +652,10 @@ pub fn parse_teamex(body: &str, _base: &str) -> Vec<JobRecord> {
         if seq_id == 0 || title.is_empty() {
             continue;
         }
-        let is_anon = it.get("isAnonymous").and_then(Value::as_bool).unwrap_or(false);
+        let is_anon = it
+            .get("isAnonymous")
+            .and_then(Value::as_bool)
+            .unwrap_or(false);
         let company = if is_anon {
             "TeamEx"
         } else {
@@ -636,24 +691,16 @@ pub fn parse_teamex(body: &str, _base: &str) -> Vec<JobRecord> {
             .unwrap_or_default();
         let posted = {
             let pd = s(it, "publishedDate");
-            if pd.is_empty() { None } else { Some(pd.to_string()) }
+            if pd.is_empty() {
+                None
+            } else {
+                Some(pd.to_string())
+            }
         };
         let url = format!("https://teamex.io/job/{seq_id}");
         out.push(make_record(
-            "teamex",
-            title,
-            company,
-            &location,
-            &url,
-            &desc,
-            posted,
-            false,
-            None,
-            None,
-            None,
-            None,
-            None,
-            "",
+            "teamex", title, company, &location, &url, &desc, posted, false, None, None, None,
+            None, None, "",
         ));
     }
     out
@@ -695,7 +742,11 @@ pub fn parse_tecla(body: &str, _base: &str) -> Vec<JobRecord> {
             .trim();
         let posted = {
             let ca = s(p, "createdAt");
-            if ca.is_empty() { None } else { Some(ca.to_string()) }
+            if ca.is_empty() {
+                None
+            } else {
+                Some(ca.to_string())
+            }
         };
         let url = format!("https://app.tecla.io/job?id={id}");
         out.push(make_record(
@@ -855,7 +906,10 @@ pub fn parse_traffit(body: &str, base: &str) -> Vec<JobRecord> {
         let location = {
             let geo_str = s(it, "geolocation");
             if let Ok(geo) = serde_json::from_str::<Value>(geo_str) {
-                non_empty(&[s(&geo, "locality"), s(&geo, "region1"), s(&geo, "country")], ", ")
+                non_empty(
+                    &[s(&geo, "locality"), s(&geo, "region1"), s(&geo, "country")],
+                    ", ",
+                )
             } else {
                 String::new()
             }
@@ -926,20 +980,8 @@ pub fn parse_trakstar(body: &str, base: &str) -> Vec<JobRecord> {
         let country = extract_tag_text(block, "job:locationCountry").unwrap_or("");
         let location = non_empty(&[city, state, country], ", ");
         out.push(make_record(
-            "trakstar",
-            title,
-            "",
-            &location,
-            &url,
-            desc,
-            posted,
-            false,
-            None,
-            None,
-            None,
-            None,
-            None,
-            country,
+            "trakstar", title, "", &location, &url, desc, posted, false, None, None, None, None,
+            None, country,
         ));
     }
     out
@@ -983,7 +1025,9 @@ pub fn parse_trudvsem(body: &str, _base: &str) -> Vec<JobRecord> {
             .trim();
         let emp_raw = s(v, "employment");
         let (work_mode, emp) = match emp_raw {
-            "Дистанционная (удаленная) работа" => (Some("remote"), None),
+            "Дистанционная (удаленная) работа" => {
+                (Some("remote"), None)
+            }
             "Полная занятость" => (None, Some("full_time")),
             "Частичная занятость" => (None, Some("part_time")),
             "Стажировка" => (None, Some("internship")),
@@ -992,10 +1036,20 @@ pub fn parse_trudvsem(body: &str, _base: &str) -> Vec<JobRecord> {
         let desc = non_empty(&[s(v, "duty"), s(v, "requirements")], "\n\n");
         let posted = {
             let cd = s(v, "creation-date");
-            if cd.is_empty() { None } else { Some(cd.to_string()) }
+            if cd.is_empty() {
+                None
+            } else {
+                Some(cd.to_string())
+            }
         };
-        let sal_min = v.get("salary_min").and_then(Value::as_f64).filter(|&x| x > 0.0);
-        let sal_max = v.get("salary_max").and_then(Value::as_f64).filter(|&x| x > 0.0);
+        let sal_min = v
+            .get("salary_min")
+            .and_then(Value::as_f64)
+            .filter(|&x| x > 0.0);
+        let sal_max = v
+            .get("salary_max")
+            .and_then(Value::as_f64)
+            .filter(|&x| x > 0.0);
         let curr = if sal_min.is_some() || sal_max.is_some() {
             Some("RUB".to_string())
         } else {
@@ -1090,10 +1144,19 @@ pub fn parse_unstop(body: &str, _base: &str) -> Vec<JobRecord> {
             };
             emp = map_employment_type(s(d, "timing"));
             let show = d.get("show_salary").and_then(Value::as_i64).unwrap_or(0) == 1;
-            let not_disc = d.get("not_disclosed").and_then(Value::as_bool).unwrap_or(false);
+            let not_disc = d
+                .get("not_disclosed")
+                .and_then(Value::as_bool)
+                .unwrap_or(false);
             if show && !not_disc && s(d, "currency") == "fa-rupee" {
-                sal_min = d.get("min_salary").and_then(Value::as_f64).filter(|&x| x > 0.0);
-                sal_max = d.get("max_salary").and_then(Value::as_f64).filter(|&x| x > 0.0);
+                sal_min = d
+                    .get("min_salary")
+                    .and_then(Value::as_f64)
+                    .filter(|&x| x > 0.0);
+                sal_max = d
+                    .get("max_salary")
+                    .and_then(Value::as_f64)
+                    .filter(|&x| x > 0.0);
                 if sal_min.is_some() || sal_max.is_some() {
                     curr = Some("INR".to_string());
                 }
@@ -1104,7 +1167,11 @@ pub fn parse_unstop(body: &str, _base: &str) -> Vec<JobRecord> {
         }
         let posted = {
             let ad = s(p, "approved_date");
-            if ad.is_empty() { None } else { Some(ad.to_string()) }
+            if ad.is_empty() {
+                None
+            } else {
+                Some(ad.to_string())
+            }
         };
         out.push(make_record(
             "unstop",
@@ -1140,8 +1207,7 @@ pub fn parse_uzum(body: &str, base: &str) -> Vec<JobRecord> {
     let Ok(v) = serde_json::from_str::<Value>(&raw) else {
         return Vec::new();
     };
-    if v.get("disabled").and_then(Value::as_bool).unwrap_or(false)
-        || s(&v, "status") != "Published"
+    if v.get("disabled").and_then(Value::as_bool).unwrap_or(false) || s(&v, "status") != "Published"
     {
         return Vec::new();
     }
@@ -1185,7 +1251,11 @@ pub fn parse_uzum(body: &str, base: &str) -> Vec<JobRecord> {
     };
     let posted = {
         let pd = s(&v, "publication_date");
-        if pd.is_empty() { None } else { Some(pd.to_string()) }
+        if pd.is_empty() {
+            None
+        } else {
+            Some(pd.to_string())
+        }
     };
     vec![make_record(
         "uzum",
@@ -1222,7 +1292,10 @@ pub fn parse_vention(body: &str, base: &str) -> Vec<JobRecord> {
             continue;
         }
         let city = it.get("city");
-        let city_name = city.and_then(|c| c.get("name")).and_then(Value::as_str).unwrap_or("");
+        let city_name = city
+            .and_then(|c| c.get("name"))
+            .and_then(Value::as_str)
+            .unwrap_or("");
         let country_name = city
             .and_then(|c| c.get("country"))
             .and_then(|c| c.get("name"))
@@ -1247,7 +1320,10 @@ pub fn parse_vention(body: &str, base: &str) -> Vec<JobRecord> {
             .filter(|u| !u.is_empty())
             .map(ToOwned::to_owned)
             .unwrap_or_else(|| {
-                let slug = meta.and_then(|m| m.get("slug")).and_then(Value::as_str).unwrap_or("");
+                let slug = meta
+                    .and_then(|m| m.get("slug"))
+                    .and_then(Value::as_str)
+                    .unwrap_or("");
                 format!("{}/job-openings/{slug}", base.trim_end_matches('/'))
             });
         let posted = meta
@@ -1303,7 +1379,11 @@ pub fn parse_werecruit(body: &str, base: &str) -> Vec<JobRecord> {
         };
         let posted = {
             let d = s(&o, "PublicationStartDate");
-            if d.is_empty() { None } else { Some(d.to_string()) }
+            if d.is_empty() {
+                None
+            } else {
+                Some(d.to_string())
+            }
         };
         let emp = map_employment_type(s(&o, "TimeTranslated"));
         out.push(make_record(
@@ -1346,11 +1426,18 @@ pub fn parse_workable(body: &str, base: &str) -> Vec<JobRecord> {
         }
         seen.push(shortcode);
         let location = non_empty(&[s(j, "city"), s(j, "state"), s(j, "country")], ", ");
-        let remote = j.get("telecommuting").and_then(Value::as_bool).unwrap_or(false);
+        let remote = j
+            .get("telecommuting")
+            .and_then(Value::as_bool)
+            .unwrap_or(false);
         let work_mode = if remote { Some("remote") } else { None };
         let posted = {
             let d = s(j, "published_on");
-            if d.is_empty() { None } else { Some(d.to_string()) }
+            if d.is_empty() {
+                None
+            } else {
+                Some(d.to_string())
+            }
         };
         let url = {
             let u = s(j, "url");
@@ -1396,7 +1483,10 @@ pub fn parse_workablemarketplace(body: &str, base: &str) -> Vec<JobRecord> {
             continue;
         }
         let loc_obj = j.get("location");
-        let city = loc_obj.and_then(|l| l.get("city")).and_then(Value::as_str).unwrap_or("");
+        let city = loc_obj
+            .and_then(|l| l.get("city"))
+            .and_then(Value::as_str)
+            .unwrap_or("");
         let country = loc_obj
             .and_then(|l| l.get("countryName"))
             .and_then(Value::as_str)
@@ -1406,7 +1496,11 @@ pub fn parse_workablemarketplace(body: &str, base: &str) -> Vec<JobRecord> {
         let work_mode = map_work_mode(workplace);
         let posted = {
             let c = s(j, "created");
-            if c.is_empty() { None } else { Some(c.to_string()) }
+            if c.is_empty() {
+                None
+            } else {
+                Some(c.to_string())
+            }
         };
         let url = {
             let u = s(j, "url");
@@ -1452,7 +1546,11 @@ pub fn parse_workingnomads(body: &str, _base: &str) -> Vec<JobRecord> {
         }
         let posted = {
             let d = s(p, "pub_date");
-            if d.is_empty() { None } else { Some(d.to_string()) }
+            if d.is_empty() {
+                None
+            } else {
+                Some(d.to_string())
+            }
         };
         out.push(make_record(
             "workingnomads",
@@ -1562,7 +1660,12 @@ pub fn parse_yandex(body: &str, base: &str) -> Vec<JobRecord> {
 pub fn parse_yandexcrowd(body: &str, base: &str) -> Vec<JobRecord> {
     let raw = if body.trim_start().starts_with('[') {
         body.to_string()
-    } else if let Some(arr) = extract_balanced(body, r#"<script id="data" type="application/json">"#, '[', ']') {
+    } else if let Some(arr) = extract_balanced(
+        body,
+        r#"<script id="data" type="application/json">"#,
+        '[',
+        ']',
+    ) {
         arr
     } else {
         return Vec::new();
@@ -1659,7 +1762,10 @@ pub fn parse_zoho(body: &str, base: &str) -> Vec<JobRecord> {
             continue;
         }
         let location = non_empty(&[s(&o, "City"), s(&o, "Country")], ", ");
-        let remote = o.get("Remote_Job").and_then(Value::as_bool).unwrap_or(false);
+        let remote = o
+            .get("Remote_Job")
+            .and_then(Value::as_bool)
+            .unwrap_or(false);
         let work_mode = if remote { Some("remote") } else { None };
         let url = format!("{}/jobs/Careers/{id}", base.trim_end_matches('/'));
         out.push(make_record(
@@ -1688,11 +1794,7 @@ fn extract_zoho_input_json(body: &str) -> Option<String> {
     let val_pos = slice.find(r#"value=""#)?;
     let after = &slice[val_pos + 7..];
     let end = after.find('"')?;
-    Some(
-        after[..end]
-            .replace("&#34;", "\"")
-            .replace("&quot;", "\""),
-    )
+    Some(after[..end].replace("&#34;", "\"").replace("&quot;", "\""))
 }
 
 #[cfg(test)]
@@ -1746,7 +1848,7 @@ mod tests {
         let jobs = parse_talentstorm(json, "https://acme.talentstorm.de");
         assert_eq!(jobs.len(), 1);
         assert_eq!(jobs[0].employment_type.as_deref(), Some("full_time"));
-        assert_eq!(jobs[0].salary_min, Some(70000.0));
+        assert_eq!(jobs[0].salary_min, Some(70000));
     }
 
     #[test]
@@ -1812,7 +1914,10 @@ mod tests {
         </item></channel></rss>"#;
         let jobs = parse_trakstar(xml, "https://acme.hire.trakstar.com");
         assert_eq!(jobs.len(), 1);
-        assert_eq!(jobs[0].apply_url, "https://acme.hire.trakstar.com/jobs/fk0zjzb");
+        assert_eq!(
+            jobs[0].apply_url,
+            "https://acme.hire.trakstar.com/jobs/fk0zjzb"
+        );
         assert_eq!(jobs[0].location, "Austin, TX, US");
     }
 

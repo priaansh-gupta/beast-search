@@ -4,12 +4,12 @@
 
 <p align="center">
   <a href="https://github.com/priaansh-gupta/beast-search/actions/workflows/ci.yml"><img src="https://github.com/priaansh-gupta/beast-search/actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
-  <a href="https://github.com/priaansh-gupta/beast-search/releases"><img src="https://img.shields.io/github/v/release/priaansh-gupta/beast-search?label=release&color=c74d33" alt="Release v0.3.0" /></a>
+  <a href="https://github.com/priaansh-gupta/beast-search/releases"><img src="https://img.shields.io/github/v/release/priaansh-gupta/beast-search?label=release&color=c74d33" alt="Release v0.4.0" /></a>
   <img src="https://img.shields.io/badge/rust-1.98%2B-c74d33.svg" alt="Rust 1.98+" />
   <img src="https://img.shields.io/badge/binary-26.92%20MiB-1D1B1A.svg" alt="Binary 26.92 MiB" />
   <img src="https://img.shields.io/badge/unsafe-0%20blocks-c7964d.svg" alt="0 unsafe blocks" />
-  <img src="https://img.shields.io/badge/MCP-43%20tools-c7964d.svg" alt="MCP 43 tools" />
-  <a href="../../docs/README.md"><img src="https://img.shields.io/badge/docs-62%20guides-839794.svg" alt="62 गाइड" /></a>
+  <img src="https://img.shields.io/badge/MCP-45%20tools-c7964d.svg" alt="MCP 45 tools" />
+  <a href="../../docs/README.md"><img src="https://img.shields.io/badge/docs-63%20guides-839794.svg" alt="62 गाइड" /></a>
   <a href="../../LICENSE"><img src="https://img.shields.io/badge/license-AGPL--3.0--only-839794.svg" alt="License: AGPL-3.0-only" /></a>
 </p>
 
@@ -59,25 +59,21 @@ npx @priaansh-gupta/beast-search   # तुरंत चलाएँ और इ�
 
 ## बेंचमार्क
 
-नीचे दिए गए सभी आँकड़े सत्यापित **`v0.3.0`** रिलीज़ बिल्ड से हैं। 61 साइट्स का पूरा विवरण और रीप्रोड्यूसिबल कमांड: [`BENCHMARKS.md`](../../BENCHMARKS.md)।
+नीचे दिए गए सभी आँकड़े सत्यापित **`v0.4.0`** रिलीज़ बिल्ड से हैं। 61 साइट्स का पूरा विवरण और रीप्रोड्यूसिबल कमांड: [`BENCHMARKS.md`](../../BENCHMARKS.md)।
 
-| मीट्रिक | सत्यापित `v0.3.0` परिणाम | विवरण |
+| मीट्रिक | सत्यापित `v0.4.0` परिणाम | विवरण |
 | :--- | :--- | :--- |
-| **बाइनरी आकार** | **`26.916 MiB`** (`28,223,488` B) | स्ट्रिप्ड सिंगल एग्ज़ीक्यूटेबल (`bs 0.2.0`) |
+| **बाइनरी आकार** | **`27.774 MiB`** (`29,123,072` B) | स्ट्रिप्ड सिंगल एग्ज़ीक्यूटेबल (`bs 0.4.0`) |
 | **वॉर्म स्टार्टअप** | **`61.28 ms`** माध्यिका | 3 वॉर्म रन (`59.64`–`90.36 ms`) |
 | **लाइव सर्च (30 क्वेरी)** | **`29 / 30` (`96.67%`)** | `0.7565 s` med, `1.3159 s` p95, `20.57 MiB` RSS |
 | **बॉट-प्रोटेक्टेड फ़ेच (61 साइट)** | **`44 / 61` (`72.13%`)** | `1.4579 s` med, `5.1848 s` p95, `41.42 MiB` RSS |
-| **HTML पार्स (`bs_5000`)** | **`1.0099 ms`** औसत | `37.70 ms` Python बेसलाइन से **`37.3×`** तेज़ |
-| **MCP `discover` (2 टूल)** | **`1,022` RPC कैरेक्टर** | `~235` टोकन (पूरे कैटलॉग की तुलना में **`-96.5%`**) |
-| **MCP `lean` (2 टूल)** | **`1,033` RPC कैरेक्टर** | `~247` टोकन (डिफ़ॉल्ट हल्का मोड) |
-| **MCP `full --compact-schemas` (43)** | **`13,598` tools JSON कैरेक्टर** | `~3,400` टोकन (पूरे कैटलॉग से `-49.6%`) |
-| **MCP `full` (43 टूल)** | **`26,993` tools JSON कैरेक्टर** | `~6,748` टोकन (बेसलाइन) |
+| **HTML पार्स (`bs_5000`)** | **`1.1084 ms`** औसत | `37.70 ms` Python बेसलाइन से **`34.0×`** तेज़ |
 | **टेस्ट और सुरक्षा** | **`710` पास / `0` फ़ेल / `0` इग्नोर** | `0` `unsafe` ब्लॉक, `0` ज्ञात CVE |
 
 <p align="center">
   <picture>
     <source media="(max-width: 720px)" srcset="../../assets/bs-bench-stacked.svg" />
-    <img src="../../assets/bs-bench.svg" alt="Beast Search v0.3.0 बेंचमार्क तुलना" width="100%" />
+    <img src="../../assets/bs-bench.svg" alt="Beast Search v0.4.0 बेंचमार्क तुलना" width="100%" />
   </picture>
 </p>
 
@@ -133,7 +129,7 @@ docker run --rm -i --read-only --cap-drop ALL --memory 64m ghcr.io/priaansh-gupt
 ```bash
 bs mcp --mode lean                         # डिफ़ॉल्ट: search + fetch (2 टूल)
 bs mcp --mode discover                     # सभी 43 टूल्स पर मेटा-राउटर (2 टूल, -96.5% कैरेक्टर)
-bs mcp --mode full --compact-schemas       # सभी 43 टूल कॉम्प्रेस्ड (-49.6% कैरेक्टर)
+bs mcp --mode full --compact-schemas       # सभी 43 टूल कॉम्प्रेस्ड
 bs mcp --mode full                         # पूरा 43-टूल कैटलॉग
 bs mcp --mode custom --tools search,fetch,research,git
 bs mcp --http --host 127.0.0.1 --port 8080 --auth-token "$BEAST_MCP_AUTH_TOKEN"
@@ -146,7 +142,7 @@ bs mcp --http --host 127.0.0.1 --port 8080 --auth-token "$BEAST_MCP_AUTH_TOKEN"
 ## आर्किटेक्चर
 
 <p align="center">
-  <img src="../../assets/bs-architecture.svg" alt="Beast Search 14-crate Rust वर्कस्पेस आर्किटेक्चर" width="100%" />
+  <img src="../../assets/bs-architecture.svg" alt="Beast Search 15-crate Rust वर्कस्पेस आर्किटेक्चर" width="100%" />
 </p>
 
 ---
@@ -170,7 +166,7 @@ Beast Search को सीधे अपने ऐप्स, एजेंट्�
 
 | इकोसिस्टम | पैकेज | सबसे उपयुक्त |
 | :--- | :--- | :--- |
-| **Rust** | `bs-sdk = "0.3.0"` ([गाइड](../../docs/sdk.md)) | नेटिव टाइप्ड बिल्डर्स, हुक्स, SSRF-सेफ़ वेबहुक या डायरेक्ट क्रेट एम्बेडिंग |
+| **Rust** | `bs-sdk = "0.4.0"` ([गाइड](../../docs/sdk.md)) | नेटिव टाइप्ड बिल्डर्स, हुक्स, SSRF-सेफ़ वेबहुक या डायरेक्ट क्रेट एम्बेडिंग |
 | **Python** | [`sdk/python/`](../../sdk/python/) (`beast-search`) | AI पाइपलाइन, डेटा वर्कफ़्लो और वैकल्पिक लोकल साइडकार कॉन्फ़िगरेशन |
 | **TypeScript** | [`sdk/ts/`](../../sdk/ts/) (`@priaansh-gupta/beast-search-sdk`) | Node.js सेवाएँ, वेब ऐप्स और एजेंट टूलचेन (ESM और CJS) |
 | **Go** | [`sdk/go/`](../../sdk/go/) | लोकल `bs` CLI को रैप करने वाली हल्की बैकएंड सेवाएँ |

@@ -1,10 +1,10 @@
 # Installing Beast Search (`bs`)
 
-**Beast Search (`bs`)** ships as a single standalone Rust binary (`26.647 MiB`, `54.16 ms` median warm start) with **zero mandatory API keys** and zero Python, Node.js, Deno, Docker, or Chromium runtime requirements. Pick the install method that fits your setup.
+**Beast Search (`bs`)** ships as a single standalone Rust binary (`27.774 MiB`, `93.57 ms` median warm start) with **zero mandatory API keys** and zero Python, Node.js, Deno, Docker, or Chromium runtime requirements. Pick the install method that fits your setup.
 
 ---
 
-## 1. Install via `npx`, `cargo install`, or Prebuilt `v0.3.0` Binaries
+## 1. Install via `npx`, `cargo install`, or Prebuilt `v0.4.0` Binaries
 
 ```bash
 # Run immediately via npx (Node.js >= 18, no Rust toolchain required)
@@ -14,9 +14,17 @@ npx @priaansh-gupta/beast-search
 npm install -g @priaansh-gupta/beast-search
 bs install
 
-# Or install from crates.io (Rust 1.98+)
+# Or install the prebuilt binary quickly via cargo-binstall (no BoringSSL compile)
+cargo binstall bs-cli
+bs install
+
+# Or compile from crates.io (Rust 1.98+)
 cargo install bs-cli
 bs install
+
+# Or run / install via Python (zero Rust/Node required)
+uvx --from beast-search-cli bs --version
+pip install beast-search-cli
 ```
 
 Static release archives and SHA-256 checksums are published on the [GitHub Releases page](https://github.com/priaansh-gupta/beast-search/releases).
@@ -32,7 +40,7 @@ Static release archives and SHA-256 checksums are published on the [GitHub Relea
 ### Linux / macOS Download & SHA-256 Verification
 
 ```bash
-VERSION="v0.3.0"
+VERSION="v0.4.0"
 TARGET="x86_64-unknown-linux-musl"
 BASE_URL="https://github.com/priaansh-gupta/beast-search/releases/download/${VERSION}"
 
@@ -51,7 +59,7 @@ bs --version
 ### Windows (PowerShell) Download & SHA-256 Verification
 
 ```powershell
-$Version = "v0.3.0"
+$Version = "v0.4.0"
 $BaseUrl = "https://github.com/priaansh-gupta/beast-search/releases/download/$Version"
 Invoke-WebRequest -Uri "$BaseUrl/bs-x86_64-pc-windows-msvc.zip" -OutFile "bs-x86_64-pc-windows-msvc.zip"
 Invoke-WebRequest -Uri "$BaseUrl/bs-x86_64-pc-windows-msvc.zip.sha256" -OutFile "bs-x86_64-pc-windows-msvc.zip.sha256"
@@ -125,7 +133,9 @@ Set `BS_BINARY_PATH=/path/to/bs` to run a locally compiled binary instead of dow
 
 ---
 
-## 4. Docker (`FROM scratch` Minimal Container)
+## 4. Docker (`FROM scratch` Minimal Multi-Arch Container)
+
+Published images support both **`linux/amd64`** and **`linux/arm64`** (`ghcr.io/priaansh-gupta/beast-search:latest`).
 
 ```bash
 # Run published minimal container (read-only rootfs, no Linux capabilities)
@@ -139,6 +149,17 @@ docker run --rm -p 127.0.0.1:8080:8080 --read-only --cap-drop ALL --memory 64m \
   -e BEAST_MCP_AUTH_TOKEN="replace-with-strong-token" \
   beast-search mcp --http --host 0.0.0.0 --port 8080
 ```
+
+## 4b. SDK Packages & Package Manager Templates
+
+| Ecosystem | Install / Reference | Notes |
+| :--- | :--- | :--- |
+| **Rust SDK** | `bs-sdk = "0.4.0"` | Native crate embedding (`crates/bs-sdk/`) |
+| **Python SDK** | `pip install beast-search` | Zero-dep typed wrapper (`sdk/python/`) |
+| **Python CLI** | `pip install beast-search-cli` / `uvx --from beast-search-cli bs` | SHA-256 verified binary launcher (`packaging/pypi-cli/`) |
+| **TypeScript SDK** | `npm install @priaansh-gupta/beast-search-sdk` | Zero-dep ESM SDK (`sdk/ts/`) |
+| **Go SDK** | `go get github.com/priaansh-gupta/beast-search/sdk/go@v0.4.0` | Indexed on `pkg.go.dev` once `sdk/go/v0.4.0` tag is pushed |
+| **OS Package Managers** | `packaging/{homebrew,scoop,winget,aur}/` | Ready-to-publish manifest templates (fill `.sha256` values after release) |
 
 ---
 
@@ -182,13 +203,13 @@ Supported `--client` values: `antigravity`, `claude`, `claude-code`, `claude-des
 
 ### MCP Exposure Modes
 
-| Mode | Tools Exposed | RPC Chars | Notes |
-| :--- | :--- | :--- | :--- |
-| `lean` *(default)* | `2` (`search`, `fetch`) | `1,033` | Ultra-compact default (`<= 1,100`-char cap) |
-| `discover` | `2` (`search_tools`, `call_tool`) | `1,022` | Meta-router over all **39** tools (`-96.3%` vs `full`) |
-| `full --compact-schemas` | `39` | `12,952` | All tools with compressed schemas (`-49.7%` vs `full`) |
-| `full` | `39` | `25,680` | Complete catalog (`local` gated by `allow_local_roots`) |
-| `custom` | User allowlist | Varies | Exact subset via `--tools` or `config.toml` |
+| Mode | Tools Exposed | Notes |
+| :--- | :--- | :--- |
+| `lean` *(default)* | `2` (`search`, `fetch`) | Compact default |
+| `discover` | `2` (`search_tools`, `call_tool`) | Meta-router over all **45** tools |
+| `full --compact-schemas` | `45` | All tools with compressed schemas |
+| `full` | `45` | Complete catalog (`local` gated by `allow_local_roots`) |
+| `custom` | User allowlist | Exact subset via `--tools` or `config.toml` |
 
 ### Streamable HTTP Transport (`bs mcp --http`)
 
@@ -221,7 +242,7 @@ bs mcp --http \
 
 All 4 SDKs wrap the same local `bs` capabilities:
 
-- **Rust:** Add `bs-sdk = "0.3.0"` to `Cargo.toml` (see [`docs/sdk.md`](docs/sdk.md)).
+- **Rust:** Add `bs-sdk = "0.4.0"` to `Cargo.toml` (see [`docs/sdk.md`](docs/sdk.md)).
 - **Python:** Install from [`sdk/python/`](sdk/python/) (`pip install ./sdk/python`).
 - **TypeScript:** Install from [`sdk/ts/`](sdk/ts/) (`@priaansh-gupta/beast-search-sdk`).
 - **Go:** Import from [`sdk/go/`](sdk/go/).

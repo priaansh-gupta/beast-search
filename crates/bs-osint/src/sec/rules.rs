@@ -38,6 +38,14 @@ pub enum RuleCategory {
     SsrfSink,
     /// Potential OS command injection sinks.
     CommandInjection,
+    /// Potential injection sinks (SQLi, XSS, template injection).
+    Injection,
+    /// Potential broken access control / IDOR patterns.
+    IdorAccessControl,
+    /// Authentication, session, or token validation weaknesses.
+    AuthWeakness,
+    /// Cryptographic or TLS configuration misuse.
+    CryptoMisuse,
 }
 
 /// Metadata definition for a single deterministic static rule.
@@ -55,10 +63,16 @@ pub struct RuleDefinition {
     pub cwe: String,
     /// MITRE ATT&CK technique ID (e.g. `T1552.001`).
     pub attack_id: String,
+    /// Optional OWASP Top 10 category (e.g. `A01:2021`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub owasp_category: Option<String>,
     /// Explanation of the risk.
     pub description: String,
     /// Concrete defensive remediation guidance.
     pub remediation: String,
+    /// Optional OWASP Cheat Sheet remediation link.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub remediation_url: Option<String>,
     /// Regular expression pattern matched line-by-line.
     pub pattern: String,
 }
@@ -86,8 +100,14 @@ pub struct Finding {
     pub cwe: String,
     /// MITRE ATT&CK technique ID.
     pub attack_id: String,
+    /// Optional OWASP Top 10 category (e.g. `A01:2021`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub owasp_category: Option<String>,
     /// Defensive remediation guidance.
     pub remediation: String,
+    /// Optional OWASP Cheat Sheet remediation link.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub remediation_url: Option<String>,
 }
 
 /// Summary counts by severity.
@@ -243,7 +263,9 @@ impl StaticRuleEngine {
                     message: rule.def.description.clone(),
                     cwe: rule.def.cwe.clone(),
                     attack_id: rule.def.attack_id.clone(),
+                    owasp_category: rule.def.owasp_category.clone(),
                     remediation: rule.def.remediation.clone(),
+                    remediation_url: rule.def.remediation_url.clone(),
                 });
             }
         }
@@ -269,6 +291,23 @@ fn truncate_snippet(s: &str, max_chars: usize) -> String {
 /// Returns the built-in static security rule definitions.
 #[must_use]
 pub fn builtin_rules() -> Vec<RuleDefinition> {
+    const OWASP_SECRETS: &str =
+        "https://cheatsheetseries.owasp.org/cheatsheets/Secrets_Management_Cheat_Sheet.html";
+    const OWASP_DESER: &str =
+        "https://cheatsheetseries.owasp.org/cheatsheets/Deserialization_Cheat_Sheet.html";
+    const OWASP_SSRF: &str = "https://cheatsheetseries.owasp.org/cheatsheets/Server_Side_Request_Forgery_Prevention_Cheat_Sheet.html";
+    const OWASP_CMDI: &str = "https://cheatsheetseries.owasp.org/cheatsheets/OS_Command_Injection_Defense_Cheat_Sheet.html";
+    const OWASP_SQLI: &str =
+        "https://cheatsheetseries.owasp.org/cheatsheets/SQL_Injection_Prevention_Cheat_Sheet.html";
+    const OWASP_XSS: &str = "https://cheatsheetseries.owasp.org/cheatsheets/Cross_Site_Scripting_Prevention_Cheat_Sheet.html";
+    const OWASP_IDOR: &str = "https://cheatsheetseries.owasp.org/cheatsheets/Insecure_Direct_Object_Reference_Prevention_Cheat_Sheet.html";
+    const OWASP_JWT: &str =
+        "https://cheatsheetseries.owasp.org/cheatsheets/JSON_Web_Token_for_Java_Cheat_Sheet.html";
+    const OWASP_REST: &str =
+        "https://cheatsheetseries.owasp.org/cheatsheets/REST_Security_Cheat_Sheet.html";
+    const OWASP_TLS: &str =
+        "https://cheatsheetseries.owasp.org/cheatsheets/Transport_Layer_Security_Cheat_Sheet.html";
+
     vec![
         RuleDefinition {
             id: "SEC-SECRET-001".into(),
@@ -277,8 +316,10 @@ pub fn builtin_rules() -> Vec<RuleDefinition> {
             severity: RuleSeverity::Critical,
             cwe: "CWE-798".into(),
             attack_id: "T1552.001".into(),
+            owasp_category: Some("A07:2021".into()),
             description: "Hardcoded AWS Access Key ID detected.".into(),
             remediation: "Revoke the key in IAM, load credentials from environment or IAM role, and purge from git history.".into(),
+            remediation_url: Some(OWASP_SECRETS.into()),
             pattern: r"\bAKIA[0-9A-Z]{16}\b".into(),
         },
         RuleDefinition {
@@ -288,9 +329,11 @@ pub fn builtin_rules() -> Vec<RuleDefinition> {
             severity: RuleSeverity::Critical,
             cwe: "CWE-798".into(),
             attack_id: "T1552.001".into(),
+            owasp_category: Some("A07:2021".into()),
             description: "Hardcoded GitHub token detected.".into(),
             remediation: "Revoke the token immediately and inject secrets via environment variables or a secret manager.".into(),
-            pattern: r"\b(ghp_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,})\b".into(),
+            remediation_url: Some(OWASP_SECRETS.into()),
+            pattern: r"\b(?:ghp_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,})\b".into(),
         },
         RuleDefinition {
             id: "SEC-SECRET-003".into(),
@@ -299,9 +342,102 @@ pub fn builtin_rules() -> Vec<RuleDefinition> {
             severity: RuleSeverity::Critical,
             cwe: "CWE-321".into(),
             attack_id: "T1552.004".into(),
+            owasp_category: Some("A02:2021".into()),
             description: "Private key PEM header detected in source code.".into(),
             remediation: "Remove the private key from source control, rotate it, and store it in a KMS or secret store.".into(),
-            pattern: r"-----BEGIN (RSA |EC |DSA |OPENSSH )?PRIVATE KEY-----".into(),
+            remediation_url: Some(OWASP_SECRETS.into()),
+            pattern: r"-----BEGIN (?:RSA |EC |DSA |OPENSSH )?PRIVATE KEY-----".into(),
+        },
+        RuleDefinition {
+            id: "SEC-SECRET-004".into(),
+            name: "Slack API Token".into(),
+            category: RuleCategory::HardcodedSecret,
+            severity: RuleSeverity::Critical,
+            cwe: "CWE-798".into(),
+            attack_id: "T1552.001".into(),
+            owasp_category: Some("A07:2021".into()),
+            description: "Hardcoded Slack bot, user, or app token detected.".into(),
+            remediation: "Revoke the token in the Slack API dashboard and load it from a secret manager.".into(),
+            remediation_url: Some(OWASP_SECRETS.into()),
+            pattern: r"\bxox[baprs]-[0-9A-Za-z-]{10,48}\b".into(),
+        },
+        RuleDefinition {
+            id: "SEC-SECRET-005".into(),
+            name: "Stripe Secret or Restricted Key".into(),
+            category: RuleCategory::HardcodedSecret,
+            severity: RuleSeverity::Critical,
+            cwe: "CWE-798".into(),
+            attack_id: "T1552.001".into(),
+            owasp_category: Some("A07:2021".into()),
+            description: "Hardcoded Stripe secret or restricted API key detected.".into(),
+            remediation: "Roll the key in the Stripe dashboard and inject it at runtime via environment variables.".into(),
+            remediation_url: Some(OWASP_SECRETS.into()),
+            pattern: r"\b[sr]k_(?:live|test)_[0-9A-Za-z]{20,64}\b".into(),
+        },
+        RuleDefinition {
+            id: "SEC-SECRET-006".into(),
+            name: "Google API Key".into(),
+            category: RuleCategory::HardcodedSecret,
+            severity: RuleSeverity::High,
+            cwe: "CWE-798".into(),
+            attack_id: "T1552.001".into(),
+            owasp_category: Some("A07:2021".into()),
+            description: "Hardcoded Google Cloud/API key detected.".into(),
+            remediation: "Rotate the API key, restrict it by referrer/API, and store it outside source control.".into(),
+            remediation_url: Some(OWASP_SECRETS.into()),
+            pattern: r"\bAIza[0-9A-Za-z_-]{35}\b".into(),
+        },
+        RuleDefinition {
+            id: "SEC-SECRET-007".into(),
+            name: "LLM Provider API Key".into(),
+            category: RuleCategory::HardcodedSecret,
+            severity: RuleSeverity::Critical,
+            cwe: "CWE-798".into(),
+            attack_id: "T1552.001".into(),
+            owasp_category: Some("A07:2021".into()),
+            description: "Hardcoded OpenAI/Anthropic-style API key detected.".into(),
+            remediation: "Revoke the key in your provider console and load it from environment or secret storage.".into(),
+            remediation_url: Some(OWASP_SECRETS.into()),
+            pattern: r"\bsk-(?:proj-|ant-api[0-9]{2}-)?[0-9A-Za-z_-]{20,80}\b".into(),
+        },
+        RuleDefinition {
+            id: "SEC-SECRET-008".into(),
+            name: "AWS Secret Access Key Assignment".into(),
+            category: RuleCategory::HardcodedSecret,
+            severity: RuleSeverity::Critical,
+            cwe: "CWE-798".into(),
+            attack_id: "T1552.001".into(),
+            owasp_category: Some("A07:2021".into()),
+            description: "Hardcoded AWS secret access key literal detected.".into(),
+            remediation: "Rotate the IAM secret key and switch to short-lived IAM role credentials.".into(),
+            remediation_url: Some(OWASP_SECRETS.into()),
+            pattern: r#"(?i)\baws_secret_access_key\s*[:=]\s*['"][A-Za-z0-9/+=]{40}['"]"#.into(),
+        },
+        RuleDefinition {
+            id: "SEC-SECRET-009".into(),
+            name: "Hardcoded JWT Token".into(),
+            category: RuleCategory::HardcodedSecret,
+            severity: RuleSeverity::High,
+            cwe: "CWE-798".into(),
+            attack_id: "T1528".into(),
+            owasp_category: Some("A07:2021".into()),
+            description: "Embedded JSON Web Token literal detected in source code.".into(),
+            remediation: "Remove static JWTs from code and issue short-lived tokens dynamically at runtime.".into(),
+            remediation_url: Some(OWASP_JWT.into()),
+            pattern: r"\beyJ[A-Za-z0-9_-]{10,128}\.eyJ[A-Za-z0-9_-]{10,512}\.[A-Za-z0-9_-]{10,128}\b".into(),
+        },
+        RuleDefinition {
+            id: "SEC-SECRET-010".into(),
+            name: "SendGrid API Key".into(),
+            category: RuleCategory::HardcodedSecret,
+            severity: RuleSeverity::Critical,
+            cwe: "CWE-798".into(),
+            attack_id: "T1552.001".into(),
+            owasp_category: Some("A07:2021".into()),
+            description: "Hardcoded SendGrid API key detected.".into(),
+            remediation: "Revoke the key in SendGrid and inject credentials via environment variables.".into(),
+            remediation_url: Some(OWASP_SECRETS.into()),
+            pattern: r"\bSG\.[A-Za-z0-9_-]{22}\.[A-Za-z0-9_-]{43}\b".into(),
         },
         RuleDefinition {
             id: "SEC-DESER-001".into(),
@@ -310,8 +446,10 @@ pub fn builtin_rules() -> Vec<RuleDefinition> {
             severity: RuleSeverity::High,
             cwe: "CWE-502".into(),
             attack_id: "T1059".into(),
+            owasp_category: Some("A08:2021".into()),
             description: "Python `pickle.loads` / `pickle.load` can execute arbitrary code on untrusted input.".into(),
             remediation: "Replace pickle with JSON, MessagePack, or another data-only serialization format.".into(),
+            remediation_url: Some(OWASP_DESER.into()),
             pattern: r"\bpickle\.loads?\s*\(".into(),
         },
         RuleDefinition {
@@ -321,8 +459,10 @@ pub fn builtin_rules() -> Vec<RuleDefinition> {
             severity: RuleSeverity::High,
             cwe: "CWE-502".into(),
             attack_id: "T1059".into(),
+            owasp_category: Some("A08:2021".into()),
             description: "`yaml.load()` without `SafeLoader` allows arbitrary object instantiation.".into(),
             remediation: "Use `yaml.safe_load()` or explicitly pass `Loader=yaml.SafeLoader`.".into(),
+            remediation_url: Some(OWASP_DESER.into()),
             pattern: r"\byaml\.load\s*\([^)]*\)".into(),
         },
         RuleDefinition {
@@ -332,9 +472,24 @@ pub fn builtin_rules() -> Vec<RuleDefinition> {
             severity: RuleSeverity::High,
             cwe: "CWE-918".into(),
             attack_id: "T1190".into(),
+            owasp_category: Some("A10:2021".into()),
             description: "HTTP request appears to use user-controlled input directly as a URL.".into(),
             remediation: "Validate scheme/host against an allowlist and block private/loopback/metadata IP ranges.".into(),
-            pattern: r"(requests\.get|fetch|http\.Get)\s*\(\s*(req\.query|req\.body|r\.URL|user_url)".into(),
+            remediation_url: Some(OWASP_SSRF.into()),
+            pattern: r"(?:requests\.get|fetch|http\.Get)\s*\(\s*(?:req\.query|req\.body|r\.URL|user_url)".into(),
+        },
+        RuleDefinition {
+            id: "SEC-SSRF-002".into(),
+            name: "Interpolated HTTP Client URL (Potential SSRF)".into(),
+            category: RuleCategory::SsrfSink,
+            severity: RuleSeverity::Medium,
+            cwe: "CWE-918".into(),
+            attack_id: "T1190".into(),
+            owasp_category: Some("A10:2021".into()),
+            description: "HTTP client call constructs a URL via string interpolation.".into(),
+            remediation: "Parse and validate URL origin/host against an explicit allowlist before issuing requests.".into(),
+            remediation_url: Some(OWASP_SSRF.into()),
+            pattern: r"(?i)(?:reqwest::get|axios\.get|httpx\.get)\s*\(\s*(?:format!|`[^`]{0,120}\$\{)".into(),
         },
         RuleDefinition {
             id: "SEC-CMDI-001".into(),
@@ -343,9 +498,11 @@ pub fn builtin_rules() -> Vec<RuleDefinition> {
             severity: RuleSeverity::High,
             cwe: "CWE-78".into(),
             attack_id: "T1059".into(),
+            owasp_category: Some("A03:2021".into()),
             description: "Invoking subprocesses with `shell=True` risks command injection when arguments are untrusted.".into(),
             remediation: "Pass command arguments as a list/array with `shell=False` and avoid string interpolation.".into(),
-            pattern: r"subprocess\.(run|Popen|call)\s*\(.*shell\s*=\s*True".into(),
+            remediation_url: Some(OWASP_CMDI.into()),
+            pattern: r"subprocess\.(?:run|Popen|call)\s*\([^)]{0,200}shell\s*=\s*True".into(),
         },
         RuleDefinition {
             id: "SEC-CMDI-002".into(),
@@ -354,9 +511,89 @@ pub fn builtin_rules() -> Vec<RuleDefinition> {
             severity: RuleSeverity::High,
             cwe: "CWE-78".into(),
             attack_id: "T1059".into(),
+            owasp_category: Some("A03:2021".into()),
             description: "`os.system()` executes a string through the system shell.".into(),
             remediation: "Use structured subprocess APIs without a shell interpreter.".into(),
+            remediation_url: Some(OWASP_CMDI.into()),
             pattern: r"\bos\.system\s*\(".into(),
+        },
+        RuleDefinition {
+            id: "SEC-INJ-001".into(),
+            name: "Interpolated SQL Query".into(),
+            category: RuleCategory::Injection,
+            severity: RuleSeverity::High,
+            cwe: "CWE-89".into(),
+            attack_id: "T1190".into(),
+            owasp_category: Some("A03:2021".into()),
+            description: "SQL query string appears to be built with formatting or concatenation.".into(),
+            remediation: "Use parameterized queries / prepared statements instead of interpolating variables into SQL.".into(),
+            remediation_url: Some(OWASP_SQLI.into()),
+            pattern: r#"(?i)\b(?:SELECT|INSERT|UPDATE|DELETE)\b[^;]{0,80}(?:format!\s*\(|\+\s*req\.|\$\{)"#.into(),
+        },
+        RuleDefinition {
+            id: "SEC-INJ-002".into(),
+            name: "Unsafe HTML Sink (Potential XSS)".into(),
+            category: RuleCategory::Injection,
+            severity: RuleSeverity::Medium,
+            cwe: "CWE-79".into(),
+            attack_id: "T1189".into(),
+            owasp_category: Some("A03:2021".into()),
+            description: "Direct HTML injection sink detected; untrusted data can cause XSS.".into(),
+            remediation: "Use safe text rendering APIs or sanitize HTML with a strict allowlist sanitizer.".into(),
+            remediation_url: Some(OWASP_XSS.into()),
+            pattern: r"\b(?:dangerouslySetInnerHTML|innerHTML\s*=|document\.write\s*\()".into(),
+        },
+        RuleDefinition {
+            id: "SEC-IDOR-001".into(),
+            name: "Direct Object Lookup from Request Parameter".into(),
+            category: RuleCategory::IdorAccessControl,
+            severity: RuleSeverity::Medium,
+            cwe: "CWE-639".into(),
+            attack_id: "T1078".into(),
+            owasp_category: Some("A01:2021".into()),
+            description: "Object lookup directly uses request parameters; verify authorization/ownership checks.".into(),
+            remediation: "Enforce server-side ownership and role checks scoped to the authenticated principal.".into(),
+            remediation_url: Some(OWASP_IDOR.into()),
+            pattern: r"(?i)\b(?:findById|find_by_id|get_object_or_404|objects\.get)\s*\(\s*(?:req\.(?:params|query|body)|request\.(?:GET|POST|args))".into(),
+        },
+        RuleDefinition {
+            id: "SEC-AUTH-001".into(),
+            name: "JWT Signature or Expiration Verification Disabled".into(),
+            category: RuleCategory::AuthWeakness,
+            severity: RuleSeverity::High,
+            cwe: "CWE-347".into(),
+            attack_id: "T1550".into(),
+            owasp_category: Some("A07:2021".into()),
+            description: "JWT verification or expiration enforcement appears disabled.".into(),
+            remediation: "Always verify JWT signatures against an explicit algorithm allowlist and enforce expiration.".into(),
+            remediation_url: Some(OWASP_JWT.into()),
+            pattern: r#"(?i)(?:verify_signature["']?\s*[:=]\s*false|algorithms\s*[:=]\s*\[[^\]]{0,40}["']none["']|ignoreExpiration\s*:\s*true)"#.into(),
+        },
+        RuleDefinition {
+            id: "SEC-AUTH-002".into(),
+            name: "Wildcard CORS Allow-Origin".into(),
+            category: RuleCategory::AuthWeakness,
+            severity: RuleSeverity::Low,
+            cwe: "CWE-942".into(),
+            attack_id: "T1190".into(),
+            owasp_category: Some("A05:2021".into()),
+            description: "Permissive `Access-Control-Allow-Origin: *` header detected.".into(),
+            remediation: "Restrict CORS origins to an explicit allowlist, especially for authenticated endpoints.".into(),
+            remediation_url: Some(OWASP_REST.into()),
+            pattern: r#"(?i)access-control-allow-origin['"]?\s*[:=]\s*['"]\*['"]"#.into(),
+        },
+        RuleDefinition {
+            id: "SEC-CRYPTO-001".into(),
+            name: "TLS Certificate Verification Disabled".into(),
+            category: RuleCategory::CryptoMisuse,
+            severity: RuleSeverity::High,
+            cwe: "CWE-295".into(),
+            attack_id: "T1557".into(),
+            owasp_category: Some("A02:2021".into()),
+            description: "TLS certificate validation appears disabled, enabling MITM attacks.".into(),
+            remediation: "Keep TLS certificate verification enabled and configure a trusted CA bundle instead.".into(),
+            remediation_url: Some(OWASP_TLS.into()),
+            pattern: r"(?i)(?:danger_accept_invalid_certs\s*\(\s*true\s*\)|rejectUnauthorized\s*:\s*false|verify\s*=\s*False)".into(),
         },
     ]
 }
@@ -434,5 +671,55 @@ diff --git a/app.py b/app.py
         let json = serde_json::to_string(&report).unwrap();
         assert!(json.contains("SEC-SECRET-003"));
         assert!(json.contains("CWE-321"));
+        assert!(json.contains("cheatsheetseries.owasp.org"));
+    }
+
+    #[test]
+    fn detects_extended_token_secrets_and_ignores_safe_strings() {
+        let engine = StaticRuleEngine::builtin();
+        // Constructed via concat! so static secret scanners do not flag test fixtures.
+        let risky = concat!(
+            "slack = \"xo", "xb-1234567890-abcdef1234567890\"\n",
+            "stripe = \"sk_", "live_51ExampleKeyABCDEF1234567890\"\n",
+            "google = \"AI", "zaSyA1234567890abcdef1234567890_-abcd\"\n",
+            "openai = \"sk-", "proj-1234567890abcdef1234567890\"\n",
+            "sendgrid = \"S", "G.abcdefghijklmnopqrstuv.1234567890123456789012345678901234567890123\"\n",
+        );
+        let report = engine.scan_text(".env.example", risky);
+        let ids: Vec<&str> = report.findings.iter().map(|f| f.rule_id.as_str()).collect();
+        assert!(ids.contains(&"SEC-SECRET-004"));
+        assert!(ids.contains(&"SEC-SECRET-005"));
+        assert!(ids.contains(&"SEC-SECRET-006"));
+        assert!(ids.contains(&"SEC-SECRET-007"));
+        assert!(ids.contains(&"SEC-SECRET-010"));
+
+        let safe = "\
+slack = \"xoxb-short\"
+stripe = \"pk_live_not_a_secret_key\"
+google = \"AIza_too_short\"
+openai = \"sk-short\"
+sendgrid = \"SG.invalid\"
+";
+        let safe_report = engine.scan_text("safe.txt", safe);
+        assert!(safe_report.findings.is_empty());
+    }
+
+    #[test]
+    fn detects_owasp_idor_auth_and_crypto_rules() {
+        let engine = StaticRuleEngine::builtin();
+        let src = "\
+const q = \"SELECT * FROM users WHERE id=\" + req.query.id;
+el.innerHTML = userInput;
+const item = await Model.findById(req.params.id);
+jwt.verify(token, key, { algorithms: [\"none\"] });
+client.danger_accept_invalid_certs(true);
+";
+        let report = engine.scan_text("server.ts", src);
+        let ids: Vec<&str> = report.findings.iter().map(|f| f.rule_id.as_str()).collect();
+        assert!(ids.contains(&"SEC-INJ-001"));
+        assert!(ids.contains(&"SEC-INJ-002"));
+        assert!(ids.contains(&"SEC-IDOR-001"));
+        assert!(ids.contains(&"SEC-AUTH-001"));
+        assert!(ids.contains(&"SEC-CRYPTO-001"));
     }
 }

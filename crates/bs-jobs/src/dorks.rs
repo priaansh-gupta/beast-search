@@ -85,6 +85,11 @@ pub fn hit_to_job_record(hit: SearchHit, board: &JobBoardEntry) -> JobRecord {
         },
         tier: JobTier::Dork,
         score: hit.score,
+        work_mode: None,
+        seniority: None,
+        category: None,
+        skills: Vec::new(),
+        employment_type: None,
     }
 }
 

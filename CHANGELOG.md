@@ -4,6 +4,18 @@ All notable changes to Beast Search (`bs`) are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.4.0] - 2026-12-25
+
+### Added
+- **Jobs ATS Expansion (`bs jobs` / `bs-jobs`):** Added `120` dedicated pure-Rust ATS parsers plus `399` Freehire specs, `match_score` ranking, RFC 4180 CSV export with formula-injection neutralization, and curated tech job feed feed support.
+- **Passive OSINT v2, `site_check` & `vuln` (`bs hunter` / `bs-osint`):** Added passive OSINT v2 enrichment, `site_check`, and `vuln` checks.
+- **MCP 45-Tool Catalog (`bs-mcp`):** Added `site_check` and `vuln` to `full` mode (`43 -> 45` tools; `lean` = `2` and `discover` = `2` unchanged).
+- **Watch Enhancements (`bs watch` / `bs-local`):** Added JSONPath/CSS selector targeting with a `16 MiB` state cap.
+- **Git Anatomy (`bs git --anatomy`):** Added repository anatomy reporting.
+- **Extract Enhancements (`bs extract`):** Expanded structured extraction capabilities.
+- **Workflow Recipes:** Expanded `recipes/*.json` to `10` ready-to-run workflow presets.
+- **Pure-Safe-Rust Workspace:** Expanded to `15` crates (`#![forbid(unsafe_code)]`, `918` passed / `0` failed / `0` ignored tests).
+
 ## [0.3.0] - 2026-12-24
 
 ### Added

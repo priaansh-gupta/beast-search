@@ -28,13 +28,13 @@ pub const BETTERTEAM_URL_TEMPLATE: &str = "https://{board}.betterteam.com/";
 pub const BRIEFHQ_URL_TEMPLATE: &str = "https://{board}";
 pub const CAREERPLUG_URL_TEMPLATE: &str = "https://{board}.careerplug.com/jobs?page={page}";
 pub const CATSONE_URL_TEMPLATE: &str = "https://{board}/careers";
-pub const CLEARANCEJOBS_URL_TEMPLATE: &str = "https://www.clearancejobs.com/data/sitemaps/index.xml";
+pub const CLEARANCEJOBS_URL_TEMPLATE: &str =
+    "https://www.clearancejobs.com/data/sitemaps/index.xml";
 pub const CLEAREDJOBS_URL_TEMPLATE: &str = "https://clearedjobs.net/sitemap.xml";
 pub const COMEET_URL_TEMPLATE: &str =
     "https://www.comeet.co/careers-api/2.0/company/{uid}/positions?token={token}&details=true";
 pub const COMPLEO_URL_TEMPLATE: &str = "https://jobs.compleo.app/sitemap.xml";
-pub const CONCLUDIS_URL_TEMPLATE: &str =
-    "https://{board}.concludis.de/prj/lst/a181a603769c1f98ad927e7367c7aa51/GesamtlisteOffenePositionen.htm";
+pub const CONCLUDIS_URL_TEMPLATE: &str = "https://{board}.concludis.de/prj/lst/a181a603769c1f98ad927e7367c7aa51/GesamtlisteOffenePositionen.htm";
 pub const COVETO_URL_TEMPLATE: &str = "https://{board}.coveto.de/public/rss/";
 pub const CVONLINE_URL_TEMPLATE: &str = "https://www.cv.{board}/jobs-sitemap.xml";
 pub const CVWAREHOUSE_URL_TEMPLATE: &str = "https://jobpage.cvwarehouse.com/?companyGuid={board}";
@@ -153,14 +153,19 @@ fn make_record(
     let snippet = strip_html_snippet(desc, 240);
     let parsed_sal = parse_salary(desc).or_else(|| parse_salary(&title));
     let (salary_min, salary_max, currency) = match salary_min_max {
-        Some((mn, mx, cur)) => (Some(mn), Some(mx), Some(cur)),
+        Some((mn, mx, cur)) => (
+            (mn >= 0.0).then_some(mn.round() as u64),
+            (mx >= 0.0).then_some(mx.round() as u64),
+            Some(cur),
+        ),
         None => (
             parsed_sal.as_ref().and_then(|s| s.min),
             parsed_sal.as_ref().and_then(|s| s.max),
             parsed_sal.map(|s| s.currency),
         ),
     };
-    let remote = remote_hint.unwrap_or(false) || detect_remote(&location, &title, snippet.as_deref());
+    let remote =
+        remote_hint.unwrap_or(false) || detect_remote(&location, &title, snippet.as_deref());
     let country = infer_country(&location, country_hint);
     let mut rec = JobRecord {
         title,
@@ -243,10 +248,10 @@ fn extract_json_ld_blocks(body: &str) -> Vec<Value> {
         }
         rest = &content[end + 9..];
     }
-    if out.is_empty() {
-        if let Ok(val) = serde_json::from_str::<Value>(body.trim()) {
-            collect_job_postings(&val, &mut out);
-        }
+    if out.is_empty()
+        && let Ok(val) = serde_json::from_str::<Value>(body.trim())
+    {
+        collect_job_postings(&val, &mut out);
     }
     out
 }
@@ -259,11 +264,11 @@ fn collect_job_postings(val: &Value, out: &mut Vec<Value>) {
             }
         }
         Value::Object(obj) => {
-            if let Some(t) = obj.get("@type").and_then(Value::as_str) {
-                if t.eq_ignore_ascii_case("JobPosting") {
-                    out.push(val.clone());
-                    return;
-                }
+            if let Some(t) = obj.get("@type").and_then(Value::as_str)
+                && t.eq_ignore_ascii_case("JobPosting")
+            {
+                out.push(val.clone());
+                return;
             }
             if let Some(graph) = obj.get("@graph") {
                 collect_job_postings(graph, out);
@@ -310,7 +315,12 @@ fn schema_location(v: &Value) -> String {
     non_empty_str(loc.get("name")).unwrap_or_default()
 }
 
-fn parse_ld_job_postings(source: &str, body: &str, base: &str, default_company: &str) -> Vec<JobRecord> {
+fn parse_ld_job_postings(
+    source: &str,
+    body: &str,
+    base: &str,
+    default_company: &str,
+) -> Vec<JobRecord> {
     extract_json_ld_blocks(body)
         .into_iter()
         .filter_map(|p| {
@@ -461,7 +471,8 @@ pub fn parse_alignerr(body: &str, base: &str) -> Vec<JobRecord> {
             .and_then(Value::as_str)
             .unwrap_or("");
         let location = non_empty_str(j.get("location")).unwrap_or_default();
-        let posted = non_empty_str(j.get("firstPostDate")).or_else(|| non_empty_str(j.get("createdAt")));
+        let posted =
+            non_empty_str(j.get("firstPostDate")).or_else(|| non_empty_str(j.get("createdAt")));
         let emp = non_empty_str(j.get("jobType"));
         return vec![make_record(
             "alignerr", title, "Alignerr", location, base, desc, posted, None, "GLOBAL", emp, None,
@@ -536,7 +547,17 @@ pub fn parse_arbeitnow(body: &str, _base: &str) -> Vec<JobRecord> {
                 .filter(|&s| s > 0)
                 .map(|s| s.to_string());
             Some(make_record(
-                "arbeitnow", title, company, location, url, desc, posted, remote, "DE", None, None,
+                "arbeitnow",
+                title,
+                company,
+                location,
+                url,
+                desc,
+                posted,
+                remote,
+                "DE",
+                None,
+                None,
             ))
         })
         .collect()
@@ -561,12 +582,19 @@ pub fn parse_beehire(body: &str, base: &str) -> Vec<JobRecord> {
         let Some(obj) = v.and_then(Value::as_object) else {
             return v.and_then(Value::as_str).unwrap_or("").trim().to_string();
         };
-        if !lang.is_empty() {
-            if let Some(s) = obj.get(lang).and_then(Value::as_str).filter(|s| !s.trim().is_empty()) {
-                return s.trim().to_string();
-            }
+        if !lang.is_empty()
+            && let Some(s) = obj
+                .get(lang)
+                .and_then(Value::as_str)
+                .filter(|s| !s.trim().is_empty())
+        {
+            return s.trim().to_string();
         }
-        if let Some(s) = obj.get("0").and_then(Value::as_str).filter(|s| !s.trim().is_empty()) {
+        if let Some(s) = obj
+            .get("0")
+            .and_then(Value::as_str)
+            .filter(|s| !s.trim().is_empty())
+        {
             return s.trim().to_string();
         }
         obj.values()
@@ -582,16 +610,22 @@ pub fn parse_beehire(body: &str, base: &str) -> Vec<JobRecord> {
             let _id = non_empty_str(item.get("id"))?;
             let lang = item
                 .get("language")
-                .and_then(|v| v.as_str().map(ToOwned::to_owned).or_else(|| v.as_i64().map(|n| n.to_string())))
+                .and_then(|v| {
+                    v.as_str()
+                        .map(ToOwned::to_owned)
+                        .or_else(|| v.as_i64().map(|n| n.to_string()))
+                })
                 .unwrap_or_default();
             let title = pick_localized(item.get("title"), &lang);
             if title.is_empty() {
                 return None;
             }
-            let apply_url = non_empty_str(item.get("inviteLink")).or_else(|| {
-                non_empty_str(item.get("inviteKey"))
-                    .map(|k| format!("https://app.beehire.com/invite/{k}"))
-            }).unwrap_or_else(|| base.to_string());
+            let apply_url = non_empty_str(item.get("inviteLink"))
+                .or_else(|| {
+                    non_empty_str(item.get("inviteKey"))
+                        .map(|k| format!("https://app.beehire.com/invite/{k}"))
+                })
+                .unwrap_or_else(|| base.to_string());
             let loc_obj = item.get("location");
             let location = loc_obj
                 .and_then(|l| non_empty_str(l.get("name")))
@@ -623,7 +657,8 @@ pub fn parse_beehire(body: &str, base: &str) -> Vec<JobRecord> {
                 .and_then(Value::as_str)
                 .map(|s| s.eq_ignore_ascii_case("remote") || s.eq_ignore_ascii_case("yes"));
             Some(make_record(
-                "beehire", title, "", location, apply_url, &desc, None, remote, &country, None, None,
+                "beehire", title, "", location, apply_url, &desc, None, remote, &country, None,
+                None,
             ))
         })
         .collect()
@@ -647,8 +682,7 @@ pub fn parse_beesite(body: &str, base: &str) -> Vec<JobRecord> {
         .filter_map(|it| {
             let d = it.get("MatchedObjectDescriptor")?;
             let title = non_empty_str(d.get("PositionTitle"))?;
-            let apply_url =
-                non_empty_str(d.get("PositionURI")).unwrap_or_else(|| base.to_string());
+            let apply_url = non_empty_str(d.get("PositionURI")).unwrap_or_else(|| base.to_string());
             let posted = non_empty_str(d.get("PublicationStartDate"));
             let (location, country) = d
                 .get("PositionLocation")
@@ -662,8 +696,8 @@ pub fn parse_beesite(body: &str, base: &str) -> Vec<JobRecord> {
                         ],
                         ", ",
                     );
-                    let cc = non_empty_str(l.get("CountryCode"))
-                        .unwrap_or_else(|| "DE".to_string());
+                    let cc =
+                        non_empty_str(l.get("CountryCode")).unwrap_or_else(|| "DE".to_string());
                     (loc, cc)
                 })
                 .unwrap_or_else(|| (String::new(), "DE".to_string()));
@@ -875,27 +909,24 @@ pub fn parse_cvonline(body: &str, base: &str) -> Vec<JobRecord> {
         return records;
     }
     let raw = extract_script_json(body, "__NEXT_DATA__").unwrap_or_else(|| body.to_string());
-    if let Ok(val) = serde_json::from_str::<Value>(&raw) {
-        if let Some(v) = val
+    if let Ok(val) = serde_json::from_str::<Value>(&raw)
+        && let Some(v) = val
             .get("props")
             .and_then(|p| p.get("pageProps"))
             .and_then(|p| p.get("vacancy"))
-        {
-            if let Some(title) = non_empty_str(v.get("positionTitle"))
-                .or_else(|| non_empty_str(v.get("title")))
-            {
-                let company = non_empty_str(v.get("employerName")).unwrap_or_default();
-                let desc = v
-                    .get("positionContent")
-                    .or_else(|| v.get("description"))
-                    .and_then(Value::as_str)
-                    .unwrap_or("");
-                let posted = non_empty_str(v.get("publishDate"));
-                records.push(make_record(
-                    "cvonline", title, company, "", base, desc, posted, None, "GLOBAL", None, None,
-                ));
-            }
-        }
+        && let Some(title) =
+            non_empty_str(v.get("positionTitle")).or_else(|| non_empty_str(v.get("title")))
+    {
+        let company = non_empty_str(v.get("employerName")).unwrap_or_default();
+        let desc = v
+            .get("positionContent")
+            .or_else(|| v.get("description"))
+            .and_then(Value::as_str)
+            .unwrap_or("");
+        let posted = non_empty_str(v.get("publishDate"));
+        records.push(make_record(
+            "cvonline", title, company, "", base, desc, posted, None, "GLOBAL", None, None,
+        ));
     }
     records
 }
@@ -940,7 +971,8 @@ pub fn parse_deel(body: &str, base: &str) -> Vec<JobRecord> {
                 .map(|locs| {
                     locs.iter()
                         .filter_map(|jl| {
-                            jl.get("location").and_then(|l| non_empty_str(l.get("name")))
+                            jl.get("location")
+                                .and_then(|l| non_empty_str(l.get("name")))
                         })
                         .collect::<Vec<_>>()
                         .join(", ")
@@ -982,10 +1014,7 @@ pub fn parse_digitalrecruiters(body: &str, base: &str) -> Vec<JobRecord> {
                 .or_else(|| non_empty_str(it.get("apply_url")))
                 .unwrap_or_else(|| base.to_string());
             let location = non_empty_str(it.get("location")).unwrap_or_default();
-            let desc = it
-                .get("description")
-                .and_then(Value::as_str)
-                .unwrap_or("");
+            let desc = it.get("description").and_then(Value::as_str).unwrap_or("");
             let posted = non_empty_str(it.get("published_at"))
                 .or_else(|| non_empty_str(it.get("created_at")));
             Some(make_record(
@@ -1059,12 +1088,16 @@ pub fn parse_efinancialcareers(body: &str, base: &str) -> Vec<JobRecord> {
                 .and_then(Value::as_str)
                 .map(|s| s.eq_ignore_ascii_case("remote"));
             let salary = match (
-                r.get("minSalary").and_then(|v| v.as_str()).and_then(|s| s.parse::<f64>().ok()),
-                r.get("maxSalary").and_then(|v| v.as_str()).and_then(|s| s.parse::<f64>().ok()),
+                r.get("minSalary")
+                    .and_then(|v| v.as_str())
+                    .and_then(|s| s.parse::<f64>().ok()),
+                r.get("maxSalary")
+                    .and_then(|v| v.as_str())
+                    .and_then(|s| s.parse::<f64>().ok()),
             ) {
                 (Some(mn), Some(mx)) => {
-                    let cur = non_empty_str(r.get("salaryCurrency"))
-                        .unwrap_or_else(|| "USD".to_string());
+                    let cur =
+                        non_empty_str(r.get("salaryCurrency")).unwrap_or_else(|| "USD".to_string());
                     Some((mn, mx, cur))
                 }
                 _ => None,
@@ -1102,34 +1135,44 @@ pub fn parse_eploy(body: &str, base: &str) -> Vec<JobRecord> {
 #[must_use]
 pub fn parse_erecruiter(body: &str, base: &str) -> Vec<JobRecord> {
     let trimmed = body.trim();
-    if let Ok(val) = serde_json::from_str::<Value>(trimmed) {
-        if let Some(htm) = val.get("htm").and_then(Value::as_str) {
-            let mut out = Vec::new();
-            let mut rest = htm;
-            while let Some(start) = rest.find("Offer.aspx") {
-                let after = &rest[start..];
-                let Some(end) = after.find("</a>") else {
-                    break;
-                };
-                let link_block = &after[..end];
-                rest = &after[end + 4..];
-                let href = link_block
-                    .find('"')
-                    .map(|q| format!("https://skk.erecruiter.pl/{}", &link_block[..q]))
-                    .unwrap_or_else(|| base.to_string());
-                let title = link_block
-                    .rfind('>')
-                    .map(|gt| link_block[gt + 1..].trim().to_string())
-                    .unwrap_or_default();
-                if title.is_empty() {
-                    continue;
-                }
-                out.push(make_record(
-                    "erecruiter", title, "", "", href, "", None, None, "PL", None, None,
-                ));
+    if let Ok(val) = serde_json::from_str::<Value>(trimmed)
+        && let Some(htm) = val.get("htm").and_then(Value::as_str)
+    {
+        let mut out = Vec::new();
+        let mut rest = htm;
+        while let Some(start) = rest.find("Offer.aspx") {
+            let after = &rest[start..];
+            let Some(end) = after.find("</a>") else {
+                break;
+            };
+            let link_block = &after[..end];
+            rest = &after[end + 4..];
+            let href = link_block
+                .find('"')
+                .map(|q| format!("https://skk.erecruiter.pl/{}", &link_block[..q]))
+                .unwrap_or_else(|| base.to_string());
+            let title = link_block
+                .rfind('>')
+                .map(|gt| link_block[gt + 1..].trim().to_string())
+                .unwrap_or_default();
+            if title.is_empty() {
+                continue;
             }
-            return out;
+            out.push(make_record(
+                "erecruiter",
+                title,
+                "",
+                "",
+                href,
+                "",
+                None,
+                None,
+                "PL",
+                None,
+                None,
+            ));
         }
+        return out;
     }
     parse_ld_job_postings("erecruiter", body, base, "")
 }
@@ -1182,7 +1225,10 @@ mod tests {
         let jobs = parse_amazon(body, "https://www.amazon.jobs");
         assert_eq!(jobs.len(), 1);
         assert_eq!(jobs[0].title, "SDE II");
-        assert_eq!(jobs[0].apply_url, "https://www.amazon.jobs/en/jobs/2890123/sde-ii");
+        assert_eq!(
+            jobs[0].apply_url,
+            "https://www.amazon.jobs/en/jobs/2890123/sde-ii"
+        );
         assert_eq!(jobs[0].location, "Seattle, WA, USA");
     }
 
@@ -1252,7 +1298,10 @@ mod tests {
         let jobs = parse_coveto(xml, "https://k60360.coveto.de/public/rss/");
         assert_eq!(jobs.len(), 1);
         assert_eq!(jobs[0].title, "IT Admin");
-        assert_eq!(jobs[0].apply_url, "https://k60360.coveto.de/job-id-1934.html");
+        assert_eq!(
+            jobs[0].apply_url,
+            "https://k60360.coveto.de/job-id-1934.html"
+        );
     }
 
     #[test]
@@ -1261,8 +1310,8 @@ mod tests {
         let jobs = parse_efinancialcareers(body, "");
         assert_eq!(jobs.len(), 1);
         assert_eq!(jobs[0].title, "Quant Developer");
-        assert_eq!(jobs[0].salary_min, Some(150000.0));
-        assert_eq!(jobs[0].salary_max, Some(220000.0));
+        assert_eq!(jobs[0].salary_min, Some(150000));
+        assert_eq!(jobs[0].salary_max, Some(220000));
         assert_eq!(jobs[0].currency.as_deref(), Some("USD"));
         assert!(jobs[0].remote);
     }

@@ -4,12 +4,12 @@
 
 <p align="center">
   <a href="https://github.com/priaansh-gupta/beast-search/actions/workflows/ci.yml"><img src="https://github.com/priaansh-gupta/beast-search/actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
-  <a href="https://github.com/priaansh-gupta/beast-search/releases"><img src="https://img.shields.io/github/v/release/priaansh-gupta/beast-search?label=release&color=c74d33" alt="الإصدار v0.3.0" /></a>
+  <a href="https://github.com/priaansh-gupta/beast-search/releases"><img src="https://img.shields.io/github/v/release/priaansh-gupta/beast-search?label=release&color=c74d33" alt="الإصدار v0.4.0" /></a>
   <img src="https://img.shields.io/badge/rust-1.98%2B-c74d33.svg" alt="Rust 1.98+" />
   <img src="https://img.shields.io/badge/binary-26.92%20MiB-1D1B1A.svg" alt="الحجم 26.92 MiB" />
   <img src="https://img.shields.io/badge/unsafe-0%20blocks-c7964d.svg" alt="0 كتل unsafe" />
-  <img src="https://img.shields.io/badge/MCP-43%20tools-c7964d.svg" alt="MCP 43 أداة" />
-  <a href="../../docs/README.md"><img src="https://img.shields.io/badge/docs-62%20guides-839794.svg" alt="62 دليلاً" /></a>
+  <img src="https://img.shields.io/badge/MCP-45%20tools-c7964d.svg" alt="MCP 45 أداة" />
+  <a href="../../docs/README.md"><img src="https://img.shields.io/badge/docs-63%20guides-839794.svg" alt="62 دليلاً" /></a>
   <a href="../../LICENSE"><img src="https://img.shields.io/badge/license-AGPL--3.0--only-839794.svg" alt="الترخيص: AGPL-3.0-only" /></a>
 </p>
 
@@ -69,19 +69,15 @@ npx @priaansh-gupta/beast-search   # شغّل فوراً وافتح معالج `
 
 ## اختبارات الأداء
 
-جميع الأرقام أدناه مأخوذة من بناء الإصدار الموثّق **`v0.3.0`**. التفاصيل الكاملة لـ 61 موقعاً وأوامر إعادة الإنتاج متاحة في [`BENCHMARKS.md`](../../BENCHMARKS.md).
+جميع الأرقام أدناه مأخوذة من بناء الإصدار الموثّق **`v0.4.0`**. التفاصيل الكاملة لـ 61 موقعاً وأوامر إعادة الإنتاج متاحة في [`BENCHMARKS.md`](../../BENCHMARKS.md).
 
-| المؤشر | نتيجة `v0.3.0` الموثّقة | التفاصيل |
+| المؤشر | نتيجة `v0.4.0` الموثّقة | التفاصيل |
 | :--- | :--- | :--- |
-| **حجم الملف التنفيذي** | **`26.916 MiB`** (`28,223,488` B) | ملف تنفيذي واحد مجرّد (`bs 0.2.0`) |
+| **حجم الملف التنفيذي** | **`27.774 MiB`** (`29,123,072` B) | ملف تنفيذي واحد مجرّد (`bs 0.4.0`) |
 | **البدء الدافئ** | **`61.28 ms`** وسيط | 3 تشغيلات دافئة (`59.64`–`90.36 ms`) |
 | **البحث الحي (30 استعلاماً)** | **`29 / 30` (`96.67%`)** | وسيط `0.7565 s`، وp95 `1.3159 s`، وRSS `20.57 MiB` |
 | **جلب المواقع المحمية (61 موقعاً)** | **`44 / 61` (`72.13%`)** | وسيط `1.4579 s`، وp95 `5.1848 s`، وRSS `41.42 MiB` |
-| **تحليل HTML (`bs_5000`)** | **`1.0099 ms`** متوسط | أسرع بـ **`37.3×`** من خط الأساس بلغة Python (`37.70 ms`) |
-| **MCP `discover` (أداتان)** | **`1,022` حرف RPC** | `~235` رمزاً (**`-96.5%`** مقارنةً بالكتالوج الكامل) |
-| **MCP `lean` (أداتان)** | **`1,033` حرف RPC** | `~247` رمزاً (الوضع الخفيف الافتراضي) |
-| **MCP `full --compact-schemas` (43)** | **`13,598` حرف JSON** | `~3,400` رمز (`-49.6%` مقارنةً بالكتالوج الكامل) |
-| **MCP `full` (43 أداة)** | **`26,993` حرف JSON** | `~6,748` رمزاً (خط الأساس) |
+| **تحليل HTML (`bs_5000`)** | **`1.1084 ms`** متوسط | أسرع بـ **`34.0×`** من خط الأساس بلغة Python (`37.70 ms`) |
 | **الاختبارات والأمان** | **`710` ناجح / `0` فاشل / `0` متجاهَل** | `0` كتل `unsafe`، و`0` ثغرات CVE معروفة |
 
 </div>
@@ -89,7 +85,7 @@ npx @priaansh-gupta/beast-search   # شغّل فوراً وافتح معالج `
 <p align="center">
   <picture>
     <source media="(max-width: 720px)" srcset="../../assets/bs-bench-stacked.svg" />
-    <img src="../../assets/bs-bench.svg" alt="مقارنة أداء Beast Search v0.3.0" width="100%" />
+    <img src="../../assets/bs-bench.svg" alt="مقارنة أداء Beast Search v0.4.0" width="100%" />
   </picture>
 </p>
 
@@ -152,9 +148,9 @@ docker run --rm -i --read-only --cap-drop ALL --memory 64m ghcr.io/priaansh-gupt
 
 ```bash
 bs mcp --mode lean                         # الافتراضي: search + fetch (أداتان)
-bs mcp --mode discover                     # موجّه ديناميكي لجميع الـ 43 أداة (أداتان، -96.5% حرفاً)
-bs mcp --mode full --compact-schemas       # جميع الـ 43 أداة مضغوطة (-49.6% حرفاً)
-bs mcp --mode full                         # الكتالوج الكامل لـ 43 أداة
+bs mcp --mode discover                     # موجّه ديناميكي لجميع الـ 45 أداة (أداتان، -96.5% حرفاً)
+bs mcp --mode full --compact-schemas       # جميع الـ 45 أداة مضغوطة
+bs mcp --mode full                         # الكتالوج الكامل لـ 45 أداة
 bs mcp --mode custom --tools search,fetch,research,git
 bs mcp --http --host 127.0.0.1 --port 8080 --auth-token "$BEAST_MCP_AUTH_TOKEN"
 ```
@@ -196,7 +192,7 @@ bs mcp --http --host 127.0.0.1 --port 8080 --auth-token "$BEAST_MCP_AUTH_TOKEN"
 
 | المنظومة | الحزمة | الأنسب لـ |
 | :--- | :--- | :--- |
-| **Rust** | `bs-sdk = "0.3.0"` ([دليل](../../docs/sdk.md)) | بناة بأنواع أصلية وhooks وwebhooks محمية من SSRF أو تضمين مباشر |
+| **Rust** | `bs-sdk = "0.4.0"` ([دليل](../../docs/sdk.md)) | بناة بأنواع أصلية وhooks وwebhooks محمية من SSRF أو تضمين مباشر |
 | **Python** | [`sdk/python/`](../../sdk/python/) (`beast-search`) | مسارات الذكاء الاصطناعي وتدفقات البيانات وتهيئة sidecar محلي اختياري |
 | **TypeScript** | [`sdk/ts/`](../../sdk/ts/) (`@priaansh-gupta/beast-search-sdk`) | خدمات Node.js وتطبيقات الويب وأدوات الوكلاء (ESM وCJS) |
 | **Go** | [`sdk/go/`](../../sdk/go/) | خدمات خلفية خفيفة تغلّف `bs` CLI المحلية |

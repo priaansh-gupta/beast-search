@@ -13,6 +13,7 @@ pub mod ct;
 pub mod error;
 pub mod ioc;
 pub mod rdap;
+pub mod sec;
 pub mod sites;
 mod sites_types;
 pub mod tech;

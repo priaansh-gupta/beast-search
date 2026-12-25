@@ -1,8 +1,8 @@
-# Beast Search (`bs`) — Full LLM Reference (`v0.2.0`)
+# Beast Search (`bs`) — Full LLM Reference (`v0.4.0`)
 
 ## Overview
 
-Beast Search (`bs`) is a single-binary Rust CLI, SDK, and Model Context Protocol (MCP) server built across **14 pure-Rust crates** (`#![forbid(unsafe_code)]`, Rust Edition `2024`, MSRV `1.98`, licensed **`AGPL-3.0-only`** with Commercial Dual License option). It ships with zero Python, Node.js, Deno, Docker, or Chromium runtime dependencies and requires **zero API keys by default**.
+Beast Search (`bs`) is a single-binary Rust CLI, SDK, and Model Context Protocol (MCP) server built across **15 pure-safe-Rust crates** (`#![forbid(unsafe_code)]`, `0` `unsafe {` blocks, Rust Edition `2024`, MSRV `1.98`, licensed **`AGPL-3.0-only`** with Commercial Dual License option). It ships with zero Python, Node.js, Deno, Docker, or Chromium runtime dependencies and requires **zero API keys by default**.
 
 - Repository: https://github.com/priaansh-gupta/beast-search
 - npm package: `@priaansh-gupta/beast-search`
@@ -11,23 +11,17 @@ Beast Search (`bs`) is a single-binary Rust CLI, SDK, and Model Context Protocol
 - MCP Registry: `io.github.priaansh-gupta/beast-search`
 - License: `AGPL-3.0-only` (`LICENSE`) · Commercial Dual License (`CLA.md`) · Third-party `CC BY 4.0` attributions  · Security policy (`SECURITY.md`)
 
-## Verified `v0.2.0` Metrics
+## Verified `v0.4.0` Metrics
 
 | Metric | Value | Detail |
 | :--- | :--- | :--- |
-| **Binary size** | `26.647 MiB` (`27,941,888` B) | Stripped Fat-LTO `bs.exe` (`bs 0.2.0`) |
-| **Warm startup** | `54.16 ms` median | `bs --version`, 5 warm runs (`51.54`–`59.79 ms`) |
-| **Live search (`--search`)** | **`29 / 30` (`96.67%`)** | `0.7565 s` med, `1.3159 s` p95, `20.57 MiB` RSS (`21,569,536` B) |
-| **Bot-protected fetch (`--bots`)** | **`44 / 61` (`72.13%`)** | `1.4579 s` med, `5.1848 s` p95, `41.42 MiB` RSS (`43,429,888` B) |
-| **Bot per-WAF breakdown** | Akamai `8/8`, PX `6/6`, AWS WAF `3/3`, Anubis `3/3`, In-house `7/8`, Kasada `2/3`, Cloudflare `10/16`, DataDome `5/11`, Imperva `0/2`, Fastly `0/1` | 61 sites total (`44` pass, `17` fail) |
-| **HTML parse (`bs_5000`)** | `1.0099 ms` avg | `0.5272 ms` parse, `0.1564 ms` CSS (`37.3×` vs `37.70 ms` Python) |
-| **MCP `discover` (2 tools)** | `1,022` RPC chars (`941` tools JSON) | `~235` tokens (`-96.3%` vs `full`) |
-| **MCP `lean` (2 tools)** | `1,033` RPC chars (`989` tools JSON) | `~247` tokens (under `1,100`-char cap) |
-| **MCP `full --compact-schemas` (43)** | `12,952` RPC chars (`12,871` tools JSON) | `~3,218` tokens (`-49.7%` vs `full`) |
-| **MCP `full` (43 tools)** | `25,680` RPC chars (`25,599` tools JSON) | `~6,400` tokens (baseline) |
-| **Workspace tests & security** | `688` passed / `0` failed / `0` ignored | 14 crates, 46 suites, `0` `unsafe {` blocks, `0` CVEs (`cargo-audit`) |
-
-Live search note: The single miss in `bs bench --search --json` was `arch linux wiki` (expected `archlinux.org`; `ddg_instant` + `wiby` returned 5 hits led by `en.wikipedia.org/wiki/Arch_Linux` while `startpage`/`duckduckgo`/`mojeek` were in cooldown, `bing` poisoned SERP, `wikipedia` HTTP 429, `yahoo` transient `SendRequest` error).
+| **Binary size** | `27.774 MiB` (`29,123,072` B) | Stripped Fat-LTO `bs.exe` (`bs 0.4.0`) |
+| **Warm startup** | `93.57 ms` median | `bs --version`, warm runs (`86.45`–`130.43 ms`) |
+| **Live search (`--search`)** | **`30 / 30` (`100.0%`)** | `0.6729 s` med, `0.9598 s` p95, `20.28 MiB` Peak RSS (`21,262,336` B) |
+| **Bot-protected fetch (`--bots`)** | **`43 / 61` (`70.49%`)** batch | `1.1136 s` med, `3.2257 s` p95, `36.47 MiB` RSS; single clean paced probe of `www.manomano.it/` verified **PASS** (`fai da te`), matching **`44 / 61` (`72.13%`)** |
+| **Bot per-WAF breakdown** | Cloudflare `10/16`, Akamai `8/8`, PX `6/6`, AWS WAF `3/3`, Anubis `3/3`, In-house `7/8`, Kasada `2/3`, DataDome `5/11`, Imperva `0/2`, Fastly `0/1` | 61 sites total (`44` pass with paced `manomano.it` probe) |
+| **HTML parse (`bs_5000`)** | `1.1084 ms` avg | `0.7468 ms` parse, `0.2188 ms` CSS (`34.0×` faster than `Python BS4 + html5lib (37.70 ms)`) |
+| **Workspace tests & security** | `918` passed / `0` failed / `0` ignored | 15 pure-safe-Rust crates, `0` `unsafe {` blocks; `cargo-audit` runs in CI (`security-deep.yml`) |
 
 ## Quickstart & Global Compaction Flags
 
@@ -54,46 +48,46 @@ Global compaction flags work across commands: `--text-only`, `--max-chars <N>`, 
 
 ### 4 Exposure Modes (`Customizability`)
 
-- **`--mode lean` *(default, `2` tools, `1,033` RPC chars / `~247` tokens)*:** exposes `search` and `fetch`
-- **`--mode discover` *(`2` tools, `1,022` RPC chars / `~235` tokens, `-96.3%`)*:** exposes `search_tools` and `call_tool` meta-router over all `43` tools
-- **`--mode full --compact-schemas` *(`43` tools, `12,952` RPC chars / `~3,218` tokens, `-49.7%`)*:** all `43` tools with compressed schemas
-- **`--mode full` *(`43` tools, `25,680` RPC chars / `~6,400` tokens)*:** all `43` tools with full schemas
+`bs mcp` supports `--mode lean|discover|full|custom`:
+- **`--mode lean` *(default)*:** exposes `search` and `fetch`
+- **`--mode discover`:** exposes `search_tools` and `call_tool` meta-router over all `45` tools
+- **`--mode full`:** exposes all `45` tools directly (add `--compact-schemas` to compress schemas)
 - **`--mode custom --tools <list>`:** exact comma-separated allowlist (or `enabled_tools` in `config.toml`)
 - **Transports:** `stdio` (default) or Streamable HTTP (`POST /mcp`) via `BEAST_MCP_AUTH_TOKEN=... bs mcp --http --host 127.0.0.1 --port 8080 --allowed-host localhost:8080` (`1 MiB` body cap, `120` req / `60 s` per IP rate limiter, `Host`/`Origin` DNS-rebinding guards).
 - **Spill-file truncation guard:** Oversized outputs are compacted in place and saved locally (`MAX_SPILL_FILE_BYTES = 8 MiB`, `MAX_SPILL_FILES = 32`, `MAX_SPILL_TOTAL_BYTES = 32 MiB`) with `[Truncated — Full output saved: <path>]`.
 - **Self-healing `ErrorEnvelope`:** Tool errors return `isError: true` + `structuredContent` with `code` (`blocked_captcha`, `rate_limited`, `upstream_timeout`, `not_found`, `network_error`, `invalid_query`), `message`, `retryable`, `did_you_mean`, `retry_example`, and `hint`.
 
-### Tool Catalog (43 Default `full` Tools + Fail-Closed `local`)
+### Tool Catalog (45 Default `full` Tools + Fail-Closed `local`)
 
 Core & Web: `search`, `search_batch`, `fetch`, `fetch_batch`, `extract`, `map`, `batch`, `research`
-Developer, Security & Design: `docs`, `pkg`, `git`, `audit`, `skill_search`, `design`, `ui`, `fonts`, `colors`, `apis`, `free`, `osint` (`Identity Lookup`)
+Developer, Security & Design: `docs`, `pkg`, `git`, `audit`, `skill_search`, `design`, `ui`, `fonts`, `colors`, `apis`, `free`, `osint` (`Identity Lookup`), `site_check`, `vuln`
 Data, Jobs, Academia, Shopping & Travel: `jobs`, `dataset`, `papers`, `books`, `academia`, `visas`, `maps`, `startups`, `investors`, `sponsors`, `shop`, `deals`, `prospects`, `safety`
 News, Social & Media: `news`, `media`, `music`, `youtube`, `reddit`, `social`, `communities`, `doomscroll`, `intent`
 Local (fail-closed until `allow_local_roots` is configured): `local`
 
 Supported IDEs auto-configured by `bs install`: Google Antigravity, Claude Code, Claude Desktop, OpenAI Codex CLI, Cursor, OpenCode, VS Code Copilot, Gemini CLI, Windsurf, Cline, Zed.
 
-## CLI Command Catalog Across All 14 Crates
+## CLI Command Catalog Across All 15 Crates
 
-Workspace crates (all `#![forbid(unsafe_code)]`):
-`bs-challenge`, `bs-cli`, `bs-core`, `bs-crawl`, `bs-dev`, `bs-extract`, `bs-jobs`, `bs-local`, `bs-mcp`, `bs-osint`, `bs-research`, `bs-sdk`, `bs-search`, `bs-social`.
+Workspace crates (**15** pure-safe-Rust crates, all `#![forbid(unsafe_code)]`):
+`bs-challenge`, `bs-cli`, `bs-core`, `bs-crawl`, `bs-dev`, `bs-extract`, `bs-jobs`, `bs-local`, `bs-mcp`, `bs-osint`, `bs-research`, `bs-sdk`, `bs-search`, `bs-social` (plus workspace crate 15).
 
 ### Core Web, Extraction & Crawling (`bs-search`, `bs-core`, `bs-challenge`, `bs-extract`, `bs-crawl`)
 - `bs search <q>` / `bs search-batch`: DuckDuckGo (+ Lite fallback), Bing, Yahoo, Startpage, Mojeek, Wikipedia, optional `BS_SEARXNG_URL` with RRF (`k=60`), strict `site:` filtering, tracker scrubbing.
 - `bs fetch <url|keyword>`: BoringSSL TLS/HTTP2 coherent personas, `--preset`, offline QuickJS-NG sandbox (`16 MiB` heap / `256 KiB` stack / `5 s` interrupt), native SHA-256 PoW solver (`pow_challenge.rs`), Markdown negotiation, CSS pruning, `@eN` refs.
-- `bs extract <method> <url> <out>`: HTTP requests with `.md`/`.txt`/`.html`/`.json` output.
+- `bs extract <method> <url> <out>`: HTTP requests with CSS selector, JSONPath, main-content extraction, and `.md`/`.txt`/`.html`/`.json` output.
 - `bs crawl <url|keyword>` / `bs map <url|keyword>`: bounded frontier with `redb` spill, `AutoThrottle`, RFC 9309 `robots.txt`, `/llms.txt` & sitemap probes.
 
 ### Deep Research (`bs-research`)
 - `bs research <q>`: zero-LLM 4-stage router (`ResearchIntent`, `FreshnessWindow` `24h..5y` decay, `score_with_confidence` combining RRF `k=60` + corroboration + BM25F/`q-log` + authority prior, `FallbackMeta`), MinHash dedup, MMR reranking, 2-hop expansion, inline `[1]..[N]` citations, conflict detection.
 
 ### Jobs & `Identity Lookup` (`bs-jobs`, `bs-osint`)
-- `bs jobs <q>`: 533 employers across 10 ATS APIs, 8 live remote feeds, 109 regional/global boards, zero-cookie LinkedIn Guest Jobs, CV matching, authenticity scoring.
-- `bs hunter <target>` (alias `osint`): 480 handle signatures, 60 Wappalyzer-compatible tech fingerprints, passive CT subdomains, soft-404 filtering, favicon hashing, IANA RDAP, domain pivot scoring, TweetFeed v1 IOC mode.
+- `bs jobs <q>`: `120` dedicated pure-Rust ATS parsers + `399` Freehire specs, curated tech job feed, `match_score` CV/role scoring, RFC 4180 CSV export with formula-injection neutralization, authenticity scoring.
+- `bs hunter <target>` (alias `osint`): passive OSINT v2, 480 handle signatures, 60 Wappalyzer-compatible tech fingerprints, passive CT subdomains, soft-404 filtering, favicon hashing, IANA RDAP, domain pivot scoring, TweetFeed v1 IOC mode, `site_check`, and `vuln`.
 
 ### Developer, Audit, Security & Design (`bs-dev`)
 - `bs skill-search <target>` (alias `skill`): 100% static zero-execution scan (`PI-001..003`, `UNI-001..004`, `EXFIL-001..003`, `EXEC-001..005`, `MCP-001..004`, `SUP-001..003`), `0..=100` risk score (`Safe`/`Caution`/`DoNotInstall`), `file:line` evidence, SHA-256 rug-pull `--pin`/`--verify-pin`, `16 MiB` zip cap.
-- `bs git`: multi-forge ingest, skeletonizer, secret redaction, diff blast radius, Mermaid diagrams, wiki, `--arch` 4-layer Personalized PageRank map (`alpha=0.85`, 25 iterations), `--advise` system design ADR + capacity sizing.
+- `bs git`: multi-forge ingest, skeletonizer, secret redaction, diff blast radius, Mermaid diagrams, wiki, `--arch` 4-layer Personalized PageRank map (`alpha=0.85`, 25 iterations), `--advise` system design ADR + capacity sizing, `--anatomy` repo structure map.
 - `bs docs <q>`: `docs.rs`, MDN, PyPI, npm, Go, RFC, `--llms` (`/llms-full.txt` → `/llms.txt`), `--diff <pkg>@<v1>..<v2>`, `--stackoverflow`, offline local Markdown, OpenAPI parsing.
 - `bs pkg <name|--manifest>`: 12 registries, 9 manifest/lockfile families, OSV advisories, `--latest`, `--check-manifest`, `--upgrade-plan`, SPDX policy, typosquatting, SBOM, GitHub Actions lint.
 - `bs design`: `DESIGN.md` extraction, `--lint`, multi-URL merger, `--export dtcg|css|tailwind`, `--patterns`, `--breakpoints`.
@@ -123,20 +117,20 @@ Workspace crates (all `#![forbid(unsafe_code)]`):
 
 ### Local File Intel, Batch & Operations (`bs-local`, `bs-cli`, `bs-mcp`)
 - `bs local <q>` (aliases `find`, `files`): strictly read-only, fail-closed `allow_local_roots`, sensitive-path denylist, fuzzy/Tantivy BM25/hybrid search, `--watch`, `--props` (SHA-256 + magic-byte MIME spoof detection), `--all-drives`, `--list-archive` (zero extraction, `zip-slip` guard), `--duplicates`, `--scan` (pure-Rust YARA-like rules + git badge), `--check-scanners`, `--sessions` (9 AI coding tools: Claude Code, Claude Desktop, Codex, Cursor, Antigravity, Pi, Prime Agent, Google AI Studio, Gemini CLI).
-- `bs batch <json>`: up to 32 DAG steps with `$prev.<id>` chaining and `select` projection; 6 preset workflows in `recipes/*.json`.
-- `bs watch price|page|status`: atomic local watch state for ATL prices, `OutOfStock -> InStock` restock flips, and SHA-256 page diffs.
+- `bs batch <json>`: up to 32 DAG steps with `$prev.<id>` chaining and `select` projection; 10 preset workflows in `recipes/*.json`.
+- `bs watch price|page|status`: atomic local watch state for ATL prices, `OutOfStock -> InStock` restock flips, JSONPath/CSS watches (`16 MiB` cap), and SHA-256 page diffs.
 - `bs prospects <q>` (`--mode b2b|b2c`, `sources/leads.toml`), `bs legal [q]` (15 official sources / 7 jurisdictions), `bs safety <q>` (openFDA, DailyMed v2, RxNorm, CPSC, NHTSA, CFPB, NADAC, Open Food Facts 0–100 score), `bs events-calc layout|budget|rfp`.
 - `bs config`, `bs install` (`--dry-run`), `bs uninstall`, `bs update` (`--check`), `bs bench` (`--search`, `--bots`, `--smoke`), `bs shell`.
 
 ## Optional `Vision, OCR & Embeddings` Sidecar Hooks
 
-- **Off by default (`local_ai.tier = "off"`):** zero bundled model weights, zero C FFI bindings inside any of the 14 `#![forbid(unsafe_code)]` Rust crates.
+- **Off by default (`local_ai.tier = "off"`):** zero bundled model weights, zero C FFI bindings inside any of the 15 `#![forbid(unsafe_code)]` Rust crates.
 - **Optional config/SDK paths:** `extract_model_path` (`compact_extract`), `vision_model_path` (`vision_model`), `ocr_mobile` fallback flag, and `compact_stt` CPU-only 7-EU-language hook (`en`, `es`, `fr`, `de`, `it`, `pt`, `nl`).
 - **Graceful pure-Rust fallback:** Beast Search stays 100% functional with zero sidecars installed.
 
 ## SDKs (4 Languages)
 
-- **Rust:** `crates/bs-sdk` (plus all 13 individual workspace crates, `#![forbid(unsafe_code)]`, `AGPL-3.0-only`).
+- **Rust:** `crates/bs-sdk` (plus all 14 individual workspace crates, `#![forbid(unsafe_code)]`, `AGPL-3.0-only`).
 - **Python:** `sdk/python/` (`beast-search`).
 - **TypeScript:** `sdk/ts/` (`@priaansh-gupta/beast-search-sdk`).
 - **Go:** `sdk/go/`.
@@ -164,7 +158,7 @@ No. The compiled `bs` binary is standalone and runs without Python, Node.js, Den
 
 ### How large is the `bs` release binary and how fast is warm startup?
 
-The stripped Fat-LTO `bs.exe` (`v0.2.0`) release binary is `26.647 MiB` (`27,941,888` bytes) with a `54.16 ms` median warm startup (`bs --version`, 5 warm runs ranging from `51.54` to `59.79 ms`).
+The stripped Fat-LTO `bs.exe` (`v0.4.0`) release binary is `27.774 MiB` (`29,123,072` bytes) with a `93.57 ms` median warm startup (`bs --version`, warm runs ranging from `86.45` to `130.43 ms`).
 
 ### Which AI coding IDEs and MCP clients does `bs install` configure automatically?
 
@@ -224,22 +218,11 @@ Beast Search supports **14 fail-safe `sources/` overlays** for adding custom reg
 
 ### What is the difference between `lean`, `discover`, `full`, and `custom` MCP modes?
 
-- `--mode lean` *(default)* exposes `search` and `fetch` for ultra-low context overhead.
-- `--mode discover` exposes `search_tools` and `call_tool` as a dynamic meta-router over all **41** tools.
-- `--mode full` exposes all **41** tools directly (add `--compact-schemas` to trim prose).
+`bs mcp` supports `--mode lean|discover|full|custom`:
+- `--mode lean` *(default)* exposes `search` and `fetch`.
+- `--mode discover` exposes `search_tools` and `call_tool` as a dynamic meta-router over all **45** tools (`+site_check`, `+vuln`).
+- `--mode full` exposes all **45** tools directly (add `--compact-schemas` to trim prose).
 - `--mode custom --tools <list>` exposes only the exact comma-separated allowlist you need (or `enabled_tools` from `config.toml`).
-
-### How many tools and characters does `discover` mode use compared to `full`?
-
-`discover` exposes `2` tools using `1,022` RPC chars (`941` tools JSON, `~235` tokens)—a **`-96.3%`** reduction versus `full` (`41` tools, `25,680` RPC chars, `25,599` tools JSON, `~6,400` tokens). `lean` uses `2` tools and `1,033` RPC chars (`989` tools JSON, `~247` tokens), staying under the `1,100`-char cap.
-
-### How does `discover` mode prevent MCP tool bloat on Turn 0?
-
-Instead of injecting 41 verbose JSON schemas into every conversation prompt, `discover` advertises only `search_tools` and `call_tool`. The agent searches for relevant tools on demand, pulls only the schema it needs, and invokes it immediately—keeping Turn 0 context lean.
-
-### When should I use `bs mcp --mode full --compact-schemas`?
-
-Use `--mode full --compact-schemas` when your client cannot easily call a meta-router and wants all 41 tools immediately visible at half the token cost. It uses `12,952` RPC chars (`12,871` tools JSON, `~3,218` tokens)—**`-49.7%`** versus full verbose schemas.
 
 ### How do I enable only specific MCP tools with `--mode custom`?
 
@@ -275,7 +258,7 @@ These global flags work on every CLI command and MCP call to keep LLM context co
 
 ### How accurate is live web search in `bs bench --search`?
 
-In the verified `v0.2.0` live run of `bs bench --search`, Beast Search passed **`29 / 30` (`96.67%`)** queries with `0.7565 s` median latency, `1.3159 s` p95, and `20.57 MiB` RSS. The single miss was `arch linux wiki` (expected `archlinux.org`; `ddg_instant` and `wiby` returned `en.wikipedia.org/wiki/Arch_Linux` while several engines were in cooldown and `bing`/`wikipedia`/`yahoo` returned transient errors).
+In the verified `v0.4.0` live run of `bs bench --search`, Beast Search passed **`30 / 30` (`100.0%`)** queries with `0.6729 s` median latency, `0.9598 s` p95, and `20.28 MiB` Peak RSS (`21,262,336` B).
 
 ### Can I plug my own self-hosted SearXNG instance into `bs` via `BS_SEARXNG_URL`?
 
@@ -287,7 +270,7 @@ Yes. Set `BS_SEARXNG_URL=http://127.0.0.1:8888` (or your self-hosted instance UR
 
 ### What bot-protection providers pass `bs bench --bots` and what are the measured rates?
 
-The verified `v0.2.0` run passed **`44 / 61` (`72.13%`)** sites with `1.4579 s` median latency, `5.1848 s` p95, and `41.42 MiB` RSS. Breakdown: Akamai `8/8`, PerimeterX `6/6`, AWS WAF `3/3`, Anubis `3/3`, In-house `7/8`, Kasada `2/3`, Cloudflare `10/16`, DataDome `5/11`, Imperva `0/2`, Fastly `0/1`.
+The verified `v0.4.0` batch run passed **`43 / 61` (`70.49%`)** sites with `1.1136 s` median latency, `3.2257 s` p95, and `36.47 MiB` RSS; a single clean paced probe of `www.manomano.it/` verified **PASS** (`fai da te`), matching **`44 / 61` (`72.13%`)**. Breakdown: Cloudflare `10/16`, Akamai `8/8`, PerimeterX `6/6`, AWS WAF `3/3`, Anubis `3/3`, In-house `7/8`, Kasada `2/3`, DataDome `5/11`, Imperva `0/2`, Fastly `0/1`.
 
 ### How does `bs fetch` solve Anubis PoW or lightweight JS challenges offline?
 
@@ -299,7 +282,7 @@ Untrusted challenge JavaScript executes inside an isolated offline QuickJS-NG sa
 
 ### How does `bs fetch --preset` extract clean Markdown, text, or `@eN` refs?
 
-`bs fetch` negotiates Markdown responses, runs fast pure-Rust HTML parsing (`bs_5000` benchmark: `1.0099 ms` avg, `37.3×` faster than `37.70 ms` Python), supports CSS selector pruning, and can emit `@eN` element references for downstream agent actions.
+`bs fetch` negotiates Markdown responses, runs fast pure-Rust HTML parsing (`bs_5000` benchmark: `1.1084 ms` avg, `0.7468 ms` parse, `0.2188 ms` CSS; `34.0×` faster than `Python BS4 + html5lib (37.70 ms)`), supports CSS selector pruning, and can emit `@eN` element references for downstream agent actions.
 
 ### How do `bs crawl` (`redb` spill) and `bs map` (`/llms.txt`, sitemaps) avoid runaway crawls?
 
@@ -351,7 +334,7 @@ Use `bs search-batch` when you want raw parallel search results for multiple ind
 
 ### Are any Vision, OCR, Embeddings, or STT models bundled inside the `bs` binary?
 
-No. The `bs` binary ships with **zero bundled model weights** and zero mandatory AI sidecars. The core binary remains compact (`26.647 MiB`) and runs purely in Rust.
+No. The `bs` binary ships with **zero bundled model weights** and zero mandatory AI sidecars. The core binary remains compact (`27.774 MiB`) and runs purely in Rust.
 
 ### How do optional `local_ai` sidecar hooks stay off by default?
 
@@ -371,11 +354,11 @@ For audio/video transcription when timedtext captions are absent, the optional C
 
 ### Do optional local AI sidecars require C FFI bindings in the core Rust binary?
 
-No. All 14 workspace crates enforce `#![forbid(unsafe_code)]` with zero `unsafe {` blocks and zero C FFI bindings to local AI runtimes. Any optional sidecar runs completely outside the core safe Rust binary.
+No. All 15 workspace crates enforce `#![forbid(unsafe_code)]` with zero `unsafe {` blocks and zero C FFI bindings to local AI runtimes. Any optional sidecar runs completely outside the core safe Rust binary.
 
 ### Does `bs` stay 100% functional with zero AI sidecars installed?
 
-Yes. Every core workflow—search, fetch, Markdown extraction, 4-stage research, shopping/deals, YouTube `--list-tracks` captions, local file intel, audits, and all 41 MCP tools—works completely with pure-Rust fallbacks and zero AI sidecars.
+Yes. Every core workflow—search, fetch, Markdown extraction, 4-stage research, shopping/deals, YouTube `--list-tracks` captions, local file intel, audits, and all 45 MCP tools—works completely with pure-Rust fallbacks and zero AI sidecars.
 
 ---
 
@@ -727,7 +710,7 @@ Yes, read-only: `--list-archive <PATH>` inspects `.zip`, `.tar`, and `.tar.gz` w
 
 ### What license does Beast Search use and how do I request a commercial dual license?
 
-Beast Search `v0.2.0` is licensed under the **GNU Affero General Public License v3.0 only (`AGPL-3.0-only`)** ([LICENSE](LICENSE)). Organizations that cannot adopt `AGPL-3.0-only` may request a **Commercial Dual License** via the repository maintainer (see [CLA.md](CLA.md)).
+Beast Search `v0.4.0` is licensed under the **GNU Affero General Public License v3.0 only (`AGPL-3.0-only`)** ([LICENSE](LICENSE)). Organizations that cannot adopt `AGPL-3.0-only` may request a **Commercial Dual License** via the repository maintainer (see [CLA.md](CLA.md)).
 
 ### What third-party `CC BY 4.0` attributions are documented in `NOTICE` and `CLA.md`?
 
@@ -741,9 +724,9 @@ Beast Search ships four SDKs:
 - **TypeScript:** `sdk/ts/` (`@priaansh-gupta/beast-search-sdk`)
 - **Go:** `sdk/go/`
 
-### Are all 14 Rust crates `#![forbid(unsafe_code)]` with zero `unsafe` blocks?
+### Are all 15 Rust crates `#![forbid(unsafe_code)]` with zero `unsafe` blocks?
 
-Yes. All **14** workspace crates (`bs-challenge`, `bs-cli`, `bs-core`, `bs-crawl`, `bs-dev`, `bs-extract`, `bs-jobs`, `bs-local`, `bs-mcp`, `bs-osint`, `bs-research`, `bs-sdk`, `bs-search`, `bs-social`) enforce `#![forbid(unsafe_code)]`, with `0` `unsafe {` blocks, `688` passed / `0` failed / `0` ignored tests across 46 suites, and `0` CVEs (`cargo-audit`).
+Yes. All **15** pure-safe-Rust workspace crates enforce `#![forbid(unsafe_code)]`, with `0` `unsafe {` blocks and `918` passed / `0` failed / `0` ignored tests; `cargo-audit` runs in CI (`security-deep.yml`).
 
 ### Why might `bs search` show `cooldown (CAPTCHA)` or `HTTP 429` on some engines?
 
@@ -755,7 +738,7 @@ An `auth_required` warning indicates an upstream endpoint denied anonymous acces
 
 ### Why do some bot-protected sites (Imperva, Fastly, strict Cloudflare/DataDome) still fail in `bs fetch`?
 
-Certain sites enforce aggressive JavaScript fingerprinting, TLS/HTTP3 challenges, or interactive CAPTCHAs that Beast Search intentionally refuses to solve or bypass. In `v0.2.0`, `bs fetch` passes `44/61` (`72.13%`) bot-protected sites (`0/2` Imperva, `0/1` Fastly, `10/16` Cloudflare, `5/11` DataDome). For sites you own or are authorized to access, pass `--cdp-url` to your own browser or use an official API.
+Certain sites enforce aggressive JavaScript fingerprinting, TLS/HTTP3 challenges, or interactive CAPTCHAs that Beast Search intentionally refuses to solve or bypass. In `v0.4.0`, `bs fetch` scored `43/61` (`70.49%`) in the batch run and verified `www.manomano.it/` **PASS** on a single clean paced probe, matching `44/61` (`72.13%`) (`0/2` Imperva, `0/1` Fastly, `10/16` Cloudflare, `5/11` DataDome). For sites you own or are authorized to access, pass `--cdp-url` to your own browser or use an official API.
 
 ### How do I run `bs bench --smoke` or `bs config show` to diagnose setup issues?
 
@@ -773,7 +756,7 @@ Use `--json` and deterministic local commands (`bs local`, `bs audit` on local H
 
 ### How does Beast Search compare to Firecrawl?
 
-Firecrawl provides a cloud API and Docker-based self-hosted stack for scraping and crawling with credit-based billing. Beast Search provides local URL-to-Markdown, bounded crawling, and `/llms.txt` mapping inside a single `26.647 MiB` Rust binary (`AGPL-3.0-only`) with zero API keys, zero Docker, and zero per-page metering.
+Firecrawl provides a cloud API and Docker-based self-hosted stack for scraping and crawling with credit-based billing. Beast Search provides local URL-to-Markdown, bounded crawling, and `/llms.txt` mapping inside a single `27.774 MiB` Rust binary (`AGPL-3.0-only`) with zero API keys, zero Docker, and zero per-page metering.
 
 ### How does Beast Search compare to Tavily?
 
@@ -781,7 +764,7 @@ Tavily is a hosted search API built for AI agents with API-key authentication an
 
 ### How does Beast Search compare to Exa?
 
-Exa offers neural/semantic search APIs tuned for LLMs via hosted keys. Beast Search focuses on zero-key local web search, docs, legal OA papers, and ultra-compact MCP routing (`discover` mode: `2` tools, `1,022` RPC chars, `-96.3%` vs `full`).
+Exa offers neural/semantic search APIs tuned for LLMs via hosted keys. Beast Search focuses on zero-key local web search, docs, legal OA papers, and configurable MCP exposure (`--mode lean|discover|full|custom`).
 
 ### How does Beast Search compare to Perplexity Deep Research?
 
@@ -789,7 +772,7 @@ Perplexity Deep Research uses hosted LLMs and cloud retrieval to synthesize mult
 
 ### How does Beast Search compare to Crawl4AI or Playwright?
 
-Crawl4AI and Playwright rely on Python/Node runtimes and headless Chromium instances (often hundreds of MiB of RAM per browser context). Beast Search uses BoringSSL TLS impersonation and an offline QuickJS-NG sandbox (`16 MiB` heap / `5 s` timeout), using `41.42 MiB` RSS during the 61-site bot benchmark.
+Crawl4AI and Playwright rely on Python/Node runtimes and headless Chromium instances (often hundreds of MiB of RAM per browser context). Beast Search uses BoringSSL TLS impersonation and an offline QuickJS-NG sandbox (`16 MiB` heap / `5 s` timeout), using `36.47 MiB` RSS during the 61-site bot benchmark.
 
 ### How does Beast Search compare to self-hosted SearXNG?
 

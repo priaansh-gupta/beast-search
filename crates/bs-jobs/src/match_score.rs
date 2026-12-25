@@ -40,8 +40,8 @@ impl MatchScoreReport {
 /// dictionary-based skill extraction (zero LLM, zero API keys).
 #[must_use]
 pub fn score_resume_jd(resume_text: &str, jd_text: &str) -> MatchScoreReport {
-    let jd_skills: BTreeSet<String> = extract_skills(jd_text).into_iter().collect();
-    let resume_skills: BTreeSet<String> = extract_skills(resume_text).into_iter().collect();
+    let jd_skills: BTreeSet<String> = extract_skills("", jd_text).into_iter().collect();
+    let resume_skills: BTreeSet<String> = extract_skills("", resume_text).into_iter().collect();
     compute_skill_overlap(&jd_skills, &resume_skills)
 }
 
@@ -55,13 +55,12 @@ pub fn score_resume_for_job(resume_text: &str, job: &JobRecord) -> MatchScoreRep
         .map(|s| s.trim().to_ascii_lowercase())
         .filter(|s| !s.is_empty())
         .collect();
-    let combined = match job.snippet.as_deref() {
-        Some(snip) => format!("{} {}", job.title, snip),
-        None => job.title.clone(),
-    };
-    jd_skills.extend(extract_skills(&combined));
+    jd_skills.extend(extract_skills(
+        &job.title,
+        job.snippet.as_deref().unwrap_or(""),
+    ));
 
-    let resume_skills: BTreeSet<String> = extract_skills(resume_text).into_iter().collect();
+    let resume_skills: BTreeSet<String> = extract_skills("", resume_text).into_iter().collect();
     compute_skill_overlap(&jd_skills, &resume_skills)
 }
 
@@ -98,7 +97,8 @@ mod tests {
     #[test]
     fn exact_and_partial_skill_match_scores() {
         let jd = "Looking for a Senior Engineer skilled in Rust, Python, Postgres, Docker, and Kubernetes.";
-        let full_resume = "Experienced with Rust, Python, PostgreSQL, Docker, Kubernetes, and Redis.";
+        let full_resume =
+            "Experienced with Rust, Python, PostgreSQL, Docker, Kubernetes, and Redis.";
         let full = score_resume_jd(full_resume, jd);
         assert_eq!(full.score, 100);
         assert!(full.missing_skills.is_empty());

@@ -587,18 +587,15 @@ fn private_helper() -> i32 {
     1
 }
 "#;
+        let req = crate::git::RepoIngestRequest::new("demo/repo");
         ingest_entries(
-            "demo/repo",
-            None,
-            None,
-            None,
-            vec![
+            &req,
+            &[
                 ("src/lib.rs".to_string(), lib_rs.to_string()),
                 ("src/util.rs".to_string(), util_rs.to_string()),
             ],
-            false,
-            Default::default(),
         )
+        .expect("ingest sample digest")
     }
 
     #[test]

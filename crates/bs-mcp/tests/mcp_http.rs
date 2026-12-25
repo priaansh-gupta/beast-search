@@ -308,12 +308,14 @@ async fn full_mode_extract_fetch_batch_and_cdp_validation() {
             "search",
             "search_batch",
             "shop",
+            "site_check",
             "skill_search",
             "social",
             "sponsors",
             "startups",
             "ui",
             "visas",
+            "vuln",
             "youtube"
         ]
     );

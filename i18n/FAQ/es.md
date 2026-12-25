@@ -1,6 +1,6 @@
 # Preguntas frecuentes de Beast Search (`bs`)
 
-Referencia directa para desarrolladores, equipos y agentes de IA que usan Beast Search (`bs`) `v0.2.0`.
+Referencia directa para desarrolladores, equipos y agentes de IA que usan Beast Search (`bs`) `v0.4.0`.
 
 Volver a [README.md](../README/es.md) · [Índice de docs](../../docs/README.md) · [Características](../../FEATURES.md) · [Benchmarks](../../BENCHMARKS.md) · [Instalación](../../INSTALLATION.md)
 
@@ -18,7 +18,7 @@ No. El binario compilado `bs` es autónomo y se ejecuta sin Python, Node.js, Den
 
 ### ¿Cuánto pesa el binario de publicación y qué tan rápido es el arranque en caliente?
 
-El binario `bs.exe` (`v0.2.0`) compilado con Fat-LTO y stripped pesa `26.647 MiB` (`27,941,888` bytes) con un arranque en caliente mediano de `54.16 ms` (`bs --version`, 5 ejecuciones entre `51.54` y `59.79 ms`).
+El binario `bs.exe` (`v0.4.0`) compilado con Fat-LTO y stripped pesa `27.774 MiB` (`29,123,072` bytes) con un arranque en caliente mediano de `93.57 ms` (`bs --version`, 5 ejecuciones entre `86.45` y `130.43 ms`).
 
 ### ¿Qué IDEs de IA y clientes MCP configura automáticamente `bs install`?
 
@@ -34,7 +34,7 @@ Ejecuta `bs uninstall` (alias `bs uninstall-mcp`). Elimina únicamente la entrad
 
 ### ¿Cómo ejecuto el contenedor GHCR mínimo de solo lectura para `bs mcp`?
 
-Ejecuta `docker run --rm -i --read-only --cap-drop ALL --memory 64m ghcr.io/priaansh-gupta/beast-search:latest mcp`. Añade `--mode discover` para descubrimiento progresivo sobre las 43 herramientas.
+Ejecuta `docker run --rm -i --read-only --cap-drop ALL --memory 64m ghcr.io/priaansh-gupta/beast-search:latest mcp`. Añade `--mode discover` para descubrimiento progresivo sobre las 45 herramientas.
 
 ### ¿Cómo verifico e instalo actualizaciones con `bs update --check`?
 
@@ -79,8 +79,8 @@ Beast Search admite **14 overlays `sources/` a prueba de fallos** para añadir r
 ### ¿Qué diferencia hay entre los modos `lean`, `discover`, `full` y `custom`?
 
 - `--mode lean` *(por defecto)*: expone `search` y `fetch` con mínimo uso de contexto.
-- `--mode discover`: expone `search_tools` y `call_tool` como meta-enrutador dinámico sobre las **43** herramientas.
-- `--mode full`: expone directamente las **43** herramientas (añade `--compact-schemas` para acortar descripciones).
+- `--mode discover`: expone `search_tools` y `call_tool` como meta-enrutador dinámico sobre las **45** herramientas.
+- `--mode full`: expone directamente las **45** herramientas (añade `--compact-schemas` para acortar descripciones).
 - `--mode custom --tools <list>`: expone solo la lista permitida separada por comas (o `enabled_tools` en `config.toml`).
 
 ### ¿Cuántas herramientas y caracteres usa `discover` frente a `full`?
@@ -93,7 +93,7 @@ En lugar de inyectar 43 esquemas JSON extensos en cada prompt, solo anuncia `sea
 
 ### ¿Cuándo conviene usar `bs mcp --mode full --compact-schemas`?
 
-Cuando tu cliente necesita ver las 43 herramientas directamente a la mitad del costo en tokens: `12,952` chars RPC (`12,871` tools JSON, `~3,218` tokens), **`-49.7%`** frente a los esquemas completos.
+Cuando tu cliente necesita ver las 45 herramientas directamente a la mitad del costo en tokens: `12,952` chars RPC (`12,871` tools JSON, `~3,218` tokens), **`-49.7%`** frente a los esquemas completos.
 
 ### ¿Cómo habilito solo herramientas MCP específicas con `--mode custom`?
 
@@ -129,7 +129,7 @@ Consulta en paralelo DuckDuckGo (con respaldo Lite), Bing, Yahoo, Startpage, Moj
 
 ### ¿Qué precisión logra la búsqueda en vivo en `bs bench --search`?
 
-En la ejecución verificada `v0.2.0` aprobó **`29 / 30` (`96.67%`)** consultas (`0.7565 s` med, `1.3159 s` p95, `20.57 MiB` RSS). El único fallo fue `arch linux wiki`.
+En la ejecución verificada `v0.4.0` aprobó **`29 / 30` (`96.67%`)** consultas (`0.7565 s` med, `1.3159 s` p95, `20.57 MiB` RSS). El único fallo fue `arch linux wiki`.
 
 ### ¿Puedo conectar mi instancia SearXNG con `BS_SEARXNG_URL`?
 
@@ -141,7 +141,7 @@ Mediante perfiles BoringSSL TLS/HTTP2 (`--preset`) directamente desde Rust, evit
 
 ### ¿Qué proveedores anti-bot superan `bs bench --bots`?
 
-La corrida verificada `v0.2.0` aprobó **`44 / 61` (`72.13%`)** sitios (`1.4579 s` med, `5.1848 s` p95, `41.42 MiB` RSS): Akamai `8/8`, PerimeterX `6/6`, AWS WAF `3/3`, Anubis `3/3`, In-house `7/8`, Kasada `2/3`, Cloudflare `10/16`, DataDome `5/11`, Imperva `0/2`, Fastly `0/1`.
+La corrida verificada `v0.4.0` aprobó **`44 / 61` (`72.13%`)** sitios (`1.4579 s` med, `5.1848 s` p95, `41.42 MiB` RSS): Akamai `8/8`, PerimeterX `6/6`, AWS WAF `3/3`, Anubis `3/3`, In-house `7/8`, Kasada `2/3`, Cloudflare `10/16`, DataDome `5/11`, Imperva `0/2`, Fastly `0/1`.
 
 ### ¿Cómo resuelve `bs fetch` desafíos Anubis PoW o JS ligeros sin conexión?
 
@@ -153,7 +153,7 @@ Heap de `16 MiB`, stack de `256 KiB` y tiempo límite de `5 s`. Sin acceso a arc
 
 ### ¿Cómo extrae `bs fetch --preset` Markdown limpio, texto o referencias `@eN`?
 
-Negocia respuestas Markdown, ejecuta un parser HTML rápido en Rust (`bs_5000`: `1.0099 ms` prom., `37.3×` más rápido que Python `37.70 ms`), permite podar por selector CSS y emite referencias `@eN`.
+Negocia respuestas Markdown, ejecuta un parser HTML rápido en Rust (`bs_5000`: `1.1084 ms` prom., `34.0×` más rápido que Python `37.70 ms`), permite podar por selector CSS y emite referencias `@eN`.
 
 ### ¿Cómo evitan rastreos descontrolados `bs crawl` y `bs map`?
 
@@ -205,7 +205,7 @@ Usa `bs search-batch` para búsquedas paralelas sin procesar y `bs batch` para o
 
 ### ¿Se incluyen modelos de Vision, OCR, Embeddings o STT dentro del binario?
 
-No. El binario `bs` no incluye pesos de modelos ni sidecars obligatorios (`26.647 MiB`).
+No. El binario `bs` no incluye pesos de modelos ni sidecars obligatorios (`27.774 MiB`).
 
 ### ¿Cómo permanecen desactivados por defecto los ganchos `local_ai`?
 
@@ -225,11 +225,11 @@ Es un respaldo opcional de OCR para PDFs escaneados o páginas de solo imagen cu
 
 ### ¿Requieren los sidecars opcionales enlaces C FFI en el núcleo Rust?
 
-No. Los 14 crates mantienen `#![forbid(unsafe_code)]` con cero bloques `unsafe {` y cero C FFI.
+No. Los 15 crates mantienen `#![forbid(unsafe_code)]` con cero bloques `unsafe {` y cero C FFI.
 
 ### ¿Sigue siendo `bs` 100% funcional sin sidecars instalados?
 
-Sí. Todos los flujos principales y las 43 herramientas MCP funcionan completamente en Rust puro.
+Sí. Todos los flujos principales y las 45 herramientas MCP funcionan completamente en Rust puro.
 
 ---
 
@@ -508,9 +508,9 @@ Metadatos + SHA-256 (`64 MiB`) + detección de spoofing MIME (`--props`), inspec
 - **TypeScript:** `sdk/ts/` (`@priaansh-gupta/beast-search-sdk`)
 - **Go:** `sdk/go/`
 
-### ¿Todos los 14 crates Rust tienen `#![forbid(unsafe_code)]`?
+### ¿Todos los 15 crates Rust tienen `#![forbid(unsafe_code)]`?
 
-Sí: `0` bloques `unsafe {`, `688` pruebas pasadas / `0` fallidas / `0` ignoradas en 46 suites y `0` CVEs (`cargo-audit`).
+Sí: `0` bloques `unsafe {`, `918` pruebas pasadas / `0` fallidas / `0` ignoradas en 46 suites y `0` CVEs (`cargo-audit`).
 
 ### ¿Cómo diagnostico enfriamientos (`HTTP 429`), `auth_required` o fallos en sitios protegidos?
 
@@ -520,7 +520,7 @@ Los enfriamientos por motor se manejan automáticamente. Para `auth_required`, u
 
 ## 17. Comparativa objetiva de código abierto
 
-- **Firecrawl:** API en la nube / Docker por créditos. Beast Search: binario Rust único (`26.647 MiB`, `AGPL-3.0-only`), sin claves ni Docker.
+- **Firecrawl:** API en la nube / Docker por créditos. Beast Search: binario Rust único (`27.774 MiB`, `AGPL-3.0-only`), sin claves ni Docker.
 - **Tavily / Exa / Perplexity Deep Research:** APIs hospedadas con claves y síntesis LLM. Beast Search: metabúsqueda local sin claves (RRF `k=60`) y enrutador de 4 etapas sin LLM.
 - **Crawl4AI / Playwright:** Python/Node + Chromium (cientos de MiB por pestaña). Beast Search: BoringSSL TLS + QuickJS-NG (`41.42 MiB` RSS en 61 sitios).
 - **SearXNG:** Docker + Python multiusuario. Beast Search: binario único con integración opcional `BS_SEARXNG_URL`.

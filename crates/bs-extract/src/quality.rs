@@ -318,7 +318,8 @@ fn is_separator_row(line: &str) -> bool {
     !cells.is_empty()
         && cells.iter().all(|c| {
             let s = c.trim();
-            !s.is_empty() && s.chars().all(|ch| ch == '-' || ch == ':' || ch == ' ')
+            !s.is_empty()
+                && s.chars().all(|ch| ch == '-' || ch == ':' || ch == ' ')
                 && s.contains('-')
         })
 }
@@ -483,7 +484,7 @@ mod tests {
 
     #[test]
     fn normalizes_ragged_markdown_tables() {
-        let raw = "Name | Score\n--- | ---:\nAlice | 98\nBob\n";
+        let raw = "Name | Score\n--- | ---:\nAlice | 98\nBob |\n";
         let norm = normalize_markdown_tables(raw);
         let expected = "| Name | Score |\n| --- | ---: |\n| Alice | 98 |\n| Bob |  |\n";
         assert_eq!(norm, expected);

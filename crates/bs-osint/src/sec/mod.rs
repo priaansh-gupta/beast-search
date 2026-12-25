@@ -6,10 +6,10 @@
 //! `bs_core::Fetcher`.
 
 pub mod mitre;
+pub mod rules;
+pub mod site_check;
+pub mod triage;
 pub mod vuln;
-// Wave C integrator enables these sibling modules:
-// pub mod site_check;
-// pub mod rules;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
@@ -261,13 +261,12 @@ impl VulnReport {
         if self.title.is_none() {
             self.title = other.title;
         }
-        if self.summary.is_none()
+        if (self.summary.is_none()
             || self.summary.as_deref().unwrap_or("").len()
-                < other.summary.as_deref().unwrap_or("").len()
+                < other.summary.as_deref().unwrap_or("").len())
+            && other.summary.is_some()
         {
-            if other.summary.is_some() {
-                self.summary = other.summary;
-            }
+            self.summary = other.summary;
         }
         if other.severity > self.severity {
             self.severity = other.severity;

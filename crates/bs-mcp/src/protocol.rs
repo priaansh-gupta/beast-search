@@ -1261,7 +1261,8 @@ mod tests {
         .to_string();
         assert!(big_json.chars().count() > DEFAULT_MCP_MAX_CHARS);
 
-        let rendered = format_tool_response_text("papers", &big_json, &CompactOptions::default(), false);
+        let rendered =
+            format_tool_response_text("papers", &big_json, &CompactOptions::default(), false);
         let parsed: Value = serde_json::from_str(&rendered).expect("valid json");
         assert_eq!(parsed["_meta"]["truncation"]["truncated"], json!(true));
         let path_part = parsed["_meta"]["truncation"]["spillPath"]

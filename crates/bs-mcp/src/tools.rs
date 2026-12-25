@@ -22,8 +22,8 @@ use crate::domain_exec::{
 use crate::domain_ext_exec::{
     ext_domain_tool_definitions, run_academia, run_apis, run_books, run_colors, run_communities,
     run_dataset, run_deals, run_docs, run_fonts, run_free, run_investors, run_jobs, run_music,
-    run_osint, run_pkg, run_prospects, run_research, run_safety, run_shop, run_skill_search,
-    run_sponsors, run_ui, run_visas,
+    run_osint, run_pkg, run_prospects, run_research, run_safety, run_shop, run_site_check,
+    run_skill_search, run_sponsors, run_ui, run_visas, run_vuln,
 };
 use crate::tools_exec::{
     run_batch_tool, run_extract, run_fetch, run_fetch_batch, run_map, run_search, run_search_batch,
@@ -640,6 +640,8 @@ pub(crate) async fn execute_leaf_tool(
         "deals" if allow_extended_tools => run_deals(args, services).await,
         "prospects" if allow_extended_tools => run_prospects(args, services).await,
         "safety" if allow_extended_tools => run_safety(args, services).await,
+        "vuln" if allow_extended_tools => run_vuln(args, services).await,
+        "site_check" if allow_extended_tools => run_site_check(args, services).await,
         "local" if allow_extended_tools && !allow_local_roots.is_empty() => {
             run_local(args, allow_local_roots).await
         }
@@ -691,6 +693,7 @@ fn domain_tool_definitions(allow_local_roots: &[PathBuf]) -> Vec<Value> {
                     "video": {"type": "string", "description": "Video ID or URL for transcript extraction"},
                     "channel_id": {"type": "string", "description": "Channel ID for RSS feed"},
                     "quote": {"type": "string", "description": "Timestamped quote search in transcript"},
+                    "yt_dlp_sidecar": {"type": "boolean", "description": "Optional: use local yt-dlp sidecar when available for fallback extraction (default false)"},
                     "limit": {"type": "number", "description": "Maximum results (default 8, max 50)"}
                 }
             },
@@ -802,6 +805,7 @@ fn domain_tool_definitions(allow_local_roots: &[PathBuf]) -> Vec<Value> {
                     "query": {"type": "string", "description": "Search query (for search/awesome)"},
                     "ecosystem": {"type": "string", "description": "github, crates, npm, or pypi (for search)"},
                     "compress": {"type": "boolean", "description": "Compress ingested output"},
+                    "anatomy": {"type": "boolean", "description": "Optional: emit compact repository anatomy summary (languages, entrypoints, modules)"},
                     "limit": {"type": "number", "description": "Maximum results"}
                 }
             },

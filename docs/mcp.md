@@ -1,6 +1,6 @@
 # Beast Search MCP Server (`bs mcp`)
 
-`bs mcp` exposes Beast Search as a Model Context Protocol (MCP) server over `stdio` (default) or Streamable HTTP (`/mcp`). It supports four exposure modes (`lean`, `discover`, `full`, and `custom`) across **39 tools** so coding assistants stay within tight context budgets while keeping every web, developer, research, and local capability reachable.
+`bs mcp` exposes Beast Search as a Model Context Protocol (MCP) server over `stdio` (default) or Streamable HTTP (`/mcp`). It supports four exposure modes (`lean`, `discover`, `full`, and `custom`) across **45 tools** so coding assistants stay within tight context budgets while keeping every web, developer, research, and local capability reachable.
 
 ## Part 1 — Marketing Overview
 
@@ -30,7 +30,7 @@ flowchart LR
     E --> F
     F -- "lean (1,033 chars)" --> G["search + fetch"]
     F -- "discover (1,022 chars, -96.3%)" --> H["search_tools + call_tool"]
-    F -- "full (39 tools, 25,680 / 12,952 compact)" --> I["All 39 tools"]
+    F -- "full (45 tools)" --> I["All 45 tools"]
     F -- "custom" --> J["--tools / config.toml"]
     G --> K["Work Semaphore (4) + PageCache (16 / 4 MiB / 5m TTL)"]
     H --> K

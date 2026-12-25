@@ -39,7 +39,12 @@ pub fn extract_jsonld_jobs(html: &str, page_url: &str, source_name: &str) -> Vec
     out
 }
 
-fn collect_job_postings(value: &Value, page_url: &str, source_name: &str, out: &mut Vec<JobRecord>) {
+fn collect_job_postings(
+    value: &Value,
+    page_url: &str,
+    source_name: &str,
+    out: &mut Vec<JobRecord>,
+) {
     match value {
         Value::Array(items) => {
             for item in items {
@@ -95,7 +100,7 @@ fn parse_job_posting(obj: &Value, page_url: &str, source_name: &str) -> Option<J
     let snippet = obj
         .get("description")
         .and_then(Value::as_str)
-        .map(strip_html_snippet)
+        .and_then(|s| strip_html_snippet(s, 240))
         .filter(|s| !s.is_empty());
 
     let (salary_min, salary_max, currency) = extract_salary(obj, snippet.as_deref().unwrap_or(""));
@@ -104,8 +109,7 @@ fn parse_job_posting(obj: &Value, page_url: &str, source_name: &str) -> Option<J
         .get("jobLocationType")
         .and_then(Value::as_str)
         .is_some_and(|s| s.to_ascii_lowercase().contains("telecommute"));
-    let remote = telecommute
-        || detect_remote(&title, &location, snippet.as_deref().unwrap_or(""));
+    let remote = telecommute || detect_remote(&location, &title, snippet.as_deref());
 
     let posted = obj
         .get("datePosted")
@@ -229,9 +233,10 @@ fn extract_salary(obj: &Value, fallback_text: &str) -> (Option<u64>, Option<u64>
             };
 
             let to_annual = |v: &Value| -> Option<u64> {
-                let n = v
-                    .as_f64()
-                    .or_else(|| v.as_str().and_then(|s| s.replace(',', "").parse::<f64>().ok()))?;
+                let n = v.as_f64().or_else(|| {
+                    v.as_str()
+                        .and_then(|s| s.replace(',', "").parse::<f64>().ok())
+                })?;
                 if n > 0.0 {
                     Some((n * mult).round() as u64)
                 } else {
@@ -251,7 +256,7 @@ fn extract_salary(obj: &Value, fallback_text: &str) -> (Option<u64>, Option<u64>
     }
 
     if let Some(parsed) = parse_salary(fallback_text) {
-        return (parsed.min, parsed.max, parsed.currency);
+        return (parsed.min, parsed.max, Some(parsed.currency));
     }
     (None, None, None)
 }

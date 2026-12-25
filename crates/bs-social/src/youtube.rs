@@ -364,7 +364,10 @@ pub async fn fetch_oembed(
         detail: format!("invalid oEmbed JSON: {e}"),
     })?;
     Ok(YouTubeOEmbed {
-        title: json.get("title").and_then(Value::as_str).map(str::to_string),
+        title: json
+            .get("title")
+            .and_then(Value::as_str)
+            .map(str::to_string),
         author_name: json
             .get("author_name")
             .and_then(Value::as_str)
@@ -691,11 +694,7 @@ fn parse_timedtext_json3(json: &str) -> Vec<TranscriptSegment> {
         if clean.is_empty() {
             continue;
         }
-        let start_secs = event
-            .get("tStartMs")
-            .and_then(Value::as_f64)
-            .unwrap_or(0.0)
-            / 1000.0;
+        let start_secs = event.get("tStartMs").and_then(Value::as_f64).unwrap_or(0.0) / 1000.0;
         let duration_secs = event
             .get("dDurationMs")
             .and_then(Value::as_f64)
@@ -1091,7 +1090,10 @@ mod tests {
 
     #[test]
     fn extract_video_id_supports_all_url_shapes() {
-        assert_eq!(extract_video_id("dQw4w9WgXcQ").as_deref(), Some("dQw4w9WgXcQ"));
+        assert_eq!(
+            extract_video_id("dQw4w9WgXcQ").as_deref(),
+            Some("dQw4w9WgXcQ")
+        );
         assert_eq!(
             extract_video_id("https://www.youtube.com/watch?v=dQw4w9WgXcQ&t=10s").as_deref(),
             Some("dQw4w9WgXcQ")

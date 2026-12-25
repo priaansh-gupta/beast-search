@@ -20,15 +20,14 @@ fn extract_hf_license(item: &Value) -> Option<String> {
     if let Some(s) = card_lic.as_str().map(str::trim).filter(|s| !s.is_empty()) {
         return Some(s.to_string());
     }
-    if let Some(arr) = card_lic.as_array() {
-        if let Some(s) = arr
+    if let Some(arr) = card_lic.as_array()
+        && let Some(s) = arr
             .iter()
             .filter_map(Value::as_str)
             .map(str::trim)
             .find(|s| !s.is_empty())
-        {
-            return Some(s.to_string());
-        }
+    {
+        return Some(s.to_string());
     }
     None
 }

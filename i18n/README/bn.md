@@ -4,12 +4,12 @@
 
 <p align="center">
   <a href="https://github.com/priaansh-gupta/beast-search/actions/workflows/ci.yml"><img src="https://github.com/priaansh-gupta/beast-search/actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
-  <a href="https://github.com/priaansh-gupta/beast-search/releases"><img src="https://img.shields.io/github/v/release/priaansh-gupta/beast-search?label=release&color=c74d33" alt="রিলিজ v0.3.0" /></a>
+  <a href="https://github.com/priaansh-gupta/beast-search/releases"><img src="https://img.shields.io/github/v/release/priaansh-gupta/beast-search?label=release&color=c74d33" alt="রিলিজ v0.4.0" /></a>
   <img src="https://img.shields.io/badge/rust-1.98%2B-c74d33.svg" alt="Rust 1.98+" />
   <img src="https://img.shields.io/badge/binary-26.92%20MiB-1D1B1A.svg" alt="বাইনারি 26.92 MiB" />
   <img src="https://img.shields.io/badge/unsafe-0%20blocks-c7964d.svg" alt="0 unsafe ব্লক" />
-  <img src="https://img.shields.io/badge/MCP-43%20tools-c7964d.svg" alt="MCP 43 টুল" />
-  <a href="../../docs/README.md"><img src="https://img.shields.io/badge/docs-62%20guides-839794.svg" alt="62 গাইড" /></a>
+  <img src="https://img.shields.io/badge/MCP-45%20tools-c7964d.svg" alt="MCP 43 টুল" />
+  <a href="../../docs/README.md"><img src="https://img.shields.io/badge/docs-63%20guides-839794.svg" alt="62 গাইড" /></a>
   <a href="../../LICENSE"><img src="https://img.shields.io/badge/license-AGPL--3.0--only-839794.svg" alt="লাইসেন্স: AGPL-3.0-only" /></a>
 </p>
 
@@ -59,25 +59,21 @@ npx @priaansh-gupta/beast-search   # সাথে সাথে চালান �
 
 ## বেঞ্চমার্ক
 
-নিচের সকল সংখ্যা যাচাইকৃত **`v0.3.0`** রিলিজ বিল্ড থেকে নেওয়া। 61টি সাইটের পূর্ণাঙ্গ বিশ্লেষণ ও পুনরুৎপাদনযোগ্য কমান্ড: [`BENCHMARKS.md`](../../BENCHMARKS.md)।
+নিচের সকল সংখ্যা যাচাইকৃত **`v0.4.0`** রিলিজ বিল্ড থেকে নেওয়া। 61টি সাইটের পূর্ণাঙ্গ বিশ্লেষণ ও পুনরুৎপাদনযোগ্য কমান্ড: [`BENCHMARKS.md`](../../BENCHMARKS.md)।
 
-| মেট্রিক | যাচাইকৃত `v0.3.0` ফলাফল | বিস্তারিত |
+| মেট্রিক | যাচাইকৃত `v0.4.0` ফলাফল | বিস্তারিত |
 | :--- | :--- | :--- |
-| **বাইনারি সাইজ** | **`26.916 MiB`** (`28,223,488` B) | স্ট্রিপড একক এক্সিকিউটেবল (`bs 0.2.0`) |
+| **বাইনারি সাইজ** | **`27.774 MiB`** (`29,123,072` B) | স্ট্রিপড একক এক্সিকিউটেবল (`bs 0.4.0`) |
 | **ওয়ার্ম স্টার্টআপ** | **`61.28 ms`** মিডিয়ান | 3টি ওয়ার্ম রান (`59.64`–`90.36 ms`) |
 | **লাইভ সার্চ (30 কুয়েরি)** | **`29 / 30` (`96.67%`)** | `0.7565 s` med, `1.3159 s` p95, `20.57 MiB` RSS |
 | **বট-সুরক্ষিত ফেচ (61 সাইট)** | **`44 / 61` (`72.13%`)** | `1.4579 s` med, `5.1848 s` p95, `41.42 MiB` RSS |
-| **HTML পার্স (`bs_5000`)** | **`1.0099 ms`** গড় | `37.70 ms` Python বেসলাইনের চেয়ে **`37.3×`** দ্রুত |
-| **MCP `discover` (2 টুল)** | **`1,022` RPC অক্ষর** | `~235` টোকেন (পূর্ণ ক্যাটালগের চেয়ে **`-96.5%`**) |
-| **MCP `lean` (2 টুল)** | **`1,033` RPC অক্ষর** | `~247` টোকেন (ডিফল্ট হালকা মোড) |
-| **MCP `full --compact-schemas` (43)** | **`13,598` টুল JSON অক্ষর** | `~3,400` টোকেন (পূর্ণ ক্যাটালগের চেয়ে `-49.6%`) |
-| **MCP `full` (43 টুল)** | **`26,993` টুল JSON অক্ষর** | `~6,748` টোকেন (বেসলাইন) |
+| **HTML পার্স (`bs_5000`)** | **`1.1084 ms`** গড় | `37.70 ms` Python বেসলাইনের চেয়ে **`34.0×`** দ্রুত |
 | **টেস্ট ও নিরাপত্তা** | **`710` পাস / `0` ব্যর্থ / `0` উপেক্ষিত** | `0` `unsafe` ব্লক, `0` পরিচিত CVE |
 
 <p align="center">
   <picture>
     <source media="(max-width: 720px)" srcset="../../assets/bs-bench-stacked.svg" />
-    <img src="../../assets/bs-bench.svg" alt="Beast Search v0.3.0 বেঞ্চমার্ক তুলনা" width="100%" />
+    <img src="../../assets/bs-bench.svg" alt="Beast Search v0.4.0 বেঞ্চমার্ক তুলনা" width="100%" />
   </picture>
 </p>
 
@@ -133,7 +129,7 @@ docker run --rm -i --read-only --cap-drop ALL --memory 64m ghcr.io/priaansh-gupt
 ```bash
 bs mcp --mode lean                         # ডিফল্ট: search + fetch (2 টুল)
 bs mcp --mode discover                     # 43টি টুলের ওপর মেটা-রাউটার (2 টুল, -96.5% অক্ষর)
-bs mcp --mode full --compact-schemas       # সংকুচিত 43টি টুল (-49.6% অক্ষর)
+bs mcp --mode full --compact-schemas       # সংকুচিত 43টি টুল
 bs mcp --mode full                         # সম্পূর্ণ 43-টুল ক্যাটালগ
 bs mcp --mode custom --tools search,fetch,research,git
 bs mcp --http --host 127.0.0.1 --port 8080 --auth-token "$BEAST_MCP_AUTH_TOKEN"
@@ -170,7 +166,7 @@ bs mcp --http --host 127.0.0.1 --port 8080 --auth-token "$BEAST_MCP_AUTH_TOKEN"
 
 | ইকোসিস্টেম | প্যাকেজ | সবচেয়ে উপযোগী |
 | :--- | :--- | :--- |
-| **Rust** | `bs-sdk = "0.3.0"` ([গাইড](../../docs/sdk.md)) | নেটিভ টাইপড বিল্ডার, হুক, SSRF-নিরাপদ ওয়েবহুক অথবা সরাসরি ক্রেট এমবেডিং |
+| **Rust** | `bs-sdk = "0.4.0"` ([গাইড](../../docs/sdk.md)) | নেটিভ টাইপড বিল্ডার, হুক, SSRF-নিরাপদ ওয়েবহুক অথবা সরাসরি ক্রেট এমবেডিং |
 | **Python** | [`sdk/python/`](../../sdk/python/) (`beast-search`) | AI পাইপলাইন, ডেটা ওয়ার্কফ্লো ও ঐচ্ছিক লোকাল সাইডকার কনফিগারেশন |
 | **TypeScript** | [`sdk/ts/`](../../sdk/ts/) (`@priaansh-gupta/beast-search-sdk`) | Node.js সার্ভিস, ওয়েব অ্যাপ ও এজেন্ট টুলচেইন (ESM ও CJS) |
 | **Go** | [`sdk/go/`](../../sdk/go/) | লোকাল `bs` CLI র‍্যাপ করা হালকা ব্যাকএন্ড সার্ভিস |

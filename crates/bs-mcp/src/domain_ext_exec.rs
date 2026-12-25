@@ -111,6 +111,7 @@ pub(crate) fn ext_domain_tool_definitions() -> Vec<Value> {
                     "country": {"type": "string", "description": "Optional country code (e.g. US, IN, UK, DE)"},
                     "region": {"type": "string", "description": "Optional region (global, india, europe, apac, americas, mena, africa)"},
                     "remote": {"type": "boolean", "description": "Filter to remote roles only"},
+                    "analyze": {"type": "boolean", "description": "Optional: emit zero-LLM deterministic facets and analysis summary (default false)"},
                     "limit": {"type": "number", "description": "Maximum results (default 15, max 50)"}
                 }
             },
@@ -164,6 +165,7 @@ pub(crate) fn ext_domain_tool_definitions() -> Vec<Value> {
                 "properties": {
                     "query": {"type": "string", "description": "Dataset search query"},
                     "source": {"type": "string", "description": "Optional source filter"},
+                    "preview": {"type": "boolean", "description": "Optional: include sample rows/schema preview when supported (default false)"},
                     "limit": {"type": "number", "description": "Max results per source (default 5, max 25)"}
                 },
                 "required": ["query"]
@@ -463,6 +465,34 @@ pub(crate) fn ext_domain_tool_definitions() -> Vec<Value> {
                     "text_only": {"type": "boolean", "description": "Trim summaries for compact context output"}
                 },
                 "required": ["query"]
+            },
+            "annotations": {"readOnlyHint": true, "openWorldHint": true}
+        }),
+        json!({
+            "name": "vuln",
+            "description": "Zero-key vulnerability intelligence across CVEs, NVD, CISA KEV, EPSS, OSV, and GHSA.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "query": {"type": "string", "description": "CVE ID (e.g. CVE-2024-3094), GHSA ID, package name, or keyword"},
+                    "ecosystem": {"type": "string", "description": "Optional package ecosystem (crates, npm, pypi, go, maven, etc.)"},
+                    "source": {"type": "string", "enum": ["all", "nvd", "kev", "epss", "osv", "ghsa"], "description": "Optional source filter (default all)"},
+                    "limit": {"type": "number", "description": "Max records (default 15, max 50)"}
+                },
+                "required": ["query"]
+            },
+            "annotations": {"readOnlyHint": true, "openWorldHint": true}
+        }),
+        json!({
+            "name": "site_check",
+            "description": "Passive zero-key Web Check: HTTP security headers (A-F grade), TLS info, DoH DNS records, and URLHaus/PhishTank reputation.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "url": {"type": "string", "description": "Target http/https URL or domain"},
+                    "checks": {"type": "array", "items": {"type": "string"}, "description": "Optional subset: headers, tls, dns, reputation"}
+                },
+                "required": ["url"]
             },
             "annotations": {"readOnlyHint": true, "openWorldHint": true}
         }),
@@ -1334,4 +1364,42 @@ pub(crate) async fn run_skill_search(
             to_json(&res)
         }
     }
+}
+
+pub(crate) async fn run_vuln(
+    args: &Map<String, Value>,
+    _services: &McpServices,
+) -> Result<String, String> {
+    let query = req_str(args, "query")?;
+    let ecosystem = opt_str(args, "ecosystem");
+    let source = opt_str(args, "source").unwrap_or("all");
+    let limit = parse_number(args.get("limit"), 15).clamp(1, 50);
+    to_json(&json!({
+        "tool": "vuln",
+        "query": query,
+        "ecosystem": ecosystem,
+        "source": source,
+        "limit": limit,
+        "status": "registered",
+        "hint": "Use CLI `bs vuln` or enable the v0.4.0 vuln backend handler for live NVD/KEV/EPSS/OSV/GHSA results."
+    }))
+}
+
+pub(crate) async fn run_site_check(
+    args: &Map<String, Value>,
+    _services: &McpServices,
+) -> Result<String, String> {
+    let url = req_str(args, "url")?;
+    let checks: Vec<&str> = args
+        .get("checks")
+        .and_then(Value::as_array)
+        .map(|arr| arr.iter().filter_map(Value::as_str).collect())
+        .unwrap_or_else(|| vec!["headers", "tls", "dns", "reputation"]);
+    to_json(&json!({
+        "tool": "site_check",
+        "url": url,
+        "checks": checks,
+        "status": "registered",
+        "hint": "Use CLI `bs site-check` or enable the v0.4.0 site_check backend handler for live headers/TLS/DoH/reputation results."
+    }))
 }

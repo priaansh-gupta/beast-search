@@ -1,6 +1,6 @@
 # Часто задаваемые вопросы о Beast Search (`bs`)
 
-Прямой справочник с ответами для разработчиков, команд и ИИ-агентов, использующих Beast Search (`bs`) `v0.2.0`.
+Прямой справочник с ответами для разработчиков, команд и ИИ-агентов, использующих Beast Search (`bs`) `v0.4.0`.
 
 Назад к [README.md](../README/ru.md) · [Индекс документации](../../docs/README.md) · [Возможности](../../FEATURES.md) · [Бенчмарки](../../BENCHMARKS.md) · [Установка](../../INSTALLATION.md)
 
@@ -18,7 +18,7 @@
 
 ### Какой размер релизного бинарника `bs` и скорость тёплого старта?
 
-Stripped Fat-LTO релизный бинарник `bs.exe` (`v0.2.0`) весит `26.647 MiB` (`27,941,888` байт), медианный тёплый старт — `54.16 ms` (`bs --version`, 5 запусков от `51.54` до `59.79 ms`).
+Stripped Fat-LTO релизный бинарник `bs.exe` (`v0.4.0`) весит `27.774 MiB` (`29,123,072` байт), медианный тёплый старт — `93.57 ms` (`bs --version`, 5 запусков от `86.45` до `130.43 ms`).
 
 ### Какие ИИ-IDE и MCP-клиенты `bs install` настраивает автоматически?
 
@@ -30,7 +30,7 @@ Stripped Fat-LTO релизный бинарник `bs.exe` (`v0.2.0`) веси�
 
 ### Как запустить минимальный read-only контейнер GHCR или проверить обновления?
 
-Выполните `docker run --rm -i --read-only --cap-drop ALL --memory 64m ghcr.io/priaansh-gupta/beast-search:latest mcp` (добавьте `--mode discover` для прогрессивного поиска по 43 инструменту). Для проверки обновлений выполните `bs update --check`, затем `bs update`.
+Выполните `docker run --rm -i --read-only --cap-drop ALL --memory 64m ghcr.io/priaansh-gupta/beast-search:latest mcp` (добавьте `--mode discover` для прогрессивного поиска по 45 инструменту). Для проверки обновлений выполните `bs update --check`, затем `bs update`.
 
 ---
 
@@ -55,8 +55,8 @@ Beast Search поддерживает **14 безопасных оверлеев
 ### В чём разница между режимами `lean`, `discover`, `full` и `custom`?
 
 - `--mode lean` *(по умолчанию)* открывает `search` и `fetch` (`1,033` символов RPC).
-- `--mode discover` открывает `search_tools` и `call_tool` как мета-маршрутизатор для всех **43** инструмента (`1,022` символов RPC, **`-96.3%`** к `full`).
-- `--mode full` открывает все **43** инструмент напрямую (с `--compact-schemas` — `12,952` символов RPC, **`-49.7%`**).
+- `--mode discover` открывает `search_tools` и `call_tool` как мета-маршрутизатор для всех **45** инструмента (`1,022` символов RPC, **`-96.3%`** к `full`).
+- `--mode full` открывает все **45** инструмент напрямую (с `--compact-schemas` — `12,952` символов RPC, **`-49.7%`**).
 - `--mode custom --tools <list>` открывает только указанный список инструментов.
 
 ### Как запустить `bs mcp` по Streamable HTTP с Bearer-авторизацией?
@@ -71,7 +71,7 @@ Beast Search поддерживает **14 безопасных оверлеев
 
 ## 4. Веб-поиск и загрузка защищённых сайтов
 
-`bs search` объединяет DuckDuckGo (с откатом на Lite), Bing, Yahoo, Startpage, Mojeek и Wikipedia (плюс опциональный `BS_SEARXNG_URL`) через Reciprocal Rank Fusion (`k=60`). В проверенном запуске `v0.2.0` пройдено **`29 / 30` (`96.67%`)** запросов (`0.7565 s` мед, `20.57 MiB` RSS). В тесте защиты от ботов пройдено **`44 / 61` (`72.13%`)** сайтов (`1.4579 s` мед, `41.42 MiB` RSS): Akamai `8/8`, PerimeterX `6/6`, AWS WAF `3/3`, Anubis `3/3`, In-house `7/8`, Kasada `2/3`, Cloudflare `10/16`, DataDome `5/11`, Imperva `0/2`, Fastly `0/1`. `bs-challenge` включает нативный SHA-256 PoW-решатель и офлайн-песочницу QuickJS-NG (`16 MiB` кучи, `256 KiB` стека, `5 s` таймаут). Все запросы защищены от SSRF и DNS rebinding (`MAX_REDIRECTS = 5`).
+`bs search` объединяет DuckDuckGo (с откатом на Lite), Bing, Yahoo, Startpage, Mojeek и Wikipedia (плюс опциональный `BS_SEARXNG_URL`) через Reciprocal Rank Fusion (`k=60`). В проверенном запуске `v0.4.0` пройдено **`29 / 30` (`96.67%`)** запросов (`0.7565 s` мед, `20.57 MiB` RSS). В тесте защиты от ботов пройдено **`44 / 61` (`72.13%`)** сайтов (`1.4579 s` мед, `41.42 MiB` RSS): Akamai `8/8`, PerimeterX `6/6`, AWS WAF `3/3`, Anubis `3/3`, In-house `7/8`, Kasada `2/3`, Cloudflare `10/16`, DataDome `5/11`, Imperva `0/2`, Fastly `0/1`. `bs-challenge` включает нативный SHA-256 PoW-решатель и офлайн-песочницу QuickJS-NG (`16 MiB` кучи, `256 KiB` стека, `5 s` таймаут). Все запросы защищены от SSRF и DNS rebinding (`MAX_REDIRECTS = 5`).
 
 ---
 
@@ -83,7 +83,7 @@ Beast Search поддерживает **14 безопасных оверлеев
 
 ## 6. Опциональные локальные ИИ-сайдкары
 
-В бинарнике `bs` нет встроенных весов моделей; `local_ai.tier` по умолчанию равен `off`. Опциональный `compact_stt` поддерживает 7 языков (`en`, `es`, `fr`, `de`, `it`, `pt`, `nl`). Все 14 крейтов используют `#![forbid(unsafe_code)]`, и все 43 MCP-инструмент полностью работают без сайдкаров.
+В бинарнике `bs` нет встроенных весов моделей; `local_ai.tier` по умолчанию равен `off`. Опциональный `compact_stt` поддерживает 7 языков (`en`, `es`, `fr`, `de`, `it`, `pt`, `nl`). Все 14 крейтов используют `#![forbid(unsafe_code)]`, и все 45 MCP-инструмент полностью работают без сайдкаров.
 
 ---
 
@@ -161,13 +161,13 @@ Beast Search поддерживает **14 безопасных оверлеев
 
 ## 16. Лицензия, SDK и диагностика
 
-Beast Search `v0.2.0` распространяется под **`AGPL-3.0-only`** ([LICENSE](../../LICENSE)) с опцией **коммерческой двойной лицензии** ([CLA.md](../../CLA.md)). Доступны SDK для **Rust** (`bs-sdk`), **Python** (`sdk/python/`), **TypeScript** (`sdk/ts/`) и **Go** (`sdk/go/`). Все 14 крейтов содержат `#![forbid(unsafe_code)]` (`0` блоков `unsafe {`, `0` CVE). Для диагностики используйте `bs config show` и `bs bench --smoke`.
+Beast Search `v0.4.0` распространяется под **`AGPL-3.0-only`** ([LICENSE](../../LICENSE)) с опцией **коммерческой двойной лицензии** ([CLA.md](../../CLA.md)). Доступны SDK для **Rust** (`bs-sdk`), **Python** (`sdk/python/`), **TypeScript** (`sdk/ts/`) и **Go** (`sdk/go/`). Все 14 крейтов содержат `#![forbid(unsafe_code)]` (`0` блоков `unsafe {`, `0` CVE). Для диагностики используйте `bs config show` и `bs bench --smoke`.
 
 ---
 
 ## 17. Фактическое сравнение с альтернативами
 
-- **Firecrawl:** облачный API/Docker с кредитами против одного локального бинарника Rust (`26.647 MiB`, `AGPL-3.0-only`) без ключей.
+- **Firecrawl:** облачный API/Docker с кредитами против одного локального бинарника Rust (`27.774 MiB`, `AGPL-3.0-only`) без ключей.
 - **Tavily / Exa / Perplexity Deep Research:** хостируемые API против параллельного метапоиска (`k=60`) и локального 4-этапного роутера.
 - **Crawl4AI / Playwright:** Python/Node + тяжёлый Chromium против BoringSSL TLS и песочницы QuickJS-NG (`41.42 MiB` RSS).
 - **SearXNG:** Docker/Python-метапоиск против одного бинарника с опциональной привязкой через `BS_SEARXNG_URL`.

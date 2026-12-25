@@ -1,0 +1,47 @@
+{
+  "compact": true,
+  "max_concurrency": 4,
+  "steps": [
+    {
+      "id": "passive_osint",
+      "tool": "hunter",
+      "args": {
+        "query": "example.org",
+        "mode": "domain",
+        "limit": 10
+      }
+    },
+    {
+      "id": "vuln_intel",
+      "tool": "vuln",
+      "args": {
+        "query": "openssl",
+        "limit": 10
+      }
+    },
+    {
+      "id": "pkg_lookup",
+      "tool": "pkg",
+      "args": {
+        "query": "openssl",
+        "limit": 5
+      }
+    },
+    {
+      "id": "advisory_papers",
+      "tool": "papers",
+      "args": {
+        "query": "openssl vulnerability advisory",
+        "limit": 5
+      }
+    },
+    {
+      "id": "advisory_news",
+      "tool": "news",
+      "args": {
+        "query": "openssl security advisory CVE",
+        "limit": 5
+      }
+    }
+  ]
+}

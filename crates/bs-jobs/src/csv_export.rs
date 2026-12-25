@@ -82,7 +82,7 @@ pub fn normalize_for_export(jobs: &[JobRecord]) -> Vec<NormalizedJobRow> {
     let mut rows = Vec::with_capacity(jobs.len());
 
     for job in jobs {
-        let key = dedup_key(job);
+        let key = dedup_key(&job.company, &job.title);
         if !seen.insert(key) {
             continue;
         }
@@ -126,16 +126,27 @@ pub fn normalize_for_export(jobs: &[JobRecord]) -> Vec<NormalizedJobRow> {
     rows
 }
 
-/// Escapes a single CSV field according to RFC 4180.
+/// Escapes a single CSV field according to RFC 4180 and neutralizes leading
+/// spreadsheet formula triggers (`=`, `+`, `-`, `@`, `\t`, `\r`).
 #[must_use]
 pub fn escape_csv_field(field: &str) -> String {
-    let needs_quoting = field.contains([',', '"', '\n', '\r']);
+    let neutralized;
+    let value = if matches!(
+        field.as_bytes().first(),
+        Some(b'=' | b'+' | b'-' | b'@' | b'\t' | b'\r')
+    ) {
+        neutralized = format!("'{field}");
+        neutralized.as_str()
+    } else {
+        field
+    };
+    let needs_quoting = value.contains([',', '"', '\n', '\r']);
     if !needs_quoting {
-        return field.to_string();
+        return value.to_string();
     }
-    let mut out = String::with_capacity(field.len() + 2);
+    let mut out = String::with_capacity(value.len() + 2);
     out.push('"');
-    for ch in field.chars() {
+    for ch in value.chars() {
         if ch == '"' {
             out.push('"');
         }

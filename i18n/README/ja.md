@@ -4,12 +4,12 @@
 
 <p align="center">
   <a href="https://github.com/priaansh-gupta/beast-search/actions/workflows/ci.yml"><img src="https://github.com/priaansh-gupta/beast-search/actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
-  <a href="https://github.com/priaansh-gupta/beast-search/releases"><img src="https://img.shields.io/github/v/release/priaansh-gupta/beast-search?label=release&color=c74d33" alt="リリース v0.3.0" /></a>
+  <a href="https://github.com/priaansh-gupta/beast-search/releases"><img src="https://img.shields.io/github/v/release/priaansh-gupta/beast-search?label=release&color=c74d33" alt="リリース v0.4.0" /></a>
   <img src="https://img.shields.io/badge/rust-1.98%2B-c74d33.svg" alt="Rust 1.98+" />
   <img src="https://img.shields.io/badge/binary-26.92%20MiB-1D1B1A.svg" alt="バイナリ 26.92 MiB" />
   <img src="https://img.shields.io/badge/unsafe-0%20blocks-c7964d.svg" alt="unsafe ブロック 0" />
-  <img src="https://img.shields.io/badge/MCP-43%20tools-c7964d.svg" alt="MCP 43 ツール" />
-  <a href="../../docs/README.md"><img src="https://img.shields.io/badge/docs-62%20guides-839794.svg" alt="62 ガイド" /></a>
+  <img src="https://img.shields.io/badge/MCP-45%20tools-c7964d.svg" alt="MCP 45 ツール" />
+  <a href="../../docs/README.md"><img src="https://img.shields.io/badge/docs-63%20guides-839794.svg" alt="62 ガイド" /></a>
   <a href="../../LICENSE"><img src="https://img.shields.io/badge/license-AGPL--3.0--only-839794.svg" alt="ライセンス: AGPL-3.0-only" /></a>
 </p>
 
@@ -59,25 +59,21 @@ npx @priaansh-gupta/beast-search   # すぐに実行し、対話型の `bs insta
 
 ## ベンチマーク
 
-以下の数値はすべて検証済みの **`v0.3.0`** リリースビルドによるものです。全61サイトの内訳と再現コマンドは [`BENCHMARKS.md`](../../BENCHMARKS.md) をご覧ください。
+以下の数値はすべて検証済みの **`v0.4.0`** リリースビルドによるものです。全61サイトの内訳と再現コマンドは [`BENCHMARKS.md`](../../BENCHMARKS.md) をご覧ください。
 
-| 指標 | 検証済み `v0.3.0` 結果 | 詳細 |
+| 指標 | 検証済み `v0.4.0` 結果 | 詳細 |
 | :--- | :--- | :--- |
-| **バイナリサイズ** | **`26.916 MiB`** (`28,223,488` B) | stripped単一実行ファイル (`bs 0.2.0`) |
+| **バイナリサイズ** | **`27.774 MiB`** (`29,123,072` B) | stripped単一実行ファイル (`bs 0.4.0`) |
 | **ウォームスタート** | **`61.28 ms`** 中央値 | 3回計測 (`59.64`–`90.36 ms`) |
 | **ライブ検索（30クエリ）** | **`29 / 30` (`96.67%`)** | 中央値 `0.7565 s`、p95 `1.3159 s`、`20.57 MiB` RSS |
 | **Bot保護サイト取得（61サイト）** | **`44 / 61` (`72.13%`)** | 中央値 `1.4579 s`、p95 `5.1848 s`、`41.42 MiB` RSS |
-| **HTMLパース（`bs_5000`）** | **`1.0099 ms`** 平均 | Pythonベースライン (`37.70 ms`) 比 **`37.3×`** 高速 |
-| **MCP `discover`（2ツール）** | **`1,022` RPC文字** | `~235` トークン（フル比 **`-96.5%`**） |
-| **MCP `lean`（2ツール）** | **`1,033` RPC文字** | `~247` トークン（軽量デフォルト） |
-| **MCP `full --compact-schemas`（43）** | **`13,598` JSON文字** | `~3,400` トークン（フル比 `-49.6%`） |
-| **MCP `full`（43ツール）** | **`26,993` JSON文字** | `~6,748` トークン（ベースライン） |
+| **HTMLパース（`bs_5000`）** | **`1.1084 ms`** 平均 | Pythonベースライン (`37.70 ms`) 比 **`34.0×`** 高速 |
 | **テストと安全性** | **`710` 成功 / `0` 失敗 / `0` 無視** | `unsafe` ブロック `0`、既知CVE `0` |
 
 <p align="center">
   <picture>
     <source media="(max-width: 720px)" srcset="../../assets/bs-bench-stacked.svg" />
-    <img src="../../assets/bs-bench.svg" alt="Beast Search v0.3.0 ベンチマーク比較" width="100%" />
+    <img src="../../assets/bs-bench.svg" alt="Beast Search v0.4.0 ベンチマーク比較" width="100%" />
   </picture>
 </p>
 
@@ -170,7 +166,7 @@ bs mcp --http --host 127.0.0.1 --port 8080 --auth-token "$BEAST_MCP_AUTH_TOKEN"
 
 | エコシステム | パッケージ | 向いている用途 |
 | :--- | :--- | :--- |
-| **Rust** | `bs-sdk = "0.3.0"` ([ガイド](../../docs/sdk.md)) | ネイティブ型付きビルダー、フック、SSRF安全Webhook、クレート直接埋め込み |
+| **Rust** | `bs-sdk = "0.4.0"` ([ガイド](../../docs/sdk.md)) | ネイティブ型付きビルダー、フック、SSRF安全Webhook、クレート直接埋め込み |
 | **Python** | [`sdk/python/`](../../sdk/python/) (`beast-search`) | AIパイプライン、データ処理、任意のローカルサイドカー設定 |
 | **TypeScript** | [`sdk/ts/`](../../sdk/ts/) (`@priaansh-gupta/beast-search-sdk`) | Node.jsサービス、Webアプリ、エージェントツールチェーン（ESM & CJS） |
 | **Go** | [`sdk/go/`](../../sdk/go/) | ローカル `bs` CLI をラップする軽量バックエンドサービス |

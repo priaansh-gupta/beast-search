@@ -4,12 +4,12 @@
 
 <p align="center">
   <a href="https://github.com/priaansh-gupta/beast-search/actions/workflows/ci.yml"><img src="https://github.com/priaansh-gupta/beast-search/actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
-  <a href="https://github.com/priaansh-gupta/beast-search/releases"><img src="https://img.shields.io/github/v/release/priaansh-gupta/beast-search?label=release&color=c74d33" alt="Release v0.3.0" /></a>
+  <a href="https://github.com/priaansh-gupta/beast-search/releases"><img src="https://img.shields.io/github/v/release/priaansh-gupta/beast-search?label=release&color=c74d33" alt="Release v0.4.0" /></a>
   <img src="https://img.shields.io/badge/rust-1.98%2B-c74d33.svg" alt="Rust 1.98+" />
   <img src="https://img.shields.io/badge/binary-26.92%20MiB-1D1B1A.svg" alt="Binary 26.92 MiB" />
   <img src="https://img.shields.io/badge/unsafe-0%20blocks-c7964d.svg" alt="0 unsafe blocks" />
-  <img src="https://img.shields.io/badge/MCP-43%20tools-c7964d.svg" alt="MCP 43 tools" />
-  <a href="../../docs/README.md"><img src="https://img.shields.io/badge/docs-62%20guides-839794.svg" alt="62 rehber" /></a>
+  <img src="https://img.shields.io/badge/MCP-45%20tools-c7964d.svg" alt="MCP 45 tools" />
+  <a href="../../docs/README.md"><img src="https://img.shields.io/badge/docs-63%20guides-839794.svg" alt="62 rehber" /></a>
   <a href="../../LICENSE"><img src="https://img.shields.io/badge/license-AGPL--3.0--only-839794.svg" alt="Lisans: AGPL-3.0-only" /></a>
 </p>
 
@@ -59,25 +59,21 @@ npx @priaansh-gupta/beast-search   # Hemen çalıştırın ve etkileşimli `bs i
 
 ## Kıyaslamalar
 
-Aşağıdaki tüm sayılar doğrulanmış **`v0.3.0`** sürüm derlemesine aittir. 61 sitelik tam döküm ve yeniden üretilebilir komutlar: [`BENCHMARKS.md`](../../BENCHMARKS.md).
+Aşağıdaki tüm sayılar doğrulanmış **`v0.4.0`** sürüm derlemesine aittir. 61 sitelik tam döküm ve yeniden üretilebilir komutlar: [`BENCHMARKS.md`](../../BENCHMARKS.md).
 
-| Metrik | Doğrulanmış `v0.3.0` Sonucu | Ayrıntı |
+| Metrik | Doğrulanmış `v0.4.0` Sonucu | Ayrıntı |
 | :--- | :--- | :--- |
-| **İkili dosya boyutu** | **`26.916 MiB`** (`28,223,488` B) | Sadeleştirilmiş tek çalıştırılabilir dosya (`bs 0.2.0`) |
+| **İkili dosya boyutu** | **`27.774 MiB`** (`29,123,072` B) | Sadeleştirilmiş tek çalıştırılabilir dosya (`bs 0.4.0`) |
 | **Sıcak başlangıç** | **`61.28 ms`** medyan | 3 sıcak çalıştırma (`59.64`–`90.36 ms`) |
 | **Canlı arama (30 sorgu)** | **`29 / 30` (`%96.67`)** | `0.7565 s` med, `1.3159 s` p95, `20.57 MiB` RSS |
 | **Bot korumalı getirme (61 site)** | **`44 / 61` (`%72.13`)** | `1.4579 s` med, `5.1848 s` p95, `41.42 MiB` RSS |
-| **HTML ayrıştırma (`bs_5000`)** | **`1.0099 ms`** ort. | `37.70 ms` Python temel çizgisinden **`37.3×`** daha hızlı |
-| **MCP `discover` (2 araç)** | **`1,022` RPC karakter** | `~235` token (tam kataloğa göre **`-%96.5`**) |
-| **MCP `lean` (2 araç)** | **`1,033` RPC karakter** | `~247` token (varsayılan hafif mod) |
-| **MCP `full --compact-schemas` (43)** | **`13,598` araç JSON karakter** | `~3,400` token (tam kataloğa göre `-%49.6`) |
-| **MCP `full` (43 araç)** | **`26,993` araç JSON karakter** | `~6,748` token (temel çizgi) |
+| **HTML ayrıştırma (`bs_5000`)** | **`1.1084 ms`** ort. | `37.70 ms` Python temel çizgisinden **`34.0×`** daha hızlı |
 | **Testler ve güvenlik** | **`710` geçti / `0` başarısız / `0` yoksayıldı** | `0` `unsafe` blok, `0` bilinen CVE |
 
 <p align="center">
   <picture>
     <source media="(max-width: 720px)" srcset="../../assets/bs-bench-stacked.svg" />
-    <img src="../../assets/bs-bench.svg" alt="Beast Search v0.3.0 Kıyaslama Karşılaştırması" width="100%" />
+    <img src="../../assets/bs-bench.svg" alt="Beast Search v0.4.0 Kıyaslama Karşılaştırması" width="100%" />
   </picture>
 </p>
 
@@ -132,9 +128,9 @@ Diğer MCP sunucularına dokunmadan kurulu istemcileri yapılandırmak için `bs
 
 ```bash
 bs mcp --mode lean                         # Varsayılan: search + fetch (2 araç)
-bs mcp --mode discover                     # Tüm 43 araç için meta-yönlendirici (2 araç, -%96.5 karakter)
-bs mcp --mode full --compact-schemas       # Sıkıştırılmış tüm 43 araç (-%49.6 karakter)
-bs mcp --mode full                         # Tam 43 araç kataloğu
+bs mcp --mode discover                     # Tüm 45 araç için meta-yönlendirici (2 araç, -%96.5 karakter)
+bs mcp --mode full --compact-schemas       # Sıkıştırılmış tüm 45 araç (-%49.6 karakter)
+bs mcp --mode full                         # Tam 45 araç kataloğu
 bs mcp --mode custom --tools search,fetch,research,git
 bs mcp --http --host 127.0.0.1 --port 8080 --auth-token "$BEAST_MCP_AUTH_TOKEN"
 ```
@@ -146,7 +142,7 @@ Her hata, hem insanların hem de AI ajanlarının bir sonraki denemede temiz bi�
 ## Mimari
 
 <p align="center">
-  <img src="../../assets/bs-architecture.svg" alt="Beast Search 14-crate Rust çalışma alanı mimarisi" width="100%" />
+  <img src="../../assets/bs-architecture.svg" alt="Beast Search 15-crate Rust çalışma alanı mimarisi" width="100%" />
 </p>
 
 ---
@@ -170,7 +166,7 @@ Beast Search'ü doğrudan kendi uygulamalarınıza, ajanlarınıza veya CI hatla
 
 | Ekosistem | Paket | En Uygun Olduğu Alan |
 | :--- | :--- | :--- |
-| **Rust** | `bs-sdk = "0.3.0"` ([rehber](../../docs/sdk.md)) | Yerel tipli oluşturucular, kancalar, SSRF korumalı webhook'lar veya doğrudan crate gömme |
+| **Rust** | `bs-sdk = "0.4.0"` ([rehber](../../docs/sdk.md)) | Yerel tipli oluşturucular, kancalar, SSRF korumalı webhook'lar veya doğrudan crate gömme |
 | **Python** | [`sdk/python/`](../../sdk/python/) (`beast-search`) | Yapay zekâ hatları, veri iş akışları ve isteğe bağlı yerel sidecar yapılandırması |
 | **TypeScript** | [`sdk/ts/`](../../sdk/ts/) (`@priaansh-gupta/beast-search-sdk`) | Node.js servisleri, web uygulamaları ve ajan araç zincirleri (ESM ve CJS) |
 | **Go** | [`sdk/go/`](../../sdk/go/) | Yerel `bs` CLI'ını saran hafif arka uç servisleri |

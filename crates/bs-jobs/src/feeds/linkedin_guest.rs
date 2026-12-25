@@ -110,6 +110,11 @@ pub fn parse_linkedin_guest(html: &str) -> JobResult<Vec<JobRecord>> {
             snippet: None,
             tier: JobTier::Feed,
             score: 0.0,
+            work_mode: None,
+            seniority: None,
+            category: None,
+            skills: Vec::new(),
+            employment_type: None,
         });
     }
     Ok(out)

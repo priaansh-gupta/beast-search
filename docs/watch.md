@@ -75,6 +75,10 @@ Inspect all currently tracked items, their last recorded prices, and stock state
 bs watch status [--state-file <PATH>] [--json]
 ```
 
+### JSONPath & CSS Watch Expressions (`v0.4.0`)
+
+In `v0.4.0`, `bs watch` supports **JSONPath** and **CSS selector** watch expressions (inspired by `changedetection.io`) so page diffs can target specific fields, prices, or DOM regions instead of hashing noisy full-page HTML.
+
 ### State Persistence
 
 By default, `bs watch` persists state atomically to:

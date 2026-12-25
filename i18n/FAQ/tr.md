@@ -1,6 +1,6 @@
 # Beast Search (`bs`) Sıkça Sorulan Sorular
 
-Beast Search (`bs`) `v0.2.0` kullanan geliştiriciler, ekipler ve AI ajanları için doğrudan, yanıt odaklı başvuru rehberi.
+Beast Search (`bs`) `v0.4.0` kullanan geliştiriciler, ekipler ve AI ajanları için doğrudan, yanıt odaklı başvuru rehberi.
 
 Geri dön: [README.md](../../README.md) · [Dokümantasyon Dizini](../../docs/README.md) · [Özellikler](../../FEATURES.md) · [Kıyaslamalar](../../BENCHMARKS.md) · [Kurulum](../../INSTALLATION.md)
 
@@ -18,7 +18,7 @@ Hayır. Derlenen `bs` ikili dosyası bağımsızdır; Python, Node.js, Deno, Doc
 
 ### `bs` sürüm ikili dosyasının boyutu nedir ve sıcak başlangıç ne kadar hızlıdır?
 
-Sadeleştirilmiş Fat-LTO `bs.exe` (`v0.2.0`) sürüm ikili dosyası `26.647 MiB` (`27,941,888` bayt) boyutundadır ve `54.16 ms` medyan sıcak başlangıç süresine sahiptir (`bs --version`, `51.54`–`59.79 ms` arasında 5 sıcak çalıştırma).
+Sadeleştirilmiş Fat-LTO `bs.exe` (`v0.4.0`) sürüm ikili dosyası `27.774 MiB` (`29,123,072` bayt) boyutundadır ve `93.57 ms` medyan sıcak başlangıç süresine sahiptir (`bs --version`, `86.45`–`130.43 ms` arasında 5 sıcak çalıştırma).
 
 ### `bs install` hangi AI kodlama IDE'lerini ve MCP istemcilerini otomatik olarak yapılandırır?
 
@@ -34,7 +34,7 @@ Hiçbir dosya yazmadan eklenecek veya güncellenecek tam MCP yapılandırma gird
 
 ### `bs mcp` için minimal salt okunur GHCR konteynerini nasıl çalıştırırım?
 
-`docker run --rm -i --read-only --cap-drop ALL --memory 64m ghcr.io/priaansh-gupta/beast-search:latest mcp` çalıştırın. Tüm 43 araçta aşamalı keşif için sonuna `--mode discover` ekleyin.
+`docker run --rm -i --read-only --cap-drop ALL --memory 64m ghcr.io/priaansh-gupta/beast-search:latest mcp` çalıştırın. Tüm 45 araçta aşamalı keşif için sonuna `--mode discover` ekleyin.
 
 ### `bs update --check` ile güncellemeleri nasıl doğrular ve kurarım?
 
@@ -79,8 +79,8 @@ Beast Search, yeniden derleme gerektirmeden özel kayıt defterleri, RSS akışl
 ### `lean`, `discover`, `full` ve `custom` MCP modları arasındaki fark nedir?
 
 - `--mode lean` *(varsayılan)*: ultra düşük bağlam yükü için `search` ve `fetch` araçlarını sunar.
-- `--mode discover`: tüm **43** araç üzerinde dinamik meta-yönlendirici olarak `search_tools` ve `call_tool` araçlarını sunar.
-- `--mode full`: tüm **43** aracı doğrudan sunar (açıklamaları kısaltmak için `--compact-schemas` ekleyin).
+- `--mode discover`: tüm **45** araç üzerinde dinamik meta-yönlendirici olarak `search_tools` ve `call_tool` araçlarını sunar.
+- `--mode full`: tüm **45** aracı doğrudan sunar (açıklamaları kısaltmak için `--compact-schemas` ekleyin).
 - `--mode custom --tools <list>`: yalnızca ihtiyacınız olan virgülle ayrılmış izin listesini (veya `config.toml` içindeki `enabled_tools`) sunar.
 
 ### `discover` modu `full` moduna kıyasla kaç araç ve karakter kullanır?
@@ -129,7 +129,7 @@ Bu genel bayraklar LLM bağlamını kısa ve güvenli tutmak için her CLI komut
 
 ### `bs bench --search` içinde canlı web arama doğruluğu nedir?
 
-Doğrulanmış `v0.2.0` canlı `bs bench --search` çalıştırmasında Beast Search **`29 / 30` (`%96.67`)** sorguyu `0.7565 s` medyan gecikme, `1.3159 s` p95 ve `20.57 MiB` RSS ile geçti. Tek kaçan sorgu `arch linux wiki` oldu (beklenen `archlinux.org`; birkaç motor bekleme süresindeyken `bing`/`wikipedia`/`yahoo` geçici hata döndürdü ve `ddg_instant`/`wiby` `en.wikipedia.org/wiki/Arch_Linux` döndürdü).
+Doğrulanmış `v0.4.0` canlı `bs bench --search` çalıştırmasında Beast Search **`29 / 30` (`%96.67`)** sorguyu `0.7565 s` medyan gecikme, `1.3159 s` p95 ve `20.57 MiB` RSS ile geçti. Tek kaçan sorgu `arch linux wiki` oldu (beklenen `archlinux.org`; birkaç motor bekleme süresindeyken `bing`/`wikipedia`/`yahoo` geçici hata döndürdü ve `ddg_instant`/`wiby` `en.wikipedia.org/wiki/Arch_Linux` döndürdü).
 
 ### Kendi barındırdığım SearXNG örneğini `BS_SEARXNG_URL` ile `bs` içine bağlayabilir miyim?
 
@@ -141,7 +141,7 @@ Evet. Meta-arama birleştirmesi sırasında yerleşik motorların yanında SearX
 
 ### `bs bench --bots` testini hangi bot koruma sağlayıcıları geçer ve ölçülen oranlar nelerdir?
 
-Doğrulanmış `v0.2.0` çalıştırması **`44 / 61` (`%72.13`)** siteyi `1.4579 s` medyan gecikme, `5.1848 s` p95 ve `41.42 MiB` RSS ile geçti. Dağılım: Akamai `8/8`, PerimeterX `6/6`, AWS WAF `3/3`, Anubis `3/3`, In-house `7/8`, Kasada `2/3`, Cloudflare `10/16`, DataDome `5/11`, Imperva `0/2`, Fastly `0/1`.
+Doğrulanmış `v0.4.0` çalıştırması **`44 / 61` (`%72.13`)** siteyi `1.4579 s` medyan gecikme, `5.1848 s` p95 ve `41.42 MiB` RSS ile geçti. Dağılım: Akamai `8/8`, PerimeterX `6/6`, AWS WAF `3/3`, Anubis `3/3`, In-house `7/8`, Kasada `2/3`, Cloudflare `10/16`, DataDome `5/11`, Imperva `0/2`, Fastly `0/1`.
 
 ### `bs fetch` Anubis PoW veya hafif JS meydan okumalarını çevrimdışı nasıl çözer?
 
@@ -153,7 +153,7 @@ Güvenilmeyen meydan okuma JavaScript'i, `16 MiB` yığın, `256 KiB` stack ve `
 
 ### `bs fetch --preset` temiz Markdown, metin veya `@eN` referanslarını nasıl çıkarır?
 
-`bs fetch` Markdown yanıtlarını müzakere eder, hızlı saf Rust HTML ayrıştırması çalıştırır (`bs_5000` kıyaslaması: `1.0099 ms` ort., `37.70 ms` Python'dan `37.3×` daha hızlı), CSS seçici budamayı destekler ve sonraki ajan eylemleri için `@eN` öğe referansları üretebilir.
+`bs fetch` Markdown yanıtlarını müzakere eder, hızlı saf Rust HTML ayrıştırması çalıştırır (`bs_5000` kıyaslaması: `1.1084 ms` ort., `37.70 ms` Python'dan `34.0×` daha hızlı), CSS seçici budamayı destekler ve sonraki ajan eylemleri için `@eN` öğe referansları üretebilir.
 
 ### `bs crawl` (`redb` taşma) ve `bs map` (`/llms.txt`, site haritaları) kontrolden çıkan taramaları nasıl önler?
 
@@ -205,7 +205,7 @@ Birden fazla bağımsız sorgu için ham paralel arama sonuçları istediğinizd
 
 ### `bs` ikili dosyasının içinde herhangi bir Görü, OCR, Gömme veya STT modeli paketlenmiş mi?
 
-Hayır. `bs` ikili dosyası **sıfır paketlenmiş model ağırlığı** ve sıfır zorunlu AI sidecar ile gelir. Çekirdek ikili dosya kompakt (`26.647 MiB`) kalır ve tamamen Rust ile çalışır.
+Hayır. `bs` ikili dosyası **sıfır paketlenmiş model ağırlığı** ve sıfır zorunlu AI sidecar ile gelir. Çekirdek ikili dosya kompakt (`27.774 MiB`) kalır ve tamamen Rust ile çalışır.
 
 ### İsteğe bağlı `local_ai` sidecar kancaları varsayılan olarak nasıl kapalı kalır?
 
@@ -229,7 +229,7 @@ Hayır. Tüm 14 çalışma alanı crate'i `#![forbid(unsafe_code)]` kuralını s
 
 ### Sıfır AI sidecar kurulu olduğunda `bs` %100 işlevsel kalır mı?
 
-Evet. Tüm temel iş akışları ve 43 MCP aracının tamamı saf Rust yedekleriyle eksiksiz çalışır.
+Evet. Tüm temel iş akışları ve 45 MCP aracının tamamı saf Rust yedekleriyle eksiksiz çalışır.
 
 ---
 
@@ -581,7 +581,7 @@ Claude Code, Claude Desktop, OpenAI Codex, Cursor, Antigravity, Pi, Prime Agent,
 
 ### Beast Search hangi lisansı kullanır ve ticari çift lisansı nasıl talep ederim?
 
-Beast Search `v0.2.0`, **GNU Affero General Public License v3.0 only (`AGPL-3.0-only`)** ([LICENSE](../../LICENSE)) altında lisanslanmıştır. `AGPL-3.0-only` lisansını benimseyemeyen kuruluşlar **Ticari Çift Lisans** talep edebilir ([CLA.md](../../CLA.md)).
+Beast Search `v0.4.0`, **GNU Affero General Public License v3.0 only (`AGPL-3.0-only`)** ([LICENSE](../../LICENSE)) altında lisanslanmıştır. `AGPL-3.0-only` lisansını benimseyemeyen kuruluşlar **Ticari Çift Lisans** talep edebilir ([CLA.md](../../CLA.md)).
 
 ### `NOTICE` ve `CLA.md` dosyalarında hangi üçüncü taraf `CC BY 4.0` atıfları belgelenmiştir?
 
@@ -596,7 +596,7 @@ Beast Search `v0.2.0`, **GNU Affero General Public License v3.0 only (`AGPL-3.0-
 
 ### Tüm 14 Rust crate'i sıfır `unsafe` blokla `#![forbid(unsafe_code)]` kullanıyor mu?
 
-Evet. Tüm **14** çalışma alanı crate'i `#![forbid(unsafe_code)]` kuralını `0` `unsafe {` blok, `688` geçti / `0` başarısız / `0` yoksayıldı testi ve `0` CVE (`cargo-audit`) ile uygular.
+Evet. Tüm **14** çalışma alanı crate'i `#![forbid(unsafe_code)]` kuralını `0` `unsafe {` blok, `918` geçti / `0` başarısız / `0` yoksayıldı testi ve `0` CVE (`cargo-audit`) ile uygular.
 
 ### `bs search` bazı motorlarda neden `cooldown (CAPTCHA)` veya `HTTP 429` gösterebilir?
 
@@ -626,7 +626,7 @@ Etkin `config.toml` ayarlarını incelemek için `bs config show`, başlangıç 
 
 ### Beast Search, Firecrawl ile nasıl karşılaştırılır?
 
-Firecrawl kredi tabanlı faturalandırmayla bulut API'si ve Docker tabanlı kendi kendine barındırılan yığın sunar. Beast Search ise sıfır API anahtarı, sıfır Docker ve sıfır sayfa başı ücretlendirmeyle tek bir `26.647 MiB` Rust ikili dosyasında (`AGPL-3.0-only`) yerel URL-to-Markdown, sınırlı tarama ve `/llms.txt` haritalama sağlar.
+Firecrawl kredi tabanlı faturalandırmayla bulut API'si ve Docker tabanlı kendi kendine barındırılan yığın sunar. Beast Search ise sıfır API anahtarı, sıfır Docker ve sıfır sayfa başı ücretlendirmeyle tek bir `27.774 MiB` Rust ikili dosyasında (`AGPL-3.0-only`) yerel URL-to-Markdown, sınırlı tarama ve `/llms.txt` haritalama sağlar.
 
 ### Beast Search, Tavily ile nasıl karşılaştırılır?
 

@@ -2569,18 +2569,22 @@ async fn dispatch_inner(
                 let path = std::path::Path::new(&target);
                 let digest = if path.exists() {
                     let req = bs_dev::git::RepoIngestRequest::new(&target);
-                    bs_dev::git::ingest_local_dir(path, &req).map_err(|e| {
-                        bs_core::BeastError::Parse(format!("git --anatomy ingest failed: {e}"))
+                    bs_dev::git::ingest_local_dir(&req).map_err(|e| {
+                        bs_core::BeastError::ExtractionFailed(format!(
+                            "git --anatomy ingest failed: {e}"
+                        ))
                     })?
                 } else {
-                    let svc = crate::wire_ext::build_services_for_cli(false)?;
+                    let svc = crate::wire::build_services(false)?;
                     let dev = bs_dev::DevService::new(svc.fetcher);
                     let req = bs_dev::git::RepoIngestRequest::new(&target);
                     dev.ingest_repo(&req).await.map_err(|e| {
-                        bs_core::BeastError::Parse(format!("git --anatomy ingest failed: {e}"))
+                        bs_core::BeastError::ExtractionFailed(format!(
+                            "git --anatomy ingest failed: {e}"
+                        ))
                     })?
                 };
-                let report = bs_dev::git::build_repo_anatomy(&digest);
+                let report = bs_dev::git::build_repo_anatomy(&digest, 4_000);
                 if json {
                     println!(
                         "{}",
@@ -2592,8 +2596,8 @@ async fn dispatch_inner(
                         "Anatomy for {}: {} files, {} edges (est. {} tokens saved)",
                         target,
                         report.files.len(),
-                        report.edges.len(),
-                        report.token_savings.estimated_tokens_saved
+                        report.dependency_edges.len(),
+                        report.savings.estimated_tokens_saved
                     );
                 }
                 return Ok(());
@@ -2717,7 +2721,7 @@ async fn dispatch_inner(
         } => Box::pin(run_batch_cli(spec, compact, no_fallbacks, json)).await,
         Commands::Jobs(args) => {
             if args.analyze {
-                let svc = crate::wire_ext::build_services_for_cli(false)?;
+                let svc = crate::wire::build_services(false)?;
                 let jobs = bs_jobs::JobService::with_search_provider(svc.fetcher, svc.search);
                 let q_text = args.query.clone().unwrap_or_default();
                 let mut jq = bs_jobs::JobQuery::new(q_text);
@@ -2742,7 +2746,7 @@ async fn dispatch_inner(
                 jq.remote_only = args.remote;
                 jq.limit = args.limit.clamp(1, 100);
                 let resp = jobs.search(jq).await.map_err(|e| {
-                    bs_core::BeastError::Parse(format!("jobs --analyze failed: {e}"))
+                    bs_core::BeastError::ExtractionFailed(format!("jobs --analyze failed: {e}"))
                 })?;
                 let analytics = bs_jobs::analyze_jobs(&resp.jobs);
                 if args.json {
@@ -2806,7 +2810,7 @@ async fn dispatch_inner(
         }
         Commands::Dataset(args) => {
             if args.preview {
-                let svc = crate::wire_ext::build_services_for_cli(false)?;
+                let svc = crate::wire::build_services(false)?;
                 let mut req = bs_dev::dataset::DatasetSearchRequest::new(&args.query);
                 req.limit_per_source = args.limit.clamp(1, 25);
                 let res = bs_dev::dataset::search_datasets(svc.fetcher.as_ref(), &req).await?;
@@ -2816,7 +2820,11 @@ async fn dispatch_inner(
                     .iter()
                     .take(args.limit.clamp(1, 10))
                     .map(|e| {
-                        let sample = e.description.as_deref().unwrap_or(&e.title);
+                        let sample = if e.description.trim().is_empty() {
+                            e.title.as_str()
+                        } else {
+                            e.description.as_str()
+                        };
                         let quality = bs_dev::dataset::quality::score_text(sample, &qcfg);
                         serde_json::json!({
                             "source": e.source,
@@ -2874,18 +2882,19 @@ async fn dispatch_inner(
         }
         Commands::Osint(args) => {
             if let Some(site) = args.site {
-                let svc = crate::wire_ext::build_services_for_cli(false)?;
+                let svc = crate::wire::build_services(false)?;
                 let url = if site.starts_with("http://") || site.starts_with("https://") {
                     site.clone()
                 } else {
                     format!("https://{site}")
                 };
-                let resp = svc.fetcher.fetch(bs_core::FetchRequest::new(&url)).await?;
+                use bs_core::Fetcher as _;
+                let resp = svc.fetcher.fetch(bs_core::FetchRequest::get(&url)).await?;
                 let mut hdrs = std::collections::BTreeMap::new();
                 for (k, v) in &resp.headers {
                     hdrs.insert(k.to_ascii_lowercase(), v.clone());
                 }
-                let report = bs_osint::sec::site_check::grade_security_headers(&hdrs);
+                let report = bs_osint::sec::site_check::evaluate_security_headers(&hdrs);
                 let payload = serde_json::json!({
                     "mode": "site",
                     "site": site,
@@ -2925,20 +2934,34 @@ async fn dispatch_inner(
             .await
         }
         Commands::Vuln(args) => {
-            let svc = crate::wire_ext::build_services_for_cli(false)?;
+            let svc = crate::wire::build_services(false)?;
             let q = args.query.trim();
             let reports = if q.to_ascii_uppercase().starts_with("CVE-") {
                 bs_osint::sec::vuln::fetch_nvd_cve(svc.fetcher.as_ref(), q)
                     .await
-                    .map_err(|e| bs_core::BeastError::Parse(format!("vuln lookup failed: {e}")))?
+                    .map_err(|e| {
+                        bs_core::BeastError::ExtractionFailed(format!("vuln lookup failed: {e}"))
+                    })?
             } else if q.to_ascii_uppercase().starts_with("GHSA-") {
-                bs_osint::sec::vuln::fetch_ghsa_advisory(svc.fetcher.as_ref(), q)
-                    .await
-                    .map_err(|e| bs_core::BeastError::Parse(format!("vuln lookup failed: {e}")))?
+                vec![
+                    bs_osint::sec::vuln::fetch_ghsa_advisory(svc.fetcher.as_ref(), q)
+                        .await
+                        .map_err(|e| {
+                            bs_core::BeastError::ExtractionFailed(format!(
+                                "vuln lookup failed: {e}"
+                            ))
+                        })?,
+                ]
             } else {
-                bs_osint::sec::vuln::fetch_osv_vuln(svc.fetcher.as_ref(), q)
-                    .await
-                    .map_err(|e| bs_core::BeastError::Parse(format!("vuln lookup failed: {e}")))?
+                vec![
+                    bs_osint::sec::vuln::fetch_osv_vuln(svc.fetcher.as_ref(), q)
+                        .await
+                        .map_err(|e| {
+                            bs_core::BeastError::ExtractionFailed(format!(
+                                "vuln lookup failed: {e}"
+                            ))
+                        })?,
+                ]
             };
             let payload = serde_json::json!({
                 "mode": "vuln",
@@ -2958,7 +2981,12 @@ async fn dispatch_inner(
                     reports.len()
                 );
                 for r in reports.iter().take(args.limit.max(1)) {
-                    println!("  - {} [{:?}] {}", r.id, r.severity, r.summary);
+                    println!(
+                        "  - {} [{:?}] {}",
+                        r.id,
+                        r.severity,
+                        r.summary.as_deref().unwrap_or("")
+                    );
                 }
             }
             Ok(())

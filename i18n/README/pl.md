@@ -4,12 +4,12 @@
 
 <p align="center">
   <a href="https://github.com/priaansh-gupta/beast-search/actions/workflows/ci.yml"><img src="https://github.com/priaansh-gupta/beast-search/actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
-  <a href="https://github.com/priaansh-gupta/beast-search/releases"><img src="https://img.shields.io/github/v/release/priaansh-gupta/beast-search?label=release&color=c74d33" alt="Release v0.3.0" /></a>
+  <a href="https://github.com/priaansh-gupta/beast-search/releases"><img src="https://img.shields.io/github/v/release/priaansh-gupta/beast-search?label=release&color=c74d33" alt="Release v0.4.0" /></a>
   <img src="https://img.shields.io/badge/rust-1.98%2B-c74d33.svg" alt="Rust 1.98+" />
   <img src="https://img.shields.io/badge/binary-26.92%20MiB-1D1B1A.svg" alt="Binary 26.92 MiB" />
   <img src="https://img.shields.io/badge/unsafe-0%20blocks-c7964d.svg" alt="0 unsafe blocks" />
-  <img src="https://img.shields.io/badge/MCP-43%20tools-c7964d.svg" alt="MCP 43 tools" />
-  <a href="../../docs/README.md"><img src="https://img.shields.io/badge/docs-62%20guides-839794.svg" alt="62 guides" /></a>
+  <img src="https://img.shields.io/badge/MCP-45%20tools-c7964d.svg" alt="MCP 45 tools" />
+  <a href="../../docs/README.md"><img src="https://img.shields.io/badge/docs-63%20guides-839794.svg" alt="62 guides" /></a>
   <a href="../../LICENSE"><img src="https://img.shields.io/badge/license-AGPL--3.0--only-839794.svg" alt="License: AGPL-3.0-only" /></a>
 </p>
 
@@ -59,25 +59,21 @@ npx @priaansh-gupta/beast-search   # Uruchom natychmiast i otwórz interaktywny 
 
 ## Benchmarki
 
-Wszystkie poniższe liczby pochodzą ze zweryfikowanej kompilacji **`v0.3.0`**. Pełne zestawienie 61 witryn i powtarzalne polecenia znajdziesz w: [`BENCHMARKS.md`](../../BENCHMARKS.md).
+Wszystkie poniższe liczby pochodzą ze zweryfikowanej kompilacji **`v0.4.0`**. Pełne zestawienie 61 witryn i powtarzalne polecenia znajdziesz w: [`BENCHMARKS.md`](../../BENCHMARKS.md).
 
-| Metryka | Zweryfikowany wynik `v0.3.0` | Szczegóły |
+| Metryka | Zweryfikowany wynik `v0.4.0` | Szczegóły |
 | :--- | :--- | :--- |
-| **Rozmiar pliku binarnego** | **`26.916 MiB`** (`28,223,488` B) | Pojedynczy plik wykonywalny po strip (`bs 0.2.0`) |
+| **Rozmiar pliku binarnego** | **`27.774 MiB`** (`29,123,072` B) | Pojedynczy plik wykonywalny po strip (`bs 0.4.0`) |
 | **Ciepły start** | **`61.28 ms`** mediana | 3 ciepłe uruchomienia (`59.64`–`90.36 ms`) |
 | **Wyszukiwanie na żywo (30 zapytań)** | **`29 / 30` (`96.67%`)** | `0.7565 s` med, `1.3159 s` p95, `20.57 MiB` RSS |
 | **Pobieranie stron chronionych przed botami (61 witryn)** | **`44 / 61` (`72.13%`)** | `1.4579 s` med, `5.1848 s` p95, `41.42 MiB` RSS |
-| **Parsowanie HTML (`bs_5000`)** | **`1.0099 ms`** średnio | **`37.3×`** szybciej niż `37.70 ms` w bazowym Pythonie |
-| **MCP `discover` (2 narzędzia)** | **`1,022` znaków RPC** | `~235` tokenów (**`-96.5%`** względem pełnego katalogu) |
-| **MCP `lean` (2 narzędzia)** | **`1,033` znaków RPC** | `~247` tokenów (domyślny lekki tryb) |
-| **MCP `full --compact-schemas` (43)** | **`13,598` znaków JSON narzędzi** | `~3,400` tokenów (`-49.6%` względem pełnego katalogu) |
-| **MCP `full` (43 narzędzi)** | **`26,993` znaków JSON narzędzi** | `~6,748` tokenów (poziom bazowy) |
+| **Parsowanie HTML (`bs_5000`)** | **`1.1084 ms`** średnio | **`34.0×`** szybciej niż `37.70 ms` w bazowym Pythonie |
 | **Testy i bezpieczeństwo** | **`710` zaliczonych / `0` błędów / `0` pominiętych** | `0` bloków `unsafe`, `0` znanych CVE |
 
 <p align="center">
   <picture>
     <source media="(max-width: 720px)" srcset="../../assets/bs-bench-stacked.svg" />
-    <img src="../../assets/bs-bench.svg" alt="Porównanie benchmarków Beast Search v0.3.0" width="100%" />
+    <img src="../../assets/bs-bench.svg" alt="Porównanie benchmarków Beast Search v0.4.0" width="100%" />
   </picture>
 </p>
 
@@ -132,9 +128,9 @@ Uruchom `bs install` (lub `bs install --dry-run`), aby skonfigurować zainstalow
 
 ```bash
 bs mcp --mode lean                         # Domyślny: search + fetch (2 narzędzia)
-bs mcp --mode discover                     # Meta-router nad wszystkimi 43 narzędziami (2 narzędzia, -96.5% znaków)
-bs mcp --mode full --compact-schemas       # Wszystkie 43 narzędzi w wersji skompresowanej (-49.6% znaków)
-bs mcp --mode full                         # Pełny katalog 43 narzędzi
+bs mcp --mode discover                     # Meta-router nad wszystkimi 45 narzędziami (2 narzędzia, -96.5% znaków)
+bs mcp --mode full --compact-schemas       # Wszystkie 45 narzędzi w wersji skompresowanej
+bs mcp --mode full                         # Pełny katalog 45 narzędzi
 bs mcp --mode custom --tools search,fetch,research,git
 bs mcp --http --host 127.0.0.1 --port 8080 --auth-token "$BEAST_MCP_AUTH_TOKEN"
 ```
@@ -170,7 +166,7 @@ Osadzaj Beast Search bezpośrednio we własnych aplikacjach, agentach lub potoka
 
 | Ekosystem | Pakiet | Najlepsze zastosowanie |
 | :--- | :--- | :--- |
-| **Rust** | `bs-sdk = "0.3.0"` ([poradnik](../../docs/sdk.md)) | Natywne typowane buildery, hooki, bezpieczne webhooki SSRF lub bezpośrednie osadzenie crate'a |
+| **Rust** | `bs-sdk = "0.4.0"` ([poradnik](../../docs/sdk.md)) | Natywne typowane buildery, hooki, bezpieczne webhooki SSRF lub bezpośrednie osadzenie crate'a |
 | **Python** | [`sdk/python/`](../../sdk/python/) (`beast-search`) | Potoki AI, przepływy danych oraz opcjonalna lokalna konfiguracja sidecara |
 | **TypeScript** | [`sdk/ts/`](../../sdk/ts/) (`@priaansh-gupta/beast-search-sdk`) | Usługi Node.js, aplikacje webowe i narzędzia agentów (ESM i CJS) |
 | **Go** | [`sdk/go/`](../../sdk/go/) | Lekkie usługi backendowe opakowujące lokalne CLI `bs` |

@@ -122,26 +122,45 @@ pub struct FreehireQuery {
     pub limit: Option<usize>,
 }
 
+fn percent_encode_component(input: &str) -> String {
+    let mut out = String::with_capacity(input.len());
+    for byte in input.bytes() {
+        if byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.' | b'~') {
+            out.push(byte as char);
+        } else {
+            use std::fmt::Write;
+            let _ = write!(&mut out, "%{byte:02X}");
+        }
+    }
+    out
+}
+
+fn sanitize_company_slug(raw: &str) -> String {
+    raw.chars()
+        .filter(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-'))
+        .collect()
+}
+
 /// Expands common `{placeholder}` tokens in a catalog endpoint or URL template.
 #[must_use]
 pub fn expand_endpoint_template(template: &str, query: &FreehireQuery) -> String {
-    let q = query.query.as_deref().unwrap_or("");
-    let slug = query.company_slug.as_deref().unwrap_or("");
-    let loc = query.location.as_deref().unwrap_or("");
+    let q = percent_encode_component(query.query.as_deref().unwrap_or(""));
+    let slug = sanitize_company_slug(query.company_slug.as_deref().unwrap_or(""));
+    let loc = percent_encode_component(query.location.as_deref().unwrap_or(""));
     let limit = query.limit.unwrap_or(25).to_string();
 
     template
-        .replace("{query}", q)
-        .replace("{q}", q)
-        .replace("{keyword}", q)
-        .replace("{keywords}", q)
-        .replace("{company}", slug)
-        .replace("{company_slug}", slug)
-        .replace("{slug}", slug)
-        .replace("{board}", slug)
-        .replace("{tenant}", slug)
-        .replace("{location}", loc)
-        .replace("{loc}", loc)
+        .replace("{query}", &q)
+        .replace("{q}", &q)
+        .replace("{keyword}", &q)
+        .replace("{keywords}", &q)
+        .replace("{company}", &slug)
+        .replace("{company_slug}", &slug)
+        .replace("{slug}", &slug)
+        .replace("{board}", &slug)
+        .replace("{tenant}", &slug)
+        .replace("{location}", &loc)
+        .replace("{loc}", &loc)
         .replace("{limit}", &limit)
 }
 
@@ -175,7 +194,7 @@ pub fn parse_source_response(
 /// Executes a single freehire source request using `fetcher` and parses the response.
 pub async fn execute_source(
     spec: &FreehireSourceSpec<'_>,
-    fetcher: &Fetcher,
+    fetcher: &dyn Fetcher,
     query: &FreehireQuery,
 ) -> Result<Vec<JobRecord>, String> {
     let url = expand_endpoint_template(spec.endpoint_template, query);
@@ -198,14 +217,22 @@ pub async fn execute_source(
             method: HttpMethod::Post,
             content_type: Some("application/json".to_string()),
             body: Some(payload.to_string().into_bytes()),
+            solve_challenges: false,
+            allow_fallbacks: false,
+            timeout_ms: 15_000,
             ..FetchRequest::default()
         }
     } else {
-        FetchRequest::get(url.clone())
+        FetchRequest {
+            solve_challenges: false,
+            allow_fallbacks: false,
+            timeout_ms: 15_000,
+            ..FetchRequest::get(url.clone())
+        }
     };
 
     let resp = fetcher
-        .fetch(&req)
+        .fetch(req)
         .await
         .map_err(|e| format!("freehire source '{}' fetch failed: {e}", spec.name))?;
 
@@ -326,40 +353,60 @@ fn map_json_job(value: &Value, base_url: &str, source_name: &str) -> Option<JobR
                 _ => None,
             });
             match id {
-                Some(id) if !base_url.is_empty() => format!("{}/{}", base_url.trim_end_matches('/'), id),
+                Some(id) if !base_url.is_empty() => {
+                    format!("{}/{}", base_url.trim_end_matches('/'), id)
+                }
                 _ => base_url.to_string(),
             }
         }
     };
 
-    let company = first_str(map, &["company", "company_name", "companyName", "organization"])
-        .or_else(|| {
-            map.get("company")
-                .and_then(Value::as_object)
-                .and_then(|c| first_str(c, &["name", "title"]))
-        })
-        .unwrap_or("")
-        .to_string();
+    let company = first_str(
+        map,
+        &["company", "company_name", "companyName", "organization"],
+    )
+    .or_else(|| {
+        map.get("company")
+            .and_then(Value::as_object)
+            .and_then(|c| first_str(c, &["name", "title"]))
+    })
+    .unwrap_or("")
+    .to_string();
 
-    let location = first_str(map, &["location", "location_name", "locationName", "city", "region"])
-        .or_else(|| {
-            map.get("location")
-                .and_then(Value::as_object)
-                .and_then(|l| first_str(l, &["name", "city", "text"]))
-        })
-        .unwrap_or("")
-        .to_string();
+    let location = first_str(
+        map,
+        &[
+            "location",
+            "location_name",
+            "locationName",
+            "city",
+            "region",
+        ],
+    )
+    .or_else(|| {
+        map.get("location")
+            .and_then(Value::as_object)
+            .and_then(|l| first_str(l, &["name", "city", "text"]))
+    })
+    .unwrap_or("")
+    .to_string();
 
-    let raw_desc = first_str(map, &["description", "summary", "snippet", "content", "body"])
-        .unwrap_or("");
+    let raw_desc = first_str(
+        map,
+        &["description", "summary", "snippet", "content", "body"],
+    )
+    .unwrap_or("");
     let snippet = if raw_desc.is_empty() {
         None
     } else {
         strip_html_snippet(raw_desc, 240)
     };
 
-    let salary_text = first_str(map, &["salary", "compensation", "salary_range", "salaryRange"])
-        .unwrap_or(raw_desc);
+    let salary_text = first_str(
+        map,
+        &["salary", "compensation", "salary_range", "salaryRange"],
+    )
+    .unwrap_or(raw_desc);
     let salary = parse_salary(salary_text).or_else(|| parse_salary(&title));
 
     let remote_flag = map.get("remote").and_then(Value::as_bool).unwrap_or(false)
@@ -598,9 +645,11 @@ fn resolve_url(base_url: &str, candidate: &str) -> String {
     }
     if trimmed.starts_with('/') {
         let origin = base_url
-            .split("://")
-            .nth(1)
-            .and_then(|rest| rest.find('/').map(|idx| &base_url[..base_url.find("://").unwrap() + 3 + idx]))
+            .find("://")
+            .and_then(|scheme_pos| {
+                let rest = &base_url[scheme_pos + 3..];
+                rest.find('/').map(|idx| &base_url[..scheme_pos + 3 + idx])
+            })
             .unwrap_or(base_url.trim_end_matches('/'));
         format!("{origin}{trimmed}")
     } else {
@@ -669,7 +718,11 @@ mod tests {
                 }
             ]
         }"#;
-        let jobs = parse_source_response(&spec("acme", FreehireFormat::JsonApi), body, "https://acme.example");
+        let jobs = parse_source_response(
+            &spec("acme", FreehireFormat::JsonApi),
+            body,
+            "https://acme.example",
+        );
         assert_eq!(jobs.len(), 1);
         assert_eq!(jobs[0].title, "Senior Rust Engineer");
         assert_eq!(jobs[0].company, "Acme Corp");
@@ -691,7 +744,11 @@ mod tests {
                 ]
             }
         }"#;
-        let jobs = parse_source_response(&spec("beta", FreehireFormat::GraphQl), body, "https://beta.example");
+        let jobs = parse_source_response(
+            &spec("beta", FreehireFormat::GraphQl),
+            body,
+            "https://beta.example",
+        );
         assert_eq!(jobs.len(), 1);
         assert_eq!(jobs[0].title, "Backend Go Developer");
         assert_eq!(jobs[0].apply_url, "https://beta.example/jobs/2");
@@ -700,7 +757,11 @@ mod tests {
     #[test]
     fn parses_xml_feed_jobs() {
         let body = r#"<jobs><job><title>Staff Rust Dev</title><company>Gamma</company><url>https://gamma.example/j/1</url><location>Remote</location></job></jobs>"#;
-        let jobs = parse_source_response(&spec("gamma", FreehireFormat::XmlFeed), body, "https://gamma.example");
+        let jobs = parse_source_response(
+            &spec("gamma", FreehireFormat::XmlFeed),
+            body,
+            "https://gamma.example",
+        );
         assert_eq!(jobs.len(), 1);
         assert_eq!(jobs[0].title, "Staff Rust Dev");
         assert_eq!(jobs[0].company, "Gamma");
@@ -709,7 +770,11 @@ mod tests {
     #[test]
     fn parses_rss_feed_jobs() {
         let body = r#"<rss><channel><item><title><![CDATA[Systems Engineer]]></title><link>https://delta.example/jobs/9</link><pubDate>Mon, 01 Jan 2026 00:00:00 GMT</pubDate><description>Rust and Linux</description></item></channel></rss>"#;
-        let jobs = parse_source_response(&spec("delta", FreehireFormat::RssFeed), body, "https://delta.example");
+        let jobs = parse_source_response(
+            &spec("delta", FreehireFormat::RssFeed),
+            body,
+            "https://delta.example",
+        );
         assert_eq!(jobs.len(), 1);
         assert_eq!(jobs[0].title, "Systems Engineer");
         assert_eq!(jobs[0].apply_url, "https://delta.example/jobs/9");
@@ -718,7 +783,11 @@ mod tests {
     #[test]
     fn parses_sitemap_jobs() {
         let body = r#"<urlset><url><loc>https://eps.example/jobs/senior-rust-engineer</loc><lastmod>2026-02-01</lastmod></url></urlset>"#;
-        let jobs = parse_source_response(&spec("eps", FreehireFormat::Sitemap), body, "https://eps.example");
+        let jobs = parse_source_response(
+            &spec("eps", FreehireFormat::Sitemap),
+            body,
+            "https://eps.example",
+        );
         assert_eq!(jobs.len(), 1);
         assert_eq!(jobs[0].title, "senior rust engineer");
         assert_eq!(jobs[0].posted.as_deref(), Some("2026-02-01"));
@@ -727,7 +796,11 @@ mod tests {
     #[test]
     fn parses_jsonld_jobs() {
         let body = r#"<html><head><script type="application/ld+json">{"@context":"https://schema.org","@type":"JobPosting","title":"Platform Engineer","hiringOrganization":{"name":"Zeta"},"url":"https://zeta.example/jobs/3"}</script></head></html>"#;
-        let jobs = parse_source_response(&spec("zeta", FreehireFormat::JsonLd), body, "https://zeta.example");
+        let jobs = parse_source_response(
+            &spec("zeta", FreehireFormat::JsonLd),
+            body,
+            "https://zeta.example",
+        );
         assert_eq!(jobs.len(), 1);
         assert_eq!(jobs[0].title, "Platform Engineer");
         assert_eq!(jobs[0].company, "Zeta");
@@ -736,7 +809,11 @@ mod tests {
     #[test]
     fn parses_next_data_jobs() {
         let body = r#"<html><body><script id="__NEXT_DATA__" type="application/json">{"props":{"pageProps":{"jobs":[{"title":"Frontend Engineer","url":"/jobs/fe-1"}]}}}</script></body></html>"#;
-        let jobs = parse_source_response(&spec("nextco", FreehireFormat::NextData), body, "https://nextco.example");
+        let jobs = parse_source_response(
+            &spec("nextco", FreehireFormat::NextData),
+            body,
+            "https://nextco.example",
+        );
         assert_eq!(jobs.len(), 1);
         assert_eq!(jobs[0].title, "Frontend Engineer");
         assert_eq!(jobs[0].apply_url, "https://nextco.example/jobs/fe-1");
@@ -745,7 +822,11 @@ mod tests {
     #[test]
     fn parses_static_html_job_links() {
         let body = r#"<html><body><a href="/about">About</a><a href="/jobs/42">Principal Security Engineer</a></body></html>"#;
-        let jobs = parse_source_response(&spec("statco", FreehireFormat::StaticHtml), body, "https://statco.example");
+        let jobs = parse_source_response(
+            &spec("statco", FreehireFormat::StaticHtml),
+            body,
+            "https://statco.example",
+        );
         assert_eq!(jobs.len(), 1);
         assert_eq!(jobs[0].title, "Principal Security Engineer");
         assert_eq!(jobs[0].apply_url, "https://statco.example/jobs/42");

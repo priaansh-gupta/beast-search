@@ -419,24 +419,19 @@ pub async fn preview_hf_dataset(
         Err(_) => fetch_json(first_rows_url).await?,
     };
 
-    let rows: Vec<serde_json::Value> = rows_json["rows"]
-        .as_array()
-        .cloned()
-        .unwrap_or_default();
+    let rows: Vec<serde_json::Value> = rows_json["rows"].as_array().cloned().unwrap_or_default();
 
     let total_chars: usize = rows.iter().map(|r| r.to_string().len()).sum();
     let tokens_estimate = total_chars / 4;
 
-    let license = info_json
-        .as_ref()
-        .and_then(|j| {
-            j["dataset_info"]
-                .as_object()
-                .and_then(|m| m.values().next())
-                .and_then(|v| v["license"].as_str())
-                .filter(|s| !s.trim().is_empty())
-                .map(ToString::to_string)
-        });
+    let license = info_json.as_ref().and_then(|j| {
+        j["dataset_info"]
+            .as_object()
+            .and_then(|m| m.values().next())
+            .and_then(|v| v["license"].as_str())
+            .filter(|s| !s.trim().is_empty())
+            .map(ToString::to_string)
+    });
 
     let paper_url = info_json.as_ref().and_then(|j| {
         j["dataset_info"]
@@ -655,9 +650,19 @@ url = "http://127.0.0.1:9000/data"
             tags: Vec::new(),
         };
         let mut items = vec![
-            mk(DatasetSource::Zenodo, "99", "Other dataset", Some(1_000_000)),
+            mk(
+                DatasetSource::Zenodo,
+                "99",
+                "Other dataset",
+                Some(1_000_000),
+            ),
             mk(DatasetSource::Zenodo, "100", "allenai/c4 mirror", Some(5)),
-            mk(DatasetSource::HuggingFace, "allenai/c4", "allenai/c4", Some(1)),
+            mk(
+                DatasetSource::HuggingFace,
+                "allenai/c4",
+                "allenai/c4",
+                Some(1),
+            ),
         ];
         rerank_entries(&mut items, "allenai/c4");
         assert_eq!(items[0].id, "allenai/c4");

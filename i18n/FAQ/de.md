@@ -1,6 +1,6 @@
 # Beast Search (`bs`) Häufig gestellte Fragen (FAQ)
 
-Direkte, lösungsorientierte Referenz für Entwickler, Teams und KI-Agenten, die Beast Search (`bs`) `v0.2.0` nutzen.
+Direkte, lösungsorientierte Referenz für Entwickler, Teams und KI-Agenten, die Beast Search (`bs`) `v0.4.0` nutzen.
 
 Zurück zu [README.md](../README/de.md) · [Doku-Index](../../docs/README.md) · [Funktionen](../../FEATURES.md) · [Benchmarks](../../BENCHMARKS.md) · [Installation](../../INSTALLATION.md)
 
@@ -18,7 +18,7 @@ Nein. Die kompilierte `bs`-Binärdatei ist eigenständig und läuft ohne Python,
 
 ### Wie groß ist das `bs`-Release-Binary und wie schnell ist der Warmstart?
 
-Das gestrippte Fat-LTO-Binary `bs.exe` (`v0.2.0`) ist `26.647 MiB` (`27,941,888` Bytes) groß mit einem Warmstart-Median von `54.16 ms` (`bs --version`, 5 Läufe zwischen `51.54` und `59.79 ms`).
+Das gestrippte Fat-LTO-Binary `bs.exe` (`v0.4.0`) ist `27.774 MiB` (`29,123,072` Bytes) groß mit einem Warmstart-Median von `93.57 ms` (`bs --version`, 5 Läufe zwischen `86.45` und `130.43 ms`).
 
 ### Welche KI-Coding-IDEs und MCP-Clients konfiguriert `bs install` automatisch?
 
@@ -34,7 +34,7 @@ Führe `bs uninstall` (Alias `bs uninstall-mcp`) aus. Es entfernt gezielt nur de
 
 ### Wie starte ich den minimalen Read-Only-GHCR-Container für `bs mcp`?
 
-Führe `docker run --rm -i --read-only --cap-drop ALL --memory 64m ghcr.io/priaansh-gupta/beast-search:latest mcp` aus. Für progressive Erkennung aller 43 Tools hänge `--mode discover` an.
+Führe `docker run --rm -i --read-only --cap-drop ALL --memory 64m ghcr.io/priaansh-gupta/beast-search:latest mcp` aus. Für progressive Erkennung aller 45 Tools hänge `--mode discover` an.
 
 ### Wie prüfe und installiere ich Updates mit `bs update --check`?
 
@@ -79,8 +79,8 @@ Beast Search unterstützt **14 ausfallsichere `sources/`-Overlays** für eigene 
 ### Was ist der Unterschied zwischen `lean`, `discover`, `full` und `custom`?
 
 - `--mode lean` *(Standard)* stellt `search` und `fetch` mit minimalem Overhead bereit.
-- `--mode discover` stellt `search_tools` und `call_tool` als Meta-Router über alle **43** Tools bereit.
-- `--mode full` exponiert alle **43** Tools direkt (mit `--compact-schemas` kompakter).
+- `--mode discover` stellt `search_tools` und `call_tool` als Meta-Router über alle **45** Tools bereit.
+- `--mode full` exponiert alle **45** Tools direkt (mit `--compact-schemas` kompakter).
 - `--mode custom --tools <liste>` gibt nur die gewünschte Allowlist frei (oder `enabled_tools` aus `config.toml`).
 
 ### Wie viele Tools und Zeichen nutzt `discover` im Vergleich zu `full`?
@@ -93,7 +93,7 @@ Statt 43 ausführliche JSON-Schemas in jeden Prompt zu injizieren, bewirbt `disc
 
 ### Wann sollte ich `bs mcp --mode full --compact-schemas` nutzen?
 
-Wenn dein Client keinen Meta-Router nutzen kann und alle 43 Tools sofort sichtbar sein sollen: `12,952` RPC-Zeichen (`~3,218` Tokens, **`-49.7%`** gegenüber `full`).
+Wenn dein Client keinen Meta-Router nutzen kann und alle 45 Tools sofort sichtbar sein sollen: `12,952` RPC-Zeichen (`~3,218` Tokens, **`-49.7%`** gegenüber `full`).
 
 ### Wie aktiviere ich gezielt einzelne MCP-Tools mit `--mode custom`?
 
@@ -125,7 +125,7 @@ Diese globalen Flags kürzen Ausgaben UTF-8- und Codeblock-sicher (`--text-only`
 
 ### Wie genau ist die Live-Suche in `bs bench --search`?
 
-In `v0.2.0` bestand Beast Search **`29 / 30` (`96.67%`)** Anfragen mit `0.7565 s` Median, `1.3159 s` p95 und `20.57 MiB` RSS. Der einzige Fehlschlag war `arch linux wiki`.
+In `v0.4.0` bestand Beast Search **`29 / 30` (`96.67%`)** Anfragen mit `0.7565 s` Median, `1.3159 s` p95 und `20.57 MiB` RSS. Der einzige Fehlschlag war `arch linux wiki`.
 
 ### Kann ich meine eigene SearXNG-Instanz über `BS_SEARXNG_URL` anbinden?
 
@@ -137,7 +137,7 @@ Ja. Setze `BS_SEARXNG_URL=http://127.0.0.1:8888`, um SearXNG in die Metasuche ei
 
 ### Welche Bot-Schutz-Anbieter bestehen `bs bench --bots`?
 
-`v0.2.0` bestand **`44 / 61` (`72.13%`)** Seiten (`1.4579 s` Median, `5.1848 s` p95, `41.42 MiB` RSS): Akamai `8/8`, PerimeterX `6/6`, AWS WAF `3/3`, Anubis `3/3`, In-house `7/8`, Kasada `2/3`, Cloudflare `10/16`, DataDome `5/11`, Imperva `0/2`, Fastly `0/1`.
+`v0.4.0` bestand **`44 / 61` (`72.13%`)** Seiten (`1.4579 s` Median, `5.1848 s` p95, `41.42 MiB` RSS): Akamai `8/8`, PerimeterX `6/6`, AWS WAF `3/3`, Anubis `3/3`, In-house `7/8`, Kasada `2/3`, Cloudflare `10/16`, DataDome `5/11`, Imperva `0/2`, Fastly `0/1`.
 
 ### Wie löst `bs fetch` Anubis-PoW oder leichte JS-Challenges offline?
 
@@ -149,7 +149,7 @@ Ja. Setze `BS_SEARXNG_URL=http://127.0.0.1:8888`, um SearXNG in die Metasuche ei
 
 ### Wie extrahiert `bs fetch --preset` sauberes Markdown, Text oder `@eN`-Referenzen?
 
-Durch schnelles Rust-HTML-Parsing (`bs_5000`: `1.0099 ms` Ø, `37.3×` schneller als Python), CSS-Selektor-Bereinigung und `@eN`-Elementreferenzen.
+Durch schnelles Rust-HTML-Parsing (`bs_5000`: `1.1084 ms` Ø, `34.0×` schneller als Python), CSS-Selektor-Bereinigung und `@eN`-Elementreferenzen.
 
 ### Wie verhindern `bs crawl` (`redb`-Spill) und `bs map` unkontrollierte Crawls?
 
@@ -189,7 +189,7 @@ Nein. `bs` enthält **keine gebündelten Modellgewichte**. `local_ai.tier` steht
 
 ### Welche 7 Sprachen unterstützt das optionale `compact_stt`?
 
-`en`, `es`, `fr`, `de`, `it`, `pt` und `nl` (CPU-only, standardmäßig aus, keine C-FFI-Bindungen im Kern-Binary). Alle Kern-Workflows und alle 43 MCP-Tools funktionieren zu 100 % ohne Sidecars.
+`en`, `es`, `fr`, `de`, `it`, `pt` und `nl` (CPU-only, standardmäßig aus, keine C-FFI-Bindungen im Kern-Binary). Alle Kern-Workflows und alle 45 MCP-Tools funktionieren zu 100 % ohne Sidecars.
 
 ---
 
@@ -293,7 +293,7 @@ Ja. Standardmäßig ist `features.local.enabled = false` und `allow_local_roots`
 
 ### Welche Lizenz nutzt Beast Search und welche SDKs gibt es?
 
-Beast Search `v0.2.0` steht unter **`AGPL-3.0-only`** ([LICENSE](../../LICENSE)). Eine **kommerzielle Dual-Lizenz** ist verfügbar (siehe [CLA.md](../../CLA.md)). `CC BY 4.0`-Quellen stehen in [NOTICE](../../NOTICE). SDKs: Rust (`crates/bs-sdk`), Python (`sdk/python/`), TypeScript (`sdk/ts/`), Go (`sdk/go/`). Alle **14** Workspace-Crates nutzen `#![forbid(unsafe_code)]` (`0` `unsafe {`-Blöcke, `0` CVEs).
+Beast Search `v0.4.0` steht unter **`AGPL-3.0-only`** ([LICENSE](../../LICENSE)). Eine **kommerzielle Dual-Lizenz** ist verfügbar (siehe [CLA.md](../../CLA.md)). `CC BY 4.0`-Quellen stehen in [NOTICE](../../NOTICE). SDKs: Rust (`crates/bs-sdk`), Python (`sdk/python/`), TypeScript (`sdk/ts/`), Go (`sdk/go/`). Alle **15** Workspace-Crates nutzen `#![forbid(unsafe_code)]` (`0` `unsafe {`-Blöcke, `0` CVEs).
 
 ### Wie behebe ich `cooldown (CAPTCHA)`, `HTTP 429`, `auth_required` oder bot-geschützte Seiten?
 
@@ -303,7 +303,7 @@ Bei `HTTP 429` weicht `bs` automatisch auf gesunde Engines aus. Bei `auth_requir
 
 ## 17. Vergleich (Sachliche Open-Source-Übersicht)
 
-- **Firecrawl:** Cloud-API/Docker mit Credit-Abrechnung vs. lokales `26.647 MiB` Rust-Binary (`AGPL-3.0-only`) ohne Keys.
+- **Firecrawl:** Cloud-API/Docker mit Credit-Abrechnung vs. lokales `27.774 MiB` Rust-Binary (`AGPL-3.0-only`) ohne Keys.
 - **Tavily / Exa / Perplexity:** Gehostete APIs/LLMs vs. lokale Zero-Key-Metasuche (`k=60`) und 4-stufiger Rust-Research-Router mit Inline-Quellen `[1]..[N]`.
 - **Crawl4AI / Playwright:** Python/Node + Chromium vs. BoringSSL-TLS und Offline-QuickJS-NG (`41.42 MiB` RSS).
 - **SearXNG:** Docker/Python-Server vs. statisches Binary mit optionalem `BS_SEARXNG_URL`.

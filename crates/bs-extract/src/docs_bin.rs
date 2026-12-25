@@ -14,6 +14,8 @@
 
 use std::path::Path;
 
+use serde::{Deserialize, Serialize};
+
 /// Default maximum compressed input size accepted (32 MiB).
 pub const DEFAULT_MAX_COMPRESSED_BYTES: usize = 32 * 1024 * 1024;
 /// Default maximum number of ZIP entries inspected.
@@ -48,7 +50,7 @@ impl DocKind {
 }
 
 /// Classification of a PDF document based on extractable text vs image content.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum PdfClassification {
     /// PDF contains extractable text operators.
     TextBased,
@@ -188,6 +190,7 @@ pub mod anydoc_adapter {
                 })
             }
             Err(anydoc::ConvertError::NeedsOcr { pages, page_count }) => {
+                let page_count = usize::try_from(page_count).unwrap_or(usize::MAX);
                 let classification = classify_from_needs_ocr(pages.len(), page_count);
                 Ok(ExtractedDoc {
                     kind,
@@ -208,6 +211,7 @@ pub mod anydoc_adapter {
         match anydoc::to_markdown_bytes(bytes, None) {
             Ok(_) => PdfClassification::TextBased,
             Err(anydoc::ConvertError::NeedsOcr { pages, page_count }) => {
+                let page_count = usize::try_from(page_count).unwrap_or(usize::MAX);
                 classify_from_needs_ocr(pages.len(), page_count)
             }
             Err(_) => classify_pdf(bytes),
@@ -2083,10 +2087,7 @@ mod tests {
 
     #[test]
     fn maps_needs_ocr_to_pdf_classification() {
-        assert_eq!(
-            classify_from_needs_ocr(0, 0),
-            PdfClassification::TextBased
-        );
+        assert_eq!(classify_from_needs_ocr(0, 0), PdfClassification::TextBased);
         assert_eq!(classify_from_needs_ocr(1, 0), PdfClassification::Scanned);
         assert_eq!(classify_from_needs_ocr(0, 3), PdfClassification::Scanned);
         assert_eq!(classify_from_needs_ocr(2, 5), PdfClassification::Scanned);

@@ -1,6 +1,6 @@
 # Beast Search (`bs`) よくある質問（FAQ）
 
-Beast Search (`bs`) `v0.2.0` を利用する開発者・チーム・AIエージェント向けの簡潔なリファレンスです。
+Beast Search (`bs`) `v0.4.0` を利用する開発者・チーム・AIエージェント向けの簡潔なリファレンスです。
 
 [README.md](../README/ja.md) に戻る · [ドキュメント一覧](../../docs/README.md) · [機能一覧](../../FEATURES.md) · [ベンチマーク](../../BENCHMARKS.md) · [インストール](../../INSTALLATION.md)
 
@@ -18,7 +18,7 @@ Beast Search (`bs`) `v0.2.0` を利用する開発者・チーム・AIエージ�
 
 ### リリースバイナリのサイズとウォームスタート速度は？
 
-stripped Fat-LTO 版の `bs.exe`（`v0.2.0`）は `26.647 MiB`（`27,941,888` バイト）、ウォームスタート中央値は `54.16 ms`（`bs --version`、5回計測 `51.54`〜`59.79 ms`）です。
+stripped Fat-LTO 版の `bs.exe`（`v0.4.0`）は `27.774 MiB`（`29,123,072` バイト）、ウォームスタート中央値は `93.57 ms`（`bs --version`、5回計測 `86.45`〜`130.43 ms`）です。
 
 ### `bs install` が自動設定できるAI IDE・MCPクライアントは？
 
@@ -55,8 +55,8 @@ Google Antigravity、Claude Code、Claude Desktop、OpenAI Codex CLI、Cursor、
 ### `lean`・`discover`・`full`・`custom` モードの違いは？
 
 - `--mode lean` *（デフォルト）*：`search` と `fetch` のみ公開（`1,033` RPC文字）。
-- `--mode discover`：`search_tools` と `call_tool` で全 **43** ツールを動的ルーティング（`1,022` RPC文字、`full` 比 **`-96.3%`**）。
-- `--mode full`：全 **43** ツールを直接公開（`--compact-schemas` で `12,952` RPC文字、**`-49.7%`**）。
+- `--mode discover`：`search_tools` と `call_tool` で全 **45** ツールを動的ルーティング（`1,022` RPC文字、`full` 比 **`-96.3%`**）。
+- `--mode full`：全 **45** ツールを直接公開（`--compact-schemas` で `12,952` RPC文字、**`-49.7%`**）。
 - `--mode custom --tools <list>`：指定したツールのみ公開。
 
 ### Bearer認証付き Streamable HTTP で `bs mcp` を起動するには？
@@ -71,7 +71,7 @@ Google Antigravity、Claude Code、Claude Desktop、OpenAI Codex CLI、Cursor、
 
 ## 4. Web検索とBot保護サイト取得
 
-`bs search` は DuckDuckGo（Liteフォールバック含む）・Bing・Yahoo・Startpage・Mojeek・Wikipedia（および任意の `BS_SEARXNG_URL`）を Reciprocal Rank Fusion（`k=60`）で統合します。`v0.2.0` 検証では **`29 / 30`（`96.67%`）** を達成（中央値 `0.7565 s`、`20.57 MiB` RSS）。Bot保護サイト取得は **`44 / 61`（`72.13%`）** を通過（中央値 `1.4579 s`、`41.42 MiB` RSS）：Akamai `8/8`, PerimeterX `6/6`, AWS WAF `3/3`, Anubis `3/3`, In-house `7/8`, Kasada `2/3`, Cloudflare `10/16`, DataDome `5/11`, Imperva `0/2`, Fastly `0/1`。`bs-challenge` はネイティブ SHA-256 PoW ソルバーとオフライン QuickJS-NG サンドボックス（`16 MiB` ヒープ、`256 KiB` スタック、`5 s` 上限）を搭載し、SSRF対策とDNSピンニング（`MAX_REDIRECTS = 5`）を徹底しています。
+`bs search` は DuckDuckGo（Liteフォールバック含む）・Bing・Yahoo・Startpage・Mojeek・Wikipedia（および任意の `BS_SEARXNG_URL`）を Reciprocal Rank Fusion（`k=60`）で統合します。`v0.4.0` 検証では **`29 / 30`（`96.67%`）** を達成（中央値 `0.7565 s`、`20.57 MiB` RSS）。Bot保護サイト取得は **`44 / 61`（`72.13%`）** を通過（中央値 `1.4579 s`、`41.42 MiB` RSS）：Akamai `8/8`, PerimeterX `6/6`, AWS WAF `3/3`, Anubis `3/3`, In-house `7/8`, Kasada `2/3`, Cloudflare `10/16`, DataDome `5/11`, Imperva `0/2`, Fastly `0/1`。`bs-challenge` はネイティブ SHA-256 PoW ソルバーとオフライン QuickJS-NG サンドボックス（`16 MiB` ヒープ、`256 KiB` スタック、`5 s` 上限）を搭載し、SSRF対策とDNSピンニング（`MAX_REDIRECTS = 5`）を徹底しています。
 
 ---
 
@@ -161,13 +161,13 @@ Google Antigravity、Claude Code、Claude Desktop、OpenAI Codex CLI、Cursor、
 
 ## 16. ライセンス・SDK・トラブルシューティング
 
-Beast Search `v0.2.0` は **`AGPL-3.0-only`**（[LICENSE](../../LICENSE)）で公開されており、**商用デュアルライセンス**（[CLA.md](../../CLA.md)）も利用可能です。**Rust**（`bs-sdk`）・**Python**（`sdk/python/`）・**TypeScript**（`sdk/ts/`）・**Go**（`sdk/go/`）の各SDKを同梱。全14クレートが `#![forbid(unsafe_code)]`（`unsafe {` `0`、CVE `0`）。診断には `bs config show` と `bs bench --smoke` を使用してください。
+Beast Search `v0.4.0` は **`AGPL-3.0-only`**（[LICENSE](../../LICENSE)）で公開されており、**商用デュアルライセンス**（[CLA.md](../../CLA.md)）も利用可能です。**Rust**（`bs-sdk`）・**Python**（`sdk/python/`）・**TypeScript**（`sdk/ts/`）・**Go**（`sdk/go/`）の各SDKを同梱。全14クレートが `#![forbid(unsafe_code)]`（`unsafe {` `0`、CVE `0`）。診断には `bs config show` と `bs bench --smoke` を使用してください。
 
 ---
 
 ## 17. 他のツールとの客観的な比較
 
-- **Firecrawl**：課金制クラウドAPI／Docker vs APIキー不要の単一ローカルRustバイナリ（`26.647 MiB`, `AGPL-3.0-only`）。
+- **Firecrawl**：課金制クラウドAPI／Docker vs APIキー不要の単一ローカルRustバイナリ（`27.774 MiB`, `AGPL-3.0-only`）。
 - **Tavily / Exa / Perplexity Deep Research**：ホスト型API vs 並列メタ検索（`k=60`）＋ローカル4段階リサーチ。
 - **Crawl4AI / Playwright**：Python/Node＋重いChromium vs BoringSSL TLS＋QuickJS-NGサンドボックス（`41.42 MiB` RSS）。
 - **SearXNG**：Docker/Pythonメタ検索 vs 単一バイナリ（`BS_SEARXNG_URL` で連携可能）。

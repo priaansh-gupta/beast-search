@@ -117,7 +117,10 @@ fn parse_stix_attack_patterns(
                     && ext_id.is_none()
                 {
                     ext_id = Some(id.to_string());
-                    ext_url = r.get("url").and_then(Value::as_str).map(ToString::to_string);
+                    ext_url = r
+                        .get("url")
+                        .and_then(Value::as_str)
+                        .map(ToString::to_string);
                 }
             }
         }
@@ -303,10 +306,7 @@ pub fn builtin_taxonomy() -> Vec<MitreTechnique> {
 
 /// Looks up a taxonomy entry by exact ID (case-insensitive).
 #[must_use]
-pub fn lookup_by_id<'a>(
-    entries: &'a [MitreTechnique],
-    id: &str,
-) -> Option<&'a MitreTechnique> {
+pub fn lookup_by_id<'a>(entries: &'a [MitreTechnique], id: &str) -> Option<&'a MitreTechnique> {
     entries
         .iter()
         .find(|e| e.id.eq_ignore_ascii_case(id.trim()))
@@ -318,7 +318,11 @@ pub fn lookup_by_cwe<'a>(entries: &'a [MitreTechnique], cwe_id: &str) -> Vec<&'a
     let target = cwe_id.trim();
     entries
         .iter()
-        .filter(|e| e.related_cwes.iter().any(|c| c.eq_ignore_ascii_case(target)))
+        .filter(|e| {
+            e.related_cwes
+                .iter()
+                .any(|c| c.eq_ignore_ascii_case(target))
+        })
         .collect()
 }
 
@@ -339,7 +343,9 @@ pub fn search_taxonomy<'a>(entries: &'a [MitreTechnique], query: &str) -> Vec<&'
                     .unwrap_or("")
                     .to_ascii_lowercase()
                     .contains(&q)
-                || e.tactics.iter().any(|t| t.to_ascii_lowercase().contains(&q))
+                || e.tactics
+                    .iter()
+                    .any(|t| t.to_ascii_lowercase().contains(&q))
                 || e.related_cwes
                     .iter()
                     .any(|c| c.to_ascii_lowercase().contains(&q))
