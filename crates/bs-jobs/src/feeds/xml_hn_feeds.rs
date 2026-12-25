@@ -43,6 +43,11 @@ pub fn parse_weworkremotely_rss(xml: &str) -> JobResult<Vec<JobRecord>> {
             snippet,
             tier: JobTier::Feed,
             score: 0.0,
+            work_mode: None,
+            seniority: None,
+            category: None,
+            skills: Vec::new(),
+            employment_type: None,
         });
     }
     Ok(out)
@@ -117,6 +122,11 @@ pub fn parse_hn_whos_hiring(body: &str) -> JobResult<Vec<JobRecord>> {
             snippet: Some(clean.chars().take(240).collect()),
             tier: JobTier::Feed,
             score: 0.0,
+            work_mode: None,
+            seniority: None,
+            category: None,
+            skills: Vec::new(),
+            employment_type: None,
         });
     }
     Ok(out)

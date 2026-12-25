@@ -1,8 +1,13 @@
 #![forbid(unsafe_code)]
 //! Tier 1 orchestrator for direct public ATS JSON/XML APIs.
 
+pub mod freehire;
 pub mod parsers_a;
 pub mod parsers_b;
+pub mod parsers_fh_a_e;
+pub mod parsers_fh_f_m;
+pub mod parsers_fh_n_s;
+pub mod parsers_fh_t_z;
 pub mod wave_b2;
 
 use std::sync::Arc;
@@ -224,4 +229,22 @@ pub async fn fetch_ats_jobs(
         diagnostics.push(diag);
     }
     (jobs, diagnostics)
+}
+
+/// Dispatches response parsing across all dedicated Freehire ATS parser shards.
+#[must_use]
+pub fn dispatch_freehire_dedicated(name: &str, body: &str, base: &str) -> Option<Vec<JobRecord>> {
+    parsers_fh_a_e::dispatch_fh_a_e(name, body, base)
+        .or_else(|| parsers_fh_f_m::dispatch_fh_f_m(name, body, base))
+        .or_else(|| parsers_fh_n_s::dispatch_fh_n_s(name, body, base))
+        .or_else(|| parsers_fh_t_z::dispatch_fh_t_z(name, body, base))
+}
+
+/// Returns the total count of dedicated Freehire ATS parsers across all 4 shards.
+#[must_use]
+pub fn dedicated_freehire_count() -> usize {
+    parsers_fh_a_e::supported_fh_a_e().len()
+        + parsers_fh_f_m::supported_fh_f_m().len()
+        + parsers_fh_n_s::supported_fh_n_s().len()
+        + parsers_fh_t_z::supported_fh_t_z().len()
 }

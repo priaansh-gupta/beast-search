@@ -1,0 +1,30 @@
+# winget manifest template (singleton) for microsoft/winget-pkgs
+# Replace InstallerSha256 from bs-x86_64-pc-windows-msvc.zip.sha256 after v0.4.0 release.
+# yaml-language-server: $schema=https://aka.ms/winget-manifest.singleton.1.9.0.schema.json
+PackageIdentifier: priaansh-gupta.BeastSearch
+PackageVersion: 0.4.0
+PackageLocale: en-US
+Publisher: priaansh-gupta
+PublisherUrl: https://github.com/priaansh-gupta
+PackageName: Beast Search
+PackageUrl: https://github.com/priaansh-gupta/beast-search
+License: AGPL-3.0-only
+LicenseUrl: https://github.com/priaansh-gupta/beast-search/blob/main/LICENSE
+ShortDescription: Zero-key single-binary Rust web search, stealth fetch, crawl, and MCP server.
+Tags:
+  - cli
+  - mcp
+  - search
+  - scraper
+  - rust
+Installers:
+  - Architecture: x64
+    InstallerType: zip
+    NestedInstallerType: portable
+    NestedInstallerFiles:
+      - RelativeFilePath: bs.exe
+        PortableCommandAlias: bs
+    InstallerUrl: https://github.com/priaansh-gupta/beast-search/releases/download/v0.4.0/bs-x86_64-pc-windows-msvc.zip
+    InstallerSha256: REPLACE_WITH_SHA256_WINDOWS_X64_UPPERCASE
+ManifestType: singleton
+ManifestVersion: 1.9.0

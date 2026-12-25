@@ -114,7 +114,9 @@ pub fn build_api_url(kind: WaveB2AtsKind, slug: &str) -> String {
             if token.is_empty() {
                 format!("https://www.comeet.co/careers-api/2.0/company/{uid}/positions")
             } else {
-                format!("https://www.comeet.co/careers-api/2.0/company/{uid}/positions?token={token}")
+                format!(
+                    "https://www.comeet.co/careers-api/2.0/company/{uid}/positions?token={token}"
+                )
             }
         }
         WaveB2AtsKind::Join => format!("https://join.com/companies/{s}"),
@@ -195,10 +197,7 @@ pub fn parse_rippling(company: &AtsCompany, body: &str) -> JobResult<Vec<JobReco
             .to_string();
         let desc = item
             .get("description")
-            .and_then(|d| {
-                d.as_str()
-                    .or_else(|| d.get("role").and_then(Value::as_str))
-            })
+            .and_then(|d| d.as_str().or_else(|| d.get("role").and_then(Value::as_str)))
             .unwrap_or("");
         let snippet = strip_html_snippet(desc, 240);
         let posted = item
@@ -462,7 +461,10 @@ pub fn parse_join(company: &AtsCompany, body: &str) -> JobResult<Vec<JobRecord>>
                     .unwrap_or_else(|| company.board_url.clone());
                 let location = item
                     .get("city")
-                    .and_then(|c| c.as_str().or_else(|| c.get("cityName").and_then(Value::as_str)))
+                    .and_then(|c| {
+                        c.as_str()
+                            .or_else(|| c.get("cityName").and_then(Value::as_str))
+                    })
                     .or_else(|| item.get("location").and_then(Value::as_str))
                     .unwrap_or("")
                     .trim()
@@ -585,11 +587,7 @@ fn extract_flight_chunks(html: &str) -> Vec<String> {
     chunks
 }
 
-fn extract_deel_jobs_from_value(
-    val: &Value,
-    company: &AtsCompany,
-    source: &str,
-) -> Vec<JobRecord> {
+fn extract_deel_jobs_from_value(val: &Value, company: &AtsCompany, source: &str) -> Vec<JobRecord> {
     let mut out = Vec::new();
     collect_deel_recursive(val, company, source, &mut out);
     out
@@ -631,10 +629,7 @@ fn collect_deel_recursive(
                         .unwrap_or("")
                         .trim()
                         .to_string();
-                    let desc = map
-                        .get("description")
-                        .and_then(Value::as_str)
-                        .unwrap_or("");
+                    let desc = map.get("description").and_then(Value::as_str).unwrap_or("");
                     let snippet = strip_html_snippet(desc, 240);
                     let posted = map
                         .get("publishedAt")
@@ -775,7 +770,12 @@ mod tests {
 
     #[test]
     fn parses_rippling_fixture() {
-        let company = mock_company("rippling", "Rippling", "US", "https://ats.rippling.com/rippling/jobs");
+        let company = mock_company(
+            "rippling",
+            "Rippling",
+            "US",
+            "https://ats.rippling.com/rippling/jobs",
+        );
         let body = r#"[
             {
                 "uuid": "r-1",
@@ -820,7 +820,12 @@ mod tests {
 
     #[test]
     fn parses_comeet_fixture() {
-        let company = mock_company("acme/tok", "Acme", "IL", "https://www.comeet.com/jobs/acme/tok");
+        let company = mock_company(
+            "acme/tok",
+            "Acme",
+            "IL",
+            "https://www.comeet.com/jobs/acme/tok",
+        );
         let body = r#"[
             {
                 "name": "DevOps Engineer",
@@ -839,7 +844,12 @@ mod tests {
 
     #[test]
     fn parses_join_json_and_jsonld_fallback() {
-        let company = mock_company("joinco", "JoinCo", "DE", "https://join.com/companies/joinco");
+        let company = mock_company(
+            "joinco",
+            "JoinCo",
+            "DE",
+            "https://join.com/companies/joinco",
+        );
         let json_body = r#"{
             "jobs": [
                 {

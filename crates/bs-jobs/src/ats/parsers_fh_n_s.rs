@@ -112,7 +112,9 @@ fn build_record(
         snippet,
         tier: JobTier::Ats,
         score: 0.0,
-        work_mode: work_mode_hint.filter(|s| !s.is_empty()).map(ToOwned::to_owned),
+        work_mode: work_mode_hint
+            .filter(|s| !s.is_empty())
+            .map(ToOwned::to_owned),
         seniority: None,
         category: None,
         skills: Vec::new(),
@@ -286,7 +288,10 @@ pub fn parse_oracle(body: &str, base: &str) -> Vec<JobRecord> {
     else {
         return Vec::new();
     };
-    let (host, site) = base.trim_end_matches('/').split_once('/').unwrap_or((base, "CX_1"));
+    let (host, site) = base
+        .trim_end_matches('/')
+        .split_once('/')
+        .unwrap_or((base, "CX_1"));
     items
         .iter()
         .filter_map(|r| {
@@ -309,7 +314,11 @@ pub fn parse_oracle(body: &str, base: &str) -> Vec<JobRecord> {
                 "",
                 posted,
                 "GLOBAL",
-                if wm == Some("remote") { Some(true) } else { None },
+                if wm == Some("remote") {
+                    Some(true)
+                } else {
+                    None
+                },
                 wm,
                 None,
             ))
@@ -330,15 +339,32 @@ pub fn parse_orion(body: &str, _base: &str) -> Vec<JobRecord> {
         .iter()
         .filter_map(|it| {
             let id = it.get("id").and_then(Value::as_i64).unwrap_or(0);
-            let title = it.get("title").and_then(|v| v.get("value")).and_then(Value::as_str).unwrap_or("");
+            let title = it
+                .get("title")
+                .and_then(|v| v.get("value"))
+                .and_then(Value::as_str)
+                .unwrap_or("");
             if id == 0 || title.trim().is_empty() {
                 return None;
             }
             let rel_url = val_str(it, "url");
             let url = format!("https://www.orionjobs.com{rel_url}");
-            let location = it.get("locationtext").and_then(|v| v.get("value")).and_then(Value::as_str).unwrap_or("");
-            let desc = it.get("description").and_then(|v| v.get("value")).and_then(Value::as_str).unwrap_or("");
-            let posted = it.get("postdate").and_then(|v| v.get("value")).and_then(Value::as_str).and_then(non_empty).map(ToOwned::to_owned);
+            let location = it
+                .get("locationtext")
+                .and_then(|v| v.get("value"))
+                .and_then(Value::as_str)
+                .unwrap_or("");
+            let desc = it
+                .get("description")
+                .and_then(|v| v.get("value"))
+                .and_then(Value::as_str)
+                .unwrap_or("");
+            let posted = it
+                .get("postdate")
+                .and_then(|v| v.get("value"))
+                .and_then(Value::as_str)
+                .and_then(non_empty)
+                .map(ToOwned::to_owned);
             let emp = it
                 .get("employment_type")
                 .and_then(Value::as_array)
@@ -452,7 +478,10 @@ pub fn parse_paylocity(body: &str, base: &str) -> Vec<JobRecord> {
             let loc = val_str(b, "LocationName");
             let posted = non_empty(val_str(b, "PublishedDate")).map(ToOwned::to_owned);
             let is_remote = b.get("IsRemote").and_then(Value::as_bool).unwrap_or(false);
-            let remote_type = b.get("IndeedRemoteType").and_then(Value::as_i64).unwrap_or(0);
+            let remote_type = b
+                .get("IndeedRemoteType")
+                .and_then(Value::as_i64)
+                .unwrap_or(0);
             let wm = match (is_remote, remote_type) {
                 (true, 2) => Some("hybrid"),
                 (true, _) => Some("remote"),
@@ -473,7 +502,11 @@ pub fn parse_paylocity(body: &str, base: &str) -> Vec<JobRecord> {
                 "",
                 posted,
                 country,
-                if wm == Some("remote") { Some(true) } else { None },
+                if wm == Some("remote") {
+                    Some(true)
+                } else {
+                    None
+                },
                 wm,
                 None,
             ))
@@ -499,7 +532,11 @@ pub fn parse_polymer(body: &str, base: &str) -> Vec<JobRecord> {
             if id.is_empty() || id == "0" || title.is_empty() {
                 return None;
             }
-            let loc = join_non_empty(&[val_str(p, "city"), val_str(p, "state_region"), val_str(p, "country")]);
+            let loc = join_non_empty(&[
+                val_str(p, "city"),
+                val_str(p, "state_region"),
+                val_str(p, "country"),
+            ]);
             let company = non_empty(val_str(p, "organization_name")).unwrap_or(base);
             let posted = non_empty(val_str(p, "published_at")).map(ToOwned::to_owned);
             let rem_pretty = val_str(p, "remoteness_pretty");
@@ -520,7 +557,11 @@ pub fn parse_polymer(body: &str, base: &str) -> Vec<JobRecord> {
                 "",
                 posted,
                 non_empty(val_str(p, "country")).unwrap_or("GLOBAL"),
-                if wm == Some("remote") { Some(true) } else { None },
+                if wm == Some("remote") {
+                    Some(true)
+                } else {
+                    None
+                },
                 wm,
                 None,
             ))
@@ -541,16 +582,32 @@ pub fn parse_powertofly(body: &str, _base: &str) -> Vec<JobRecord> {
         .iter()
         .filter_map(|p| {
             let id = val_id_string(p, "id");
-            let company = p.get("company").and_then(|c| c.get("name")).and_then(Value::as_str).unwrap_or("");
+            let company = p
+                .get("company")
+                .and_then(|c| c.get("name"))
+                .and_then(Value::as_str)
+                .unwrap_or("");
             if id.is_empty() || id == "0" || company.is_empty() {
                 return None;
             }
             let title = val_str(p, "title");
             let desc = val_str(p, "description");
             let loc_mode = val_str(p, "location");
-            let city = p.get("city").and_then(|c| c.get("title")).and_then(Value::as_str).unwrap_or("");
-            let state = p.get("state").and_then(|c| c.get("title")).and_then(Value::as_str).unwrap_or("");
-            let country = p.get("country").and_then(|c| c.get("title")).and_then(Value::as_str).unwrap_or("");
+            let city = p
+                .get("city")
+                .and_then(|c| c.get("title"))
+                .and_then(Value::as_str)
+                .unwrap_or("");
+            let state = p
+                .get("state")
+                .and_then(|c| c.get("title"))
+                .and_then(Value::as_str)
+                .unwrap_or("");
+            let country = p
+                .get("country")
+                .and_then(|c| c.get("title"))
+                .and_then(Value::as_str)
+                .unwrap_or("");
             let mut location = join_non_empty(&[city, state, country]);
             if location.is_empty() {
                 location = p
@@ -576,7 +633,11 @@ pub fn parse_powertofly(body: &str, _base: &str) -> Vec<JobRecord> {
                 desc,
                 None,
                 "GLOBAL",
-                if wm == Some("remote") { Some(true) } else { None },
+                if wm == Some("remote") {
+                    Some(true)
+                } else {
+                    None
+                },
                 wm,
                 emp,
             ))
@@ -603,8 +664,16 @@ pub fn parse_quickin(body: &str, base: &str) -> Vec<JobRecord> {
                 return None;
             }
             let title = val_str(p, "title");
-            let desc = format!("{}\n\n{}", val_str(p, "description"), val_str(p, "requirements"));
-            let loc = join_non_empty(&[val_str(p, "city"), val_str(p, "region"), val_str(p, "country")]);
+            let desc = format!(
+                "{}\n\n{}",
+                val_str(p, "description"),
+                val_str(p, "requirements")
+            );
+            let loc = join_non_empty(&[
+                val_str(p, "city"),
+                val_str(p, "region"),
+                val_str(p, "country"),
+            ]);
             let wm = map_work_mode(val_str(p, "workplace_type"));
             let career_url = val_str(p, "career_url");
             let url = if career_url.is_empty() {
@@ -622,7 +691,11 @@ pub fn parse_quickin(body: &str, base: &str) -> Vec<JobRecord> {
                 &desc,
                 posted,
                 non_empty(val_str(p, "country")).unwrap_or("BR"),
-                if wm == Some("remote") { Some(true) } else { None },
+                if wm == Some("remote") {
+                    Some(true)
+                } else {
+                    None
+                },
                 wm,
                 None,
             ))
@@ -672,7 +745,11 @@ pub fn parse_recruiterflow(body: &str, base: &str) -> Vec<JobRecord> {
                 "",
                 posted,
                 "GLOBAL",
-                if wm == Some("remote") { Some(true) } else { None },
+                if wm == Some("remote") {
+                    Some(true)
+                } else {
+                    None
+                },
                 wm,
                 emp,
             ));
@@ -718,17 +795,7 @@ pub fn parse_recrutei(body: &str, base: &str) -> Vec<JobRecord> {
             let url = val_str(it, "public_link");
             let emp = map_employment_type(val_str(it, "regime"));
             out.push(build_record(
-                "recrutei",
-                title,
-                company,
-                &loc,
-                url,
-                "",
-                None,
-                "BR",
-                None,
-                None,
-                emp,
+                "recrutei", title, company, &loc, url, "", None, "BR", None, None, emp,
             ));
         }
     }
@@ -787,7 +854,8 @@ pub fn parse_remotli(body: &str, _base: &str) -> Vec<JobRecord> {
             let p = wrapper.get("jobs").unwrap_or(wrapper);
             let id = val_id_string(p, "id");
             let company = val_str(p, "company");
-            if id.is_empty() || id == "0" || company.is_empty() || val_str(p, "status") != "active" {
+            if id.is_empty() || id == "0" || company.is_empty() || val_str(p, "status") != "active"
+            {
                 return None;
             }
             let title = val_str(p, "title");
@@ -797,17 +865,7 @@ pub fn parse_remotli(body: &str, _base: &str) -> Vec<JobRecord> {
             let emp = map_employment_type(&val_str(p, "type").replace('-', "_"));
             let posted = non_empty(val_str(p, "publishedAt")).map(ToOwned::to_owned);
             Some(build_record(
-                "remotli",
-                title,
-                company,
-                loc,
-                url,
-                desc,
-                posted,
-                "CH",
-                None,
-                None,
-                emp,
+                "remotli", title, company, loc, url, desc, posted, "CH", None, None, emp,
             ))
         })
         .collect()
@@ -837,17 +895,7 @@ pub fn parse_rippling(body: &str, base: &str) -> Vec<JobRecord> {
                 .and_then(Value::as_str)
                 .unwrap_or("");
             Some(build_record(
-                "rippling",
-                name,
-                base,
-                loc,
-                url,
-                "",
-                None,
-                "US",
-                None,
-                None,
-                None,
+                "rippling", name, base, loc, url, "", None, "US", None, None, None,
             ))
         })
         .collect()
@@ -907,7 +955,10 @@ pub fn parse_rostelecom(body: &str, _base: &str) -> Vec<JobRecord> {
                 emp,
             );
             if rec.salary_min.is_none() {
-                rec.salary_min = v.get("salaryFrom").and_then(Value::as_f64).map(|x| x as u64);
+                rec.salary_min = v
+                    .get("salaryFrom")
+                    .and_then(Value::as_f64)
+                    .map(|x| x as u64);
                 rec.salary_max = v.get("salaryTo").and_then(Value::as_f64).map(|x| x as u64);
                 if rec.salary_min.is_some() || rec.salary_max.is_some() {
                     rec.currency = Some("RUB".to_string());
@@ -1002,17 +1053,7 @@ pub fn parse_sber(body: &str, _base: &str) -> Vec<JobRecord> {
             );
             let url = format!("https://rabota.sber.ru/search/{internal_id}");
             Some(build_record(
-                "sber",
-                title,
-                company,
-                city,
-                &url,
-                &desc,
-                posted,
-                "RU",
-                None,
-                None,
-                None,
+                "sber", title, company, city, &url, &desc, posted, "RU", None, None, None,
             ))
         })
         .collect()
@@ -1073,20 +1114,28 @@ pub fn parse_scalis(body: &str, base: &str) -> Vec<JobRecord> {
                 desc,
                 posted,
                 "US",
-                if wm == Some("remote") { Some(true) } else { None },
+                if wm == Some("remote") {
+                    Some(true)
+                } else {
+                    None
+                },
                 wm,
                 emp,
             );
-            if let Some(sal) = p.get("salary") {
-                if rec.salary_min.is_none() {
-                    rec.salary_min = sal.get("min").and_then(Value::as_u64);
-                    rec.salary_max = sal.get("max").and_then(Value::as_u64);
-                    rec.currency = non_empty(val_str(sal, "currency")).map(ToOwned::to_owned);
-                }
+            if let Some(sal) = p.get("salary")
+                && rec.salary_min.is_none()
+            {
+                rec.salary_min = sal.get("min").and_then(Value::as_u64);
+                rec.salary_max = sal.get("max").and_then(Value::as_u64);
+                rec.currency = non_empty(val_str(sal, "currency")).map(ToOwned::to_owned);
             }
             if let Some(sk) = p.get("skills").and_then(Value::as_array) {
                 for s in sk.iter().filter_map(Value::as_str) {
-                    if !rec.skills.iter().any(|existing| existing.eq_ignore_ascii_case(s)) {
+                    if !rec
+                        .skills
+                        .iter()
+                        .any(|existing| existing.eq_ignore_ascii_case(s))
+                    {
                         rec.skills.push(s.to_string());
                     }
                 }
@@ -1116,7 +1165,13 @@ pub fn parse_senior(body: &str, base: &str) -> Vec<JobRecord> {
             }
             let loc = v
                 .get("localization")
-                .map(|l| join_non_empty(&[val_str(l, "city"), val_str(l, "province"), val_str(l, "country")]))
+                .map(|l| {
+                    join_non_empty(&[
+                        val_str(l, "city"),
+                        val_str(l, "province"),
+                        val_str(l, "country"),
+                    ])
+                })
                 .unwrap_or_default();
             let models: Vec<&str> = v
                 .get("jobModel")
@@ -1148,7 +1203,11 @@ pub fn parse_senior(body: &str, base: &str) -> Vec<JobRecord> {
                 "",
                 posted,
                 "BR",
-                if wm == Some("remote") { Some(true) } else { None },
+                if wm == Some("remote") {
+                    Some(true)
+                } else {
+                    None
+                },
                 wm,
                 None,
             ))
@@ -1175,10 +1234,22 @@ pub fn parse_smartrecruiters(body: &str, base: &str) -> Vec<JobRecord> {
             }
             let loc_obj = p.get("location");
             let loc = loc_obj
-                .map(|l| join_non_empty(&[val_str(l, "city"), val_str(l, "region"), val_str(l, "country")]))
+                .map(|l| {
+                    join_non_empty(&[
+                        val_str(l, "city"),
+                        val_str(l, "region"),
+                        val_str(l, "country"),
+                    ])
+                })
                 .unwrap_or_default();
-            let is_rem = loc_obj.and_then(|l| l.get("remote")).and_then(Value::as_bool).unwrap_or(false);
-            let is_hyb = loc_obj.and_then(|l| l.get("hybrid")).and_then(Value::as_bool).unwrap_or(false);
+            let is_rem = loc_obj
+                .and_then(|l| l.get("remote"))
+                .and_then(Value::as_bool)
+                .unwrap_or(false);
+            let is_hyb = loc_obj
+                .and_then(|l| l.get("hybrid"))
+                .and_then(Value::as_bool)
+                .unwrap_or(false);
             let wm = if is_rem {
                 Some("remote")
             } else if is_hyb {
@@ -1196,7 +1267,10 @@ pub fn parse_smartrecruiters(body: &str, base: &str) -> Vec<JobRecord> {
                 &url,
                 "",
                 posted,
-                loc_obj.and_then(|l| l.get("country")).and_then(Value::as_str).unwrap_or("GLOBAL"),
+                loc_obj
+                    .and_then(|l| l.get("country"))
+                    .and_then(Value::as_str)
+                    .unwrap_or("GLOBAL"),
                 if is_rem { Some(true) } else { None },
                 wm,
                 None,
@@ -1230,15 +1304,26 @@ pub fn parse_solides(body: &str, base: &str) -> Vec<JobRecord> {
             if id.is_empty() || title.is_empty() {
                 return None;
             }
-            let city = p.get("city").and_then(|c| c.get("name")).and_then(Value::as_str).unwrap_or("");
-            let code = p.get("state").and_then(|s| s.get("code")).and_then(Value::as_str).unwrap_or("");
+            let city = p
+                .get("city")
+                .and_then(|c| c.get("name"))
+                .and_then(Value::as_str)
+                .unwrap_or("");
+            let code = p
+                .get("state")
+                .and_then(|s| s.get("code"))
+                .and_then(Value::as_str)
+                .unwrap_or("");
             let loc = if code.is_empty() {
                 city.to_string()
             } else {
                 join_non_empty(&[city, code, "Brasil"])
             };
             let desc = val_str(p, "description");
-            let home_office = p.get("homeOffice").and_then(Value::as_bool).unwrap_or(false);
+            let home_office = p
+                .get("homeOffice")
+                .and_then(Value::as_bool)
+                .unwrap_or(false);
             let wm = map_work_mode(val_str(p, "jobType"));
             let posted = non_empty(val_str(p, "createdAt")).map(ToOwned::to_owned);
             let url = format!("https://{base}.vagas.solides.com.br/vaga/{id}");
@@ -1280,7 +1365,12 @@ pub fn parse_solidjobs(body: &str, _base: &str) -> Vec<JobRecord> {
             let loc = p
                 .get("locations")
                 .and_then(Value::as_array)
-                .map(|arr| arr.iter().filter_map(Value::as_str).collect::<Vec<_>>().join(", "))
+                .map(|arr| {
+                    arr.iter()
+                        .filter_map(Value::as_str)
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                })
                 .unwrap_or_default();
             let desc = val_str(p, "description");
             let is_rem = p.get("isRemote").and_then(Value::as_bool).unwrap_or(false);
@@ -1308,7 +1398,10 @@ pub fn parse_solidjobs(body: &str, _base: &str) -> Vec<JobRecord> {
                 emp,
             );
             if let Some(sk) = p.get("skills").and_then(Value::as_array) {
-                for s in sk.iter().filter_map(|x| x.get("name").and_then(Value::as_str)) {
+                for s in sk
+                    .iter()
+                    .filter_map(|x| x.get("name").and_then(Value::as_str))
+                {
                     if !rec.skills.iter().any(|e| e.eq_ignore_ascii_case(s)) {
                         rec.skills.push(s.to_string());
                     }
@@ -1346,7 +1439,12 @@ pub fn parse_sourceflow(body: &str, base: &str) -> Vec<JobRecord> {
             } else {
                 j.get("addresses")
                     .and_then(Value::as_array)
-                    .map(|arr| arr.iter().filter_map(Value::as_str).collect::<Vec<_>>().join(", "))
+                    .map(|arr| {
+                        arr.iter()
+                            .filter_map(Value::as_str)
+                            .collect::<Vec<_>>()
+                            .join(", ")
+                    })
                     .unwrap_or_default()
             };
             let desc = val_str(j, "description");
@@ -1384,7 +1482,12 @@ pub fn parse_spark(body: &str, base: &str) -> Vec<JobRecord> {
     items
         .iter()
         .filter_map(|it| {
-            if it.get("vacancyStatusId").and_then(Value::as_i64).unwrap_or(0) != 20 {
+            if it
+                .get("vacancyStatusId")
+                .and_then(Value::as_i64)
+                .unwrap_or(0)
+                != 20
+            {
                 return None;
             }
             let id = val_id_string(it, "id");
@@ -1392,7 +1495,12 @@ pub fn parse_spark(body: &str, base: &str) -> Vec<JobRecord> {
             if id.is_empty() || name.trim().is_empty() {
                 return None;
             }
-            if name.trim().to_ascii_lowercase().replace('\u{2019}', "'").starts_with("didn't see the right role?") {
+            if name
+                .trim()
+                .to_ascii_lowercase()
+                .replace('\u{2019}', "'")
+                .starts_with("didn't see the right role?")
+            {
                 return None;
             }
             let mut best_desc = "";
@@ -1419,7 +1527,11 @@ pub fn parse_spark(body: &str, base: &str) -> Vec<JobRecord> {
                 best_desc,
                 posted,
                 "GLOBAL",
-                if wm == Some("remote") { Some(true) } else { None },
+                if wm == Some("remote") {
+                    Some(true)
+                } else {
+                    None
+                },
                 wm,
                 None,
             ))
@@ -1513,7 +1625,10 @@ mod tests {
         let body = r#"{"items":[{"TotalJobsCount":1,"requisitionList":[{"Id":"12345","Title":"Backend Engineer","PostedDate":"2026-06-01","PrimaryLocation":"Austin, TX","WorkplaceTypeCode":"REMOTE"}]}]}"#;
         let jobs = parse_oracle(body, "acme.fa.ocs.oraclecloud.com/CX_1");
         assert_eq!(jobs.len(), 1);
-        assert_eq!(jobs[0].apply_url, "https://acme.fa.ocs.oraclecloud.com/hcmUI/CandidateExperience/en/sites/CX_1/job/12345");
+        assert_eq!(
+            jobs[0].apply_url,
+            "https://acme.fa.ocs.oraclecloud.com/hcmUI/CandidateExperience/en/sites/CX_1/job/12345"
+        );
         assert!(jobs[0].remote);
     }
 
@@ -1540,7 +1655,10 @@ mod tests {
         let html = r#"<script>window.pageData = {"Jobs":[{"JobId":42,"JobTitle":"Data Engineer","LocationName":"Remote Worker","PublishedDate":"2026-06-01T00:00:00Z","IsRemote":true,"IndeedRemoteType":1,"JobLocation":{"Country":"US"}}]};</script>"#;
         let jobs = parse_paylocity(html, "Acme");
         assert_eq!(jobs.len(), 1);
-        assert_eq!(jobs[0].apply_url, "https://recruiting.paylocity.com/Recruiting/Jobs/Details/42");
+        assert_eq!(
+            jobs[0].apply_url,
+            "https://recruiting.paylocity.com/Recruiting/Jobs/Details/42"
+        );
         assert_eq!(jobs[0].work_mode.as_deref(), Some("remote"));
     }
 
@@ -1575,7 +1693,10 @@ mod tests {
         let body = r#"{"totalFound":1,"content":[{"id":"sr-1","name":"Security Engineer","releasedDate":"2026-06-01T00:00:00Z","location":{"city":"Berlin","region":"BE","country":"de","remote":true,"hybrid":false}}]}"#;
         let jobs = parse_smartrecruiters(body, "acme");
         assert_eq!(jobs.len(), 1);
-        assert_eq!(jobs[0].apply_url, "https://jobs.smartrecruiters.com/acme/sr-1");
+        assert_eq!(
+            jobs[0].apply_url,
+            "https://jobs.smartrecruiters.com/acme/sr-1"
+        );
         assert!(jobs[0].remote);
     }
 
@@ -1585,7 +1706,12 @@ mod tests {
         let jobs = parse_solidjobs(body, "it");
         assert_eq!(jobs.len(), 1);
         assert_eq!(jobs[0].company, "PolTech");
-        assert!(jobs[0].skills.iter().any(|s| s.eq_ignore_ascii_case("Rust")));
+        assert!(
+            jobs[0]
+                .skills
+                .iter()
+                .any(|s| s.eq_ignore_ascii_case("Rust"))
+        );
     }
 
     #[test]
@@ -1593,7 +1719,10 @@ mod tests {
         let body = r#"{"total_size":1,"results":[{"job":{"id":"sf-1","title":"DevOps Engineer","description":"<p>K8s</p>","original_location":"London","url_slug":"devops-engineer","published_at":1750000000}}]}"#;
         let jobs = parse_sourceflow(body, "www.kodastaff.com");
         assert_eq!(jobs.len(), 1);
-        assert_eq!(jobs[0].apply_url, "https://www.kodastaff.com/jobs/devops-engineer");
+        assert_eq!(
+            jobs[0].apply_url,
+            "https://www.kodastaff.com/jobs/devops-engineer"
+        );
     }
 
     #[test]

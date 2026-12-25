@@ -1,6 +1,6 @@
 # Beast Search (`bs`) সাধারণ প্রশ্নোত্তর (FAQ)
 
-Beast Search (`bs`) `v0.2.0` ব্যবহারকারী ডেভেলপার, টিম এবং AI এজেন্টদের জন্য সরাসরি, উত্তর-ভিত্তিক রেফারেন্স।
+Beast Search (`bs`) `v0.4.0` ব্যবহারকারী ডেভেলপার, টিম এবং AI এজেন্টদের জন্য সরাসরি, উত্তর-ভিত্তিক রেফারেন্স।
 
 ফিরে যান: [README.md](../README/bn.md) · [ডকস ইনডেক্স](../../docs/README.md) · [ফিচারসমূহ](../../FEATURES.md) · [বেঞ্চমার্ক](../../BENCHMARKS.md) · [ইনস্টলেশন](../../INSTALLATION.md)
 
@@ -18,7 +18,7 @@ Beast Search (`bs`) `v0.2.0` ব্যবহারকারী ডেভেল�
 
 ### `bs` রিলিজ বাইনারির আকার কত এবং ওয়ার্ম স্টার্টআপ কত দ্রুত?
 
-স্ট্রিপড Fat-LTO `bs.exe` (`v0.2.0`) বাইনারির আকার `26.647 MiB` (`27,941,888` বাইট) এবং মিডিয়ান ওয়ার্ম স্টার্টআপ `54.16 ms` (`51.54`–`59.79 ms`)।
+স্ট্রিপড Fat-LTO `bs.exe` (`v0.4.0`) বাইনারির আকার `27.774 MiB` (`29,123,072` বাইট) এবং মিডিয়ান ওয়ার্ম স্টার্টআপ `93.57 ms` (`86.45`–`130.43 ms`)।
 
 ### `bs install` কোন কোন AI কোডিং IDE ও MCP ক্লায়েন্ট স্বয়ংক্রিয়ভাবে কনফিগার করে?
 
@@ -45,9 +45,9 @@ Google Antigravity, Claude Code, Claude Desktop, OpenAI Codex CLI, Cursor, OpenC
 ## 3. MCP মোড, কনটেক্সট বাজেট ও `ErrorEnvelope`
 
 - `--mode lean` *(ডিফল্ট)*: `search` ও `fetch` (`2` টুল, `1,033` RPC অক্ষর, `~247` টোকেন)।
-- `--mode discover`: **43**টি টুলের ওপর মেটা-রাউটার (`search_tools` ও `call_tool`, `1,022` RPC অক্ষর, `~235` টোকেন, `-96.3%`)।
-- `--mode full --compact-schemas`: একসাথে সব **43**টি টুল (`12,952` RPC অক্ষর, `~3,218` টোকেন, `-49.7%`)।
-- `--mode full`: পূর্ণ **43**-টুল ক্যাটালগ (`25,680` RPC অক্ষর)।
+- `--mode discover`: **45**টি টুলের ওপর মেটা-রাউটার (`search_tools` ও `call_tool`, `1,022` RPC অক্ষর, `~235` টোকেন, `-96.3%`)।
+- `--mode full --compact-schemas`: একসাথে সব **45**টি টুল (`12,952` RPC অক্ষর, `~3,218` টোকেন, `-49.7%`)।
+- `--mode full`: পূর্ণ **45**-টুল ক্যাটালগ (`25,680` RPC অক্ষর)।
 - `--mode custom --tools <list>`: নির্দিষ্ট টুলের অনুমোদিত তালিকা।
 
 HTTP মোড: `BEAST_MCP_AUTH_TOKEN=secret bs mcp --http --host 127.0.0.1 --port 8080 --allowed-host localhost:8080` (`1 MiB` বডি সীমা, `120` রিকোয়েস্ট/`60` সেকেন্ড)। বড় আউটপুট স্পিল ফাইলে (`MAX_SPILL_FILE_BYTES = 8 MiB`) সংরক্ষিত হয়। ত্রুটির সময় `isError: true`-সহ সেলফ-হিলিং `ErrorEnvelope` (`code`, `message`, `retryable`, `did_you_mean`, `retry_example`, `hint`) ফেরত আসে। টোকেন বাঁচাতে `--text-only`, `--max-chars`, `--budget-tokens` এবং `--wrap-untrusted` ব্যবহার করুন।
@@ -56,7 +56,7 @@ HTTP মোড: `BEAST_MCP_AUTH_TOKEN=secret bs mcp --http --host 127.0.0.1 --po
 
 ## 4. ওয়েব সার্চ ও বট-সুরক্ষিত ফেচ
 
-`bs search` DuckDuckGo, Bing, Yahoo, Startpage, Mojeek, Wikipedia ও ঐচ্ছিক `BS_SEARXNG_URL` থেকে RRF (`k=60`) দিয়ে ফলাফল যুক্ত করে। `v0.2.0`-এ লাইভ সার্চ বেঞ্চমার্ক: **`29 / 30` (`96.67%`)**, মিডিয়ান `0.7565 s`, p95 `1.3159 s`, `20.57 MiB` RSS। `bs fetch` BoringSSL TLS পার্সোনা, SHA-256 PoW সলভার ও অফলাইন QuickJS-NG স্যান্ডবক্স (`16 MiB` হিপ, `256 KiB` স্ট্যাক, `5 s` টাইমআউট) ব্যবহার করে। বট-সুরক্ষিত ফেচ: **`44 / 61` (`72.13%`)** (Akamai `8/8`, PerimeterX `6/6`, AWS WAF `3/3`, Anubis `3/3`, In-house `7/8`, Kasada `2/3`, Cloudflare `10/16`, DataDome `5/11`, Imperva `0/2`, Fastly `0/1`)। সব রিকোয়েস্টে SSRF গার্ড, DNS পিনিং ও রিডাইরেক্ট যাচাই (`MAX_REDIRECTS = 5`) কার্যকর থাকে।
+`bs search` DuckDuckGo, Bing, Yahoo, Startpage, Mojeek, Wikipedia ও ঐচ্ছিক `BS_SEARXNG_URL` থেকে RRF (`k=60`) দিয়ে ফলাফল যুক্ত করে। `v0.4.0`-এ লাইভ সার্চ বেঞ্চমার্ক: **`29 / 30` (`96.67%`)**, মিডিয়ান `0.7565 s`, p95 `1.3159 s`, `20.57 MiB` RSS। `bs fetch` BoringSSL TLS পার্সোনা, SHA-256 PoW সলভার ও অফলাইন QuickJS-NG স্যান্ডবক্স (`16 MiB` হিপ, `256 KiB` স্ট্যাক, `5 s` টাইমআউট) ব্যবহার করে। বট-সুরক্ষিত ফেচ: **`44 / 61` (`72.13%`)** (Akamai `8/8`, PerimeterX `6/6`, AWS WAF `3/3`, Anubis `3/3`, In-house `7/8`, Kasada `2/3`, Cloudflare `10/16`, DataDome `5/11`, Imperva `0/2`, Fastly `0/1`)। সব রিকোয়েস্টে SSRF গার্ড, DNS পিনিং ও রিডাইরেক্ট যাচাই (`MAX_REDIRECTS = 5`) কার্যকর থাকে।
 
 ---
 
@@ -104,7 +104,7 @@ HTTP মোড: `BEAST_MCP_AUTH_TOKEN=secret bs mcp --http --host 127.0.0.1 --po
 
 ## 17. তুলনামূলক সারসংক্ষেপ
 
-- **Firecrawl:** ক্লাউড API/Docker বনাম লোকাল `26.647 MiB` Rust বাইনারি (`AGPL-3.0-only`)।
+- **Firecrawl:** ক্লাউড API/Docker বনাম লোকাল `27.774 MiB` Rust বাইনারি (`AGPL-3.0-only`)।
 - **Tavily / Exa / Perplexity:** হোস্টেড API/LLM বনাম জিরো-কী মেটা-সার্চ (`k=60`) ও 4-ধাপের সাইটেড রাউটার।
 - **Crawl4AI / Playwright:** Python/Node + Chromium বনাম BoringSSL TLS ও অফলাইন QuickJS-NG (`41.42 MiB` RSS)।
 - **SearXNG:** Docker/Python সার্ভার বনাম স্ট্যাটিক বাইনারি (ঐচ্ছিক `BS_SEARXNG_URL`)।

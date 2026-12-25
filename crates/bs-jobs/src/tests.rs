@@ -326,6 +326,11 @@ fn tier3_dorks_and_dedup_ranking_prefer_ats() {
         snippet: None,
         tier: JobTier::Ats,
         score: 0.0,
+        work_mode: None,
+        seniority: None,
+        category: None,
+        skills: Vec::new(),
+        employment_type: None,
     };
 
     let mut rq = JobQuery::new("rust engineer");

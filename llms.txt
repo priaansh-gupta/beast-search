@@ -1,6 +1,6 @@
 # Beast Search (`bs`)
 
-> Zero-key, single-binary Rust (`26.647 MiB`, `54.16 ms` warm startup) web search, stealth TLS fetcher (`--preset`), Markdown extractor, bounded crawler, categorized deep research router (`--category`, `--country`), `Shopping & Coupons` (`bs shop`, `bs deals`), price/restock/page watch (`bs watch`), Lead Finder (`bs prospects`), Consumer Safety (`bs safety`), legal search (`bs legal`), agent skill security scanner, 3-tier job search, `Identity Lookup` (`bs hunter`/`bs osint`), docs/dataset/package lookup, legal OA `Papers, Books & Patents`, `Universities & Scholarships` (`bs academia`), `Travel, Visas & Maps` (`bs visas`, `bs maps`), `Startups, Investors & Grants` (`bs startups`, `bs investors`, `bs free`), `Events, Vendors & Sponsors` (`bs sponsors`), `bs communities`, `Media, Music & Sound` (`bs media`, `bs music --kind sfx`), **258** verified RSS/Atom news feeds + OPML 2.0, **14** fail-safe `sources/` overlays, `Git Intelligence` (`--arch`/`--advise`), design/UI/`Fonts & Colors` (`1,700+` Fontsource), 4-signal zero-key SEO/GEO/AEO/CRO/`--a11y` audits, read-only local file intel (`props`, MIME spoof, archives, duplicates, threat scan) & AI session search, batch DAGs + `recipes/*.json`, and **43**-tool MCP server (with spill-file truncation hint and self-healing `ErrorEnvelope`). Version `0.3.0`. **14** pure-Rust crates (`#![forbid(unsafe_code)]`, `0` CVEs), optional off-by-default `Vision, OCR & Embeddings` sidecar hooks, licensed **`AGPL-3.0-only`** (commercial dual license available).
+> Zero-key, single-binary Rust (`27.774 MiB`, `93.57 ms` warm startup) web search, stealth TLS fetcher (`--preset`), Markdown extractor, bounded crawler, categorized deep research router (`--category`, `--country`), `Shopping & Coupons` (`bs shop`, `bs deals`), price/restock/page/JSONPath watch (`bs watch`), Lead Finder (`bs prospects`), Consumer Safety (`bs safety`), legal search (`bs legal`), agent skill security scanner, 3-tier job search (`120` ATS parsers + `399` Freehire specs + SimplifyJobs), `Identity Lookup` (`bs hunter`/`bs osint` + `site_check` + `vuln`), docs/dataset/package lookup, legal OA `Papers, Books & Patents`, `Universities & Scholarships` (`bs academia`), `Travel, Visas & Maps` (`bs visas`, `bs maps`), `Startups, Investors & Grants` (`bs startups`, `bs investors`, `bs free`), `Events, Vendors & Sponsors` (`bs sponsors`), `bs communities`, `Media, Music & Sound` (`bs media`, `bs music --kind sfx`), **258** verified RSS/Atom news feeds + OPML 2.0, **14** fail-safe `sources/` overlays, `Git Intelligence` (`--arch`/`--advise`/`--anatomy`), design/UI/`Fonts & Colors` (`1,700+` Fontsource), 4-signal zero-key SEO/GEO/AEO/CRO/`--a11y` audits, read-only local file intel (`props`, MIME spoof, archives, duplicates, threat scan) & AI session search, batch DAGs + `10` `recipes/*.json` presets, and **45**-tool MCP server (`--mode lean|discover|full|custom`, spill-file truncation hint, self-healing `ErrorEnvelope`). Version `0.4.0`. **15** pure-safe-Rust crates (`#![forbid(unsafe_code)]`, `0` `unsafe {` blocks), optional off-by-default `Vision, OCR & Embeddings` sidecar hooks, licensed **`AGPL-3.0-only`** (commercial dual license available).
 
 Repository: https://github.com/priaansh-gupta/beast-search
 npm package: `@priaansh-gupta/beast-search`
@@ -9,14 +9,14 @@ Container: `ghcr.io/priaansh-gupta/beast-search:latest`
 MCP Registry: `io.github.priaansh-gupta/beast-search`
 License: `AGPL-3.0-only` ([LICENSE](LICENSE)) · [CLA](CLA.md) · [NOTICE](NOTICE) · [Security](SECURITY.md)
 
-## Verified `v0.3.0` Metrics
+## Verified `v0.4.0` Metrics
 
-- **Binary:** `26.647 MiB` (`27,941,888` B) stripped Fat-LTO `bs.exe` (`bs 0.3.0`), `54.16 ms` median warm startup (`51.54`–`59.79 ms`)
-- **Live search (`--search`):** `30/30` (`100.0%`), `0.8553 s` med, `1.1173 s` p95, `29.13 MiB` RSS (`30,547,968` B)
-- **Bot-protected fetch (`--bots`):** `44/61` (`72.13%`), `1.4579 s` med, `5.1848 s` p95, `41.42 MiB` RSS (`43,429,888` B) — Akamai `8/8`, PX `6/6`, AWS WAF `3/3`, Anubis `3/3`, In-house `7/8`, Kasada `2/3`, Cloudflare `10/16`, DataDome `5/11`, Imperva `0/2`, Fastly `0/1`
-- **HTML parse (`bs_5000`):** `1.0099 ms` avg (`0.5272 ms` parse, `0.1564 ms` CSS; `37.3×` vs `37.70 ms` Python)
-- **MCP (`43` tools):** `discover` `2` tools / `1,022` RPC chars (`941` JSON, `~235` tok, `-96.3%`), `lean` `2` tools / `1,033` RPC chars (`989` JSON, `~247` tok), `full --compact-schemas` `43` / `12,952` RPC chars (`-49.7%`), `full` `43` / `25,680` RPC chars (`~6,400` tok)
-- **Tests & security:** `688` passed / `0` failed / `0` ignored across `14` crates & `46` suites, `0` `unsafe {` blocks, `0` CVEs (`cargo-audit`)
+- **Binary:** `27.774 MiB` (`29,123,072` B) stripped Fat-LTO `bs.exe` (`bs 0.4.0`), `93.57 ms` median warm startup (`86.45`–`130.43 ms`)
+- **Live search (`--search`):** `30/30` (`100.0%`), `0.6729 s` med, `0.9598 s` p95, `20.28 MiB` Peak RSS (`21,262,336` B)
+- **Bot-protected fetch (`--bots`):** `43/61` (`70.49%`) batch run (`1.1136 s` med, `3.2257 s` p95, `36.47 MiB` RSS); single clean paced probe of `www.manomano.it/` verified **PASS** (`fai da te`), matching **`44/61` (`72.13%`)** (`Cloudflare 10/16`, `Akamai 8/8`, `PX 6/6`, `AWS WAF 3/3`, `Anubis 3/3`, `In-house 7/8`, `Kasada 2/3`, `DataDome 5/11`, `Imperva 0/2`, `Fastly 0/1`)
+- **HTML parse (`bs_5000`):** `1.1084 ms` avg (`0.7468 ms` parse, `0.2188 ms` CSS; `34.0×` faster than `Python BS4 + html5lib (37.70 ms)`)
+- **MCP (`45` tools):** supports `--mode lean|discover|full|custom` (`+site_check`, `+vuln`)
+- **Tests & security:** `918` passed / `0` failed / `0` ignored across `15` pure-safe-Rust crates (`#![forbid(unsafe_code)]`, `0` `unsafe {` blocks); `cargo-audit` runs in CI (`security-deep.yml`)
 
 ## Core Docs & Legal
 
@@ -29,14 +29,14 @@ License: `AGPL-3.0-only` ([LICENSE](LICENSE)) · [CLA](CLA.md) · [NOTICE](NOTIC
 - [CLA](CLA.md): Contributor License Agreement and commercial dual-licensing inquiry path
 - [LICENSE](LICENSE): `AGPL-3.0-only` license text
 - [NOTICE](NOTICE): Third-party `CC BY 4.0` data attributions (`startupcredits.fyi`, `victor-studios/launch-directories`)
-- [Changelog](CHANGELOG.md): Release history (`0.1.0` through `0.2.0`)
+- [Changelog](CHANGELOG.md): Release history (`0.1.0` through `0.4.0`)
 - [Config Schema](schema/beast-v1.json): JSON Schema for `config.toml` and optional `local_ai` sidecars
-- [Full LLM Reference](llms-full.txt): Self-contained plain-Markdown mirror of `v0.2.0` + all FAQs
-- [Docs Index (62 Guides)](docs/README.md)
+- [Full LLM Reference](llms-full.txt): Self-contained plain-Markdown mirror of `v0.4.0` + all FAQs
+- [Docs Index (63 files: 62 Guides + README)](docs/README.md)
 
 ## SDKs (4 Languages)
 
-- [Rust SDK (`crates/bs-sdk`)](crates/bs-sdk/): Safe embeddable Rust SDK plus 13 workspace crates (`#![forbid(unsafe_code)]`)
+- [Rust SDK (`crates/bs-sdk`)](crates/bs-sdk/): Safe embeddable Rust SDK plus 14 workspace crates (`#![forbid(unsafe_code)]`)
 - [Python SDK (`sdk/python/`)](sdk/python/): Typed Python wrapper (`beast-search`)
 - [TypeScript SDK (`sdk/ts/`)](sdk/ts/): Typed TypeScript/Node wrapper (`@priaansh-gupta/beast-search-sdk`)
 - [Go SDK (`sdk/go/`)](sdk/go/): Typed Go wrapper
@@ -50,11 +50,11 @@ License: `AGPL-3.0-only` ([LICENSE](LICENSE)) · [CLA](CLA.md) · [NOTICE](NOTIC
 ### Core Web, Research & Configuration (12)
 - [search.md](docs/search.md): Concurrent zero-key meta-search with RRF (`k=60`) and `BS_SEARXNG_URL` hook
 - [fetch.md](docs/fetch.md): Stealth TLS/HTTP2 page fetching (`--preset`), Markdown extraction, `@eN` refs
-- [extract.md](docs/extract.md): HTTP requests with CSS selector, main-content, and file export
+- [extract.md](docs/extract.md): HTTP requests with CSS selector, JSONPath, main-content, and file export
 - [crawl.md](docs/crawl.md): Bounded site crawling with `redb` spill, `AutoThrottle`, and `robots.txt`
 - [map.md](docs/map.md): Site URL discovery via `/llms.txt`, `/robots.txt`, and sitemaps
 - [batch.md](docs/batch.md): Concurrent DAG workflows (up to 32 steps) with `$prev.<id>` chaining
-- [recipes.md](docs/recipes.md): 6 ready-to-run JSON DAG presets in `recipes/*.json`
+- [recipes.md](docs/recipes.md): 10 ready-to-run JSON DAG presets in `recipes/*.json`
 - [research.md](docs/research.md): 4-stage zero-LLM research router with `[1]..[N]` citations
 - [docs.md](docs/docs.md): Live library docs, `--llms`, `--diff`, and `--stackoverflow`
 - [config.md](docs/config.md): Persistent `config.toml` toggles, Control Center, and dot-keys
@@ -63,10 +63,10 @@ License: `AGPL-3.0-only` ([LICENSE](LICENSE)) · [CLA](CLA.md) · [NOTICE](NOTIC
 
 ### Developer, Audit, Security & Design (11)
 - [skill-search.md](docs/skill-search.md): Static agent skill security scanner and SHA-256 rug-pull pinning
-- [git.md](docs/git.md): `Git Intelligence`: multi-forge ingest, Mermaid, `--arch` PageRank, `--advise` ADR
+- [git.md](docs/git.md): `Git Intelligence`: multi-forge ingest, Mermaid, `--arch` PageRank, `--advise` ADR, `--anatomy` repo structure
 - [pkg.md](docs/pkg.md): 12 registries, OSV advisories, `--latest`, `--check-manifest`, `--upgrade-plan`
 - [audit.md](docs/audit.md): 4-signal zero-key keywords, 125+ SEO/GEO/AEO/CRO rules, and `--a11y`
-- [hunter.md](docs/hunter.md): `Identity Lookup` (`bs hunter`/`bs osint`): 480 handle rules, 60 tech fingerprints, RDAP, CT subdomains, IOC
+- [hunter.md](docs/hunter.md): `Identity Lookup` (`bs hunter`/`bs osint`): passive OSINT v2, 480 handle rules, 60 tech fingerprints, RDAP, CT subdomains, IOC, `site_check`, and `vuln`
 - [design.md](docs/design.md): `DESIGN.md` extraction, `--lint`, `--export dtcg|css|tailwind`, `--breakpoints`
 - [ui.md](docs/ui.md): 156 UI libraries (782 entries), 50 themes, and 23 CRO frameworks
 - [fonts.md](docs/fonts.md): `Fonts & Colors`: 113 curated + 1,700+ Fontsource fonts, `--scale`, `--hygiene`
@@ -75,7 +75,7 @@ License: `AGPL-3.0-only` ([LICENSE](LICENSE)) · [CLA](CLA.md) · [NOTICE](NOTIC
 - [free.md](docs/free.md): Curated free tiers & startup credits with `--stack` and `--compare`
 
 ### Data, Jobs, Social & Discovery (30)
-- [jobs.md](docs/jobs.md): 533 employers / 10 ATS APIs, 8 live feeds, 109 boards, LinkedIn Guest Jobs
+- [jobs.md](docs/jobs.md): 120 dedicated pure-Rust ATS parsers + 399 Freehire specs, SimplifyJobs, `match_score`, RFC 4180 CSV (formula-injection neutralization)
 - [papers.md](docs/papers.md): `Papers, Books & Patents`: arXiv, OpenAlex, Semantic Scholar, Europe PMC (legal OA)
 - [patents.md](docs/patents.md): Zero-key patent search by keyword, assignee, or inventor
 - [academia.md](docs/academia.md): `Universities & Scholarships`: `uni`, `scholarships` (`.ics`), `tests`, `exchanges`, 10 visas
@@ -108,8 +108,8 @@ License: `AGPL-3.0-only` ([LICENSE](LICENSE)) · [CLA](CLA.md) · [NOTICE](NOTIC
 
 ### Local Files, MCP & Operations (9)
 - [local.md](docs/local.md): Read-only file intel (`--props`, MIME spoof, archives, duplicates, `--scan`) & 9 AI sessions
-- [watch.md](docs/watch.md): Local ATL price tracking, restock flips, and SHA-256 page-diff snapshots
-- [mcp.md](docs/mcp.md): MCP server (`stdio` / Streamable HTTP), 4 modes, spill files, `ErrorEnvelope`
+- [watch.md](docs/watch.md): Local ATL price tracking, restock flips, JSONPath/CSS watch (`16 MiB` cap), and SHA-256 page-diff snapshots
+- [mcp.md](docs/mcp.md): MCP server (`stdio` / Streamable HTTP), 45 tools, `--mode lean|discover|full|custom`, spill files, `ErrorEnvelope`
 - [skills.md](docs/skills.md): Bundled 31 skill definitions and plugin integration guidance
 - [install-mcp.md](docs/install-mcp.md): `bs install` IDE registration wizard and `--dry-run`
 - [uninstall.md](docs/uninstall.md): Surgical `bs uninstall` removal preserving sibling MCP servers

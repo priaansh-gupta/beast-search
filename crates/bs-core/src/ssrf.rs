@@ -674,7 +674,10 @@ mod tests {
             "http://[fd00:ec2::254]/latest/meta-data/",
             "https://public.example@127.0.0.1/",
         ] {
-            assert!(validate_url(bad).is_err(), "{bad} should be rejected by validate_url");
+            assert!(
+                validate_url(bad).is_err(),
+                "{bad} should be rejected by validate_url"
+            );
             assert!(
                 validate_public_http_url(bad).is_err(),
                 "{bad} should be rejected by validate_public_http_url"

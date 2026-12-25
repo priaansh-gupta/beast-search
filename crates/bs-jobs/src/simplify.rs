@@ -49,12 +49,11 @@ const fn default_true() -> bool {
 /// Parses a SimplifyJobs-compatible JSON array into normalized [`JobRecord`]
 /// items, filtering out inactive or hidden entries.
 pub fn parse_simplify_feed(json_str: &str, source_label: &str) -> JobResult<Vec<JobRecord>> {
-    let entries: Vec<SimplifyListing> = serde_json::from_str(json_str).map_err(|e| {
-        JobError::Parse {
+    let entries: Vec<SimplifyListing> =
+        serde_json::from_str(json_str).map_err(|e| JobError::Parse {
             source_name: source_label.to_string(),
             message: e.to_string(),
-        }
-    })?;
+        })?;
 
     let mut records = Vec::with_capacity(entries.len());
     for entry in entries {
@@ -70,7 +69,7 @@ pub fn parse_simplify_feed(json_str: &str, source_label: &str) -> JobResult<Vec<
         } else {
             entry.locations.join(" | ")
         };
-        let remote = detect_remote(&entry.title, &location, "");
+        let remote = detect_remote(&location, &entry.title, None);
         let country = infer_country(&location, "US");
         let posted = entry.date_posted.map(|ts| ts.to_string());
         let snippet = match (entry.terms.is_empty(), entry.sponsorship.as_deref()) {

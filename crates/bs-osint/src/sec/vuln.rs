@@ -25,8 +25,7 @@ pub const CISA_KEV_URL: &str =
     "https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json";
 
 /// Raw GitHub mirror maintained by CISA (`cisagov/kev-data`).
-pub const CISA_KEV_MIRROR_URL: &str =
-    "https://raw.githubusercontent.com/cisagov/kev-data/develop/known_exploited_vulnerabilities.json";
+pub const CISA_KEV_MIRROR_URL: &str = "https://raw.githubusercontent.com/cisagov/kev-data/develop/known_exploited_vulnerabilities.json";
 
 /// FIRST EPSS public API endpoint.
 pub const FIRST_EPSS_BASE_URL: &str = "https://api.first.org/data/v1/epss";
@@ -40,7 +39,8 @@ pub const GHSA_ADVISORIES_BASE_URL: &str = "https://api.github.com/advisories";
 /// Builds the NVD API 2.0 lookup URL for a single CVE ID.
 #[must_use]
 pub fn nvd_cve_url(cve_id: &str) -> String {
-    let encoded = utf8_percent_encode(&canonical_vuln_id(cve_id), NON_ALPHANUMERIC);
+    let canonical = canonical_vuln_id(cve_id);
+    let encoded = utf8_percent_encode(&canonical, NON_ALPHANUMERIC);
     format!("{NVD_API_BASE_URL}?cveId={encoded}")
 }
 
@@ -85,8 +85,11 @@ async fn fetch_json_text<F: Fetcher>(
     target: &str,
     extra_headers: Vec<(String, String)>,
 ) -> Result<String> {
-    let mut req = FetchRequest::new(url);
+    let mut req = FetchRequest::get(url);
     req.headers = extra_headers;
+    req.solve_challenges = false;
+    req.allow_fallbacks = false;
+    req.timeout_ms = 15_000;
     let resp = fetcher.fetch(req).await?;
     if !(200..300).contains(&resp.status) {
         return Err(OsintError::UnexpectedStatus {

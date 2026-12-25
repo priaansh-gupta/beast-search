@@ -60,8 +60,8 @@ pub use negotiate::{
     parse_content_signal, parse_markdown_headers,
 };
 pub use pageindex::{
-    DEFAULT_PREVIEW_CHARS, PageIndex, PageIndexSection, build_page_index,
-    build_page_index_compact, extract_section, flatten_sections, search_sections,
+    DEFAULT_PREVIEW_CHARS, PageIndex, PageIndexSection, build_page_index, build_page_index_compact,
+    extract_section, flatten_sections, search_sections,
 };
 pub use parser::Document;
 pub use presets::{ExtractionPreset, extract_preset, extract_tables_json};

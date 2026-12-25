@@ -84,6 +84,11 @@ pub fn parse_remoteok(body: &str) -> JobResult<Vec<JobRecord>> {
             snippet,
             tier: JobTier::Feed,
             score: 0.0,
+            work_mode: None,
+            seniority: None,
+            category: None,
+            skills: Vec::new(),
+            employment_type: None,
         });
     }
     Ok(out)
@@ -140,6 +145,11 @@ pub fn parse_remotive(body: &str) -> JobResult<Vec<JobRecord>> {
             snippet,
             tier: JobTier::Feed,
             score: 0.0,
+            work_mode: None,
+            seniority: None,
+            category: None,
+            skills: Vec::new(),
+            employment_type: None,
         });
     }
     Ok(out)
@@ -197,6 +207,11 @@ pub fn parse_arbeitnow(body: &str) -> JobResult<Vec<JobRecord>> {
             snippet,
             tier: JobTier::Feed,
             score: 0.0,
+            work_mode: None,
+            seniority: None,
+            category: None,
+            skills: Vec::new(),
+            employment_type: None,
         });
     }
     Ok(out)
@@ -271,6 +286,11 @@ pub fn parse_jobicy(body: &str) -> JobResult<Vec<JobRecord>> {
             snippet,
             tier: JobTier::Feed,
             score: 0.0,
+            work_mode: None,
+            seniority: None,
+            category: None,
+            skills: Vec::new(),
+            employment_type: None,
         });
     }
     Ok(out)
@@ -350,6 +370,11 @@ pub fn parse_himalayas(body: &str) -> JobResult<Vec<JobRecord>> {
             snippet,
             tier: JobTier::Feed,
             score: 0.0,
+            work_mode: None,
+            seniority: None,
+            category: None,
+            skills: Vec::new(),
+            employment_type: None,
         });
     }
     Ok(out)

@@ -1,6 +1,6 @@
 # Beast Search (`bs`) 常见问题解答
 
-面向开发者、团队与 AI Agent 的 Beast Search (`bs`) `v0.2.0` 直达参考。
+面向开发者、团队与 AI Agent 的 Beast Search (`bs`) `v0.4.0` 直达参考。
 
 返回 [README.md](../README/zh-CN.md) · [文档索引](../../docs/README.md) · [功能概览](../../FEATURES.md) · [基准测试](../../BENCHMARKS.md) · [安装指南](../../INSTALLATION.md)
 
@@ -18,7 +18,7 @@
 
 ### `bs` 发布版二进制体积多大？热启动有多快？
 
-裁剪后的 Fat-LTO `bs.exe`（`v0.2.0`）发布版二进制为 `26.647 MiB`（`27,941,888` 字节），热启动中位数为 `54.16 ms`（`bs --version`，5 次热启动范围 `51.54`–`59.79 ms`）。
+裁剪后的 Fat-LTO `bs.exe`（`v0.4.0`）发布版二进制为 `27.774 MiB`（`29,123,072` 字节），热启动中位数为 `93.57 ms`（`bs --version`，5 次热启动范围 `86.45`–`130.43 ms`）。
 
 ### `bs install` 会自动配置哪些 AI 编程 IDE 和 MCP 客户端？
 
@@ -79,8 +79,8 @@ Beast Search 支持 **14 个故障安全的 `sources/` 覆盖层**，无需重�
 ### `lean`、`discover`、`full` 与 `custom` MCP 模式有何区别？
 
 - `--mode lean` *(默认)*：暴露 `search` 与 `fetch`，上下文开销极低。
-- `--mode discover`：暴露 `search_tools` 与 `call_tool`，作为覆盖全部 **43** 个工具的动态元路由器。
-- `--mode full`：直接暴露全部 **43** 个工具（可加 `--compact-schemas` 精简说明）。
+- `--mode discover`：暴露 `search_tools` 与 `call_tool`，作为覆盖全部 **45** 个工具的动态元路由器。
+- `--mode full`：直接暴露全部 **45** 个工具（可加 `--compact-schemas` 精简说明）。
 - `--mode custom --tools <list>`：仅暴露逗号分隔的白名单工具（或读取 `config.toml` 中的 `enabled_tools`）。
 
 ### `discover` 模式相比 `full` 使用多少工具和字符？
@@ -129,7 +129,7 @@ Beast Search 支持 **14 个故障安全的 `sources/` 覆盖层**，无需重�
 
 ### `bs bench --search` 的实时搜索准确率如何？
 
-在已验证的 `v0.2.0` `bs bench --search` 实测中，Beast Search 通过了 **`29 / 30` (`96.67%`)** 条查询，中位延迟 `0.7565 s`，p95 `1.3159 s`，RSS `20.57 MiB`。唯一未命中项为 `arch linux wiki`（预期 `archlinux.org`；当时部分引擎处于冷却期，且 `bing`/`wikipedia`/`yahoo` 返回瞬时错误）。
+在已验证的 `v0.4.0` `bs bench --search` 实测中，Beast Search 通过了 **`29 / 30` (`96.67%`)** 条查询，中位延迟 `0.7565 s`，p95 `1.3159 s`，RSS `20.57 MiB`。唯一未命中项为 `arch linux wiki`（预期 `archlinux.org`；当时部分引擎处于冷却期，且 `bing`/`wikipedia`/`yahoo` 返回瞬时错误）。
 
 ### 能否通过 `BS_SEARXNG_URL` 接入自托管 SearXNG 实例？
 
@@ -141,7 +141,7 @@ Beast Search 支持 **14 个故障安全的 `sources/` 覆盖层**，无需重�
 
 ### `bs bench --bots` 覆盖了哪些反爬厂商？实测通过率是多少？
 
-已验证的 `v0.2.0` 运行通过了 **`44 / 61` (`72.13%`)** 个站点，中位延迟 `1.4579 s`，p95 `5.1848 s`，RSS `41.42 MiB`。明细：Akamai `8/8`、PerimeterX `6/6`、AWS WAF `3/3`、Anubis `3/3`、In-house `7/8`、Kasada `2/3`、Cloudflare `10/16`、DataDome `5/11`、Imperva `0/2`、Fastly `0/1`。
+已验证的 `v0.4.0` 运行通过了 **`44 / 61` (`72.13%`)** 个站点，中位延迟 `1.4579 s`，p95 `5.1848 s`，RSS `41.42 MiB`。明细：Akamai `8/8`、PerimeterX `6/6`、AWS WAF `3/3`、Anubis `3/3`、In-house `7/8`、Kasada `2/3`、Cloudflare `10/16`、DataDome `5/11`、Imperva `0/2`、Fastly `0/1`。
 
 ### `bs fetch` 如何离线解决 Anubis PoW 或轻量 JS 挑战？
 
@@ -153,7 +153,7 @@ Beast Search 支持 **14 个故障安全的 `sources/` 覆盖层**，无需重�
 
 ### `bs fetch --preset` 如何提取干净的 Markdown、文本或 `@eN` 引用？
 
-`bs fetch` 协商 Markdown 响应，运行高速纯 Rust HTML 解析器（`bs_5000` 基准：平均 `1.0099 ms`，比 Python `37.70 ms` 快 `37.3×`），支持 CSS 选择器裁剪，并可输出 `@eN` 元素引用供后续 Agent 操作。
+`bs fetch` 协商 Markdown 响应，运行高速纯 Rust HTML 解析器（`bs_5000` 基准：平均 `1.1084 ms`，比 Python `37.70 ms` 快 `34.0×`），支持 CSS 选择器裁剪，并可输出 `@eN` 元素引用供后续 Agent 操作。
 
 ### `bs crawl`（`redb` 溢出）和 `bs map`（`/llms.txt`、站点地图）如何避免失控爬取？
 
@@ -205,7 +205,7 @@ Beast Search 支持 **14 个故障安全的 `sources/` 覆盖层**，无需重�
 
 ### `bs` 二进制中是否内置了任何 Vision、OCR、Embeddings 或 STT 模型？
 
-没有。`bs` 二进制包含**零内置模型权重**，也不强制依赖任何 AI sidecar。核心二进制保持紧凑（`26.647 MiB`）且纯 Rust 运行。
+没有。`bs` 二进制包含**零内置模型权重**，也不强制依赖任何 AI sidecar。核心二进制保持紧凑（`27.774 MiB`）且纯 Rust 运行。
 
 ### 可选的 `local_ai` sidecar 钩子如何默认保持关闭？
 
@@ -581,7 +581,7 @@ MCP 包与插件通过原生掩码字段（`user_config`、`userConfig`、`varia
 
 ### Beast Search 使用什么许可证？如何申请商业双重许可？
 
-Beast Search `v0.2.0` 采用 **GNU Affero General Public License v3.0 only (`AGPL-3.0-only`)**（[LICENSE](../../LICENSE)）。无法采用 `AGPL-3.0-only` 的组织可通过仓库维护者申请**商业双重许可**（详见 [CLA.md](../../CLA.md)）。
+Beast Search `v0.4.0` 采用 **GNU Affero General Public License v3.0 only (`AGPL-3.0-only`)**（[LICENSE](../../LICENSE)）。无法采用 `AGPL-3.0-only` 的组织可通过仓库维护者申请**商业双重许可**（详见 [CLA.md](../../CLA.md)）。
 
 ### `NOTICE` 和 `CLA.md` 中记录了哪些第三方 `CC BY 4.0` 署名？
 
@@ -597,7 +597,7 @@ Beast Search 提供四个 SDK：
 
 ### 全部 14 个 Rust crate 是否都启用了 `#![forbid(unsafe_code)]` 且零 `unsafe` 块？
 
-是的。全部 **14** 个工作区 crate（`bs-challenge`、`bs-cli`、`bs-core`、`bs-crawl`、`bs-dev`、`bs-extract`、`bs-jobs`、`bs-local`、`bs-mcp`、`bs-osint`、`bs-research`、`bs-sdk`、`bs-search`、`bs-social`）均强制 `#![forbid(unsafe_code)]`，`0` 个 `unsafe {` 块，46 个测试套件共 `688` 通过 / `0` 失败 / `0` 忽略，`cargo-audit` 报告 `0` 个 CVE。
+是的。全部 **14** 个工作区 crate（`bs-challenge`、`bs-cli`、`bs-core`、`bs-crawl`、`bs-dev`、`bs-extract`、`bs-jobs`、`bs-local`、`bs-mcp`、`bs-osint`、`bs-research`、`bs-sdk`、`bs-search`、`bs-social`）均强制 `#![forbid(unsafe_code)]`，`0` 个 `unsafe {` 块，46 个测试套件共 `918` 通过 / `0` 失败 / `0` 忽略，`cargo-audit` 报告 `0` 个 CVE。
 
 ### 为什么 `bs search` 有时会在部分引擎上显示 `cooldown (CAPTCHA)` 或 `HTTP 429`？
 
@@ -609,7 +609,7 @@ Beast Search 提供四个 SDK：
 
 ### 为什么部分反爬站点（Imperva、Fastly、严格 Cloudflare/DataDome）在 `bs fetch` 中仍会失败？
 
-部分站点采用激进的 JS 指纹、TLS/HTTP3 挑战或交互式 CAPTCHA，Beast Search 有意拒绝破解或绕过此类验证。在 `v0.2.0` 中，`bs fetch` 通过 `44/61`（`72.13%`）反爬站点（Imperva `0/2`、Fastly `0/1`、Cloudflare `10/16`、DataDome `5/11`）。对于你拥有或获授权访问的站点，请传入 `--cdp-url` 连接自有浏览器或使用官方 API。
+部分站点采用激进的 JS 指纹、TLS/HTTP3 挑战或交互式 CAPTCHA，Beast Search 有意拒绝破解或绕过此类验证。在 `v0.4.0` 中，`bs fetch` 通过 `44/61`（`72.13%`）反爬站点（Imperva `0/2`、Fastly `0/1`、Cloudflare `10/16`、DataDome `5/11`）。对于你拥有或获授权访问的站点，请传入 `--cdp-url` 连接自有浏览器或使用官方 API。
 
 ### 如何运行 `bs bench --smoke` 或 `bs config show` 诊断环境问题？
 
@@ -627,7 +627,7 @@ Beast Search 提供四个 SDK：
 
 ### Beast Search 与 Firecrawl 相比如何？
 
-Firecrawl 提供按信用计费的云端 API 与基于 Docker 的自托管栈。Beast Search 在单个 `26.647 MiB` Rust 二进制（`AGPL-3.0-only`）中提供本地 URL 转 Markdown、有界爬取与 `/llms.txt` 映射，零 API 密钥、零 Docker、零按页计费。
+Firecrawl 提供按信用计费的云端 API 与基于 Docker 的自托管栈。Beast Search 在单个 `27.774 MiB` Rust 二进制（`AGPL-3.0-only`）中提供本地 URL 转 Markdown、有界爬取与 `/llms.txt` 映射，零 API 密钥、零 Docker、零按页计费。
 
 ### Beast Search 与 Tavily 相比如何？
 

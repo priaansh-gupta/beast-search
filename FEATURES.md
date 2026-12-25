@@ -1,8 +1,8 @@
 # Beast Search (`bs`) Features Reference
 
-**One static 26.65 MiB Rust binary that replaces a dozen paid APIs, fragile scrapers, and bloated MCP servers.**
+**One static 27.77 MiB Rust binary that replaces a dozen paid APIs, fragile scrapers, and bloated MCP servers.**
 
-Beast Search (`bs`) `v0.3.0` packs **43 MCP tools**, **62 documentation guides**, **31 focused agent skills**, and **14 pure-safe-Rust crates** (`#![forbid(unsafe_code)]`, `0` CVEs) into a single executable (`26.647 MiB` stripped Fat-LTO, `54.16 ms` median warm start). Core workflows run immediately with **zero mandatory API keys**, zero Python, Node.js, Deno, Docker, or Chromium dependencies, and **`AGPL-3.0-only`** licensing (commercial dual license available; see [`CLA.md`](CLA.md)).
+Beast Search (`bs`) `v0.4.0` packs **45 MCP tools**, **63 documentation files** (`62` feature guides + `docs/README.md`), **31 focused agent skills**, **10 `recipes/*.json` presets**, and **15 pure-safe-Rust crates** (`#![forbid(unsafe_code)]`, `918` passed / `0` failed / `0` ignored) into a single executable (`27.774 MiB` / `29,123,072` B stripped Fat-LTO, `93.57 ms` median warm start). Core workflows run immediately with **zero mandatory API keys**, zero Python, Node.js, Deno, Docker, or Chromium dependencies, and **`AGPL-3.0-only`** licensing (commercial dual license available; see [`CLA.md`](CLA.md)).
 
 ---
 
@@ -13,7 +13,7 @@ Beast Search (`bs`) `v0.3.0` packs **43 MCP tools**, **62 documentation guides**
 | **Web Search** | `bs search <query>` | `bs-search` | Concurrent meta-search across DuckDuckGo (+ Lite POST fallback), Bing, Yahoo, Startpage, Mojeek, Wikipedia, and optional `BS_SEARXNG_URL` with RRF (`k=60`), strict `site:`/wildcard filtering, tracker scrubbing, country helpers, and similar-page fan-out |
 | **Batch Web Search** | `bs search-batch <q1> ...` | `bs-search` | Runs 1–5 meta-search queries sequentially with per-query deduplicated results and overlap warnings |
 | **Stealth Fetch** | `bs fetch <url\|keyword>` | `bs-core`, `bs-challenge`, `bs-extract` | BoringSSL TLS/HTTP2 coherent persona engine, zero-proxy resilience (AIMD backoff, `BlockKind`, Wayback CDX), native SHA-256 Anubis PoW + offline QuickJS-NG solver, Soft-429/SPA detection, JS/form mining, Markdown negotiation, CSS pruning, `@eN` refs, `--preset`, diffing, and pure-Rust binary doc extraction |
-| **Smart Extract** | `bs extract <method> <url> <out>` | `bs-extract` | Sends `get`/`post`/`put`/`delete` requests and writes `.md`, `.txt`, `.html`, or `.json` output |
+| **Smart Extract** | `bs extract <method> <url> <out>` | `bs-extract` | Sends `get`/`post`/`put`/`delete` requests and writes `.md`, `.txt`, `.html`, or `.json` output with enhanced structured extraction |
 | **Site Crawler** | `bs crawl <url\|keyword>` | `bs-crawl` | Bounded frontier with optional `redb` disk spill, per-host `AutoThrottle`, RFC 9309 `robots.txt`, and keyword-to-URL auto-resolution |
 | **Site Map** | `bs map <url\|keyword>` | `bs-crawl` | Discovers URLs from `/llms.txt`, `/llms-full.txt`, `/robots.txt`, `/sitemap.xml`, and 1-hop links with keyword-to-URL auto-resolution |
 | **Vision, OCR & Embeddings** | *(sidecar hooks)* | `bs-core` | Optional off-by-default sidecar hooks in `crates/bs-core/src/local_ai.rs` — zero bundled weights, zero C FFI, pure-Rust fallback |
@@ -46,7 +46,7 @@ Beast Search (`bs`) `v0.3.0` packs **43 MCP tools**, **62 documentation guides**
 | **Consumer Safety** | `bs safety <query>` | `bs-social` | Zero-key global recalls & safety across 26 sources (Americas, Europe, Asia, Oceania, Africa, Global WHO), DailyMed v2 labels, RxNorm, CFPB complaints, Medicaid NADAC drug pricing, and Open Food Facts food score; mandatory non-medical/non-financial disclaimer ([guide](docs/safety.md)) |
 | **Legal & Regulatory Search** | `bs legal [query]` | `bs-social` | 15 zero-key official sources across 7 jurisdictions (`US`, `GB`, `EU`, `DE`, `CA`, `AU`, `JP`) for legislation, regulations, case law, and official journals ([guide](docs/legal.md)) |
 | **Shopping & Coupons** | `bs shop <query>` / `bs deals [query]` | `bs-social`, `bs-extract` | Open Food/Products/Beauty/Pet Food Facts, Open Prices, Wikidata `wdt:P3962`, optional `UPCITEMDB_KEY`, cached Frankfurter FX, deterministic flight/train comparison links, honest WAF/CAPTCHA diagnostics, pure-Rust fixed-point `Money` + JSON-LD/Shopify/WooCommerce extractors ([shop](docs/shop.md)); CheapShark, OzBargain/DealNews RSS, first-party `/deals`/`/offers`/`/student-discount`/`/sales` URLs, coupon-farm blocklist, `VerifiedStatus` provenance ([deals](docs/deals.md)) |
-| **Jobs** | `bs jobs <query>` | `bs-jobs` | 3-tier zero-key search: **533** verified employers across **10** ATS APIs, **8** live feeds (incl. stealth zero-cookie LinkedIn Guest Jobs), and **109** regional/global job boards with CV matching, authenticity scoring, and delta tracking |
+| **Jobs** | `bs jobs <query>` | `bs-jobs` | 3-tier zero-key search: **120** dedicated pure-Rust ATS parsers + **399** Freehire specs, **533** verified employers, **8** live feeds (incl. stealth zero-cookie LinkedIn Guest Jobs & SimplifyJobs), **109** regional/global job boards, `match_score` CV matching, RFC 4180 CSV with formula-injection neutralization, authenticity scoring, and delta tracking |
 
 ---
 
@@ -77,8 +77,8 @@ Beast Search (`bs`) `v0.3.0` packs **43 MCP tools**, **62 documentation guides**
 | Feature | Command | Crate | What It Does |
 | :--- | :--- | :--- | :--- |
 | **Skill Security** | `bs skill-search <target>` | `bs-dev` | Alias `bs skill`; discovery (`skills.sh`, GitHub, MCP Registry) + 100% static prompt-injection, Unicode smuggling, exfil, exec, MCP-poisoning, typosquatting, and SPDX checks + SHA-256 rug-pull `--pin` / `--verify-pin` (`16 MiB` zip cap) |
-| **Identity Lookup** | `bs hunter <target>` | `bs-osint` | Alias `bs osint`; **480** handle site signatures, **60** Wappalyzer-compatible tech fingerprints, IANA RDAP, CT subdomains (`crt.sh` → CertSpotter → HackerTarget), confidence/pivot scoring, favicon hashing, soft-404 filtering, matchers, case helpers, and TweetFeed v1 IOC mode |
-| **Git Intelligence** | `bs git <search\|ingest\|diagram\|wiki>` | `bs-dev` | Multi-forge support (GitHub, GitLab, Codeberg, SourceHut), `--arch` 4-layer Personalized PageRank map, `--advise` ADR + capacity sizing + Mermaid flowchart, repo ingest, skeletonizer, secret redaction, diff blast radius, and `awesome-*` lookup |
+| **Identity Lookup** | `bs hunter <target>` | `bs-osint` | Alias `bs osint`; passive OSINT v2 + `site_check` + `vuln`, **480** handle site signatures, **60** Wappalyzer-compatible tech fingerprints, IANA RDAP, CT subdomains (`crt.sh` → CertSpotter → HackerTarget), confidence/pivot scoring, favicon hashing, soft-404 filtering, matchers, case helpers, and TweetFeed v1 IOC mode |
+| **Git Intelligence** | `bs git <search\|ingest\|diagram\|wiki>` | `bs-dev` | Multi-forge support (GitHub, GitLab, Codeberg, SourceHut), `--anatomy` repo breakdown, `--arch` 4-layer Personalized PageRank map, `--advise` ADR + capacity sizing + Mermaid flowchart, repo ingest, skeletonizer, secret redaction, diff blast radius, and `awesome-*` lookup |
 | **Design Systems** | `bs design <url\|keyword>` | `bs-dev` | Two-tier `DESIGN.md` extractor, `--lint`, multi-URL spec merger, `--export dtcg\|css\|tailwind`, `--patterns` UX lookup, and `--breakpoints` mobile-first table |
 | **UI & Themes** | `bs ui <query\|theme\|cro>` | `bs-dev` | **156** UI libraries (**782** sorted entries), **50** theme presets, and **23** CRO & psychology frameworks |
 | **Fonts & Colors** | `bs fonts [query]` / `bs colors <subcommand>` | `bs-dev` | **113** curated + **`1,700+`** Fontsource fonts (`--scale`, `--hygiene`); pure-Rust `convert`, `contrast` (WCAG 2.1 + APCA), `diff`, CVD, `harmony`, `mix`, `lightness`, `--from-image` PNG palette extract (`32 MiB` inflate guard), `--combos`, `--shadcn`, **20** built-in palettes |
@@ -91,9 +91,9 @@ Beast Search (`bs`) `v0.3.0` packs **43 MCP tools**, **62 documentation guides**
 | Feature | Command | Crate | What It Does |
 | :--- | :--- | :--- | :--- |
 | **File Search** | `bs local <query>` / `bs find` | `bs-local` | Cross-platform fast paths, read-only `intel` (`--props` SHA-256 + magic-byte MIME spoof detection, `--all-drives`, `--list-archive` zip/tar/tar.gz, `--duplicates`, `--scan` pure-Rust threat + YARA-like rules + git badge + local AV check), fail-closed `allow_local_roots`, and **9** AI coding tool `--sessions` search |
-| **Batch Workflows** | `bs batch <json>` | `bs-mcp` | Chains up to 32 tool calls with `$prev.<id>` substitution, dot-path `select` projection, cycle detection, and per-host concurrency limits; includes 6 ready-to-run `recipes/*.json` presets ([recipes](docs/recipes.md)) |
-| **Price, Restock & Page Watch** | `bs watch price\|page\|status` | `bs-local` | Atomic local JSON watch state for all-time-low (ATL) price tracking, `OutOfStock -> InStock` restock flips, and SHA-256 page-diff snapshots ([guide](docs/watch.md)) |
-| **MCP Server** | `bs mcp [--mode lean\|discover\|full\|custom]` | `bs-mcp` | `stdio` or Streamable HTTP (`/mcp`); `lean` (`1,033` RPC chars), `discover` (`1,022` RPC chars, `-96.3%`), `full --compact-schemas` (`12,952` RPC chars), `full` (**43** tools, `25,680` RPC chars), spill-file truncation hint, and self-healing `ErrorEnvelope` |
+| **Batch Workflows** | `bs batch <json>` | `bs-mcp` | Chains up to 32 tool calls with `$prev.<id>` substitution, dot-path `select` projection, cycle detection, and per-host concurrency limits; includes **10** ready-to-run `recipes/*.json` presets ([recipes](docs/recipes.md)) |
+| **Price, Restock & Page Watch** | `bs watch price\|page\|status` | `bs-local` | Atomic local JSON watch state (`16 MiB` cap) with JSONPath/CSS selectors for all-time-low (ATL) price tracking, `OutOfStock -> InStock` restock flips, and SHA-256 page-diff snapshots ([guide](docs/watch.md)) |
+| **MCP Server** | `bs mcp [--mode lean\|discover\|full\|custom]` | `bs-mcp` | `stdio` or Streamable HTTP (`/mcp`); supports `lean`, `discover`, `full` (**45** tools incl. `site_check` & `vuln`), and `custom` modes, `--compact-schemas`, spill-file truncation hint, and self-healing `ErrorEnvelope` |
 | **Customizability** | `sources/` + `config.toml` + `skills/` | `bs-core`, `bs-cli` | **14 fail-safe `sources/` overlay domains**, OPML 2.0 feed imports (`bs config sources`), persistent `config.toml`, and **31** focused `/` command skills (`description <= 16` words) ([guide](docs/sources.md)) |
 | **Operations** | `install`, `uninstall`, `update`, `bench`, `shell` | `bs-cli` | Dynamic IDE installer & surgical uninstaller, SHA-256 verified self-update, 30-query search & 61-site bot benchmarks + smoke check, interactive `bs>` REPL |
 
@@ -101,7 +101,7 @@ Beast Search (`bs`) `v0.3.0` packs **43 MCP tools**, **62 documentation guides**
 
 ## Security & Safety Guarantees
 
-- **Zero `unsafe` Code:** `#![forbid(unsafe_code)]` across all 14 workspace crates and `bs-cli/src/main.rs`.
+- **Zero `unsafe` Code:** `#![forbid(unsafe_code)]` across all 15 workspace crates and `bs-cli/src/main.rs` (`918` passed / `0` failed / `0` ignored).
 - **SSRF & DNS Pinning:** Rejects non-HTTP(S) schemes, credentials, `localhost`, private/loopback/link-local/CGNAT/ULA IPv4 & IPv6, IPv4-mapped IPv6, NAT64, and 6to4; pins validated IPs and re-validates every redirect (`MAX_REDIRECTS = 5`).
 - **Offline QuickJS-NG Sandbox:** Zero filesystem, network, process, or env access (`16 MiB` heap / `256 KiB` stack / `5s` timeout).
 - **Bounded Archives & Parsers:** `16 MiB` zip cap and traversal rejection in `skill-search`; `32 MiB` inflate guard and truncated `FDICT` check in `colors`; bounded PDF stream loops in `docs_bin`.

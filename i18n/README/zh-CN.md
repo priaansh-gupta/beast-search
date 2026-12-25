@@ -4,12 +4,12 @@
 
 <p align="center">
   <a href="https://github.com/priaansh-gupta/beast-search/actions/workflows/ci.yml"><img src="https://github.com/priaansh-gupta/beast-search/actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
-  <a href="https://github.com/priaansh-gupta/beast-search/releases"><img src="https://img.shields.io/github/v/release/priaansh-gupta/beast-search?label=release&color=c74d33" alt="Release v0.3.0" /></a>
+  <a href="https://github.com/priaansh-gupta/beast-search/releases"><img src="https://img.shields.io/github/v/release/priaansh-gupta/beast-search?label=release&color=c74d33" alt="Release v0.4.0" /></a>
   <img src="https://img.shields.io/badge/rust-1.98%2B-c74d33.svg" alt="Rust 1.98+" />
   <img src="https://img.shields.io/badge/binary-26.92%20MiB-1D1B1A.svg" alt="Binary 26.92 MiB" />
   <img src="https://img.shields.io/badge/unsafe-0%20blocks-c7964d.svg" alt="0 unsafe blocks" />
-  <img src="https://img.shields.io/badge/MCP-43%20tools-c7964d.svg" alt="MCP 43 tools" />
-  <a href="../../docs/README.md"><img src="https://img.shields.io/badge/docs-62%20guides-839794.svg" alt="62 篇指南" /></a>
+  <img src="https://img.shields.io/badge/MCP-45%20tools-c7964d.svg" alt="MCP 45 tools" />
+  <a href="../../docs/README.md"><img src="https://img.shields.io/badge/docs-63%20guides-839794.svg" alt="62 篇指南" /></a>
   <a href="../../LICENSE"><img src="https://img.shields.io/badge/license-AGPL--3.0--only-839794.svg" alt="License: AGPL-3.0-only" /></a>
 </p>
 
@@ -59,25 +59,21 @@ npx @priaansh-gupta/beast-search   # 立即运行并启动交互式 `bs install`
 
 ## 基准测试
 
-以下所有数据均来自经验证的 **`v0.3.0`** 发布构建。完整 61 站点明细与可复现命令请见 [`BENCHMARKS.md`](../../BENCHMARKS.md)。
+以下所有数据均来自经验证的 **`v0.4.0`** 发布构建。完整 61 站点明细与可复现命令请见 [`BENCHMARKS.md`](../../BENCHMARKS.md)。
 
-| 指标 | 已验证 `v0.3.0` 结果 | 详情 |
+| 指标 | 已验证 `v0.4.0` 结果 | 详情 |
 | :--- | :--- | :--- |
-| **二进制体积** | **`26.916 MiB`** (`28,223,488` B) | 裁剪后的单个可执行文件 (`bs 0.2.0`) |
+| **二进制体积** | **`27.774 MiB`** (`29,123,072` B) | 裁剪后的单个可执行文件 (`bs 0.4.0`) |
 | **热启动** | **`61.28 ms`** 中位数 | 3 次热启动 (`59.64`–`90.36 ms`) |
 | **实时搜索（30 条查询）** | **`29 / 30` (`96.67%`)** | 中位数 `0.7565 s`，p95 `1.3159 s`，RSS `20.57 MiB` |
 | **反爬受保护抓取（61 站）** | **`44 / 61` (`72.13%`)** | 中位数 `1.4579 s`，p95 `5.1848 s`，RSS `41.42 MiB` |
-| **HTML 解析 (`bs_5000`)** | **`1.0099 ms`** 平均 | 比 `37.70 ms` Python 基线快 **`37.3×`** |
-| **MCP `discover`（2 工具）** | **`1,022` RPC 字符** | `~235` token（较完整目录 **`-96.5%`**） |
-| **MCP `lean`（2 工具）** | **`1,033` RPC 字符** | `~247` token（默认轻量模式） |
-| **MCP `full --compact-schemas` (43)** | **`13,598` tools JSON 字符** | `~3,400` token（较完整目录 `-49.6%`） |
-| **MCP `full`（43 工具）** | **`26,993` tools JSON 字符** | `~6,748` token（基线） |
+| **HTML 解析 (`bs_5000`)** | **`1.1084 ms`** 平均 | 比 `37.70 ms` Python 基线快 **`34.0×`** |
 | **测试与安全性** | **`710` 通过 / `0` 失败 / `0` 忽略** | `0` 个 `unsafe` 块，`0` 个已知 CVE |
 
 <p align="center">
   <picture>
     <source media="(max-width: 720px)" srcset="../../assets/bs-bench-stacked.svg" />
-    <img src="../../assets/bs-bench.svg" alt="Beast Search v0.3.0 基准测试对比" width="100%" />
+    <img src="../../assets/bs-bench.svg" alt="Beast Search v0.4.0 基准测试对比" width="100%" />
   </picture>
 </p>
 
@@ -134,7 +130,7 @@ docker run --rm -i --read-only --cap-drop ALL --memory 64m ghcr.io/priaansh-gupt
 bs mcp --mode lean                         # 默认：search + fetch（2 个工具）
 bs mcp --mode discover                     # 覆盖全部 43 个工具的元路由器（2 个工具，-96.5% 字符）
 bs mcp --mode full --compact-schemas       # 压缩版全部 43 个工具（-49.6% 字符）
-bs mcp --mode full                         # 完整 43 工具目录
+bs mcp --mode full                         # 完整 45 工具目录
 bs mcp --mode custom --tools search,fetch,research,git
 bs mcp --http --host 127.0.0.1 --port 8080 --auth-token "$BEAST_MCP_AUTH_TOKEN"
 ```
@@ -146,7 +142,7 @@ bs mcp --http --host 127.0.0.1 --port 8080 --auth-token "$BEAST_MCP_AUTH_TOKEN"
 ## 架构
 
 <p align="center">
-  <img src="../../assets/bs-architecture.svg" alt="Beast Search 14-crate Rust 工作区架构" width="100%" />
+  <img src="../../assets/bs-architecture.svg" alt="Beast Search 15-crate Rust 工作区架构" width="100%" />
 </p>
 
 ---
@@ -170,7 +166,7 @@ bs mcp --http --host 127.0.0.1 --port 8080 --auth-token "$BEAST_MCP_AUTH_TOKEN"
 
 | 生态 | 包名 | 适用场景 |
 | :--- | :--- | :--- |
-| **Rust** | `bs-sdk = "0.3.0"`（[指南](../../docs/sdk.md)） | 原生强类型构建器、钩子、SSRF 安全 Webhook 或直接嵌入 crate |
+| **Rust** | `bs-sdk = "0.4.0"`（[指南](../../docs/sdk.md)） | 原生强类型构建器、钩子、SSRF 安全 Webhook 或直接嵌入 crate |
 | **Python** | [`sdk/python/`](../../sdk/python/) (`beast-search`) | AI 流水线、数据工作流与可选本地 Sidecar 配置 |
 | **TypeScript** | [`sdk/ts/`](../../sdk/ts/) (`@priaansh-gupta/beast-search-sdk`) | Node.js 服务、Web 应用与 Agent 工具链（ESM & CJS） |
 | **Go** | [`sdk/go/`](../../sdk/go/) | 封装本地 `bs` CLI 的轻量后端服务 |

@@ -4,12 +4,12 @@
 
 <p align="center">
   <a href="https://github.com/priaansh-gupta/beast-search/actions/workflows/ci.yml"><img src="https://github.com/priaansh-gupta/beast-search/actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
-  <a href="https://github.com/priaansh-gupta/beast-search/releases"><img src="https://img.shields.io/github/v/release/priaansh-gupta/beast-search?label=release&color=c74d33" alt="Rilis v0.3.0" /></a>
+  <a href="https://github.com/priaansh-gupta/beast-search/releases"><img src="https://img.shields.io/github/v/release/priaansh-gupta/beast-search?label=release&color=c74d33" alt="Rilis v0.4.0" /></a>
   <img src="https://img.shields.io/badge/rust-1.98%2B-c74d33.svg" alt="Rust 1.98+" />
   <img src="https://img.shields.io/badge/binary-26.92%20MiB-1D1B1A.svg" alt="Binary 26.92 MiB" />
   <img src="https://img.shields.io/badge/unsafe-0%20blocks-c7964d.svg" alt="0 blok unsafe" />
-  <img src="https://img.shields.io/badge/MCP-43%20tools-c7964d.svg" alt="MCP 43 alat" />
-  <a href="../../docs/README.md"><img src="https://img.shields.io/badge/docs-62%20guides-839794.svg" alt="62 panduan" /></a>
+  <img src="https://img.shields.io/badge/MCP-45%20tools-c7964d.svg" alt="MCP 45 alat" />
+  <a href="../../docs/README.md"><img src="https://img.shields.io/badge/docs-63%20guides-839794.svg" alt="62 panduan" /></a>
   <a href="../../LICENSE"><img src="https://img.shields.io/badge/license-AGPL--3.0--only-839794.svg" alt="Lisensi: AGPL-3.0-only" /></a>
 </p>
 
@@ -59,25 +59,21 @@ npx @priaansh-gupta/beast-search   # Jalankan langsung & buka wizard interaktif 
 
 ## Benchmark
 
-Semua angka di bawah berasal dari build rilis **`v0.3.0`** yang telah diverifikasi. Rincian lengkap 61 situs dan perintah reproduksi tersedia di [`BENCHMARKS.md`](../../BENCHMARKS.md).
+Semua angka di bawah berasal dari build rilis **`v0.4.0`** yang telah diverifikasi. Rincian lengkap 61 situs dan perintah reproduksi tersedia di [`BENCHMARKS.md`](../../BENCHMARKS.md).
 
-| Metrik | Hasil Terverifikasi `v0.3.0` | Detail |
+| Metrik | Hasil Terverifikasi `v0.4.0` | Detail |
 | :--- | :--- | :--- |
-| **Ukuran biner** | **`26.916 MiB`** (`28,223,488` B) | Satu executable hasil strip (`bs 0.2.0`) |
+| **Ukuran biner** | **`27.774 MiB`** (`29,123,072` B) | Satu executable hasil strip (`bs 0.4.0`) |
 | **Warm startup** | **`61.28 ms`** median | 3 kali warm run (`59.64`–`90.36 ms`) |
 | **Pencarian langsung (30 kueri)** | **`29 / 30` (`96.67%`)** | `0.7565 s` med, `1.3159 s` p95, `20.57 MiB` RSS |
 | **Fetch situs berproteksi bot (61 situs)** | **`44 / 61` (`72.13%`)** | `1.4579 s` med, `5.1848 s` p95, `41.42 MiB` RSS |
-| **Parsing HTML (`bs_5000`)** | **`1.0099 ms`** rata-rata | **`37.3×`** lebih cepat dari baseline Python `37.70 ms` |
-| **MCP `discover` (2 alat)** | **`1,022` karakter RPC** | `~235` token (**`-96.5%`** dibanding katalog penuh) |
-| **MCP `lean` (2 alat)** | **`1,033` karakter RPC** | `~247` token (mode ringan default) |
-| **MCP `full --compact-schemas` (43)** | **`13,598` karakter JSON alat** | `~3,400` token (`-49.6%` dibanding katalog penuh) |
-| **MCP `full` (43 alat)** | **`26,993` karakter JSON alat** | `~6,748` token (baseline) |
+| **Parsing HTML (`bs_5000`)** | **`1.1084 ms`** rata-rata | **`34.0×`** lebih cepat dari baseline Python `37.70 ms` |
 | **Pengujian & keamanan** | **`710` lulus / `0` gagal / `0` diabaikan** | `0` blok `unsafe`, `0` CVE yang diketahui |
 
 <p align="center">
   <picture>
     <source media="(max-width: 720px)" srcset="../../assets/bs-bench-stacked.svg" />
-    <img src="../../assets/bs-bench.svg" alt="Perbandingan Benchmark Beast Search v0.3.0" width="100%" />
+    <img src="../../assets/bs-bench.svg" alt="Perbandingan Benchmark Beast Search v0.4.0" width="100%" />
   </picture>
 </p>
 
@@ -132,9 +128,9 @@ Jalankan `bs install` (atau `bs install --dry-run`) untuk mengonfigurasi klien y
 
 ```bash
 bs mcp --mode lean                         # Default: search + fetch (2 alat)
-bs mcp --mode discover                     # Meta-router untuk semua 43 alat (2 alat, -96.5% karakter)
-bs mcp --mode full --compact-schemas       # Semua 43 alat terkompresi (-49.6% karakter)
-bs mcp --mode full                         # Katalog lengkap 43 alat
+bs mcp --mode discover                     # Meta-router untuk semua 45 alat (2 alat, -96.5% karakter)
+bs mcp --mode full --compact-schemas       # Semua 45 alat terkompresi
+bs mcp --mode full                         # Katalog lengkap 45 alat
 bs mcp --mode custom --tools search,fetch,research,git
 bs mcp --http --host 127.0.0.1 --port 8080 --auth-token "$BEAST_MCP_AUTH_TOKEN"
 ```
@@ -170,7 +166,7 @@ Sematkan Beast Search langsung ke dalam aplikasi, agen, atau pipeline CI Anda �
 
 | Ekosistem | Paket | Terbaik Untuk |
 | :--- | :--- | :--- |
-| **Rust** | `bs-sdk = "0.3.0"` ([panduan](../../docs/sdk.md)) | Builder native bertipe, hook, webhook aman SSRF, atau penyematan crate langsung |
+| **Rust** | `bs-sdk = "0.4.0"` ([panduan](../../docs/sdk.md)) | Builder native bertipe, hook, webhook aman SSRF, atau penyematan crate langsung |
 | **Python** | [`sdk/python/`](../../sdk/python/) (`beast-search`) | Pipeline AI, alur kerja data, dan konfigurasi sidecar lokal opsional |
 | **TypeScript** | [`sdk/ts/`](../../sdk/ts/) (`@priaansh-gupta/beast-search-sdk`) | Layanan Node.js, aplikasi web, dan toolchain agen (ESM & CJS) |
 | **Go** | [`sdk/go/`](../../sdk/go/) | Layanan backend ringan yang membungkus CLI `bs` lokal |

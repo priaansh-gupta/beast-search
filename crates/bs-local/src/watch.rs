@@ -172,6 +172,13 @@ impl WatchStateStore {
         if !self.path.exists() {
             return Ok(WatchState::default());
         }
+        const MAX_WATCH_STATE_BYTES: u64 = 16 * 1024 * 1024;
+        let len = std::fs::metadata(&self.path)?.len();
+        if len > MAX_WATCH_STATE_BYTES {
+            return Err(LocalError::WatchError(format!(
+                "watch state file exceeds maximum size ({len} > {MAX_WATCH_STATE_BYTES} bytes)"
+            )));
+        }
         let bytes = std::fs::read(&self.path)?;
         serde_json::from_slice(&bytes)
             .map_err(|e| LocalError::WatchError(format!("failed to parse watch state: {e}")))
@@ -670,6 +677,7 @@ fn extract_css_selector(html: &str, expr: &str) -> Vec<String> {
     let mut results = Vec::new();
     let mut cursor = 0;
     let bytes = html.as_bytes();
+    let lower_html = html.to_ascii_lowercase();
     while cursor < bytes.len() {
         let Some(rel_lt) = html[cursor..].find('<') else {
             break;
@@ -697,8 +705,7 @@ fn extract_css_selector(html: &str, expr: &str) -> Vec<String> {
             continue;
         }
         let close_needle = format!("</{}", tag_name.to_ascii_lowercase());
-        let lower_rest = html[cursor..].to_ascii_lowercase();
-        let inner_end = lower_rest
+        let inner_end = lower_html[cursor..]
             .find(&close_needle)
             .map(|rel| cursor + rel)
             .unwrap_or(html.len());
@@ -956,15 +963,18 @@ mod tests {
             }
         }"#;
 
-        let res_price = evaluate_watch_selector(&WatchSelector::json_path("$.product.offers[0].price"), json);
+        let res_price =
+            evaluate_watch_selector(&WatchSelector::json_path("$.product.offers[0].price"), json);
         assert!(res_price.matched);
         assert_eq!(res_price.extracted, vec!["99.95"]);
 
-        let res_all = evaluate_watch_selector(&WatchSelector::json_path("$.product.offers[*].price"), json);
+        let res_all =
+            evaluate_watch_selector(&WatchSelector::json_path("$.product.offers[*].price"), json);
         assert!(res_all.matched);
         assert_eq!(res_all.extracted, vec!["99.95", "109.0"]);
 
-        let res_miss = evaluate_watch_selector(&WatchSelector::json_path("$.product.missing"), json);
+        let res_miss =
+            evaluate_watch_selector(&WatchSelector::json_path("$.product.missing"), json);
         assert!(!res_miss.matched);
         assert!(res_miss.extracted.is_empty());
 

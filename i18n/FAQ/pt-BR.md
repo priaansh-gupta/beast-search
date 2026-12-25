@@ -1,6 +1,6 @@
 # Perguntas Frequentes do Beast Search (`bs`)
 
-Referência direta e objetiva para desenvolvedores, equipes e agentes de IA que usam o Beast Search (`bs`) `v0.2.0`.
+Referência direta e objetiva para desenvolvedores, equipes e agentes de IA que usam o Beast Search (`bs`) `v0.4.0`.
 
 Voltar para [README.md](../README/pt-BR.md) · [Índice de Documentação](../../docs/README.md) · [Recursos](../../FEATURES.md) · [Benchmarks](../../BENCHMARKS.md) · [Instalação](../../INSTALLATION.md)
 
@@ -18,7 +18,7 @@ Não. O binário compilado `bs` é autônomo e roda sem Python, Node.js, Deno, D
 
 ### Qual é o tamanho do binário de release do `bs` e a velocidade da inicialização quente?
 
-O binário de release Fat-LTO `bs.exe` (`v0.2.0`) tem `26.647 MiB` (`27,941,888` bytes) com mediana de `54.16 ms` na inicialização quente (`bs --version`, 5 execuções entre `51.54` e `59.79 ms`).
+O binário de release Fat-LTO `bs.exe` (`v0.4.0`) tem `27.774 MiB` (`29,123,072` bytes) com mediana de `93.57 ms` na inicialização quente (`bs --version`, 5 execuções entre `86.45` e `130.43 ms`).
 
 ### Quais IDEs de IA e clientes MCP o `bs install` configura automaticamente?
 
@@ -34,7 +34,7 @@ Execute `bs uninstall` (alias `bs uninstall-mcp`). Ele remove apenas a entrada `
 
 ### Como executo o container mínimo somente leitura do GHCR para `bs mcp`?
 
-Execute `docker run --rm -i --read-only --cap-drop ALL --memory 64m ghcr.io/priaansh-gupta/beast-search:latest mcp`. Para descoberta progressiva das 43 ferramentas, adicione `--mode discover`.
+Execute `docker run --rm -i --read-only --cap-drop ALL --memory 64m ghcr.io/priaansh-gupta/beast-search:latest mcp`. Para descoberta progressiva das 45 ferramentas, adicione `--mode discover`.
 
 ### Como verifico e instalo atualizações com `bs update --check`?
 
@@ -79,8 +79,8 @@ O Beast Search suporta **14 overlays `sources/` seguros** para adicionar registr
 ### Qual é a diferença entre os modos MCP `lean`, `discover`, `full` e `custom`?
 
 - `--mode lean` *(padrão)* expõe `search` e `fetch` com baixíssimo custo de contexto.
-- `--mode discover` expõe `search_tools` e `call_tool` como meta-roteador dinâmico para todas as **43** ferramentas.
-- `--mode full` expõe todas as **43** ferramentas diretamente (adicione `--compact-schemas` para reduzir o texto).
+- `--mode discover` expõe `search_tools` e `call_tool` como meta-roteador dinâmico para todas as **45** ferramentas.
+- `--mode full` expõe todas as **45** ferramentas diretamente (adicione `--compact-schemas` para reduzir o texto).
 - `--mode custom --tools <lista>` expõe apenas a lista exata separada por vírgulas que você precisa (ou `enabled_tools` em `config.toml`).
 
 ### Quantas ferramentas e caracteres o modo `discover` usa em comparação ao `full`?
@@ -93,7 +93,7 @@ Em vez de injetar 43 schemas JSON longos em todo prompt, `discover` anuncia apen
 
 ### Quando devo usar `bs mcp --mode full --compact-schemas`?
 
-Use quando seu cliente não lidar bem com meta-roteador e precisar ver todas as 43 ferramentas de imediato pela metade do custo de tokens (`12,952` caracteres RPC, `~3,218` tokens, **`-49.7%`**).
+Use quando seu cliente não lidar bem com meta-roteador e precisar ver todas as 45 ferramentas de imediato pela metade do custo de tokens (`12,952` caracteres RPC, `~3,218` tokens, **`-49.7%`**).
 
 ### Como habilito apenas ferramentas específicas com `--mode custom`?
 
@@ -125,7 +125,7 @@ Essas flags globais funcionam em todos os comandos CLI e chamadas MCP: `--text-o
 
 ### Qual é a precisão da busca ao vivo em `bs bench --search`?
 
-Na execução verificada `v0.2.0`, o Beast Search passou **`29 / 30` (`96.67%`)** consultas com mediana de `0.7565 s`, p95 `1.3159 s` e `20.57 MiB` RSS.
+Na execução verificada `v0.4.0`, o Beast Search passou **`29 / 30` (`96.67%`)** consultas com mediana de `0.7565 s`, p95 `1.3159 s` e `20.57 MiB` RSS.
 
 ### Posso conectar minha instância própria de SearXNG via `BS_SEARXNG_URL`?
 
@@ -133,7 +133,7 @@ Sim. Defina `BS_SEARXNG_URL=http://127.0.0.1:8888` para incluir seu SearXNG na f
 
 ### Quais provedores anti-bot passam em `bs bench --bots` e como o QuickJS-NG funciona?
 
-A execução `v0.2.0` passou **`44 / 61` (`72.13%`)** sites (`1.4579 s` med, `5.1848 s` p95, `41.42 MiB` RSS): Akamai `8/8`, PerimeterX `6/6`, AWS WAF `3/3`, Anubis `3/3`, In-house `7/8`, Kasada `2/3`, Cloudflare `10/16`, DataDome `5/11`, Imperva `0/2`, Fastly `0/1`. O `bs-challenge` inclui solucionador SHA-256 PoW nativo em Rust e sandbox offline QuickJS-NG (`16 MiB` heap, `256 KiB` stack, `5 s` timeout, zero acesso a disco/rede/processos).
+A execução `v0.4.0` passou **`44 / 61` (`72.13%`)** sites (`1.4579 s` med, `5.1848 s` p95, `41.42 MiB` RSS): Akamai `8/8`, PerimeterX `6/6`, AWS WAF `3/3`, Anubis `3/3`, In-house `7/8`, Kasada `2/3`, Cloudflare `10/16`, DataDome `5/11`, Imperva `0/2`, Fastly `0/1`. O `bs-challenge` inclui solucionador SHA-256 PoW nativo em Rust e sandbox offline QuickJS-NG (`16 MiB` heap, `256 KiB` stack, `5 s` timeout, zero acesso a disco/rede/processos).
 
 ### Como o `bs` protege contra SSRF, DNS rebinding e redirecionamentos maliciosos?
 
@@ -149,7 +149,7 @@ O `bs research` executa um roteador determinístico puro em Rust sem chamar APIs
 
 ## 6. Sidecars Locais Opcionais de IA (`Vision, OCR & Embeddings`)
 
-Nenhum peso de modelo é incluído no binário `bs` (`26.647 MiB`). Em `config.toml`, `local_ai.tier` vem como `off` por padrão. O hook opcional `compact_stt` suporta `en`, `es`, `fr`, `de`, `it`, `pt` e `nl` quando habilitado externamente. Todos os 14 crates mantêm `#![forbid(unsafe_code)]` com zero FFI em C. Sem sidecars, 100% dos fluxos principais e das 43 ferramentas MCP continuam funcionando.
+Nenhum peso de modelo é incluído no binário `bs` (`27.774 MiB`). Em `config.toml`, `local_ai.tier` vem como `off` por padrão. O hook opcional `compact_stt` suporta `en`, `es`, `fr`, `de`, `it`, `pt` e `nl` quando habilitado externamente. Todos os 15 crates mantêm `#![forbid(unsafe_code)]` com zero FFI em C. Sem sidecars, 100% dos fluxos principais e das 45 ferramentas MCP continuam funcionando.
 
 ---
 
@@ -227,13 +227,13 @@ Consolida **480 assinaturas de handle**, **60 fingerprints compatíveis com Wapp
 
 ## 16. Licença, SDKs e Solução de Problemas
 
-O Beast Search `v0.2.0` é licenciado sob **`AGPL-3.0-only`** ([LICENSE](../../LICENSE)) com opção de **Licença Dual Comercial** ([CLA.md](../../CLA.md)). Possui SDKs em **Rust** (`bs-sdk`), **Python** (`sdk/python/`), **TypeScript** (`sdk/ts/`) e **Go** (`sdk/go/`). Todos os 14 crates usam `#![forbid(unsafe_code)]` (`0` blocos `unsafe {`, `0` CVEs). Em caso de `cooldown (CAPTCHA)` ou `HTTP 429`, o roteamento contorna automaticamente o motor limitado. Use `bs config show` e `bs bench --smoke` para diagnóstico rápido.
+O Beast Search `v0.4.0` é licenciado sob **`AGPL-3.0-only`** ([LICENSE](../../LICENSE)) com opção de **Licença Dual Comercial** ([CLA.md](../../CLA.md)). Possui SDKs em **Rust** (`bs-sdk`), **Python** (`sdk/python/`), **TypeScript** (`sdk/ts/`) e **Go** (`sdk/go/`). Todos os 15 crates usam `#![forbid(unsafe_code)]` (`0` blocos `unsafe {`, `0` CVEs). Em caso de `cooldown (CAPTCHA)` ou `HTTP 429`, o roteamento contorna automaticamente o motor limitado. Use `bs config show` e `bs bench --smoke` para diagnóstico rápido.
 
 ---
 
 ## 17. Comparação Factual Open-Source
 
-- **Firecrawl:** API em nuvem/Docker com cobrança por crédito vs binário Rust local único (`26.647 MiB`, `AGPL-3.0-only`) sem chaves.
+- **Firecrawl:** API em nuvem/Docker com cobrança por crédito vs binário Rust local único (`27.774 MiB`, `AGPL-3.0-only`) sem chaves.
 - **Tavily / Exa / Perplexity Deep Research:** APIs hospedadas vs meta-busca concorrente RRF (`k=60`) e pesquisa 4 estágios determinística local.
 - **Crawl4AI / Playwright:** Python/Node + Chromium pesado vs BoringSSL TLS + sandbox QuickJS-NG (`41.42 MiB` RSS).
 - **SearXNG:** meta-busca Docker/Python vs binário único com integração opcional via `BS_SEARXNG_URL`.

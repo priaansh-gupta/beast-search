@@ -12,3 +12,60 @@ The following community-maintained datasets inform Beast Search's curated startu
 - **`victor-studios/launch-directories`** — Curated startup launch directory listings (`bs startups --mode launch` / `--mode launches`).
   - License: [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)
   - Changes: Normalized into Beast Search's structured catalog format with added metadata and filtering fields.
+
+## Adapted Pattern & Schema Attributions
+
+The following open-source projects informed adapted design patterns, schemas, heuristics, or parser logic in Beast Search:
+
+- **`strelov1/freehire`** — Job facet extraction, normalization, and JSON-LD schema patterns (`crates/bs-jobs/`).
+  - License: MIT
+- **`firecrawl/anydoc`** — Binary document extraction patterns (`crates/bs-extract/src/docs_bin.rs`).
+  - License: MIT
+- **`lissy93/web-check`** — Passive site security and header inspection patterns (`crates/bs-osint/src/sec/site_check.rs`).
+  - License: MIT
+- **`alibaba/open-code-review`** — Passive security rule and review check patterns (`crates/bs-osint/src/sec/rules.rs`).
+  - License: Apache-2.0
+- **`mukul975/Anthropic-Cybersecurity-Skills`** — Vulnerability intelligence and defensive workflow taxonomy (`crates/bs-osint/src/sec/`).
+  - License: MIT
+- **`Galaxy-Dawn/claude-scholar`** — Academic research source and citation workflow patterns (`crates/bs-research/`).
+  - License: MIT
+- **`Companion-Inc/feynman`** — Scientific research and paper-to-code audit recipe patterns (`recipes/paper-code-audit.json`).
+  - License: MIT
+- **`huggingface/datatrove`** — Dataset quality scoring and filtering heuristics (`crates/bs-dev/src/dataset/quality.rs`).
+  - License: Apache-2.0
+- **`yt-dlp`** — Public YouTube transcript and metadata extraction patterns (`crates/bs-social/src/youtube.rs`).
+  - License: The Unlicense
+- **`worldmonitor`** — Global news and geopolitical feed aggregation patterns (`crates/bs-news/`).
+  - License: MIT
+- **`newsnow`** — Real-time multi-source headline feed patterns (`crates/bs-news/`).
+  - License: MIT
+- **`TrendRadar`** — Trending topic detection and cross-source radar heuristics (`crates/bs-news/`).
+  - License: MIT
+- **`GDELT`** — Zero-key global event and news tone feed integration patterns (`crates/bs-news/`).
+  - License: Open Data (public research dataset)
+- **`trafilatura`** — Boilerplate scoring and main-content extraction heuristics (`crates/bs-extract/`).
+  - License: Apache-2.0
+- **`Jina Reader`** — Markdown table cleanup and reader-mode formatting patterns (`crates/bs-extract/`).
+  - License: Apache-2.0
+- **`langextract`** — Grounded span/extraction hint schema patterns (`crates/bs-extract/`).
+  - License: Apache-2.0
+- **`PageIndex`** — Zero-embedding hierarchical section tree index patterns (`crates/bs-extract/`).
+  - License: MIT
+- **`gitleaks`** — Passive/static secret detection rule patterns (`crates/bs-osint/src/sec/`).
+  - License: MIT
+- **`OWASP CheatSheetSeries`** — Remediation Cheat Sheet cross-reference links (`crates/bs-osint/src/sec/`).
+  - License: CC BY-SA 4.0
+- **`Decepticon`** — Passive kill-chain taxonomy mapping patterns (`crates/bs-osint/src/sec/`).
+  - License: MIT
+- **`Strix`** — Read-only security triage report schema patterns (`crates/bs-osint/src/sec/`).
+  - License: Apache-2.0
+- **`Shannon`** — Passive PR diff-gating and static finding verification patterns (`crates/bs-osint/src/sec/`).
+  - License: Apache-2.0
+- **`flowsint`** — Passive OSINT entity-link graph JSON schema patterns (`crates/bs-osint/`).
+  - License: MIT
+- **`JobSpy`** — Multi-board job normalization and RFC 4180 CSV export patterns (`crates/bs-jobs/`).
+  - License: MIT
+- **`SimplifyJobs`** — Zero-key curated tech internship and new-grad JSON feed patterns (`crates/bs-jobs/`).
+  - License: MIT
+- **`changedetection.io`** — JSONPath and CSS selector watch-expression patterns (`crates/bs-local/src/watch.rs`).
+  - License: Apache-2.0

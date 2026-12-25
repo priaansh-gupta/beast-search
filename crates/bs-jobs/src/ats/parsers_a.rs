@@ -59,6 +59,11 @@ pub fn parse_greenhouse(company: &AtsCompany, body: &str) -> JobResult<Vec<JobRe
             snippet,
             tier: JobTier::Ats,
             score: 0.0,
+            work_mode: None,
+            seniority: None,
+            category: None,
+            skills: Vec::new(),
+            employment_type: None,
         });
     }
     Ok(out)
@@ -122,6 +127,11 @@ pub fn parse_lever(company: &AtsCompany, body: &str) -> JobResult<Vec<JobRecord>
             snippet,
             tier: JobTier::Ats,
             score: 0.0,
+            work_mode: None,
+            seniority: None,
+            category: None,
+            skills: Vec::new(),
+            employment_type: None,
         });
     }
     Ok(out)
@@ -199,6 +209,11 @@ pub fn parse_ashby(company: &AtsCompany, body: &str) -> JobResult<Vec<JobRecord>
             snippet,
             tier: JobTier::Ats,
             score: 0.0,
+            work_mode: None,
+            seniority: None,
+            category: None,
+            skills: Vec::new(),
+            employment_type: None,
         });
     }
     Ok(out)
@@ -262,6 +277,11 @@ pub fn parse_workday(company: &AtsCompany, body: &str) -> JobResult<Vec<JobRecor
             snippet: bullet,
             tier: JobTier::Ats,
             score: 0.0,
+            work_mode: None,
+            seniority: None,
+            category: None,
+            skills: Vec::new(),
+            employment_type: None,
         });
     }
     Ok(out)
@@ -330,6 +350,11 @@ pub fn parse_smartrecruiters(company: &AtsCompany, body: &str) -> JobResult<Vec<
             snippet: None,
             tier: JobTier::Ats,
             score: 0.0,
+            work_mode: None,
+            seniority: None,
+            category: None,
+            skills: Vec::new(),
+            employment_type: None,
         });
     }
     Ok(out)

@@ -111,9 +111,7 @@ pub fn filter_sources_by_format<'a>(
 
 /// Counts catalog sources grouped by normalized lowercase format name.
 #[must_use]
-pub fn format_breakdown(
-    sources: &[(&str, &str, &str, &str, &str)],
-) -> BTreeMap<String, usize> {
+pub fn format_breakdown(sources: &[(&str, &str, &str, &str, &str)]) -> BTreeMap<String, usize> {
     let mut counts: BTreeMap<String, usize> = BTreeMap::new();
     for entry in sources {
         let key = entry.1.trim().to_ascii_lowercase();
@@ -202,10 +200,22 @@ mod tests {
     #[test]
     fn filter_sources_by_format_is_case_insensitive() {
         let sources = [
-            ("alpha", "json", "GET", "https://a.example/jobs.json", "note a"),
+            (
+                "alpha",
+                "json",
+                "GET",
+                "https://a.example/jobs.json",
+                "note a",
+            ),
             ("beta", "RSS", "GET", "https://b.example/feed.xml", "note b"),
             ("gamma", "Json", "GET", "https://g.example/api", "note g"),
-            ("delta", "xml", "GET", "https://d.example/jobs.xml", "note d"),
+            (
+                "delta",
+                "xml",
+                "GET",
+                "https://d.example/jobs.xml",
+                "note d",
+            ),
         ];
 
         let json_sources = filter_sources_by_format(&sources, "JSON");

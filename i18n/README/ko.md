@@ -4,12 +4,12 @@
 
 <p align="center">
   <a href="https://github.com/priaansh-gupta/beast-search/actions/workflows/ci.yml"><img src="https://github.com/priaansh-gupta/beast-search/actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
-  <a href="https://github.com/priaansh-gupta/beast-search/releases"><img src="https://img.shields.io/github/v/release/priaansh-gupta/beast-search?label=release&color=c74d33" alt="Release v0.3.0" /></a>
+  <a href="https://github.com/priaansh-gupta/beast-search/releases"><img src="https://img.shields.io/github/v/release/priaansh-gupta/beast-search?label=release&color=c74d33" alt="Release v0.4.0" /></a>
   <img src="https://img.shields.io/badge/rust-1.98%2B-c74d33.svg" alt="Rust 1.98+" />
   <img src="https://img.shields.io/badge/binary-26.92%20MiB-1D1B1A.svg" alt="Binary 26.92 MiB" />
   <img src="https://img.shields.io/badge/unsafe-0%20blocks-c7964d.svg" alt="0 unsafe blocks" />
-  <img src="https://img.shields.io/badge/MCP-43%20tools-c7964d.svg" alt="MCP 43 tools" />
-  <a href="../../docs/README.md"><img src="https://img.shields.io/badge/docs-62%20guides-839794.svg" alt="62개 가이드" /></a>
+  <img src="https://img.shields.io/badge/MCP-45%20tools-c7964d.svg" alt="MCP 45 tools" />
+  <a href="../../docs/README.md"><img src="https://img.shields.io/badge/docs-63%20guides-839794.svg" alt="62개 가이드" /></a>
   <a href="../../LICENSE"><img src="https://img.shields.io/badge/license-AGPL--3.0--only-839794.svg" alt="라이선스: AGPL-3.0-only" /></a>
 </p>
 
@@ -59,25 +59,21 @@ npx @priaansh-gupta/beast-search   # 즉시 실행 및 대화형 `bs install` �
 
 ## 벤치마크
 
-아래의 모든 수치는 검증된 **`v0.3.0`** 릴리스 빌드 기준입니다. 61개 사이트 전체 내역 및 재현 가능한 명령어: [`BENCHMARKS.md`](../../BENCHMARKS.md).
+아래의 모든 수치는 검증된 **`v0.4.0`** 릴리스 빌드 기준입니다. 61개 사이트 전체 내역 및 재현 가능한 명령어: [`BENCHMARKS.md`](../../BENCHMARKS.md).
 
-| 지표 | 검증된 `v0.3.0` 결과 | 상세 |
+| 지표 | 검증된 `v0.4.0` 결과 | 상세 |
 | :--- | :--- | :--- |
-| **바이너리 크기** | **`26.916 MiB`** (`28,223,488` B) | 스트립된 단일 실행 파일 (`bs 0.2.0`) |
+| **바이너리 크기** | **`27.774 MiB`** (`29,123,072` B) | 스트립된 단일 실행 파일 (`bs 0.4.0`) |
 | **웜 스타트업** | **`61.28 ms`** 중앙값 | 3회 웜 실행 (`59.64`–`90.36 ms`) |
 | **실시간 검색 (30개 쿼리)** | **`29 / 30` (`96.67%`)** | 중앙값 `0.7565 s`, p95 `1.3159 s`, RSS `20.57 MiB` |
 | **봇 보호 가져오기 (61개 사이트)** | **`44 / 61` (`72.13%`)** | 중앙값 `1.4579 s`, p95 `5.1848 s`, RSS `41.42 MiB` |
-| **HTML 파싱 (`bs_5000`)** | **`1.0099 ms`** 평균 | Python 기준치 `37.70 ms` 대비 **`37.3×`** 빠름 |
-| **MCP `discover` (2개 도구)** | **`1,022` RPC 문자** | `~235` 토큰 (전체 카탈로그 대비 **`-96.5%`**) |
-| **MCP `lean` (2개 도구)** | **`1,033` RPC 문자** | `~247` 토큰 (기본 경량 모드) |
-| **MCP `full --compact-schemas` (43개)** | **`13,598` 도구 JSON 문자** | `~3,400` 토큰 (전체 카탈로그 대비 `-49.6%`) |
-| **MCP `full` (43개 도구)** | **`26,993` 도구 JSON 문자** | `~6,748` 토큰 (기준치) |
+| **HTML 파싱 (`bs_5000`)** | **`1.1084 ms`** 평균 | Python 기준치 `37.70 ms` 대비 **`34.0×`** 빠름 |
 | **테스트 및 안전성** | **`710` 통과 / `0` 실패 / `0` 무시** | `unsafe` 블록 `0`개, 알려진 CVE `0`개 |
 
 <p align="center">
   <picture>
     <source media="(max-width: 720px)" srcset="../../assets/bs-bench-stacked.svg" />
-    <img src="../../assets/bs-bench.svg" alt="Beast Search v0.3.0 벤치마크 비교" width="100%" />
+    <img src="../../assets/bs-bench.svg" alt="Beast Search v0.4.0 벤치마크 비교" width="100%" />
   </picture>
 </p>
 
@@ -133,7 +129,7 @@ docker run --rm -i --read-only --cap-drop ALL --memory 64m ghcr.io/priaansh-gupt
 ```bash
 bs mcp --mode lean                         # 기본값: search + fetch (2개 도구)
 bs mcp --mode discover                     # 전체 43개 도구용 메타 라우터 (2개 도구, -96.5% 문자)
-bs mcp --mode full --compact-schemas       # 전체 43개 도구 압축 (-49.6% 문자)
+bs mcp --mode full --compact-schemas       # 전체 43개 도구 압축
 bs mcp --mode full                         # 전체 43개 도구 카탈로그
 bs mcp --mode custom --tools search,fetch,research,git
 bs mcp --http --host 127.0.0.1 --port 8080 --auth-token "$BEAST_MCP_AUTH_TOKEN"
@@ -146,7 +142,7 @@ bs mcp --http --host 127.0.0.1 --port 8080 --auth-token "$BEAST_MCP_AUTH_TOKEN"
 ## 아키텍처
 
 <p align="center">
-  <img src="../../assets/bs-architecture.svg" alt="Beast Search 14-crate Rust 워크스페이스 아키텍처" width="100%" />
+  <img src="../../assets/bs-architecture.svg" alt="Beast Search 15-crate Rust 워크스페이스 아키텍처" width="100%" />
 </p>
 
 ---
@@ -170,7 +166,7 @@ bs mcp --http --host 127.0.0.1 --port 8080 --auth-token "$BEAST_MCP_AUTH_TOKEN"
 
 | 생태계 | 패키지 | 적합한 용도 |
 | :--- | :--- | :--- |
-| **Rust** | `bs-sdk = "0.3.0"` ([가이드](../../docs/sdk.md)) | 네이티브 타입 빌더, 훅, SSRF 안전 웹훅 또는 직접 크레이트 임베딩 |
+| **Rust** | `bs-sdk = "0.4.0"` ([가이드](../../docs/sdk.md)) | 네이티브 타입 빌더, 훅, SSRF 안전 웹훅 또는 직접 크레이트 임베딩 |
 | **Python** | [`sdk/python/`](../../sdk/python/) (`beast-search`) | AI 파이프라인, 데이터 워크플로 및 선택적 로컬 사이드카 구성 |
 | **TypeScript** | [`sdk/ts/`](../../sdk/ts/) (`@priaansh-gupta/beast-search-sdk`) | Node.js 서비스, 웹 앱 및 에이전트 툴체인 (ESM 및 CJS) |
 | **Go** | [`sdk/go/`](../../sdk/go/) | 로컬 `bs` CLI를 래핑하는 경량 백엔드 서비스 |

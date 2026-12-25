@@ -342,6 +342,11 @@ mod tests {
             snippet: Some("Build backend services in Rust and Tokio.".to_string()),
             tier: JobTier::Ats,
             score: 0.0,
+            work_mode: None,
+            seniority: None,
+            category: None,
+            skills: Vec::new(),
+            employment_type: None,
         }
     }
 

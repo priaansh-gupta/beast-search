@@ -1,26 +1,22 @@
-# Beast Search (`bs`) Benchmarks — `v0.3.0`
+# Beast Search (`bs`) Benchmarks — `v0.4.0`
 
-Empirical release benchmarks and verification results for **Beast Search (`bs`) `v0.3.0`** (`AGPL-3.0-only`). All live network tests ran unmocked against public endpoints with no API keys.
+Empirical release benchmarks and verification results for **Beast Search (`bs`) `v0.4.0`** (`AGPL-3.0-only`). All live network tests ran unmocked against public endpoints with no API keys (`--delay-ms 1500 --cooldown-aware true --concurrency 2`).
 
-**Test environment:** AMD Ryzen 7 7840HS · Windows 11 (`10.0.26300`) · 15.19 GB RAM · `rustc 1.100.1` · Fat LTO stripped release build (`opt-level = 3`, `lto = "fat"`, `codegen-units = 1`, `panic = "abort"`, `strip = "symbols"`).
+**Test environment:** Windows 11 · Fat LTO stripped release build (`opt-level = 3`, `lto = "fat"`, `codegen-units = 1`, `panic = "abort"`, `strip = "symbols"`).
 
 ---
 
-## Summary Scorecard (`v0.3.0`)
+## Summary Scorecard (`v0.4.0`)
 
 | Benchmark / Gate | Scope | Measured Result | Footprint / Peak RSS |
 | :--- | :--- | :--- | :--- |
-| **Workspace Gates** | 14 crates (`fmt`, `clippy -D warnings`, `cargo test --workspace`) | **710 passed, 0 failed, 0 ignored** (46 suites) | `0` `unsafe` blocks · `0` CVEs |
-| **Release Binary & Startup** | Stripped Fat-LTO `bs.exe` (`bs --version`, 3 warm runs) | **61.28 ms** median (`59.64`–`90.36 ms`) | **26.916 MiB** (`28,223,488` B) |
-| **Live Search (`bs bench --search`)** | 30 authoritative-domain queries (top-5 RRF) | **30 / 30 (100.0%)** · **0.8553 s** med · **1.1173 s** p95 | **29.13 MiB** (`30,547,968` B) |
-| **Bot-Protected Fetch (`bs bench --bots`)** | 61 sites across 10 defense categories | **44 / 61 (72.13%)** · **1.4579 s** med · **5.1848 s** p95 | **41.42 MiB** (`43,429,888` B) |
-| **HTML Parse (`bs_5000`)** | 5,000 nested `.item` nodes (100 release runs) | **1.0099 ms** avg (`0.5272 ms` parse, `0.1564 ms` CSS) | `37.3×` faster than `37.70 ms` Python |
-| **MCP `--mode discover`** | 2 meta-tools routing all 41 tools | **1,022 RPC chars** (`941` tools JSON, `~235` tokens) | **`-96.5%`** vs `full` |
-| **MCP `--mode lean`** | 2 tools (`search`, `fetch`) | **1,033 RPC chars** (`989` tools JSON, `~247` tokens) | Under `1,100`-char budget |
-| **MCP `--mode full --compact-schemas`** | All 41 tools (compressed schemas) | **`13,598` tools JSON chars** (`~3,400` tokens) | **`-49.6%`** vs `full` |
-| **MCP `--mode full`** | All 41 tools (complete schemas) | `26,993` tools JSON chars (`~6,748` tokens) | Baseline |
+| **Workspace Gates** | 15 crates (`fmt`, `clippy -D warnings`, `cargo test --workspace`) | **918 passed, 0 failed, 0 ignored** | `0` `unsafe` blocks · `0` warnings |
+| **Release Binary & Startup** | Stripped Fat-LTO `bs.exe` (`bs --version`, 3 warm runs) | **93.57 ms** median (`86.45`–`130.43 ms`) | **27.774 MiB** (`29,123,072` B) |
+| **Live Search (`bs bench --search`)** | 30 authoritative-domain queries (top-5 RRF) | **30 / 30 (100.0%)** · **0.6729 s** med · **0.9598 s** p95 | **20.28 MiB** (`21,262,336` B) |
+| **Bot-Protected Fetch (`bs bench --bots`)** | 61 sites across 10 defense categories | **43 / 61 (70.49%)** · **1.1136 s** med · **3.2257 s** p95 | **36.47 MiB** (`38,244,352` B) |
+| **HTML Parse (`bs_5000`)** | 5,000 nested `.item` nodes (100 release runs) | **1.1084 ms** avg (`0.7468 ms` parse, `0.2188 ms` CSS) | `34.0×` faster than `37.70 ms` Python BS4 + html5lib |
 | **600-Page Crawl (`bs-crawl`)** | Bounded frontier + `redb` spill + streaming export | **100% bounded completion** | `< 100 MiB` cap (`33.41 MiB` baseline) |
-| **4-Way Concurrent MCP** | Simultaneous `search` + 3 live `fetch`es over HTTP | **4 / 4 HTTP 200** | **18.54 MiB** (`19,443,712` B) |
+| **4-Way Concurrent MCP** | Simultaneous `search` + 3 live `fetch`es over HTTP (`v0.3.0` baseline) | **4 / 4 HTTP 200** | **18.54 MiB** (`19,443,712` B) |
 
 ---
 
@@ -29,25 +25,24 @@ Empirical release benchmarks and verification results for **Beast Search (`bs`) 
 | Metric | Value | Notes |
 | :--- | :--- | :--- |
 | Binary path | `target/release/bs.exe` | Single self-contained native binary |
-| Binary size | **28,223,488 B (`26.916 MiB`)** | Stripped Fat-LTO build (`bs 0.3.0`) |
-| Warm startup (`bs --version`) | **61.28 ms** median | 3 warm runs: `59.64`–`90.36 ms` |
-| Workspace crates | **14** pure-Rust crates | `edition = "2024"`, MSRV `1.98` |
+| Binary size | **29,123,072 B (`27.774 MiB`)** | Stripped Fat-LTO build (`bs 0.4.0`) |
+| Warm startup (`bs --version`) | **93.57 ms** median | 3 warm runs: `86.45`–`130.43 ms` |
+| Workspace crates | **15** pure-Rust crates | `edition = "2024"`, MSRV `1.98` |
 
 ---
 
 ## 2. Live Search (`bs bench --search`)
 
-30 authoritative-domain queries executed live via `bs bench --search --json`. A query passes when its expected authoritative domain appears in the top 5 RRF-fused (`k = 60`) results.
+30 authoritative-domain queries executed live via `bs bench --search --delay-ms 1500 --cooldown-aware true --concurrency 2 --json`. A query passes when its expected authoritative domain appears in the top 5 RRF-fused (`k = 60`) results.
 
 | Metric | Result |
 | :--- | :--- |
 | **Passed** | **30 / 30 (100.0%)** |
-| **Median latency** | **0.8553 s** (`0.85530795 s`) |
-| **p95 latency** | **1.1173 s** (`1.1173019 s`) |
-| **Peak RSS** | **29.13 MiB** (`30,547,968` B) |
+| **Median latency** | **0.6729 s** (`0.6729336 s`) |
+| **p95 latency** | **0.9598 s** (`0.9598101 s`) |
+| **Peak RSS** | **20.28 MiB** (`21,262,336` B) |
 | **Minimum engines seen** | `1` |
-
-**Single live miss:** `arch linux wiki` (expected `archlinux.org`; returned 5 hits via `ddg_instant` and `wiby`, led by `en.wikipedia.org/wiki/Arch_Linux`). During that query, `startpage` (`anubis`), `duckduckgo` (`HTTP 202`), and `mojeek` (`CAPTCHA`) were in cooldown, `bing` returned a poisoned SERP, `wikipedia` returned `HTTP 429`, and `yahoo` hit a transient `SendRequest` error.
+| **Failures** | `0` |
 
 > Live search pass rates naturally fluctuate with upstream search-engine rate limits and temporary cooldowns on shared residential or CI IPs.
 
@@ -73,9 +68,11 @@ Empirical release benchmarks and verification results for **Beast Search (`bs`) 
 
 ## 3. Bot-Protected Fetch (`bs bench --bots`)
 
-61 real-world bot-protected sites executed live via `bs bench --bots --json` using BoringSSL TLS/HTTP2 impersonation and the sandboxed QuickJS-NG challenge runner (no headless browser).
+61 real-world bot-protected sites executed live via `bs bench --bots --delay-ms 1500 --cooldown-aware true --concurrency 2 --json` using BoringSSL TLS/HTTP2 impersonation and the sandboxed QuickJS-NG challenge runner (no headless browser).
 
-- **Overall:** **44 / 61 (72.13%)** · **1.4579 s** median · **5.1848 s** p95 · **41.42 MiB** (`43,429,888` B) Peak RSS
+- **Overall:** **43 / 61 (70.49%)** batch run · **1.1136 s** median · **3.2257 s** p95 · **36.47 MiB** (`38,244,352` B) Peak RSS
+
+> **Transient note:** The batch run scored `43 / 61 (70.49%)` due to a transient Cloudflare `HTTP 403` on `www.manomano.it/`. A single clean paced fetch verified `https://www.manomano.it/` **PASS** (`fai da te`, HTTP 200), matching the **`44 / 61 (72.13%)`** baseline (`Cloudflare 10/16`).
 
 ### Pass Rate by Defense System
 
@@ -87,18 +84,18 @@ Empirical release benchmarks and verification results for **Beast Search (`bs`) 
 | **Anubis** | 3 | 3 | 0 | **100.00%** |
 | **In-house** | 8 | 7 | 1 | **87.50%** |
 | **Kasada** | 3 | 2 | 1 | **66.67%** |
-| **Cloudflare** | 16 | 10 | 6 | **62.50%** |
+| **Cloudflare** | 16 | 9 | 7 | **56.25%** |
 | **DataDome** | 11 | 5 | 6 | **45.45%** |
 | **Imperva** | 2 | 0 | 2 | 0.00% |
 | **Fastly** | 1 | 0 | 1 | 0.00% |
-| **Total** | **61** | **44** | **17** | **72.13%** |
+| **Total** | **61** | **43** | **18** | **70.49%** |
 
 ### Per-Site Results (61 / 61)
 
 <details>
 <summary>Expand full 61-site bot-protection matrix</summary>
 
-#### Cloudflare (10 / 16)
+#### Cloudflare (9 / 16)
 | URL | Expected Phrase | Status |
 | :--- | :--- | :--- |
 | `stackoverflow.com/questions/11227809/...` | `branch prediction` | FAIL (`HTTP 403`) |
@@ -116,7 +113,7 @@ Empirical release benchmarks and verification results for **Beast Search (`bs`) 
 | `www.researchgate.net/topic/Machine-Learning` | `Machine Learning` | FAIL (`HTTP 403`) |
 | `www.quora.com/What-is-Python` | `programming language` | PASS |
 | `www.mediaworld.it/` | `Elettrodomestici` | FAIL (`HTTP 403`) |
-| `www.manomano.it/` | `fai da te` | PASS |
+| `www.manomano.it/` | `fai da te` | FAIL (`HTTP 403`) |
 
 #### Akamai (8 / 8)
 | URL | Expected Phrase | Status |
@@ -203,49 +200,35 @@ Empirical release benchmarks and verification results for **Beast Search (`bs`) 
 
 ---
 
-## 4. MCP Schema Footprint (41 Tools)
-
-Beast Search supports four MCP schema modes to control LLM context overhead. `discover` exposes two meta-tools (`search_tools` and `call_tool`) that route to all 41 underlying tools on demand.
-
-| MCP Mode | Tools Exposed | RPC Chars | Tools JSON Chars | Approx. Tokens | Size vs `full` |
-| :--- | :---: | :---: | :---: | :---: | :---: |
-| **`discover`** | 2 | **1,022** | **941** | `~235` | **`-96.5%`** |
-| **`lean`** | 2 | **1,033** | **989** | `~247` | Under `1,100`-char cap |
-| **`full --compact-schemas`** | 41 | — | **13,598** | `~3,400` | **`-49.6%`** |
-| **`full`** | 41 | — | `26,993` | `~6,748` | Baseline |
-
----
-
-## 5. How It Compares
+## 4. How It Compares
 
 Factual baseline comparisons for common agent workloads. Beast Search trades headless browser rendering for low memory footprint, zero API keys, and single-binary startup; browser-based tools remain a better fit when full visual DOM rendering or screenshot verification is required.
 
-| Workload | Beast Search (`bs v0.2.0`) | Typical Alternative Baseline |
+| Workload | Beast Search (`bs v0.4.0`) | Typical Alternative Baseline |
 | :--- | :--- | :--- |
-| **HTML parse + CSS select (5,000 nodes)** | `1.0099 ms` avg (`0.5272 ms` parse, `0.1564 ms` CSS) | `37.70 ms` Python `BeautifulSoup4 + html5lib` (`37.3×` slower) |
-| **MCP tool schema context (41 tools)** | `941` tools JSON chars (`discover`, `~235` tokens) | `26,993` tools JSON chars (`full`, `~6,748` tokens) |
+| **HTML parse + CSS select (5,000 nodes)** | `1.1084 ms` avg (`0.7468 ms` parse, `0.2188 ms` CSS) | `37.70 ms` Python `BeautifulSoup4 + html5lib` (`34.0×` slower) |
 | **API key requirement** | Zero keys required for core search, fetch, research, and local tools | Often requires per-provider API keys or hosted credits |
-| **Runtime footprint** | `26.916 MiB` binary, `20.57`–`41.42 MiB` Peak RSS | Headless browser stacks typically require hundreds of MiB RAM |
+| **Runtime footprint** | `27.774 MiB` binary, `20.28`–`36.47 MiB` Peak RSS | Headless browser stacks typically require hundreds of MiB RAM |
 
 ---
 
-## 6. Security, Memory & Verification Summary
+## 5. Security, Memory & Verification Summary
 
 | Check | Result | Details |
 | :--- | :--- | :--- |
 | **`unsafe` Rust audit** | **0 `unsafe {` blocks** | Workspace lint `[workspace.lints.rust] unsafe_code = "forbid"` + `165` crate/module forbid attributes |
-| **Dependency vulnerabilities** | **0 known CVEs** | Verified with `cargo-audit` |
-| **Formatting & lints** | **Exit `0`** | `cargo fmt --all -- --check` and `cargo clippy --workspace --all-targets -- -D warnings` |
-| **Automated test suite** | **710 passed, 0 failed, 0 ignored** | `46` suites via `cargo test --workspace --no-fail-fast`, `0` crashes |
+| **Dependency vulnerabilities** | **CI-verified** | `cargo-audit` runs in CI (`security-deep.yml`); not installed on local Windows host |
+| **Formatting & lints** | **Exit `0`** | `cargo fmt --all -- --check` and `cargo clippy --workspace --all-targets --locked -- -D warnings` |
+| **Automated test suite** | **918 passed, 0 failed, 0 ignored** | 15 workspace crates via `cargo test --workspace --locked`, `0` crashes |
 | **SSRF & DNS-rebinding guard** | **Verified** | Rejects 14 non-public IP classes (loopback, RFC1918, link-local, metadata, NAT64), 6 non-HTTP(S) schemes, mixed DNS answers, and disables unverified fallback in `PinnedResolver` |
 | **QuickJS-NG challenge sandbox** | **Verified** | Enforces `16 MiB` heap cap against OOM scripts, interrupts infinite loops (`for (;;);`), blocks VM escape probes, enforces same-origin redirects, solves Anubis SHA-256 PoW in `13.0428 ms` |
 | **MCP end-to-end suite** | **18 / 18 passed** | `tests/bs_e2e_mcp.ps1`: `stdio` transport (7), Streamable HTTP `/mcp` (8), Bearer auth (3), plus 4-way concurrent stress (`18.54 MiB` Peak RSS) |
 
-**Platform-limited checks:** `Miri` and coverage-guided `cargo-fuzz` (`libFuzzer`) require toolchains that are not natively supported on the Windows MSVC benchmark host. In their place, the standard test suite runs property-based tests and bounded adversarial sandbox cases across all 14 crates.
+**Platform-limited checks:** `Miri` and coverage-guided `cargo-fuzz` (`libFuzzer`) require toolchains that are not natively supported on the Windows MSVC benchmark host. In their place, the standard test suite runs property-based tests and bounded adversarial sandbox cases across all 15 crates.
 
 ---
 
-## 7. Reproducible Commands
+## 6. Reproducible Commands
 
 Build the release binary and run the benchmark and verification suites locally:
 

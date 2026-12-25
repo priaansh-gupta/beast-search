@@ -68,6 +68,11 @@ pub fn parse_workable(company: &AtsCompany, body: &str) -> JobResult<Vec<JobReco
             snippet: None,
             tier: JobTier::Ats,
             score: 0.0,
+            work_mode: None,
+            seniority: None,
+            category: None,
+            skills: Vec::new(),
+            employment_type: None,
         });
     }
     Ok(out)
@@ -126,6 +131,11 @@ pub fn parse_recruitee(company: &AtsCompany, body: &str) -> JobResult<Vec<JobRec
             snippet,
             tier: JobTier::Ats,
             score: 0.0,
+            work_mode: None,
+            seniority: None,
+            category: None,
+            skills: Vec::new(),
+            employment_type: None,
         });
     }
     Ok(out)
@@ -179,6 +189,11 @@ pub fn parse_breezy(company: &AtsCompany, body: &str) -> JobResult<Vec<JobRecord
             snippet: None,
             tier: JobTier::Ats,
             score: 0.0,
+            work_mode: None,
+            seniority: None,
+            category: None,
+            skills: Vec::new(),
+            employment_type: None,
         });
     }
     Ok(out)
@@ -216,6 +231,11 @@ pub fn parse_personio_xml(company: &AtsCompany, xml: &str) -> JobResult<Vec<JobR
             snippet,
             tier: JobTier::Ats,
             score: 0.0,
+            work_mode: None,
+            seniority: None,
+            category: None,
+            skills: Vec::new(),
+            employment_type: None,
         });
     }
     Ok(out)
@@ -253,6 +273,11 @@ pub fn parse_teamtailor_rss(company: &AtsCompany, xml: &str) -> JobResult<Vec<Jo
             snippet,
             tier: JobTier::Ats,
             score: 0.0,
+            work_mode: None,
+            seniority: None,
+            category: None,
+            skills: Vec::new(),
+            employment_type: None,
         });
     }
     Ok(out)

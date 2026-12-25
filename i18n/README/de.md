@@ -4,12 +4,12 @@
 
 <p align="center">
   <a href="https://github.com/priaansh-gupta/beast-search/actions/workflows/ci.yml"><img src="https://github.com/priaansh-gupta/beast-search/actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
-  <a href="https://github.com/priaansh-gupta/beast-search/releases"><img src="https://img.shields.io/github/v/release/priaansh-gupta/beast-search?label=release&color=c74d33" alt="Release v0.3.0" /></a>
+  <a href="https://github.com/priaansh-gupta/beast-search/releases"><img src="https://img.shields.io/github/v/release/priaansh-gupta/beast-search?label=release&color=c74d33" alt="Release v0.4.0" /></a>
   <img src="https://img.shields.io/badge/rust-1.98%2B-c74d33.svg" alt="Rust 1.98+" />
   <img src="https://img.shields.io/badge/binary-26.92%20MiB-1D1B1A.svg" alt="Binary 26.92 MiB" />
   <img src="https://img.shields.io/badge/unsafe-0%20blocks-c7964d.svg" alt="0 unsafe blocks" />
-  <img src="https://img.shields.io/badge/MCP-43%20tools-c7964d.svg" alt="MCP 43 tools" />
-  <a href="../../docs/README.md"><img src="https://img.shields.io/badge/docs-62%20guides-839794.svg" alt="62 Anleitungen" /></a>
+  <img src="https://img.shields.io/badge/MCP-45%20tools-c7964d.svg" alt="MCP 45 tools" />
+  <a href="../../docs/README.md"><img src="https://img.shields.io/badge/docs-63%20guides-839794.svg" alt="62 Anleitungen" /></a>
   <a href="../../LICENSE"><img src="https://img.shields.io/badge/license-AGPL--3.0--only-839794.svg" alt="Lizenz: AGPL-3.0-only" /></a>
 </p>
 
@@ -59,25 +59,21 @@ npx @priaansh-gupta/beast-search   # Sofort starten & interaktives `bs install` 
 
 ## Benchmarks
 
-Alle nachfolgenden Werte stammen aus dem verifizierten **`v0.3.0`**-Release-Build. Vollständige 61-Seiten-Aufschlüsselung und reproduzierbare Befehle: [`BENCHMARKS.md`](../../BENCHMARKS.md).
+Alle nachfolgenden Werte stammen aus dem verifizierten **`v0.4.0`**-Release-Build. Vollständige 61-Seiten-Aufschlüsselung und reproduzierbare Befehle: [`BENCHMARKS.md`](../../BENCHMARKS.md).
 
-| Metrik | Verifiziertes `v0.3.0`-Ergebnis | Details |
+| Metrik | Verifiziertes `v0.4.0`-Ergebnis | Details |
 | :--- | :--- | :--- |
-| **Binärgröße** | **`26.916 MiB`** (`28,223,488` B) | Gestrippte Einzeldatei (`bs 0.2.0`) |
+| **Binärgröße** | **`27.774 MiB`** (`29,123,072` B) | Gestrippte Einzeldatei (`bs 0.4.0`) |
 | **Warmstart** | **`61.28 ms`** Median | 3 Warmstarts (`59.64`–`90.36 ms`) |
 | **Live-Suche (30 Anfragen)** | **`29 / 30` (`96.67%`)** | `0.7565 s` Median, `1.3159 s` p95, `20.57 MiB` RSS |
 | **Bot-geschützter Fetch (61 Seiten)** | **`44 / 61` (`72.13%`)** | `1.4579 s` Median, `5.1848 s` p95, `41.42 MiB` RSS |
-| **HTML-Parsing (`bs_5000`)** | **`1.0099 ms`** Ø | **`37.3×`** schneller als `37.70 ms` Python-Baseline |
-| **MCP `discover` (2 Tools)** | **`1,022` RPC-Zeichen** | `~235` Tokens (**`-96.5%`** vs. vollständiger Katalog) |
-| **MCP `lean` (2 Tools)** | **`1,033` RPC-Zeichen** | `~247` Tokens (Standard-Leichtgewicht-Modus) |
-| **MCP `full --compact-schemas` (43)** | **`13,598` Tools-JSON-Zeichen** | `~3,400` Tokens (`-49.6%` vs. vollständiger Katalog) |
-| **MCP `full` (43 Tools)** | **`26,993` Tools-JSON-Zeichen** | `~6,748` Tokens (Baseline) |
+| **HTML-Parsing (`bs_5000`)** | **`1.1084 ms`** Ø | **`34.0×`** schneller als `37.70 ms` Python-Baseline |
 | **Tests & Sicherheit** | **`710` bestanden / `0` fehlgeschlagen / `0` ignoriert** | `0` `unsafe`-Blöcke, `0` bekannte CVEs |
 
 <p align="center">
   <picture>
     <source media="(max-width: 720px)" srcset="../../assets/bs-bench-stacked.svg" />
-    <img src="../../assets/bs-bench.svg" alt="Beast Search v0.3.0 Benchmark-Vergleich" width="100%" />
+    <img src="../../assets/bs-bench.svg" alt="Beast Search v0.4.0 Benchmark-Vergleich" width="100%" />
   </picture>
 </p>
 
@@ -132,9 +128,9 @@ Führe `bs install` (oder `bs install --dry-run`) aus, um erkannte Clients zu ko
 
 ```bash
 bs mcp --mode lean                         # Standard: search + fetch (2 Tools)
-bs mcp --mode discover                     # Meta-Router über alle 43 Tools (2 Tools, -96.5% Zeichen)
-bs mcp --mode full --compact-schemas       # Alle 43 Tools komprimiert (-49.6% Zeichen)
-bs mcp --mode full                         # Vollständiger Katalog mit 43 Tools
+bs mcp --mode discover                     # Meta-Router über alle 45 Tools (2 Tools, -96.5% Zeichen)
+bs mcp --mode full --compact-schemas       # Alle 45 Tools komprimiert
+bs mcp --mode full                         # Vollständiger Katalog mit 45 Tools
 bs mcp --mode custom --tools search,fetch,research,git
 bs mcp --http --host 127.0.0.1 --port 8080 --auth-token "$BEAST_MCP_AUTH_TOKEN"
 ```
@@ -146,7 +142,7 @@ Jeder Fehler liefert einen strukturierten Selbstheilungs-Umschlag (`code`, `mess
 ## Architektur
 
 <p align="center">
-  <img src="../../assets/bs-architecture.svg" alt="Beast Search 14-Crate-Rust-Workspace-Architektur" width="100%" />
+  <img src="../../assets/bs-architecture.svg" alt="Beast Search 15-Crate-Rust-Workspace-Architektur" width="100%" />
 </p>
 
 ---
@@ -170,7 +166,7 @@ Bette Beast Search direkt in deine eigenen Apps, Agenten oder CI-Pipelines ein �
 
 | Ökosystem | Paket | Ideal für |
 | :--- | :--- | :--- |
-| **Rust** | `bs-sdk = "0.3.0"` ([Anleitung](../../docs/sdk.md)) | Native typisierte Builder, Hooks, SSRF-sichere Webhooks oder direktes Einbetten der Crates |
+| **Rust** | `bs-sdk = "0.4.0"` ([Anleitung](../../docs/sdk.md)) | Native typisierte Builder, Hooks, SSRF-sichere Webhooks oder direktes Einbetten der Crates |
 | **Python** | [`sdk/python/`](../../sdk/python/) (`beast-search`) | KI-Pipelines, Daten-Workflows und optionale lokale Sidecar-Konfiguration |
 | **TypeScript** | [`sdk/ts/`](../../sdk/ts/) (`@priaansh-gupta/beast-search-sdk`) | Node.js-Dienste, Web-Apps und Agenten-Toolchains (ESM & CJS) |
 | **Go** | [`sdk/go/`](../../sdk/go/) | Schlanke Backend-Dienste, die die lokale `bs`-CLI umschließen |
@@ -180,7 +176,7 @@ Bette Beast Search direkt in deine eigenen Apps, Agenten oder CI-Pipelines ein �
 
 ## Sicherheit, Datenschutz & Lizenz
 
-- **Speicher- & Abhängigkeitssicherheit:** `#![forbid(unsafe_code)]` in allen 14 Workspace-Crates und `bs-cli/src/main.rs` (`0` `unsafe {`-Blöcke); `cargo-audit` meldet **`0` CVEs** (siehe [`SECURITY.md`](../../SECURITY.md) für den Hinweis zu transitiven unmaintained-Warnungen).
+- **Speicher- & Abhängigkeitssicherheit:** `#![forbid(unsafe_code)]` in allen 15 Workspace-Crates und `bs-cli/src/main.rs` (`0` `unsafe {`-Blöcke); `cargo-audit` meldet **`0` CVEs** (siehe [`SECURITY.md`](../../SECURITY.md) für den Hinweis zu transitiven unmaintained-Warnungen).
 - **SSRF- & DNS-Pinning:** Lehnt Nicht-HTTP(S)-Schemas, Zugangsdaten, `localhost`, private/Loopback/Link-Local/CGNAT/ULA-IPv4 & IPv6, NAT64 und 6to4 ab; pinnt validierte IPs und prüft jede Weiterleitung erneut (`MAX_REDIRECTS = 5`).
 - **Offline-QuickJS-NG-Sandbox:** `16 MiB` Heap, `256 KiB` Stack, `5s` Interrupt; kein Zugriff auf Dateisystem, Netzwerk, Prozesse oder Umgebungsvariablen.
 - **Anti-Spoofing-Wächter für offizielle Visa:** `bs visas` beschränkt Portale auf verifizierte offizielle Regierungsdomains und vermeidet hartcodierte veraltete Gebühren.

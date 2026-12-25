@@ -82,7 +82,10 @@ pub fn dispatch_fh_f_m(name: &str, body: &str, base: &str) -> Option<Vec<JobReco
 }
 
 fn s_val<'a>(v: &'a Value, key: &str) -> Option<&'a str> {
-    v.get(key).and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty())
+    v.get(key)
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
 }
 
 fn join_non_empty(parts: &[&str]) -> String {
@@ -94,6 +97,7 @@ fn join_non_empty(parts: &[&str]) -> String {
         .join(", ")
 }
 
+#[allow(clippy::too_many_arguments)]
 fn make_record(
     source: &str,
     title: String,
@@ -122,7 +126,8 @@ fn make_record(
             parsed_sal.map(|s| s.currency),
         ),
     };
-    let remote = force_remote.unwrap_or_else(|| detect_remote(&location, &title, snippet.as_deref()));
+    let remote =
+        force_remote.unwrap_or_else(|| detect_remote(&location, &title, snippet.as_deref()));
     let country = infer_country(&location, country_hint);
     let mut record = JobRecord {
         title,
@@ -189,10 +194,19 @@ pub fn parse_fourdayweek(body: &str, _base: &str) -> Vec<JobRecord> {
             .and_then(Value::as_array)
             .and_then(|locs| {
                 locs.iter()
-                    .find(|l| l.get("is_primary").and_then(Value::as_bool).unwrap_or(false))
+                    .find(|l| {
+                        l.get("is_primary")
+                            .and_then(Value::as_bool)
+                            .unwrap_or(false)
+                    })
                     .or_else(|| locs.first())
             })
-            .map(|l| join_non_empty(&[s_val(l, "city").unwrap_or(""), s_val(l, "country").unwrap_or("")]))
+            .map(|l| {
+                join_non_empty(&[
+                    s_val(l, "city").unwrap_or(""),
+                    s_val(l, "country").unwrap_or(""),
+                ])
+            })
             .unwrap_or_default();
         let desc = s_val(item, "description").unwrap_or("");
         let posted = s_val(item, "posted_at").map(ToOwned::to_owned);
@@ -240,16 +254,21 @@ pub fn parse_foxconn(body: &str, _base: &str) -> Vec<JobRecord> {
             continue;
         };
         let place = s_val(item, "loc_name").unwrap_or("");
-        let location = if place == "其他" { String::new() } else { place.to_string() };
+        let location = if place == "其他" {
+            String::new()
+        } else {
+            place.to_string()
+        };
         let desc = [
-            "desc_4", "desc_1", "desc_2", "desc_3", "desc_5", "desc_6",
-            "desc_7", "desc_8", "desc_9", "desc_10", "desc_11",
+            "desc_4", "desc_1", "desc_2", "desc_3", "desc_5", "desc_6", "desc_7", "desc_8",
+            "desc_9", "desc_10", "desc_11",
         ]
         .iter()
         .filter_map(|k| s_val(item, k))
         .collect::<Vec<_>>()
         .join("\n");
-        let apply_url = format!("https://recruit.foxconn.com/isite-web-tw/main/jobsearch/detail?id={id}");
+        let apply_url =
+            format!("https://recruit.foxconn.com/isite-web-tw/main/jobsearch/detail?id={id}");
         out.push(make_record(
             "foxconn",
             title.to_string(),
@@ -347,7 +366,12 @@ pub fn parse_freework(body: &str, _base: &str) -> Vec<JobRecord> {
             .to_string();
         let location = item
             .get("location")
-            .map(|l| join_non_empty(&[s_val(l, "label").unwrap_or(""), s_val(l, "countryCode").unwrap_or("")]))
+            .map(|l| {
+                join_non_empty(&[
+                    s_val(l, "label").unwrap_or(""),
+                    s_val(l, "countryCode").unwrap_or(""),
+                ])
+            })
             .unwrap_or_default();
         let country_hint = item
             .get("location")
@@ -361,7 +385,9 @@ pub fn parse_freework(body: &str, _base: &str) -> Vec<JobRecord> {
         let remote_mode = s_val(item, "remoteMode").map(|r| r.to_ascii_lowercase());
         let (remote, work_mode) = match remote_mode.as_deref() {
             Some(r) if r.contains("full") => (Some(true), Some("remote")),
-            Some(r) if r.contains("partial") || r.contains("hybrid") => (Some(false), Some("hybrid")),
+            Some(r) if r.contains("partial") || r.contains("hybrid") => {
+                (Some(false), Some("hybrid"))
+            }
             Some(r) if r.contains("none") => (Some(false), Some("onsite")),
             _ => (None, None),
         };
@@ -490,7 +516,9 @@ pub fn parse_getonbrd(body: &str, _base: &str) -> Vec<JobRecord> {
         let modality = s_val(attrs, "remote_modality").map(|m| m.to_ascii_lowercase());
         let (remote, work_mode) = match modality.as_deref() {
             Some(m) if m.contains("fully_remote") || m == "remote" => (Some(true), Some("remote")),
-            Some(m) if m.contains("hybrid") || m.contains("remote_local") => (Some(false), Some("hybrid")),
+            Some(m) if m.contains("hybrid") || m.contains("remote_local") => {
+                (Some(false), Some("hybrid"))
+            }
             Some(m) if m.contains("no_remote") => (Some(false), Some("onsite")),
             _ => (None, None),
         };
@@ -593,10 +621,10 @@ pub fn parse_getmanfred(body: &str, _base: &str) -> Vec<JobRecord> {
     };
     let mut out = Vec::with_capacity(offers.len());
     for o in offers {
-        if let Some(status) = s_val(o, "status") {
-            if !status.eq_ignore_ascii_case("ACTIVE") {
-                continue;
-            }
+        if let Some(status) = s_val(o, "status")
+            && !status.eq_ignore_ascii_case("ACTIVE")
+        {
+            continue;
         }
         let Some(id) = o.get("id").and_then(Value::as_i64) else {
             continue;
@@ -621,7 +649,10 @@ pub fn parse_getmanfred(body: &str, _base: &str) -> Vec<JobRecord> {
                     .join("; ")
             })
             .unwrap_or_default();
-        let pct = o.get("remotePercentage").and_then(Value::as_i64).unwrap_or(0);
+        let pct = o
+            .get("remotePercentage")
+            .and_then(Value::as_i64)
+            .unwrap_or(0);
         let (remote, work_mode) = match pct {
             100.. => (Some(true), Some("remote")),
             1..=99 => (Some(false), Some("hybrid")),
@@ -680,7 +711,10 @@ pub fn parse_gupy(body: &str, base: &str) -> Vec<JobRecord> {
             s_val(item, "addressStateShortName").unwrap_or(""),
             s_val(item, "addressCountry").unwrap_or(""),
         ]);
-        let remote_working = item.get("remoteWorking").and_then(Value::as_bool).unwrap_or(false);
+        let remote_working = item
+            .get("remoteWorking")
+            .and_then(Value::as_bool)
+            .unwrap_or(false);
         let wp = s_val(item, "workplaceType").map(|w| w.to_ascii_lowercase());
         let work_mode = match wp.as_deref() {
             Some("remote") => Some("remote"),
@@ -823,7 +857,9 @@ pub fn parse_hibob(body: &str, base: &str) -> Vec<JobRecord> {
         let (remote, work_mode) = match wp.as_deref() {
             Some(w) if w.contains("remote") => (Some(true), Some("remote")),
             Some(w) if w.contains("hybrid") => (Some(false), Some("hybrid")),
-            Some(w) if w.contains("on-site") || w.contains("onsite") => (Some(false), Some("onsite")),
+            Some(w) if w.contains("on-site") || w.contains("onsite") => {
+                (Some(false), Some("onsite"))
+            }
             _ => (None, None),
         };
         let posted = s_val(ad, "publishedAt").map(ToOwned::to_owned);
@@ -892,10 +928,7 @@ pub fn parse_hiringroom(body: &str, base: &str) -> Vec<JobRecord> {
     let Ok(val) = serde_json::from_str::<Value>(body) else {
         return Vec::new();
     };
-    let Some(html) = val
-        .get("data")
-        .and_then(|d| s_val(d, "htmlContent"))
-    else {
+    let Some(html) = val.get("data").and_then(|d| s_val(d, "htmlContent")) else {
         return Vec::new();
     };
     let board = base.trim().trim_end_matches('/');
@@ -1205,7 +1238,10 @@ pub fn parse_kalibrr(body: &str, _base: &str) -> Vec<JobRecord> {
                 ])
             })
             .unwrap_or_default();
-        let is_wfh = j.get("is_work_from_home").and_then(Value::as_bool).unwrap_or(false);
+        let is_wfh = j
+            .get("is_work_from_home")
+            .and_then(Value::as_bool)
+            .unwrap_or(false);
         let is_hybrid = j.get("is_hybrid").and_then(Value::as_bool).unwrap_or(false);
         let work_mode = if is_wfh {
             Some("remote")
@@ -1318,9 +1354,7 @@ pub fn parse_kenjo(body: &str, base: &str) -> Vec<JobRecord> {
         let Some(custom_url) = s_val(p, "customUrl") else {
             continue;
         };
-        let company = s_val(p, "companyName")
-            .unwrap_or(&site_company)
-            .to_string();
+        let company = s_val(p, "companyName").unwrap_or(&site_company).to_string();
         let apply_url = if board.starts_with("http") {
             format!("{board}/{custom_url}")
         } else {
@@ -1424,7 +1458,11 @@ pub fn parse_landingjobs(body: &str, _base: &str) -> Vec<JobRecord> {
             posted,
             "EU",
             remote,
-            if remote == Some(true) { Some("remote") } else { None },
+            if remote == Some(true) {
+                Some("remote")
+            } else {
+                None
+            },
             None,
             None,
         ));
@@ -1456,14 +1494,12 @@ pub fn parse_magnit(body: &str, _base: &str) -> Vec<JobRecord> {
         let location = s_val(it, "location")
             .map(ToOwned::to_owned)
             .or_else(|| {
-                it.get("work_formats")
-                    .and_then(Value::as_array)
-                    .map(|wf| {
-                        wf.iter()
-                            .filter_map(|w| s_val(w, "name"))
-                            .collect::<Vec<_>>()
-                            .join(", ")
-                    })
+                it.get("work_formats").and_then(Value::as_array).map(|wf| {
+                    wf.iter()
+                        .filter_map(|w| s_val(w, "name"))
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                })
             })
             .unwrap_or_default();
         let desc = [
@@ -1476,7 +1512,11 @@ pub fn parse_magnit(body: &str, _base: &str) -> Vec<JobRecord> {
         .flatten()
         .collect::<Vec<_>>()
         .join("\n");
-        let emp = if it.get("is_internship").and_then(Value::as_bool).unwrap_or(false) {
+        let emp = if it
+            .get("is_internship")
+            .and_then(Value::as_bool)
+            .unwrap_or(false)
+        {
             Some("internship")
         } else {
             None
@@ -1640,7 +1680,10 @@ pub fn parse_mycareersfuture(body: &str, _base: &str) -> Vec<JobRecord> {
         let location = p
             .get("address")
             .and_then(|a| {
-                if a.get("isOverseas").and_then(Value::as_bool).unwrap_or(false) {
+                if a.get("isOverseas")
+                    .and_then(Value::as_bool)
+                    .unwrap_or(false)
+                {
                     s_val(a, "overseasCountry").map(ToOwned::to_owned)
                 } else {
                     Some("Singapore".to_string())
@@ -1656,8 +1699,14 @@ pub fn parse_mycareersfuture(body: &str, _base: &str) -> Vec<JobRecord> {
                 "Hourly" => 2080.0,
                 _ => return None,
             };
-            let min = s.get("minimum").and_then(Value::as_f64).map(|v| (v * mult) as u64);
-            let max = s.get("maximum").and_then(Value::as_f64).map(|v| (v * mult) as u64);
+            let min = s
+                .get("minimum")
+                .and_then(Value::as_f64)
+                .map(|v| (v * mult) as u64);
+            let max = s
+                .get("maximum")
+                .and_then(Value::as_f64)
+                .map(|v| (v * mult) as u64);
             if min.is_some() || max.is_some() {
                 Some((min, max, "SGD".to_string()))
             } else {
@@ -1738,7 +1787,10 @@ mod tests {
         let body = r#"{"jobs":[{"id":"42","title":"Platform Engineer","tags":{"location":["Singapore"]}}]}"#;
         let jobs = parse_garena(body, "");
         assert_eq!(jobs.len(), 1);
-        assert_eq!(jobs[0].apply_url, "https://careers.garena.com/global/careers/42");
+        assert_eq!(
+            jobs[0].apply_url,
+            "https://careers.garena.com/global/careers/42"
+        );
     }
 
     #[test]
@@ -1785,7 +1837,10 @@ mod tests {
         let body = r#"{"hits":{"hits":[{"_source":{"field_text_01":999,"title":"Cloud Architect","body":"IBM Cloud","dcdate":"2026-01-10","field_keyword_05":"India","field_keyword_17":"Hybrid","field_keyword_19":"Bangalore, IN"}}]}}"#;
         let jobs = parse_ibm(body, "");
         assert_eq!(jobs.len(), 1);
-        assert_eq!(jobs[0].apply_url, "https://careers.ibm.com/careers/JobDetail?jobId=999");
+        assert_eq!(
+            jobs[0].apply_url,
+            "https://careers.ibm.com/careers/JobDetail?jobId=999"
+        );
         assert_eq!(jobs[0].work_mode.as_deref(), Some("hybrid"));
     }
 
@@ -1803,7 +1858,10 @@ mod tests {
         let body = r#"{"results":[{"hash":"h1","position_name":"Data Engineer","description":"SQL and Python","city":"Berlin","country":"Germany","is_remote":true,"contract_details":"full_time"}]}"#;
         let jobs = parse_manatal(body, "acme");
         assert_eq!(jobs.len(), 1);
-        assert_eq!(jobs[0].apply_url, "https://www.careers-page.com/acme/job/h1");
+        assert_eq!(
+            jobs[0].apply_url,
+            "https://www.careers-page.com/acme/job/h1"
+        );
         assert_eq!(jobs[0].employment_type.as_deref(), Some("full_time"));
     }
 

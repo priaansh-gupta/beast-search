@@ -2,7 +2,7 @@
 
 # الأسئلة الشائعة حول Beast Search (`bs`)
 
-مرجع مباشر ومختصر للمطورين والفرق ووكلاء الذكاء الاصطناعي الذين يستخدمون Beast Search (`bs`) `v0.2.0`.
+مرجع مباشر ومختصر للمطورين والفرق ووكلاء الذكاء الاصطناعي الذين يستخدمون Beast Search (`bs`) `v0.4.0`.
 
 العودة إلى [README.md](../README/ar.md) · [فهرس التوثيق](../../docs/README.md) · [المزايا](../../FEATURES.md) · [اختبارات الأداء](../../BENCHMARKS.md) · [التثبيت](../../INSTALLATION.md)
 
@@ -20,7 +20,7 @@
 
 ### ما حجم الملف التنفيذي للإصدار وما سرعة البدء الدافئ؟
 
-الملف التنفيذي `bs.exe` (`v0.2.0`) بحجم `26.647 MiB` (`27,941,888` بايت) مع وسيط بدء دافئ قدره `54.16 ms` (`bs --version`، خمس تشغيلات بين `51.54` و`59.79 ms`).
+الملف التنفيذي `bs.exe` (`v0.4.0`) بحجم `27.774 MiB` (`29,123,072` بايت) مع وسيط بدء دافئ قدره `93.57 ms` (`bs --version`، خمس تشغيلات بين `86.45` و`130.43 ms`).
 
 ### ما محررات الأكواد وعملاء MCP الذين يضبطهم `bs install` تلقائياً؟
 
@@ -57,8 +57,8 @@
 ### ما الفرق بين أوضاع `lean` و`discover` و`full` و`custom`؟
 
 - `--mode lean` *(الافتراضي)* يعرض `search` و`fetch` بأقل استهلاك للسياق (`1,033` حرف RPC).
-- `--mode discover` يعرض `search_tools` و`call_tool` كموجّه ديناميكي لجميع الـ **43** أداة (`1,022` حرف RPC، تقليل **`-96.3%`** مقابل `full`).
-- `--mode full` يعرض جميع الـ **43** أداة مباشرةً (أضف `--compact-schemas` لخفض الحجم بنسبة **`-49.7%`** إلى `12,952` حرف RPC).
+- `--mode discover` يعرض `search_tools` و`call_tool` كموجّه ديناميكي لجميع الـ **45** أداة (`1,022` حرف RPC، تقليل **`-96.3%`** مقابل `full`).
+- `--mode full` يعرض جميع الـ **45** أداة مباشرةً (أضف `--compact-schemas` لخفض الحجم بنسبة **`-49.7%`** إلى `12,952` حرف RPC).
 - `--mode custom --tools <list>` يعرض الأدوات المسموح بها فقط.
 
 ### كيف أشغّل `bs mcp` عبر Streamable HTTP مع حماية Bearer؟
@@ -73,7 +73,7 @@
 
 ## 4. بحث الويب والجلب المحمي من البوتات
 
-يدمج `bs search` محركات DuckDuckGo (مع بديل Lite) وBing وYahoo وStartpage وMojeek وWikipedia مع دعم اختياري لـ `BS_SEARXNG_URL` عبر Reciprocal Rank Fusion (`k=60`). في تشغيل `v0.2.0` الموثّق اجتاز **`29 / 30` (`96.67%`)** استعلاماً (`0.7565 s` وسيط، `20.57 MiB` RSS). وفي اختبار الحماية ضد البوتات اجتاز **`44 / 61` (`72.13%`)** موقعاً (`1.4579 s` وسيط، `41.42 MiB` RSS): Akamai `8/8`، PerimeterX `6/6`، AWS WAF `3/3`، Anubis `3/3`، In-house `7/8`، Kasada `2/3`، Cloudflare `10/16`، DataDome `5/11`، Imperva `0/2`، Fastly `0/1`. تعالج `bs-challenge` تحديات Anubis PoW وبيئة QuickJS-NG دون اتصال (`16 MiB` heap، `256 KiB` stack، مهلة `5 s`) مع حماية SSRF وتثبيت DNS (`MAX_REDIRECTS = 5`).
+يدمج `bs search` محركات DuckDuckGo (مع بديل Lite) وBing وYahoo وStartpage وMojeek وWikipedia مع دعم اختياري لـ `BS_SEARXNG_URL` عبر Reciprocal Rank Fusion (`k=60`). في تشغيل `v0.4.0` الموثّق اجتاز **`29 / 30` (`96.67%`)** استعلاماً (`0.7565 s` وسيط، `20.57 MiB` RSS). وفي اختبار الحماية ضد البوتات اجتاز **`44 / 61` (`72.13%`)** موقعاً (`1.4579 s` وسيط، `41.42 MiB` RSS): Akamai `8/8`، PerimeterX `6/6`، AWS WAF `3/3`، Anubis `3/3`، In-house `7/8`، Kasada `2/3`، Cloudflare `10/16`، DataDome `5/11`، Imperva `0/2`، Fastly `0/1`. تعالج `bs-challenge` تحديات Anubis PoW وبيئة QuickJS-NG دون اتصال (`16 MiB` heap، `256 KiB` stack، مهلة `5 s`) مع حماية SSRF وتثبيت DNS (`MAX_REDIRECTS = 5`).
 
 ---
 
@@ -163,13 +163,13 @@
 
 ## 16. الترخيص وحزم SDK وحل المشكلات
 
-يُوزّع Beast Search `v0.2.0` بموجب **`AGPL-3.0-only`** ([LICENSE](../../LICENSE)) مع توفر **ترخيص تجاري مزدوج** ([CLA.md](../../CLA.md)). تتوفر حزم SDK لـ **Rust** (`bs-sdk`) و**Python** (`sdk/python/`) و**TypeScript** (`sdk/ts/`) و**Go** (`sdk/go/`). جميع الـ 14 crate تلتزم بـ `#![forbid(unsafe_code)]` (`0` كتل `unsafe {`، `0` ثغرات CVE). للتشخيص شغّل `bs config show` و`bs bench --smoke`.
+يُوزّع Beast Search `v0.4.0` بموجب **`AGPL-3.0-only`** ([LICENSE](../../LICENSE)) مع توفر **ترخيص تجاري مزدوج** ([CLA.md](../../CLA.md)). تتوفر حزم SDK لـ **Rust** (`bs-sdk`) و**Python** (`sdk/python/`) و**TypeScript** (`sdk/ts/`) و**Go** (`sdk/go/`). جميع الـ 14 crate تلتزم بـ `#![forbid(unsafe_code)]` (`0` كتل `unsafe {`، `0` ثغرات CVE). للتشخيص شغّل `bs config show` و`bs bench --smoke`.
 
 ---
 
 ## 17. مقارنة موضوعية بالبدائل
 
-- **Firecrawl:** API سحابي/Docker بالرصيد مقابل ملف Rust محلي واحد (`26.647 MiB`, `AGPL-3.0-only`) بدون مفاتيح.
+- **Firecrawl:** API سحابي/Docker بالرصيد مقابل ملف Rust محلي واحد (`27.774 MiB`, `AGPL-3.0-only`) بدون مفاتيح.
 - **Tavily / Exa / Perplexity Deep Research:** واجهات API مستضافة مقابل بحث ميتا متوازي (`k=60`) وموجّه بحث من 4 مراحل محلياً.
 - **Crawl4AI / Playwright:** Python/Node مع Chromium ثقيل مقابل BoringSSL TLS وبيئة QuickJS-NG (`41.42 MiB` RSS).
 - **SearXNG:** بحث ميتا عبر Docker/Python مقابل ملف واحد مع ربط اختياري عبر `BS_SEARXNG_URL`.

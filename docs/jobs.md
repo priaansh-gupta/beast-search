@@ -66,6 +66,14 @@ bs jobs "backend" --region europe --ats-only
 
 When `--company` is provided, `bs jobs` accepts either a plain company name (slug lookup across supported ATS platforms) or a full careers URL pointing at a company board.
 
+### Jobs `v2` Capabilities (`v0.4.0`)
+
+- **120 Dedicated Pure-Rust ATS Parsers:** Covers major hiring systems directly alongside **399 cataloged zero-key Freehire specs** and a universal `schema.org/JobPosting` JSON-LD extractor.
+- **Zero-LLM JD/Resume Match Scorer:** Deterministic keyword and facet overlap scoring with zero LLM API calls.
+- **RFC 4180 CSV Export:** Clean spreadsheet-ready CSV serialization for shortlists and analytics.
+- **SimplifyJobs JSON Feed:** Zero-key tech internship and new-grad listings.
+- **Deterministic Facets & `bs jobs --analyze`:** Structured role, seniority, location, and skill breakdowns without hallucinated fields.
+
 ### MCP Tool
 
 Tool name: `jobs` (available in `full` — 39 tools, `custom`, and `discover` — 2 tools modes).

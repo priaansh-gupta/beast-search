@@ -1,6 +1,6 @@
 # Beast Search (`bs`) 자주 묻는 질문
 
-Beast Search (`bs`) `v0.2.0`을 사용하는 개발자, 팀, AI 에이전트를 위한 핵심 답변 중심 레퍼런스입니다.
+Beast Search (`bs`) `v0.4.0`을 사용하는 개발자, 팀, AI 에이전트를 위한 핵심 답변 중심 레퍼런스입니다.
 
 돌아가기: [README.md](../../README.md) · [문서 인덱스](../../docs/README.md) · [기능](../../FEATURES.md) · [벤치마크](../../BENCHMARKS.md) · [설치](../../INSTALLATION.md)
 
@@ -18,7 +18,7 @@ Beast Search (`bs`) `v0.2.0`을 사용하는 개발자, 팀, AI 에이전트를 
 
 ### `bs` 릴리스 바이너리 크기와 웜 스타트업 속도는 어느 정도인가요?
 
-스트립된 Fat-LTO `bs.exe`(`v0.2.0`) 릴리스 바이너리는 `26.647 MiB`(`27,941,888` 바이트)이며 웜 스타트업 중앙값은 `54.16 ms`(`bs --version`, 5회 웜 실행 `51.54`–`59.79 ms`)입니다.
+스트립된 Fat-LTO `bs.exe`(`v0.4.0`) 릴리스 바이너리는 `27.774 MiB`(`29,123,072` 바이트)이며 웜 스타트업 중앙값은 `93.57 ms`(`bs --version`, 5회 웜 실행 `86.45`–`130.43 ms`)입니다.
 
 ### `bs install`은 어떤 AI 코딩 IDE와 MCP 클라이언트를 자동 구성하나요?
 
@@ -79,8 +79,8 @@ Google Antigravity, Claude Code, Claude Desktop, OpenAI Codex CLI, Cursor, OpenC
 ### `lean`, `discover`, `full`, `custom` MCP 모드의 차이는 무엇인가요?
 
 - `--mode lean` *(기본값)*: `search`와 `fetch`만 노출합니다.
-- `--mode discover`: 전체 **43**개 도구의 동적 메타 라우터로 `search_tools`와 `call_tool`만 노출합니다.
-- `--mode full`: 전체 **43**개 도구를 직접 노출합니다(`--compact-schemas`로 축약 가능).
+- `--mode discover`: 전체 **45**개 도구의 동적 메타 라우터로 `search_tools`와 `call_tool`만 노출합니다.
+- `--mode full`: 전체 **45**개 도구를 직접 노출합니다(`--compact-schemas`로 축약 가능).
 - `--mode custom --tools <list>`: 지정한 도구 목록만 노출합니다.
 
 ### `discover` 모드는 `full` 대비 얼마나 가볍나요?
@@ -129,7 +129,7 @@ DuckDuckGo(Lite 폴백 포함), Bing, Yahoo, Startpage, Mojeek, Wikipedia 및 �
 
 ### `bs bench --search` 실시간 검색 정확도는 얼마인가요?
 
-검증된 `v0.2.0` 실행에서 **`29 / 30`(`96.67%`)**를 중앙값 `0.7565 s`, p95 `1.3159 s`, RSS `20.57 MiB`로 통과했습니다.
+검증된 `v0.4.0` 실행에서 **`29 / 30`(`96.67%`)**를 중앙값 `0.7565 s`, p95 `1.3159 s`, RSS `20.57 MiB`로 통과했습니다.
 
 ### 자체 호스팅 SearXNG 인스턴스를 `BS_SEARXNG_URL`로 연결할 수 있나요?
 
@@ -141,7 +141,7 @@ BoringSSL TLS/HTTP2 클라이언트 페르소나(`--preset`)를 사용하여 Rus
 
 ### `bs bench --bots`의 봇 보호 통과율은 얼마인가요?
 
-검증된 `v0.2.0` 실행에서 **`44 / 61`(`72.13%`)**을 중앙값 `1.4579 s`, p95 `5.1848 s`, RSS `41.42 MiB`로 통과했습니다. 세부 결과: Akamai `8/8`, PerimeterX `6/6`, AWS WAF `3/3`, Anubis `3/3`, In-house `7/8`, Kasada `2/3`, Cloudflare `10/16`, DataDome `5/11`, Imperva `0/2`, Fastly `0/1`.
+검증된 `v0.4.0` 실행에서 **`44 / 61`(`72.13%`)**을 중앙값 `1.4579 s`, p95 `5.1848 s`, RSS `41.42 MiB`로 통과했습니다. 세부 결과: Akamai `8/8`, PerimeterX `6/6`, AWS WAF `3/3`, Anubis `3/3`, In-house `7/8`, Kasada `2/3`, Cloudflare `10/16`, DataDome `5/11`, Imperva `0/2`, Fastly `0/1`.
 
 ### `bs fetch`는 Anubis PoW나 경량 JS 챌린지를 오프라인에서 어떻게 해결하나요?
 
@@ -153,7 +153,7 @@ BoringSSL TLS/HTTP2 클라이언트 페르소나(`--preset`)를 사용하여 Rus
 
 ### `bs fetch --preset`은 Markdown, 텍스트, `@eN` 참조를 어떻게 추출하나요?
 
-Markdown 응답 협상, 초고속 순수 Rust HTML 파싱(`bs_5000`: 평균 `1.0099 ms`, Python `37.70 ms` 대비 `37.3×` 빠름), CSS 선택자 정리, `@eN` 요소 참조 생성을 지원합니다.
+Markdown 응답 협상, 초고속 순수 Rust HTML 파싱(`bs_5000`: 평균 `1.1084 ms`, Python `37.70 ms` 대비 `34.0×` 빠름), CSS 선택자 정리, `@eN` 요소 참조 생성을 지원합니다.
 
 ### `bs crawl`(`redb` 스필)과 `bs map`은 무한 크롤링을 어떻게 방지하나요?
 
@@ -596,7 +596,7 @@ Claude Code, Claude Desktop, OpenAI Codex, Cursor, Antigravity, Pi, Prime Agent,
 
 ### 14개 Rust 크레이트 모두 `#![forbid(unsafe_code)]`인가요?
 
-네. `unsafe {` 블록 `0`개, `688` 통과 / `0` 실패 / `0` 무시 테스트, `0` CVE(`cargo-audit`)입니다.
+네. `unsafe {` 블록 `0`개, `918` 통과 / `0` 실패 / `0` 무시 테스트, `0` CVE(`cargo-audit`)입니다.
 
 ### `bs search`가 일부 엔진에서 `cooldown (CAPTCHA)`나 `HTTP 429`를 표시하는 이유는?
 
@@ -624,7 +624,7 @@ Claude Code, Claude Desktop, OpenAI Codex, Cursor, Antigravity, Pi, Prime Agent,
 
 ### Firecrawl과 비교하면 어떤가요?
 
-Firecrawl은 크레딧 과금 기반 클라우드 API/Docker 스택을 제공합니다. Beast Search는 단일 `26.647 MiB` Rust 바이너리(`AGPL-3.0-only`)로 제로키, 무 Docker, 무과금 로컬 URL-to-Markdown을 제공합니다.
+Firecrawl은 크레딧 과금 기반 클라우드 API/Docker 스택을 제공합니다. Beast Search는 단일 `27.774 MiB` Rust 바이너리(`AGPL-3.0-only`)로 제로키, 무 Docker, 무과금 로컬 URL-to-Markdown을 제공합니다.
 
 ### Tavily와 비교하면 어떤가요?
 

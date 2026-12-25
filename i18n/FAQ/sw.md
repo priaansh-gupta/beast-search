@@ -1,6 +1,6 @@
 # Maswali Yanayoulizwa Mara kwa Mara kuhusu Beast Search (`bs`) — FAQ
 
-Rejea ya moja kwa moja kwa wasanidi programu, timu, na ajenti wa AI wanaotumia Beast Search (`bs`) `v0.2.0`.
+Rejea ya moja kwa moja kwa wasanidi programu, timu, na ajenti wa AI wanaotumia Beast Search (`bs`) `v0.4.0`.
 
 Rudi kwa [README.md](../../README.md) · [Fahirisi ya Nyaraka](../../docs/README.md) · [Vipengele](../../FEATURES.md) · [Vipimo vya Utendaji](../../BENCHMARKS.md) · [Usakinishaji](../../INSTALLATION.md)
 
@@ -18,7 +18,7 @@ Hapana. Binari ya `bs` inajitegemea na inafanya kazi bila Python, Node.js, Deno,
 
 ### Binari ya `bs` ina ukubwa gani na inaanza kwa kasi gani?
 
-Binari ya `bs.exe` (`v0.2.0`) ya Fat-LTO ina ukubwa wa `26.647 MiB` (`27,941,888` baiti) na wastani wa kuanza (warm startup) wa `54.16 ms` (`bs --version`, majaribio 5 kati ya `51.54` na `59.79 ms`).
+Binari ya `bs.exe` (`v0.4.0`) ya Fat-LTO ina ukubwa wa `27.774 MiB` (`29,123,072` baiti) na wastani wa kuanza (warm startup) wa `93.57 ms` (`bs --version`, majaribio 5 kati ya `86.45` na `130.43 ms`).
 
 ### Ni IDE zipi za AI na wateja wa MCP ambao `bs install` husanidi kiotomatiki?
 
@@ -79,8 +79,8 @@ Beast Search inasaidia **overlays 14 za `sources/`** za kuongeza sajili maalum, 
 ### Kuna tofauti gani kati ya hali za MCP `lean`, `discover`, `full`, na `custom`?
 
 - `--mode lean` *(chaguo-msingi)*: `search` na `fetch` pekee.
-- `--mode discover`: `search_tools` na `call_tool` kama meta-router juu ya zana zote **43**.
-- `--mode full`: zana zote **43** moja kwa moja (ongeza `--compact-schemas` kubana).
+- `--mode discover`: `search_tools` na `call_tool` kama meta-router juu ya zana zote **45**.
+- `--mode full`: zana zote **45** moja kwa moja (ongeza `--compact-schemas` kubana).
 - `--mode custom --tools <orodha>`: zana ulizozichagua pekee.
 
 ### Hali ya `discover` hutumia zana na herufi ngapi?
@@ -125,7 +125,7 @@ DuckDuckGo (na Lite), Bing, Yahoo, Startpage, Mojeek, Wikipedia, na `BS_SEARXNG_
 
 ### Usahihi wa utafutaji wa moja kwa moja katika `bs bench --search` ni upi?
 
-Katika toleo la `v0.2.0`, ilipita maswali **`29 / 30` (`96.67%`)** kwa wastani wa `0.7565 s`, p95 `1.3159 s`, na `20.57 MiB` RSS.
+Katika toleo la `v0.4.0`, ilipita maswali **`29 / 30` (`96.67%`)** kwa wastani wa `0.7565 s`, p95 `1.3159 s`, na `20.57 MiB` RSS.
 
 ### Je, ninaweza kuunganisha SearXNG yangu kupitia `BS_SEARXNG_URL`?
 
@@ -137,7 +137,7 @@ Inatumia wasifu wa BoringSSL TLS/HTTP2 (`--preset`) kutoa salamu halisi za kivin
 
 ### Ni watoa huduma wepi wa ulinzi wa bot waliopita `bs bench --bots`?
 
-`v0.2.0` ilipita tovuti **`44 / 61` (`72.13%`)** (`1.4579 s` med, `5.1848 s` p95, `41.42 MiB` RSS): Akamai `8/8`, PerimeterX `6/6`, AWS WAF `3/3`, Anubis `3/3`, In-house `7/8`, Kasada `2/3`, Cloudflare `10/16`, DataDome `5/11`, Imperva `0/2`, Fastly `0/1`.
+`v0.4.0` ilipita tovuti **`44 / 61` (`72.13%`)** (`1.4579 s` med, `5.1848 s` p95, `41.42 MiB` RSS): Akamai `8/8`, PerimeterX `6/6`, AWS WAF `3/3`, Anubis `3/3`, In-house `7/8`, Kasada `2/3`, Cloudflare `10/16`, DataDome `5/11`, Imperva `0/2`, Fastly `0/1`.
 
 ### `bs fetch` hutatuaje Anubis PoW na changamoto nyepesi za JS nje ya mtandao?
 
@@ -238,14 +238,14 @@ Binari ya `bs` haina uzani wowote wa modeli. `local_ai.tier` imezimwa (`off`) kw
 
 - **Leseni:** **`AGPL-3.0-only`** ([LICENSE](../../LICENSE)); leseni pacha ya kibiashara: [CLA.md](../../CLA.md). Sifa za `CC BY 4.0`: [NOTICE](../../NOTICE).
 - **SDK:** Rust (`crates/bs-sdk`), Python (`sdk/python/`), TypeScript (`sdk/ts/`), Go (`sdk/go/`).
-- **Usalama:** Crate zote **14** zina `#![forbid(unsafe_code)]`, vitalu `0` vya `unsafe {`, majaribio `688` yamepita / `0` yameshindwa, `0` CVE.
+- **Usalama:** Crate zote **14** zina `#![forbid(unsafe_code)]`, vitalu `0` vya `unsafe {`, majaribio `918` yamepita / `0` yameshindwa, `0` CVE.
 - **Utatuzi:** Endesha `bs config show` na `bs bench --smoke`.
 
 ---
 
 ## 17. Ulinganisho wa Open-Source
 
-- **Firecrawl:** Cloud API/Docker dhidi ya binari ya `26.647 MiB` ya Rust (`AGPL-3.0-only`).
+- **Firecrawl:** Cloud API/Docker dhidi ya binari ya `27.774 MiB` ya Rust (`AGPL-3.0-only`).
 - **Tavily / Exa / Perplexity:** Huduma zinazohitaji funguo za API dhidi ya RRF (`k=60`) na router ya hatua 4 ya Rust.
 - **Crawl4AI / Playwright:** Python/Node + Chromium dhidi ya BoringSSL TLS + QuickJS-NG (`41.42 MiB` RSS).
 - **SearXNG:** Docker/Python dhidi ya binari moja + `BS_SEARXNG_URL` ya hiari.

@@ -1,0 +1,20 @@
+# Maintainer: priaansh-gupta <https://github.com/priaansh-gupta/beast-search>
+# AUR package template: beast-search-bin
+# After v0.4.0 release, fill sha256sums_x86_64 and sha256sums_aarch64 from *.sha256 assets.
+pkgname=beast-search-bin
+pkgver=0.4.0
+pkgrel=1
+pkgdesc="Zero-key single-binary Rust web search, stealth fetch, crawl, and MCP server (bs)"
+arch=('x86_64' 'aarch64')
+url="https://github.com/priaansh-gupta/beast-search"
+license=('AGPL-3.0-only')
+provides=('beast-search' 'bs')
+conflicts=('beast-search')
+source_x86_64=("${pkgname}-${pkgver}-x86_64.tar.gz::${url}/releases/download/v${pkgver}/bs-x86_64-unknown-linux-musl.tar.gz")
+source_aarch64=("${pkgname}-${pkgver}-aarch64.tar.gz::${url}/releases/download/v${pkgver}/bs-aarch64-unknown-linux-musl.tar.gz")
+sha256sums_x86_64=('REPLACE_WITH_SHA256_LINUX_X64')
+sha256sums_aarch64=('REPLACE_WITH_SHA256_LINUX_ARM64')
+
+package() {
+  install -Dm755 "${srcdir}/bs" "${pkgdir}/usr/bin/bs"
+}

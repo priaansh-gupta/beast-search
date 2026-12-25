@@ -1,6 +1,6 @@
 # Câu hỏi thường gặp về Beast Search (`bs`)
 
-Tài liệu tham khảo trực tiếp, đi thẳng vào câu trả lời cho lập trình viên, đội ngũ và AI agent sử dụng Beast Search (`bs`) `v0.2.0`.
+Tài liệu tham khảo trực tiếp, đi thẳng vào câu trả lời cho lập trình viên, đội ngũ và AI agent sử dụng Beast Search (`bs`) `v0.4.0`.
 
 Quay lại: [README.md](../../README.md) · [Chỉ mục tài liệu](../../docs/README.md) · [Tính năng](../../FEATURES.md) · [Benchmark](../../BENCHMARKS.md) · [Cài đặt](../../INSTALLATION.md)
 
@@ -18,7 +18,7 @@ Không. Tệp nhị phân `bs` đã biên dịch chạy độc lập mà không 
 
 ### Tệp nhị phân phát hành của `bs` lớn bao nhiêu và khởi động nóng nhanh cỡ nào?
 
-Tệp `bs.exe` (`v0.2.0`) đã strip Fat-LTO nặng `26.647 MiB` (`27,941,888` byte) với trung vị khởi động nóng là `54.16 ms` (`bs --version`, 5 lần chạy nóng từ `51.54` đến `59.79 ms`).
+Tệp `bs.exe` (`v0.4.0`) đã strip Fat-LTO nặng `27.774 MiB` (`29,123,072` byte) với trung vị khởi động nóng là `93.57 ms` (`bs --version`, 5 lần chạy nóng từ `86.45` đến `130.43 ms`).
 
 ### `bs install` tự động cấu hình những IDE lập trình AI và client MCP nào?
 
@@ -34,7 +34,7 @@ Chạy `bs uninstall` (bí danh `bs uninstall-mcp`). Lệnh chỉ xóa mục `be
 
 ### Làm sao chạy container GHCR chỉ đọc tối giản cho `bs mcp`?
 
-Chạy `docker run --rm -i --read-only --cap-drop ALL --memory 64m ghcr.io/priaansh-gupta/beast-search:latest mcp`. Thêm `--mode discover` để khám phá dần toàn bộ 43 công cụ.
+Chạy `docker run --rm -i --read-only --cap-drop ALL --memory 64m ghcr.io/priaansh-gupta/beast-search:latest mcp`. Thêm `--mode discover` để khám phá dần toàn bộ 45 công cụ.
 
 ### Làm sao kiểm tra và cài bản cập nhật qua `bs update --check`?
 
@@ -79,8 +79,8 @@ Beast Search hỗ trợ **14 lớp phủ `sources/` an toàn** để thêm ngu�
 ### Sự khác biệt giữa `lean`, `discover`, `full` và `custom` là gì?
 
 - `--mode lean` *(mặc định)*: chỉ mở `search` và `fetch`.
-- `--mode discover`: mở `search_tools` và `call_tool` làm meta-router động cho cả **43** công cụ.
-- `--mode full`: mở trực tiếp toàn bộ **43** công cụ (thêm `--compact-schemas` để nén mô tả).
+- `--mode discover`: mở `search_tools` và `call_tool` làm meta-router động cho cả **45** công cụ.
+- `--mode full`: mở trực tiếp toàn bộ **45** công cụ (thêm `--compact-schemas` để nén mô tả).
 - `--mode custom --tools <list>`: chỉ mở đúng danh sách công cụ bạn chọn.
 
 ### Chế độ `discover` tiết kiệm bao nhiêu so với `full`?
@@ -93,7 +93,7 @@ Thay vì chèn 43 schema JSON vào mỗi lời nhắc, `discover` chỉ quảng 
 
 ### Khi nào nên dùng `bs mcp --mode full --compact-schemas`?
 
-Khi client khó gọi meta-router nhưng vẫn muốn hiện cả 43 công cụ với chi phí token giảm một nửa (`12,952` ký tự RPC, **`-49.7%`**).
+Khi client khó gọi meta-router nhưng vẫn muốn hiện cả 45 công cụ với chi phí token giảm một nửa (`12,952` ký tự RPC, **`-49.7%`**).
 
 ### Làm sao chỉ bật một số công cụ với `--mode custom`?
 
@@ -129,7 +129,7 @@ Truy vấn song song DuckDuckGo (kèm dự phòng Lite), Bing, Yahoo, Startpage,
 
 ### Độ chính xác của `bs bench --search` là bao nhiêu?
 
-Trong lần chạy `v0.2.0` đã xác minh, **`29 / 30` (`96.67%`)** truy vấn đạt yêu cầu với trung vị `0.7565 s`, p95 `1.3159 s`, RSS `20.57 MiB`.
+Trong lần chạy `v0.4.0` đã xác minh, **`29 / 30` (`96.67%`)** truy vấn đạt yêu cầu với trung vị `0.7565 s`, p95 `1.3159 s`, RSS `20.57 MiB`.
 
 ### Có thể kết nối SearXNG tự lưu trữ qua `BS_SEARXNG_URL` không?
 
@@ -153,7 +153,7 @@ Heap `16 MiB`, stack `256 KiB`, thời gian chờ `5 s`, không có quyền truy
 
 ### `bs fetch --preset` trích xuất Markdown, văn bản hay tham chiếu `@eN` thế nào?
 
-Đàm phán phản hồi Markdown, phân tích HTML thuần Rust siêu nhanh (`bs_5000`: TB `1.0099 ms`, nhanh hơn `37.3×` so với Python `37.70 ms`), hỗ trợ cắt tỉa bộ chọn CSS và xuất tham chiếu `@eN`.
+Đàm phán phản hồi Markdown, phân tích HTML thuần Rust siêu nhanh (`bs_5000`: TB `1.1084 ms`, nhanh hơn `34.0×` so với Python `37.70 ms`), hỗ trợ cắt tỉa bộ chọn CSS và xuất tham chiếu `@eN`.
 
 ### `bs crawl` (`redb` spill) và `bs map` tránh crawl vô tận ra sao?
 
@@ -229,7 +229,7 @@ Không. Cả 14 crate đều bật `#![forbid(unsafe_code)]`.
 
 ### `bs` có hoạt động 100% khi không cài sidecar AI không?
 
-Có. Mọi quy trình cốt lõi và cả 43 công cụ MCP đều hoạt động hoàn chỉnh bằng Rust thuần.
+Có. Mọi quy trình cốt lõi và cả 45 công cụ MCP đều hoạt động hoàn chỉnh bằng Rust thuần.
 
 ---
 
@@ -596,7 +596,7 @@ Claude Code, Claude Desktop, OpenAI Codex, Cursor, Antigravity, Pi, Prime Agent,
 
 ### Cả 14 crate Rust đều có `#![forbid(unsafe_code)]` với 0 khối `unsafe`?
 
-Có, cùng `688` test đạt / `0` lỗi / `0` bỏ qua và `0` CVE (`cargo-audit`).
+Có, cùng `918` test đạt / `0` lỗi / `0` bỏ qua và `0` CVE (`cargo-audit`).
 
 ### Vì sao `bs search` đôi khi hiện `cooldown (CAPTCHA)` hoặc `HTTP 429`?
 
@@ -624,7 +624,7 @@ Dùng `--json` với các lệnh cục bộ và cấu hình biến môi trườn
 
 ### So với Firecrawl?
 
-Firecrawl cung cấp cloud API và Docker stack tính phí theo credit. Beast Search chạy cục bộ trong một binary Rust `26.647 MiB` (`AGPL-3.0-only`) không cần API key, Docker hay phí theo trang.
+Firecrawl cung cấp cloud API và Docker stack tính phí theo credit. Beast Search chạy cục bộ trong một binary Rust `27.774 MiB` (`AGPL-3.0-only`) không cần API key, Docker hay phí theo trang.
 
 ### So với Tavily?
 

@@ -60,9 +60,15 @@ bs news [QUERY] [OPTIONS]
 
 Global flags (`--text-only`, `--max-chars`, `--budget-tokens`) also apply.
 
-### `v0.2.0` Feed Catalog Highlights
+### `v0.4.0` News Intelligence (`bs-news`)
 
-- **258 live-verified RSS/Atom feeds** (up from 196) across **32 countries** plus global topics (`ai`, `business`, `crypto`, `finance`, `forex`, `health`, `markets`, `science`, `sports`, `technology`, `world`), adding verified coverage for `CH`, `NL`, `SE`, `SG`, `KR`, and forex/central-bank feeds.
+In `v0.4.0`, `bs news` expands beyond RSS/Atom with zero-key intelligence feeds:
+
+- **worldmonitor** — Geopolitical and global situation headline aggregation patterns.
+- **newsnow** — Real-time multi-source breaking-news feeds.
+- **TrendRadar** — Cross-source trending topic detection and ranking heuristics.
+- **GDELT** — Zero-key global event and news tone feed integration.
+- **258 live-verified RSS/Atom feeds** across **32 countries** plus global topics (`ai`, `business`, `crypto`, `finance`, `forex`, `health`, `markets`, `science`, `sports`, `technology`, `world`), adding verified coverage for `CH`, `NL`, `SE`, `SG`, `KR`, and forex/central-bank feeds.
 - **OPML 2.0 import** lets teams bring existing feed bundles into local workflows.
 
 ### Examples

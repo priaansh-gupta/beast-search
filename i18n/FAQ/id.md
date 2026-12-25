@@ -1,6 +1,6 @@
 # Pertanyaan yang Sering Diajukan (FAQ) Beast Search (`bs`)
 
-Referensi langsung dan ringkas untuk pengembang, tim, dan agen AI yang menggunakan Beast Search (`bs`) `v0.2.0`.
+Referensi langsung dan ringkas untuk pengembang, tim, dan agen AI yang menggunakan Beast Search (`bs`) `v0.4.0`.
 
 Kembali ke [README.md](../README/id.md) · [Indeks Dokumentasi](../../docs/README.md) · [Fitur](../../FEATURES.md) · [Benchmark](../../BENCHMARKS.md) · [Instalasi](../../INSTALLATION.md)
 
@@ -18,7 +18,7 @@ Tidak. Biner `bs` yang sudah dikompilasi berdiri sendiri tanpa Python, Node.js, 
 
 ### Berapa ukuran biner rilis `bs` dan seberapa cepat warm startup?
 
-Biner rilis Fat-LTO `bs.exe` (`v0.2.0`) hasil strip berukuran `26.647 MiB` (`27,941,888` byte) dengan median warm startup `54.16 ms` (`bs --version`, 5 kali warm run `51.54`–`59.79 ms`).
+Biner rilis Fat-LTO `bs.exe` (`v0.4.0`) hasil strip berukuran `27.774 MiB` (`29,123,072` byte) dengan median warm startup `93.57 ms` (`bs --version`, 5 kali warm run `86.45`–`130.43 ms`).
 
 ### IDE coding AI dan klien MCP mana saja yang dikonfigurasi otomatis oleh `bs install`?
 
@@ -34,7 +34,7 @@ Jalankan `bs uninstall` (alias `bs uninstall-mcp`). Perintah ini hanya menghapus
 
 ### Bagaimana cara menjalankan kontainer GHCR read-only minimal untuk `bs mcp`?
 
-Jalankan `docker run --rm -i --read-only --cap-drop ALL --memory 64m ghcr.io/priaansh-gupta/beast-search:latest mcp`. Tambahkan `--mode discover` untuk penemuan progresif atas seluruh 43 alat.
+Jalankan `docker run --rm -i --read-only --cap-drop ALL --memory 64m ghcr.io/priaansh-gupta/beast-search:latest mcp`. Tambahkan `--mode discover` untuk penemuan progresif atas seluruh 45 alat.
 
 ### Bagaimana cara memeriksa dan memasang pembaruan melalui `bs update --check`?
 
@@ -71,8 +71,8 @@ Beast Search mendukung **14 overlay `sources/`** yang aman dari kegagalan untuk 
 ### Apa perbedaan antara mode `lean`, `discover`, `full`, dan `custom`?
 
 - `--mode lean` *(default)* mengekspos `search` dan `fetch` dengan overhead sangat rendah.
-- `--mode discover` mengekspos `search_tools` dan `call_tool` sebagai meta-router atas seluruh **43** alat.
-- `--mode full` mengekspos seluruh **43** alat secara langsung (tambahkan `--compact-schemas` agar lebih ringkas).
+- `--mode discover` mengekspos `search_tools` dan `call_tool` sebagai meta-router atas seluruh **45** alat.
+- `--mode full` mengekspos seluruh **45** alat secara langsung (tambahkan `--compact-schemas` agar lebih ringkas).
 - `--mode custom --tools <daftar>` hanya membuka daftar alat yang diizinkan (atau `enabled_tools` di `config.toml`).
 
 ### Berapa banyak karakter yang dipakai `discover` dibanding `full`?
@@ -81,7 +81,7 @@ Beast Search mendukung **14 overlay `sources/`** yang aman dari kegagalan untuk 
 
 ### Kapan saya sebaiknya memakai `bs mcp --mode full --compact-schemas`?
 
-Saat klien Anda tidak dapat memanggil meta-router dengan mudah dan ingin seluruh 43 alat terlihat sekaligus: `12,952` karakter RPC (`~3,218` token, **`-49.7%`** dibanding `full`).
+Saat klien Anda tidak dapat memanggil meta-router dengan mudah dan ingin seluruh 45 alat terlihat sekaligus: `12,952` karakter RPC (`~3,218` token, **`-49.7%`** dibanding `full`).
 
 ### Bagaimana cara menjalankan `bs mcp` melalui Streamable HTTP dengan autentikasi Bearer?
 
@@ -97,11 +97,11 @@ Output berlebih diringkas dan disimpan ke file lokal (`MAX_SPILL_FILE_BYTES = 8 
 
 ### Mesin pencari mana yang digabungkan oleh `bs search`?
 
-DuckDuckGo (plus fallback Lite), Bing, Yahoo, Startpage, Mojeek, Wikipedia, dan opsional `BS_SEARXNG_URL`. Hasil digabungkan dengan Reciprocal Rank Fusion (`k=60`). Pada `v0.2.0`, `bs bench --search` lulus **`29 / 30` (`96.67%`)** dengan median `0.7565 s`, p95 `1.3159 s`, dan `20.57 MiB` RSS.
+DuckDuckGo (plus fallback Lite), Bing, Yahoo, Startpage, Mojeek, Wikipedia, dan opsional `BS_SEARXNG_URL`. Hasil digabungkan dengan Reciprocal Rank Fusion (`k=60`). Pada `v0.4.0`, `bs bench --search` lulus **`29 / 30` (`96.67%`)** dengan median `0.7565 s`, p95 `1.3159 s`, dan `20.57 MiB` RSS.
 
 ### Bagaimana `bs fetch` menangani proteksi bot dan sandbox JS?
 
-`bs fetch` memakai persona TLS/HTTP2 BoringSSL (`--preset`), solver PoW SHA-256 Rust murni (`pow_challenge.rs`), dan sandbox QuickJS-NG offline (heap `16 MiB`, stack `256 KiB`, timeout `5 s`, tanpa akses file/jaringan). Hasil `bs bench --bots` `v0.2.0`: **`44 / 61` (`72.13%`)** (Akamai `8/8`, PerimeterX `6/6`, AWS WAF `3/3`, Anubis `3/3`, In-house `7/8`, Kasada `2/3`, Cloudflare `10/16`, DataDome `5/11`, Imperva `0/2`, Fastly `0/1`).
+`bs fetch` memakai persona TLS/HTTP2 BoringSSL (`--preset`), solver PoW SHA-256 Rust murni (`pow_challenge.rs`), dan sandbox QuickJS-NG offline (heap `16 MiB`, stack `256 KiB`, timeout `5 s`, tanpa akses file/jaringan). Hasil `bs bench --bots` `v0.4.0`: **`44 / 61` (`72.13%`)** (Akamai `8/8`, PerimeterX `6/6`, AWS WAF `3/3`, Anubis `3/3`, In-house `7/8`, Kasada `2/3`, Cloudflare `10/16`, DataDome `5/11`, Imperva `0/2`, Fastly `0/1`).
 
 ### Bagaimana `bs` menjaga keamanan crawling dan SSRF?
 
@@ -121,7 +121,7 @@ Router Rust deterministik 4 tahap: (1) klasifikasi niat & perencanaan, (2) penca
 
 ### Apakah ada bobot model yang dibundel di dalam `bs`?
 
-Tidak. `local_ai.tier` bernilai `off` secara default dengan nol bobot bawaan dan nol C FFI di dalam 14 crate Rust aman. Hook opsional `compact_stt` mendukung `en`, `es`, `fr`, `de`, `it`, `pt`, dan `nl`. Seluruh alur kerja inti dan 43 alat MCP bekerja 100% tanpa sidecar.
+Tidak. `local_ai.tier` bernilai `off` secara default dengan nol bobot bawaan dan nol C FFI di dalam 14 crate Rust aman. Hook opsional `compact_stt` mendukung `en`, `es`, `fr`, `de`, `it`, `pt`, dan `nl`. Seluruh alur kerja inti dan 45 alat MCP bekerja 100% tanpa sidecar.
 
 ---
 
@@ -207,13 +207,13 @@ Prompt injection (`PI-001..003`), Unicode smuggling (`UNI-001..004`), eksfiltras
 
 ## 16. Lisensi, SDK & Pemecahan Masalah
 
-Beast Search `v0.2.0` menggunakan lisensi **`AGPL-3.0-only`** ([LICENSE](../../LICENSE)). **Lisensi Ganda Komersial** tersedia (lihat [CLA.md](../../CLA.md)), dan atribusi `CC BY 4.0` tercatat di [NOTICE](../../NOTICE). Empat SDK: Rust (`crates/bs-sdk`), Python (`sdk/python/`), TypeScript (`sdk/ts/`), Go (`sdk/go/`). Semua **14** crate memakai `#![forbid(unsafe_code)]` (`0` blok `unsafe {`, `0` CVE). Gunakan `bs config show` dan `bs bench --smoke` untuk diagnostik.
+Beast Search `v0.4.0` menggunakan lisensi **`AGPL-3.0-only`** ([LICENSE](../../LICENSE)). **Lisensi Ganda Komersial** tersedia (lihat [CLA.md](../../CLA.md)), dan atribusi `CC BY 4.0` tercatat di [NOTICE](../../NOTICE). Empat SDK: Rust (`crates/bs-sdk`), Python (`sdk/python/`), TypeScript (`sdk/ts/`), Go (`sdk/go/`). Semua **14** crate memakai `#![forbid(unsafe_code)]` (`0` blok `unsafe {`, `0` CVE). Gunakan `bs config show` dan `bs bench --smoke` untuk diagnostik.
 
 ---
 
 ## 17. Perbandingan (Ringkasan Open-Source Faktual)
 
-- **Firecrawl:** API cloud/Docker berbasis kredit vs. biner Rust lokal `26.647 MiB` (`AGPL-3.0-only`) tanpa key.
+- **Firecrawl:** API cloud/Docker berbasis kredit vs. biner Rust lokal `27.774 MiB` (`AGPL-3.0-only`) tanpa key.
 - **Tavily / Exa / Perplexity:** API/LLM terkelola vs. meta-search lokal (`k=60`) dan router riset Rust 4 tahap dengan sitasi `[1]..[N]`.
 - **Crawl4AI / Playwright:** Python/Node + Chromium vs. TLS BoringSSL & QuickJS-NG offline (`41.42 MiB` RSS).
 - **SearXNG:** Server Docker/Python vs. biner statis dengan opsi `BS_SEARXNG_URL`.

@@ -4,12 +4,12 @@
 
 <p align="center">
   <a href="https://github.com/priaansh-gupta/beast-search/actions/workflows/ci.yml"><img src="https://github.com/priaansh-gupta/beast-search/actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
-  <a href="https://github.com/priaansh-gupta/beast-search/releases"><img src="https://img.shields.io/github/v/release/priaansh-gupta/beast-search?label=release&color=c74d33" alt="Release v0.3.0" /></a>
+  <a href="https://github.com/priaansh-gupta/beast-search/releases"><img src="https://img.shields.io/github/v/release/priaansh-gupta/beast-search?label=release&color=c74d33" alt="Release v0.4.0" /></a>
   <img src="https://img.shields.io/badge/rust-1.98%2B-c74d33.svg" alt="Rust 1.98+" />
   <img src="https://img.shields.io/badge/binary-26.92%20MiB-1D1B1A.svg" alt="Binary 26.92 MiB" />
   <img src="https://img.shields.io/badge/unsafe-0%20blocks-c7964d.svg" alt="0 unsafe blocks" />
-  <img src="https://img.shields.io/badge/MCP-43%20tools-c7964d.svg" alt="MCP 43 tools" />
-  <a href="../../docs/README.md"><img src="https://img.shields.io/badge/docs-62%20guides-839794.svg" alt="62 hướng dẫn" /></a>
+  <img src="https://img.shields.io/badge/MCP-45%20tools-c7964d.svg" alt="MCP 45 tools" />
+  <a href="../../docs/README.md"><img src="https://img.shields.io/badge/docs-63%20guides-839794.svg" alt="62 hướng dẫn" /></a>
   <a href="../../LICENSE"><img src="https://img.shields.io/badge/license-AGPL--3.0--only-839794.svg" alt="Giấy phép: AGPL-3.0-only" /></a>
 </p>
 
@@ -59,25 +59,21 @@ npx @priaansh-gupta/beast-search   # Chạy ngay và mở trình hướng dẫn 
 
 ## Benchmark
 
-Tất cả số liệu dưới đây lấy từ bản build phát hành **`v0.3.0`** đã xác minh. Chi tiết 61 trang web và lệnh tái tạo: [`BENCHMARKS.md`](../../BENCHMARKS.md).
+Tất cả số liệu dưới đây lấy từ bản build phát hành **`v0.4.0`** đã xác minh. Chi tiết 61 trang web và lệnh tái tạo: [`BENCHMARKS.md`](../../BENCHMARKS.md).
 
-| Chỉ số | Kết quả `v0.3.0` đã xác minh | Chi tiết |
+| Chỉ số | Kết quả `v0.4.0` đã xác minh | Chi tiết |
 | :--- | :--- | :--- |
-| **Kích thước tệp nhị phân** | **`26.916 MiB`** (`28,223,488` B) | Tệp thực thi đơn đã strip (`bs 0.2.0`) |
+| **Kích thước tệp nhị phân** | **`27.774 MiB`** (`29,123,072` B) | Tệp thực thi đơn đã strip (`bs 0.4.0`) |
 | **Khởi động nóng** | **`61.28 ms`** trung vị | 3 lần chạy nóng (`59.64`–`90.36 ms`) |
 | **Tìm kiếm trực tiếp (30 truy vấn)** | **`29 / 30` (`96.67%`)** | Trung vị `0.7565 s`, p95 `1.3159 s`, RSS `20.57 MiB` |
 | **Fetch trang chống bot (61 trang)** | **`44 / 61` (`72.13%`)** | Trung vị `1.4579 s`, p95 `5.1848 s`, RSS `41.42 MiB` |
-| **Phân tích HTML (`bs_5000`)** | **`1.0099 ms`** TB | Nhanh hơn **`37.3×`** so với mức cơ sở Python `37.70 ms` |
-| **MCP `discover` (2 công cụ)** | **`1,022` ký tự RPC** | `~235` token (**`-96.5%`** so với danh mục đầy đủ) |
-| **MCP `lean` (2 công cụ)** | **`1,033` ký tự RPC** | `~247` token (chế độ nhẹ mặc định) |
-| **MCP `full --compact-schemas` (43)** | **`13,598` ký tự JSON công cụ** | `~3,400` token (`-49.6%` so với danh mục đầy đủ) |
-| **MCP `full` (43 công cụ)** | **`26,993` ký tự JSON công cụ** | `~6,748` token (mức cơ sở) |
+| **Phân tích HTML (`bs_5000`)** | **`1.1084 ms`** TB | Nhanh hơn **`34.0×`** so với mức cơ sở Python `37.70 ms` |
 | **Kiểm thử & an toàn** | **`710` đạt / `0` lỗi / `0` bỏ qua** | `0` khối `unsafe`, `0` CVE đã biết |
 
 <p align="center">
   <picture>
     <source media="(max-width: 720px)" srcset="../../assets/bs-bench-stacked.svg" />
-    <img src="../../assets/bs-bench.svg" alt="So sánh Benchmark Beast Search v0.3.0" width="100%" />
+    <img src="../../assets/bs-bench.svg" alt="So sánh Benchmark Beast Search v0.4.0" width="100%" />
   </picture>
 </p>
 
@@ -132,9 +128,9 @@ Chạy `bs install` (hoặc `bs install --dry-run`) để cấu hình các trìn
 
 ```bash
 bs mcp --mode lean                         # Mặc định: search + fetch (2 công cụ)
-bs mcp --mode discover                     # Meta-router cho tất cả 43 công cụ (2 công cụ, -96.5% ký tự)
-bs mcp --mode full --compact-schemas       # Nén toàn bộ 43 công cụ (-49.6% ký tự)
-bs mcp --mode full                         # Danh mục đầy đủ 43 công cụ
+bs mcp --mode discover                     # Meta-router cho tất cả 45 công cụ (2 công cụ, -96.5% ký tự)
+bs mcp --mode full --compact-schemas       # Nén toàn bộ 45 công cụ
+bs mcp --mode full                         # Danh mục đầy đủ 45 công cụ
 bs mcp --mode custom --tools search,fetch,research,git
 bs mcp --http --host 127.0.0.1 --port 8080 --auth-token "$BEAST_MCP_AUTH_TOKEN"
 ```
@@ -170,7 +166,7 @@ Nhúng Beast Search trực tiếp vào ứng dụng, agent hoặc pipeline CI c�
 
 | Hệ sinh thái | Gói | Phù hợp nhất cho |
 | :--- | :--- | :--- |
-| **Rust** | `bs-sdk = "0.3.0"` ([hướng dẫn](../../docs/sdk.md)) | Builder có kiểu dữ liệu gốc, hook, webhook an toàn SSRF hoặc nhúng crate trực tiếp |
+| **Rust** | `bs-sdk = "0.4.0"` ([hướng dẫn](../../docs/sdk.md)) | Builder có kiểu dữ liệu gốc, hook, webhook an toàn SSRF hoặc nhúng crate trực tiếp |
 | **Python** | [`sdk/python/`](../../sdk/python/) (`beast-search`) | Pipeline AI, quy trình dữ liệu và cấu hình sidecar cục bộ tùy chọn |
 | **TypeScript** | [`sdk/ts/`](../../sdk/ts/) (`@priaansh-gupta/beast-search-sdk`) | Dịch vụ Node.js, ứng dụng web và chuỗi công cụ agent (ESM & CJS) |
 | **Go** | [`sdk/go/`](../../sdk/go/) | Dịch vụ backend gọn nhẹ bọc quanh CLI `bs` cục bộ |
