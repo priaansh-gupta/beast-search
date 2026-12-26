@@ -432,6 +432,7 @@ fn tool_definitions_lean_unchanged_and_full_has_new_tools() {
             "intent",
             "investors",
             "jobs",
+            "legal",
             "map",
             "maps",
             "media",
@@ -439,6 +440,7 @@ fn tool_definitions_lean_unchanged_and_full_has_new_tools() {
             "news",
             "osint",
             "papers",
+            "patents",
             "pkg",
             "prospects",
             "reddit",
@@ -1254,17 +1256,17 @@ async fn discover_mode_compact_schemas_and_server_discover() {
         all_txt.chars().count()
     );
 
-    // Without truncation cap, search_tools covers all 45 tools and lazy-fetches schema.
+    // Without truncation cap, search_tools covers all 47 tools and lazy-fetches schema.
     let raw_catalog: Value = serde_json::from_str(
         &bs_mcp::run_search_tools(
-            &serde_json::from_value(json!({"limit": 45})).unwrap(),
+            &serde_json::from_value(json!({"limit": 47})).unwrap(),
             &[],
             true,
         )
         .unwrap(),
     )
     .unwrap();
-    assert_eq!(raw_catalog["total"], 45);
+    assert_eq!(raw_catalog["total"], 47);
     let exact: Value = serde_json::from_str(
         &bs_mcp::run_search_tools(
             &serde_json::from_value(json!({"query": "colors"})).unwrap(),
@@ -1402,7 +1404,7 @@ fn shop_and_deals_registered_and_schema_char_caps() {
         full_defs.len()
     );
 
-    assert_eq!(full_defs.len(), 45);
+    assert_eq!(full_defs.len(), 47);
     assert!(
         lean.chars().count() <= 1_100,
         "lean={}",
