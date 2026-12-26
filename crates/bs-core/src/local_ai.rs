@@ -397,15 +397,33 @@ pub fn run_sidecar_with_max_bytes(
     let request_bytes = serde_json::to_vec(&request)?;
 
     let timeout = Duration::from_millis(config.timeout_ms.max(1));
-    let mut child = Command::new(bin_path)
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .map_err(|source| LocalAiError::Spawn {
-            path: bin_path.to_path_buf(),
-            source,
-        })?;
+    let mut child = {
+        let mut attempts = 0u32;
+        loop {
+            match Command::new(bin_path)
+                .stdin(Stdio::piped())
+                .stdout(Stdio::piped())
+                .stderr(Stdio::piped())
+                .spawn()
+            {
+                Ok(child) => break child,
+                // On Linux, parallel test/process forks can briefly inherit a newly written
+                // executable's write fd, causing transient ETXTBSY (os error 26).
+                Err(source)
+                    if source.kind() == io::ErrorKind::ExecutableFileBusy && attempts < 5 =>
+                {
+                    attempts += 1;
+                    std::thread::sleep(Duration::from_millis(10u64 << (attempts - 1)));
+                }
+                Err(source) => {
+                    return Err(LocalAiError::Spawn {
+                        path: bin_path.to_path_buf(),
+                        source,
+                    });
+                }
+            }
+        }
+    };
 
     let stdout_truncated = Arc::new(AtomicBool::new(false));
     let stdout_truncated_reader = Arc::clone(&stdout_truncated);
