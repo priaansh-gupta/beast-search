@@ -26,7 +26,7 @@ use crate::types::{SocialError, SocialResult};
 use crate::util::{api_get, encode_param, fetch_text};
 
 /// Polite, contactable `User-Agent` required by Open Food Facts and Wikimedia APIs.
-pub const SHOP_USER_AGENT: &str = "beast-search/0.2";
+pub const SHOP_USER_AGENT: &str = bs_core::USER_AGENT;
 
 /// 24-hour TTL for cached Frankfurter FX rates.
 pub const FX_CACHE_TTL: Duration = Duration::from_secs(86_400);
@@ -423,7 +423,7 @@ impl ShopReport {
     }
 }
 
-/// Builds a polite, bounded, fallback-free `FetchRequest` with `User-Agent: beast-search/0.2`.
+/// Builds a polite, bounded, fallback-free `FetchRequest` with `User-Agent` set to [`SHOP_USER_AGENT`].
 #[must_use]
 pub fn shop_api_get(url: impl Into<String>) -> FetchRequest {
     let mut req = api_get(url);

@@ -156,7 +156,7 @@ pub async fn fetch_cached(
         )));
     }
 
-    let mut headers = vec![("User-Agent".to_string(), "beast-search/0.2".to_string())];
+    let mut headers = vec![("User-Agent".to_string(), bs_core::USER_AGENT.to_string())];
     if let Some(ref entry) = existing
         && let Some(ref etag) = entry.etag
         && !etag.trim().is_empty()

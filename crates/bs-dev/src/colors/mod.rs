@@ -1387,12 +1387,14 @@ pub fn palette_count() -> usize {
 }
 
 /// List curated palettes, optionally filtered by mood, tag, name, or id substring.
+/// If `filter` matches no curated palette but parses as a color literal (e.g. `#3b82f6`),
+/// returns a synthesized harmony palette anchored on that color.
 pub fn list_palettes(filter: Option<&str>) -> Vec<ColorPalette> {
     let q = filter
         .map(|s| s.trim().to_ascii_lowercase())
         .filter(|s| !s.is_empty());
 
-    PALETTE_CATALOG
+    let matches: Vec<ColorPalette> = PALETTE_CATALOG
         .iter()
         .filter(|def| match &q {
             None => true,
@@ -1408,7 +1410,66 @@ pub fn list_palettes(filter: Option<&str>) -> Vec<ColorPalette> {
             }
         })
         .cloned()
-        .collect()
+        .collect();
+
+    if !matches.is_empty() {
+        return matches;
+    }
+
+    if let Some(needle) = q.as_deref()
+        && let Ok(rgb) = parse_color(needle)
+        && let Ok(comp) = harmony(&rgb_to_hex(rgb), HarmonyScheme::Complementary)
+        && let Ok(ana) = harmony(&rgb_to_hex(rgb), HarmonyScheme::Analogous)
+    {
+        let base_hex = rgb_to_hex(rgb);
+        let text_hex = if relative_luminance(rgb) > 0.45 {
+            "#0f172a"
+        } else {
+            "#f8fafc"
+        };
+        let mut colors = vec![PaletteColor {
+            role: "primary".to_string(),
+            name: "Base".to_string(),
+            hex: base_hex.clone(),
+        }];
+        if let Some(c) = ana.colors.first() {
+            colors.push(PaletteColor {
+                role: "analogous-left".to_string(),
+                name: "Analogous -30".to_string(),
+                hex: c.hex.clone(),
+            });
+        }
+        if let Some(c) = ana.colors.get(2) {
+            colors.push(PaletteColor {
+                role: "analogous-right".to_string(),
+                name: "Analogous +30".to_string(),
+                hex: c.hex.clone(),
+            });
+        }
+        if let Some(c) = comp.colors.get(1) {
+            colors.push(PaletteColor {
+                role: "accent".to_string(),
+                name: "Complementary".to_string(),
+                hex: c.hex.clone(),
+            });
+        }
+        colors.push(PaletteColor {
+            role: "text".to_string(),
+            name: "Contrast Text".to_string(),
+            hex: text_hex.to_string(),
+        });
+
+        return vec![ColorPalette {
+            id: format!("generated-{}", base_hex.trim_start_matches('#')),
+            name: format!("Generated {base_hex}"),
+            mood: "generated".to_string(),
+            description: format!("Synthesized OKLCH harmony palette anchored on {base_hex}."),
+            tags: vec!["generated".to_string(), "harmony".to_string()],
+            colors,
+        }];
+    }
+
+    matches
 }
 
 /// Look up a single curated palette by exact id or name (case-insensitive).

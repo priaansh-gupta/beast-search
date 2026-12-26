@@ -765,8 +765,9 @@ async fn fetch_urban_ipeds(
     limit: usize,
     cache: Option<&FileCache>,
 ) -> SocialResult<Vec<UniversityItem>> {
+    let fetch_limit = limit.clamp(1, 50);
     let dir_url = format!(
-        "{URBAN_EDUCATION_API_BASE}/college-university/ipeds/directory/{year}/?inst_name={}",
+        "{URBAN_EDUCATION_API_BASE}/college-university/ipeds/directory/{year}/?inst_name={}&limit={fetch_limit}",
         encode_param(query)
     );
     let cache_key = format!("urban:ipeds:{year}:{}", query.to_ascii_lowercase());

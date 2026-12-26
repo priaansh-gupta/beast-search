@@ -20,7 +20,7 @@ pub const DEFAULT_DISCOVERY_LIMIT: usize = 20;
 /// Public directory endpoint templates (zero API key required).
 pub const SKILLS_SH_SEARCH_URL: &str = "https://skills.sh/api/search";
 pub const GITHUB_CODE_SEARCH_URL: &str = "https://api.github.com/search/repositories";
-pub const MCP_REGISTRY_SEARCH_URL: &str = "https://registry.modelcontextprotocol.io/v0/servers";
+pub const MCP_REGISTRY_SEARCH_URL: &str = "https://registry.modelcontextprotocol.io/v0.1/servers";
 
 /// Overlay entry for built-in or custom skill/MCP registries loaded from `skills.toml`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -420,16 +420,25 @@ pub async fn discover_skills(
         }
     }
 
-    if opts.include_mcp_registry
-        && !overlay.disabled_ids.iter().any(|d| d == "mcp-registry")
-        && let Ok(url) = build_search_url(MCP_REGISTRY_SEARCH_URL, "search", &query)
-    {
-        match fetch_json(f, &url, opts.timeout_ms).await {
-            Ok(val) => {
-                sources_queried.push(SkillSource::McpRegistry);
-                candidates.extend(parse_mcp_registry_response(&val));
+    if opts.include_mcp_registry && !overlay.disabled_ids.iter().any(|d| d == "mcp-registry") {
+        if query.trim().chars().count() < 3 {
+            warnings.push(
+                "mcp-registry skipped: query must be at least 3 characters for v0.1/servers search"
+                    .to_string(),
+            );
+        } else if let Ok(mut parsed) = Url::parse(MCP_REGISTRY_SEARCH_URL) {
+            {
+                let mut pairs = parsed.query_pairs_mut();
+                pairs.append_pair("search", query.trim());
+                pairs.append_pair("limit", &opts.limit.max(1).to_string());
             }
-            Err(e) => warnings.push(format!("mcp-registry skipped (offline/error): {e}")),
+            match fetch_json(f, parsed.as_str(), opts.timeout_ms).await {
+                Ok(val) => {
+                    sources_queried.push(SkillSource::McpRegistry);
+                    candidates.extend(parse_mcp_registry_response(&val));
+                }
+                Err(e) => warnings.push(format!("mcp-registry skipped (offline/error): {e}")),
+            }
         }
     }
 
@@ -563,7 +572,7 @@ pub fn parse_github_response(value: &Value) -> Vec<SkillCandidate> {
         .collect()
 }
 
-/// Parses JSON responses returned by the public MCP registry (`v0/servers`).
+/// Parses JSON responses returned by the public MCP registry (`v0.1/servers`).
 #[must_use]
 pub fn parse_mcp_registry_response(value: &Value) -> Vec<SkillCandidate> {
     let items = value
@@ -743,7 +752,7 @@ async fn fetch_json(fetcher: &dyn Fetcher, url: &str, timeout_ms: u64) -> bs_cor
     req.headers
         .push(("Accept".to_string(), "application/json".to_string()));
     req.headers
-        .push(("User-Agent".to_string(), "beast-search/0.2.0".to_string()));
+        .push(("User-Agent".to_string(), bs_core::USER_AGENT.to_string()));
     let resp = fetcher.fetch(req).await?;
     serde_json::from_slice(&resp.body)
         .map_err(|e| bs_core::BeastError::SearchFailed(format!("invalid JSON from {url}: {e}")))

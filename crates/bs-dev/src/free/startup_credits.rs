@@ -120,7 +120,12 @@ pub async fn fetch_startup_credits(
     ));
     req.headers.push((
         "User-Agent".to_string(),
-        "beast-search/0.2.0 (startup-credits-client)".to_string(),
+        concat!(
+            "beast-search/",
+            env!("CARGO_PKG_VERSION"),
+            " (startup-credits-client)"
+        )
+        .to_string(),
     ));
 
     if let Ok(resp) = fetcher.fetch(req).await

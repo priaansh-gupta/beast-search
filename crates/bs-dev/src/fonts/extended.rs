@@ -64,7 +64,7 @@ pub async fn fetch_fontsource_catalog(
         max_bytes: 8 * 1024 * 1024,
         headers: vec![
             ("Accept".to_string(), "application/json".to_string()),
-            ("User-Agent".to_string(), "beast-search/0.2".to_string()),
+            ("User-Agent".to_string(), bs_core::USER_AGENT.to_string()),
         ],
         ..Default::default()
     };

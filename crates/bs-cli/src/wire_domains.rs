@@ -511,6 +511,19 @@ pub async fn run_youtube(
         print_json_or_pretty(&videos, as_json, &summary);
         return Ok(());
     }
+    if bs_social::youtube::extract_post_id(&query).is_some() {
+        let res = bs_social::youtube::fetch_community_post(social.fetcher().clone(), &query)
+            .await
+            .map_err(social_err)?;
+        let lines: Vec<String> = res
+            .items
+            .iter()
+            .enumerate()
+            .map(|(i, p)| format!("{}. [{}] {} ({})", i + 1, p.author, p.text, p.url))
+            .collect();
+        print_social_response(&res, as_json, &lines, &res.warnings);
+        return Ok(());
+    }
     let res = social.youtube(&query, limit).await.map_err(social_err)?;
     let lines: Vec<String> = res
         .items

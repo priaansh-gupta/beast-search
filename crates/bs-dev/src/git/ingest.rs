@@ -195,7 +195,7 @@ async fn resolve_default_branch(
             "Accept".to_string(),
             "application/vnd.github+json".to_string(),
         ),
-        ("User-Agent".to_string(), "beast-search/0.4".to_string()),
+        ("User-Agent".to_string(), bs_core::USER_AGENT.to_string()),
     ];
     if let Some(token) = github_token {
         headers.push(("Authorization".to_string(), format!("Bearer {token}")));
@@ -259,7 +259,7 @@ fn build_archive_fetch_request(url: &str, github_token: Option<&str>) -> FetchRe
             "Accept".to_string(),
             "application/zip, */*;q=0.8".to_string(),
         ),
-        ("User-Agent".to_string(), "beast-search/0.4".to_string()),
+        ("User-Agent".to_string(), bs_core::USER_AGENT.to_string()),
     ];
     if let Some(token) = github_token {
         headers.push(("Authorization".to_string(), format!("Bearer {token}")));

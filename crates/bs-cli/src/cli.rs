@@ -2959,12 +2959,19 @@ async fn dispatch_inner(
         }
         Commands::Osint(args) => {
             if let Some(site) = args.site {
-                let svc = crate::wire::build_services(false)?;
-                let url = if site.starts_with("http://") || site.starts_with("https://") {
-                    site.clone()
+                let trimmed = site.trim();
+                let url = if trimmed.starts_with("http://") || trimmed.starts_with("https://") {
+                    trimmed.to_string()
                 } else {
-                    format!("https://{site}")
+                    let host = trimmed.split('/').next().unwrap_or(trimmed);
+                    if !host.contains('.') && host != "localhost" && !host.contains(':') {
+                        return Err(bs_core::BeastError::Config(format!(
+                            "invalid --site '{trimmed}': expected a domain or URL (e.g. '{host}.com' or 'https://{host}.com')"
+                        )));
+                    }
+                    format!("https://{trimmed}")
                 };
+                let svc = crate::wire::build_services(false)?;
                 use bs_core::Fetcher as _;
                 let resp = svc.fetcher.fetch(bs_core::FetchRequest::get(&url)).await?;
                 let mut hdrs = std::collections::BTreeMap::new();
@@ -3070,16 +3077,45 @@ async fn dispatch_inner(
                             ))
                         })?,
                 ]
+            } else if q.contains('-') && !q.contains(' ') {
+                match bs_osint::sec::vuln::fetch_osv_vuln(svc.fetcher.as_ref(), q).await {
+                    Ok(report) => vec![report],
+                    Err(e) => {
+                        warnings.push(format!("osv: {e}"));
+                        Vec::new()
+                    }
+                }
             } else {
-                vec![
-                    bs_osint::sec::vuln::fetch_osv_vuln(svc.fetcher.as_ref(), q)
-                        .await
-                        .map_err(|e| {
-                            bs_core::BeastError::ExtractionFailed(format!(
-                                "vuln lookup failed: {e}"
-                            ))
-                        })?,
-                ]
+                warnings.push(format!(
+                    "'{q}' is not a CVE-/GHSA-/OSV advisory ID; searching CISA KEV catalog by keyword (use a CVE-YYYY-NNNN or GHSA-... ID for exact lookup)"
+                ));
+                let needle = q.to_ascii_lowercase();
+                match bs_osint::sec::vuln::fetch_cisa_kev(svc.fetcher.as_ref()).await {
+                    Ok(catalog) => catalog
+                        .into_iter()
+                        .filter(|r| {
+                            r.id.to_ascii_lowercase().contains(&needle)
+                                || r.title
+                                    .as_deref()
+                                    .is_some_and(|s| s.to_ascii_lowercase().contains(&needle))
+                                || r.summary
+                                    .as_deref()
+                                    .is_some_and(|s| s.to_ascii_lowercase().contains(&needle))
+                                || r.kev.as_ref().is_some_and(|k| {
+                                    k.vendor_project
+                                        .as_deref()
+                                        .is_some_and(|s| s.to_ascii_lowercase().contains(&needle))
+                                        || k.product.as_deref().is_some_and(|s| {
+                                            s.to_ascii_lowercase().contains(&needle)
+                                        })
+                                })
+                        })
+                        .collect(),
+                    Err(e) => {
+                        warnings.push(format!("cisa_kev: {e}"));
+                        Vec::new()
+                    }
+                }
             };
             reports.truncate(args.limit.max(1));
             let payload = serde_json::json!({

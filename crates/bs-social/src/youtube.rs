@@ -8,7 +8,7 @@ use bs_core::traits::Fetcher;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use crate::types::{SocialError, SocialResult, SocialSearchResponse};
+use crate::types::{PlatformDiagnostic, SocialError, SocialResult, SocialSearchResponse};
 use crate::util::{
     api_get, decode_xml_entities, elapsed_ms, encode_param, extract_attr, extract_blocks,
     fetch_text, parse_feed_entries, public_html_get,
@@ -120,6 +120,73 @@ pub struct YouTubeVideoDetails {
     pub keywords: Vec<String>,
     /// Chapters parsed from timestamp lines in `shortDescription`.
     pub chapters: Vec<VideoChapter>,
+}
+
+/// Normalized YouTube community post extracted from `/post/<id>`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct YouTubePost {
+    /// Community post ID.
+    pub post_id: String,
+    /// Canonical community post URL.
+    pub url: String,
+    /// Author / channel display name.
+    pub author: String,
+    /// Author channel ID if available.
+    pub author_channel_id: Option<String>,
+    /// Post text content.
+    pub text: String,
+    /// Relative published time string (e.g. `"3 days ago"`).
+    pub published_text: Option<String>,
+    /// Vote or like count text if present.
+    pub vote_count_text: Option<String>,
+    /// Summary of attached poll, image, or video if present.
+    pub attachment_summary: Option<String>,
+}
+
+/// Fetches and parses a YouTube community post page (`/post/<id>`) without an API key.
+pub async fn fetch_community_post(
+    fetcher: Arc<dyn Fetcher>,
+    input: &str,
+) -> SocialResult<SocialSearchResponse<YouTubePost>> {
+    let trimmed = input.trim();
+    if trimmed.is_empty() {
+        return Err(SocialError::EmptyQuery);
+    }
+    let post_id = extract_post_id(trimmed).ok_or_else(|| {
+        SocialError::InvalidInput(
+            "expected YouTube community post URL containing /post/<id>".to_string(),
+        )
+    })?;
+    let started = Instant::now();
+    let url = format!("https://www.youtube.com/post/{post_id}");
+    let html = fetch_text(&*fetcher, public_html_get(url), "youtube_post").await?;
+    let json = extract_embedded_json(&html, "ytInitialData").ok_or_else(|| {
+        SocialError::SchemaChanged {
+            platform: "youtube_post".to_string(),
+            detail: "ytInitialData JSON payload not found in community post HTML".to_string(),
+        }
+    })?;
+
+    let mut posts = Vec::new();
+    collect_post_renderers(&json, &post_id, &mut posts);
+
+    let mut warnings = Vec::new();
+    if posts.is_empty() {
+        warnings.push(PlatformDiagnostic::SourceError {
+            platform: "youtube_post".to_string(),
+            detail: format!(
+                "No backstagePostRenderer found in ytInitialData for community post {post_id}"
+            ),
+        });
+    }
+
+    Ok(SocialSearchResponse {
+        query: post_id,
+        items: posts,
+        warnings,
+        elapsed_ms: elapsed_ms(started),
+        demand: None,
+    })
 }
 
 /// Searches YouTube without an API key by parsing `ytInitialData` from the search HTML.
@@ -937,6 +1004,134 @@ fn extract_runs_text(v: &Value) -> Option<String> {
     }
 }
 
+fn collect_post_renderers(val: &Value, default_post_id: &str, out: &mut Vec<YouTubePost>) {
+    match val {
+        Value::Object(map) => {
+            if let Some(thread) = map.get("backstagePostThreadRenderer")
+                && let Some(pr) = thread.pointer("/post/backstagePostRenderer")
+                && let Some(post) = parse_backstage_post_renderer(pr, default_post_id)
+                && !out.iter().any(|p| p.post_id == post.post_id)
+            {
+                out.push(post);
+                return;
+            }
+            if let Some(pr) = map.get("backstagePostRenderer")
+                && let Some(post) = parse_backstage_post_renderer(pr, default_post_id)
+                && !out.iter().any(|p| p.post_id == post.post_id)
+            {
+                out.push(post);
+                return;
+            }
+            for v in map.values() {
+                collect_post_renderers(v, default_post_id, out);
+            }
+        }
+        Value::Array(arr) => {
+            for v in arr {
+                collect_post_renderers(v, default_post_id, out);
+            }
+        }
+        _ => {}
+    }
+}
+
+fn parse_backstage_post_renderer(pr: &Value, default_post_id: &str) -> Option<YouTubePost> {
+    let post_id = pr
+        .get("postId")
+        .and_then(Value::as_str)
+        .filter(|s| !s.is_empty())
+        .unwrap_or(default_post_id)
+        .to_string();
+    let author = pr
+        .get("authorText")
+        .and_then(extract_runs_text)
+        .unwrap_or_default();
+    let author_channel_id = pr
+        .pointer("/authorEndpoint/browseEndpoint/browseId")
+        .or_else(|| pr.pointer("/authorText/runs/0/navigationEndpoint/browseEndpoint/browseId"))
+        .and_then(Value::as_str)
+        .map(str::to_string);
+    let text = pr
+        .get("contentText")
+        .and_then(extract_runs_text)
+        .unwrap_or_default();
+    let published_text = pr.get("publishedTimeText").and_then(extract_runs_text);
+    let vote_count_text = pr
+        .get("voteCount")
+        .and_then(extract_runs_text)
+        .or_else(|| {
+            pr.pointer("/actionButtons/commentActionButtonsRenderer/likeButton/toggleButtonRenderer/accessibilityData/accessibilityData/label")
+                .and_then(Value::as_str)
+                .map(str::to_string)
+        });
+    let attachment_summary = pr
+        .get("backstageAttachment")
+        .and_then(summarize_backstage_attachment);
+
+    Some(YouTubePost {
+        url: format!("https://www.youtube.com/post/{post_id}"),
+        post_id,
+        author,
+        author_channel_id,
+        text,
+        published_text,
+        vote_count_text,
+        attachment_summary,
+    })
+}
+
+fn summarize_backstage_attachment(att: &Value) -> Option<String> {
+    if let Some(poll) = att.get("pollRenderer") {
+        let choices: Vec<String> = poll
+            .get("choices")
+            .and_then(Value::as_array)
+            .map(|arr| {
+                arr.iter()
+                    .filter_map(|c| c.get("text").and_then(extract_runs_text))
+                    .collect()
+            })
+            .unwrap_or_default();
+        let total_votes = poll.get("totalVotes").and_then(extract_runs_text);
+        if !choices.is_empty() {
+            return Some(match total_votes {
+                Some(votes) => format!("poll ({votes}): {}", choices.join(" | ")),
+                None => format!("poll: {}", choices.join(" | ")),
+            });
+        }
+        return total_votes.map(|v| format!("poll ({v})"));
+    }
+    if let Some(video) = att.get("videoRenderer") {
+        return video
+            .get("title")
+            .and_then(extract_runs_text)
+            .map(|t| format!("video: {t}"));
+    }
+    if let Some(multi) = att.get("postMultiImageRenderer") {
+        let count = multi
+            .get("images")
+            .and_then(Value::as_array)
+            .map_or(0, Vec::len);
+        return Some(format!("{count} images"));
+    }
+    if att.get("backstageImageRenderer").is_some() {
+        return Some("image".to_string());
+    }
+    None
+}
+
+/// Extracts a YouTube community post ID from a `/post/<id>` URL.
+#[must_use]
+pub fn extract_post_id(input: &str) -> Option<String> {
+    let s = input.trim();
+    let idx = s.find("/post/")?;
+    let rest = &s[idx + "/post/".len()..];
+    let id: String = rest
+        .chars()
+        .take_while(|&c| c != '?' && c != '#' && c != '&' && c != '/')
+        .collect();
+    if id.is_empty() { None } else { Some(id) }
+}
+
 /// Extracts an 11-character YouTube video ID from a URL or bare ID.
 #[must_use]
 pub fn extract_video_id(input: &str) -> Option<String> {
@@ -1047,6 +1242,76 @@ mod tests {
         assert_eq!(tr.quotes.len(), 1);
         assert_eq!(tr.quotes[0].timestamp, "01:15");
         assert!(tr.quotes[0].url.ends_with("&t=75s"));
+    }
+
+    #[test]
+    fn extract_post_id_detects_community_post_urls() {
+        assert_eq!(
+            extract_post_id("https://www.youtube.com/post/UgkxAbCd123456"),
+            Some("UgkxAbCd123456".to_string())
+        );
+        assert_eq!(
+            extract_post_id("https://youtube.com/post/UgkxXyZ?lc=abc#top"),
+            Some("UgkxXyZ".to_string())
+        );
+        assert_eq!(
+            extract_post_id("https://www.youtube.com/watch?v=dQw4w9WgXcQ"),
+            None
+        );
+        assert_eq!(
+            extract_video_id("https://www.youtube.com/watch?v=dQw4w9WgXcQ"),
+            Some("dQw4w9WgXcQ".to_string())
+        );
+        assert_eq!(
+            extract_video_id("https://youtu.be/dQw4w9WgXcQ"),
+            Some("dQw4w9WgXcQ".to_string())
+        );
+        assert_eq!(
+            extract_video_id("https://www.youtube.com/shorts/dQw4w9WgXcQ"),
+            Some("dQw4w9WgXcQ".to_string())
+        );
+    }
+
+    #[tokio::test]
+    async fn fetch_community_post_parses_backstage_post_and_poll() {
+        let html = r#"<html><script>var ytInitialData = {"contents":{"twoColumnBrowseResultsRenderer":{"tabs":[{"tabRenderer":{"content":{"sectionListRenderer":{"contents":[{"itemSectionRenderer":{"contents":[{"backstagePostThreadRenderer":{"post":{"backstagePostRenderer":{"postId":"UgkxTestPost1","authorText":{"runs":[{"text":"RustChannel","navigationEndpoint":{"browseEndpoint":{"browseId":"UC999"}}}]},"authorEndpoint":{"browseEndpoint":{"browseId":"UC999"}},"contentText":{"runs":[{"text":"Next video topic? "},{"text":"Vote below!"}]},"publishedTimeText":{"runs":[{"text":"3 days ago"}]},"voteCount":{"simpleText":"1.2K"},"backstageAttachment":{"pollRenderer":{"totalVotes":{"simpleText":"420 votes"},"choices":[{"text":{"runs":[{"text":"Async"}]}},{"text":{"runs":[{"text":"Macros"}]}}]}}}}}}]}}]}}}}]}}};</script></html>"#;
+        let mock = Arc::new(MockFetcher::new().with_html("youtube.com/post/UgkxTestPost1", html));
+        let res = fetch_community_post(mock.clone(), "https://www.youtube.com/post/UgkxTestPost1")
+            .await
+            .expect("post");
+        mock.assert_no_fallbacks();
+        assert!(res.warnings.is_empty());
+        assert_eq!(res.items.len(), 1);
+        let post = &res.items[0];
+        assert_eq!(post.post_id, "UgkxTestPost1");
+        assert_eq!(post.author, "RustChannel");
+        assert_eq!(post.author_channel_id.as_deref(), Some("UC999"));
+        assert_eq!(post.text, "Next video topic? Vote below!");
+        assert_eq!(post.published_text.as_deref(), Some("3 days ago"));
+        assert_eq!(post.vote_count_text.as_deref(), Some("1.2K"));
+        assert_eq!(
+            post.attachment_summary.as_deref(),
+            Some("poll (420 votes): Async | Macros")
+        );
+    }
+
+    #[tokio::test]
+    async fn fetch_community_post_warns_when_no_post_renderer_found() {
+        let html = r#"<html><script>var ytInitialData = {"contents":{}};</script></html>"#;
+        let mock = Arc::new(MockFetcher::new().with_html("youtube.com/post/UgkxMissing", html));
+        let res = fetch_community_post(mock.clone(), "https://www.youtube.com/post/UgkxMissing")
+            .await
+            .expect("post");
+        mock.assert_no_fallbacks();
+        assert!(res.items.is_empty());
+        assert_eq!(res.warnings.len(), 1);
+        match &res.warnings[0] {
+            PlatformDiagnostic::SourceError { platform, detail } => {
+                assert_eq!(platform, "youtube_post");
+                assert!(detail.contains("backstagePostRenderer"));
+            }
+            other => panic!("expected SourceError diagnostic, got {other:?}"),
+        }
     }
 
     #[tokio::test]

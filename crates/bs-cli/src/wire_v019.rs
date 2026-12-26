@@ -363,19 +363,7 @@ pub fn run_colors(
         "convert" => {
             let input = a.ok_or_else(|| BeastError::Config("bs colors convert <color>".into()))?;
             let res = convert(&input).map_err(|e| BeastError::Config(e.to_string()))?;
-            let summary = format!(
-                "{} | rgb({}, {}, {}) | hsl({:.1}, {:.1}%, {:.1}%) | oklch({:.3} {:.3} {:.1})",
-                res.hex,
-                res.rgb.r,
-                res.rgb.g,
-                res.rgb.b,
-                res.hsl.h,
-                res.hsl.s * 100.0,
-                res.hsl.l * 100.0,
-                res.oklch.l,
-                res.oklch.c,
-                res.oklch.h
-            );
+            let summary = format_color_conversion_summary(&res);
             print_json_or_pretty(&res, as_json, &summary);
             Ok(())
         }
@@ -607,4 +595,37 @@ pub fn run_free(
         .join("\n");
     print_json_or_pretty(&res, as_json, &summary);
     Ok(())
+}
+
+fn format_color_conversion_summary(res: &bs_dev::colors::ColorConversion) -> String {
+    format!(
+        "{} | rgb({}, {}, {}) | hsl({:.1}, {:.1}%, {:.1}%) | oklch({:.3} {:.3} {:.1})",
+        res.hex,
+        res.rgb.r,
+        res.rgb.g,
+        res.rgb.b,
+        res.hsl.h,
+        res.hsl.s,
+        res.hsl.l,
+        res.oklch.l,
+        res.oklch.c,
+        res.oklch.h
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn color_convert_summary_uses_unscaled_hsl_percentages() {
+        let res = convert("#3b82f6").expect("valid hex color");
+        assert!((0.0..=100.0).contains(&res.hsl.s));
+        assert!((0.0..=100.0).contains(&res.hsl.l));
+        let summary = format_color_conversion_summary(&res);
+        assert!(
+            summary.contains("hsl(217.2, 91.2%, 59.8%)"),
+            "unexpected summary: {summary}"
+        );
+    }
 }

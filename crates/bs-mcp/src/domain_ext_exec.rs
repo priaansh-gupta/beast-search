@@ -1602,17 +1602,20 @@ pub(crate) async fn run_site_check(
         .unwrap_or_else(|| {
             vec![
                 "headers".to_string(),
-                "tls".to_string(),
                 "dns".to_string(),
                 "reputation".to_string(),
             ]
         });
 
     let want_headers = checks.iter().any(|c| c == "headers");
+    let want_tls = checks.iter().any(|c| c == "tls");
     let want_dns = checks.iter().any(|c| c == "dns");
     let want_rep = checks.iter().any(|c| c == "reputation" || c == "blocklist");
     let fetcher = ArcFetcher(Arc::clone(&services.fetcher));
     let mut warnings: Vec<String> = Vec::new();
+    if want_tls {
+        warnings.push("tls: check is not implemented in MCP site_check (returns null)".to_string());
+    }
 
     let (hdr_res, dns_res, rep_res) = tokio::join!(
         async {

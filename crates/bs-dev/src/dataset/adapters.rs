@@ -61,7 +61,7 @@ pub async fn fetch_source(
                 max_bytes: 8 * 1024 * 1024,
                 headers: vec![
                     ("Accept".to_string(), "application/json".to_string()),
-                    ("User-Agent".to_string(), "beast-search/0.1".to_string()),
+                    ("User-Agent".to_string(), bs_core::USER_AGENT.to_string()),
                 ],
                 ..Default::default()
             };
@@ -107,7 +107,7 @@ pub async fn fetch_source(
                 max_bytes: 8 * 1024 * 1024,
                 headers: vec![
                     ("Accept".to_string(), "application/json".to_string()),
-                    ("User-Agent".to_string(), "beast-search/0.1".to_string()),
+                    ("User-Agent".to_string(), bs_core::USER_AGENT.to_string()),
                     ("X-Api-Key".to_string(), key.to_string()),
                 ],
                 ..Default::default()
@@ -156,7 +156,7 @@ async fn get_raw(fetcher: &dyn Fetcher, url: &str, accept: &str) -> Result<Fetch
         solve_challenges: false,
         headers: vec![
             ("Accept".to_string(), accept.to_string()),
-            ("User-Agent".to_string(), "beast-search/0.1".to_string()),
+            ("User-Agent".to_string(), bs_core::USER_AGENT.to_string()),
         ],
         ..Default::default()
     };

@@ -1551,7 +1551,12 @@ async fn fetch_git_vertical(
     ));
     req.headers.push((
         "User-Agent".to_string(),
-        "beast-search/0.4 (research-router)".to_string(),
+        concat!(
+            "beast-search/",
+            env!("CARGO_PKG_VERSION"),
+            " (research-router)"
+        )
+        .to_string(),
     ));
     let Ok(resp) = fetcher.fetch(req).await else {
         return (None, Vec::new());
@@ -1614,7 +1619,12 @@ async fn fetch_pkg_vertical(
     req.max_bytes = 512 * 1024;
     req.headers.push((
         "User-Agent".to_string(),
-        "beast-search/0.4 (research-router)".to_string(),
+        concat!(
+            "beast-search/",
+            env!("CARGO_PKG_VERSION"),
+            " (research-router)"
+        )
+        .to_string(),
     ));
     let Ok(resp) = fetcher.fetch(req).await else {
         return (None, Vec::new());

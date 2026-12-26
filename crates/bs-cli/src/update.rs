@@ -242,6 +242,31 @@ fn extract_from_zip(archive: &[u8], bin_name: &str) -> Result<Vec<u8>> {
     )))
 }
 
+#[cfg(any(windows, test))]
+fn unique_backup_path(exe_path: &Path, pid: u32, seq: u64) -> std::path::PathBuf {
+    let file_name = exe_path
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or("bs.exe");
+    exe_path.with_file_name(format!("{file_name}.old.{pid}.{seq}"))
+}
+
+#[cfg(any(windows, test))]
+fn sweep_stale_backups(parent: &Path, exe_file_name: &str) {
+    let prefix = format!("{exe_file_name}.old");
+    let Ok(entries) = std::fs::read_dir(parent) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let name = entry.file_name();
+        if let Some(s) = name.to_str()
+            && s.starts_with(&prefix)
+        {
+            let _ = std::fs::remove_file(entry.path());
+        }
+    }
+}
+
 fn replace_executable(exe_path: &Path, new_bytes: &[u8]) -> Result<()> {
     let parent = exe_path
         .parent()
@@ -264,9 +289,23 @@ fn replace_executable(exe_path: &Path, new_bytes: &[u8]) -> Result<()> {
 
         #[cfg(windows)]
         {
-            let backup: std::path::PathBuf = exe_path.with_extension("exe.old");
-            let _ = std::fs::remove_file(&backup);
-            std::fs::rename(exe_path, &backup)?;
+            let exe_name = exe_path
+                .file_name()
+                .and_then(|n| n.to_str())
+                .unwrap_or("bs.exe");
+            sweep_stale_backups(parent, exe_name);
+            let backup = unique_backup_path(exe_path, std::process::id(), seq);
+            if let Err(err) = std::fs::rename(exe_path, &backup) {
+                if err.kind() == std::io::ErrorKind::PermissionDenied
+                    || err.raw_os_error() == Some(5)
+                {
+                    return Err(BeastError::Config(format!(
+                        "could not replace '{}' ({err}). Close running `bs` / MCP server processes and retry, or upgrade via `npm i -g @priaansh-gupta/beast-search`.",
+                        exe_path.display()
+                    )));
+                }
+                return Err(err.into());
+            }
             if let Err(err) = std::fs::rename(&staging, exe_path) {
                 let _ = std::fs::rename(&backup, exe_path);
                 return Err(err.into());
@@ -322,5 +361,43 @@ mod tests {
                 "should reject {bad}"
             );
         }
+    }
+
+    #[test]
+    fn unique_backup_path_and_stale_sweep_work() {
+        let dir = std::env::temp_dir().join(format!("bs-update-test-{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&dir);
+        let exe = dir.join("bs.exe");
+
+        let b1 = unique_backup_path(&exe, 1234, 0);
+        let b2 = unique_backup_path(&exe, 1234, 1);
+        assert_ne!(b1, b2);
+        assert!(
+            b1.file_name()
+                .unwrap()
+                .to_str()
+                .unwrap()
+                .starts_with("bs.exe.old.1234.")
+        );
+        assert!(
+            b2.file_name()
+                .unwrap()
+                .to_str()
+                .unwrap()
+                .starts_with("bs.exe.old.1234.")
+        );
+
+        let stale = dir.join("bs.exe.old");
+        let keep = dir.join("other.txt");
+        std::fs::write(&stale, b"old").unwrap();
+        std::fs::write(&b1, b"old1").unwrap();
+        std::fs::write(&keep, b"keep").unwrap();
+
+        sweep_stale_backups(&dir, "bs.exe");
+        assert!(!stale.exists());
+        assert!(!b1.exists());
+        assert!(keep.exists());
+
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

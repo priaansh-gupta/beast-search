@@ -202,7 +202,7 @@ async fn execute_serp_request(
         .push(("Accept-Language".to_string(), "en-US,en;q=0.9".to_string()));
     if engine == "wikipedia" {
         req.headers
-            .push(("User-Agent".to_string(), "beast-search/0.2".to_string()));
+            .push(("User-Agent".to_string(), bs_core::USER_AGENT.to_string()));
     }
 
     match fetcher.fetch(req).await {

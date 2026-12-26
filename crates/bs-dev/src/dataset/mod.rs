@@ -465,7 +465,7 @@ pub async fn preview_hf_dataset(
             solve_challenges: false,
             headers: vec![
                 ("Accept".to_string(), "application/json".to_string()),
-                ("User-Agent".to_string(), "beast-search/0.1".to_string()),
+                ("User-Agent".to_string(), bs_core::USER_AGENT.to_string()),
             ],
             ..Default::default()
         };

@@ -63,7 +63,7 @@ pub const CURATED_AWESOME_LIST_URLS: &[(&str, &str)] = &[
     ),
     (
         "awesome-communities",
-        "https://raw.githubusercontent.com/RichardLitt/awesome-communities/main/README.md",
+        "https://raw.githubusercontent.com/RichardLitt/awesome-communities/master/README.md",
     ),
 ];
 

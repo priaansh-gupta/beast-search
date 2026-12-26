@@ -23,8 +23,9 @@ use crate::util::{
 const PULLPUSH_BASE: &str = "https://api.pullpush.io/reddit/search/submission/";
 const ARCTIC_POSTS_BASE: &str = "https://arctic-shift.photon-reddit.com/api/posts/search";
 const ARCTIC_COMMENTS_BASE: &str = "https://arctic-shift.photon-reddit.com/api/comments/search";
-const LEG_TIMEOUT_MS: u64 = 5_000;
-const PULLPUSH_HEDGE_GRACE: Duration = Duration::from_millis(1_800);
+const LEG_TIMEOUT_MS: u64 = 2_800;
+const DORK_TIMEOUT_MS: u64 = 2_200;
+const PULLPUSH_HEDGE_GRACE: Duration = Duration::from_millis(800);
 
 fn timed_api_get(url: impl Into<String>) -> FetchRequest {
     let mut req = api_get(url);
@@ -34,8 +35,28 @@ fn timed_api_get(url: impl Into<String>) -> FetchRequest {
 
 fn timed_dork_get(url: impl Into<String>) -> FetchRequest {
     let mut req = public_html_get(url);
-    req.timeout_ms = LEG_TIMEOUT_MS;
+    req.timeout_ms = DORK_TIMEOUT_MS;
     req
+}
+
+enum DorkOutcome {
+    Hits(Vec<RedditPost>),
+    Blocked(String),
+    Empty,
+}
+
+/// Detects DuckDuckGo HTML bot-wall, captcha, or anti-bot challenge pages.
+#[must_use]
+pub(crate) fn is_ddg_bot_wall(html: &str) -> bool {
+    let lower = html.to_ascii_lowercase();
+    lower.contains("anomaly-modal")
+        || lower.contains("anomaly.js")
+        || lower.contains("cc=botnet")
+        || lower.contains("bots use duckduckgo")
+        || lower.contains("unusual traffic")
+        || lower.contains("challenge-form")
+        || lower.contains("ddg-captcha")
+        || (lower.contains("captcha") && lower.contains("duckduckgo"))
 }
 
 async fn fetch_archive_posts_leg(fetcher: &dyn Fetcher, url: String) -> Vec<RedditPost> {
@@ -50,23 +71,44 @@ async fn fetch_archive_posts_leg(fetcher: &dyn Fetcher, url: String) -> Vec<Redd
     extract_archive_posts(&val)
 }
 
-async fn fetch_dork_posts_leg(
-    fetcher: &dyn Fetcher,
-    dork_url: &str,
-    limit: usize,
-) -> Vec<RedditPost> {
-    let Ok(Ok(resp)) = tokio::time::timeout(
-        Duration::from_millis(LEG_TIMEOUT_MS),
+async fn fetch_dork_posts_leg(fetcher: &dyn Fetcher, dork_url: &str, limit: usize) -> DorkOutcome {
+    let Ok(result) = tokio::time::timeout(
+        Duration::from_millis(DORK_TIMEOUT_MS),
         fetcher.fetch(timed_dork_get(dork_url)),
     )
     .await
     else {
-        return Vec::new();
+        return DorkOutcome::Empty;
     };
-    if resp.status >= 400 {
-        return Vec::new();
+    let resp = match result {
+        Ok(resp) => resp,
+        Err(
+            bs_core::BeastError::HttpStatus(status @ (401 | 403 | 429))
+            | bs_core::BeastError::Blocked {
+                status: Some(status @ (401 | 403 | 429)),
+                ..
+            },
+        ) => {
+            return DorkOutcome::Blocked(format!("HTTP {status}"));
+        }
+        Err(_) => return DorkOutcome::Empty,
+    };
+    if matches!(resp.status, 202 | 401 | 403 | 429) {
+        return DorkOutcome::Blocked(format!("HTTP {}", resp.status));
     }
-    posts_from_dork(&resp.body, dork_url, resp.charset.as_deref(), limit)
+    if resp.status >= 400 {
+        return DorkOutcome::Empty;
+    }
+    let body_text = String::from_utf8_lossy(&resp.body);
+    if is_ddg_bot_wall(&body_text) {
+        return DorkOutcome::Blocked("bot-wall/captcha".to_string());
+    }
+    let posts = posts_from_dork(&resp.body, dork_url, resp.charset.as_deref(), limit);
+    if posts.is_empty() {
+        DorkOutcome::Empty
+    } else {
+        DorkOutcome::Hits(posts)
+    }
 }
 
 /// Applies explicit auth and env-loaded [`SocialSessionConfig`] credentials to a Reddit request.
@@ -286,6 +328,8 @@ pub async fn search_reddit_zero_key(
         () = tokio::time::sleep(PULLPUSH_HEDGE_GRACE) => true,
     };
 
+    let mut dork_blocked_reason: Option<String> = None;
+
     if hedged_to_dork {
         let dork_fut = fetch_dork_posts_leg(fetcher, &dork_url, limit);
         tokio::pin!(dork_fut);
@@ -298,22 +342,33 @@ pub async fn search_reddit_zero_key(
                     });
                     return Ok((posts, warnings));
                 }
-                let dork_posts = dork_fut.await;
-                if !dork_posts.is_empty() {
-                    warnings.push(PlatformDiagnostic::SourceError {
-                        platform: "reddit".to_string(),
-                        detail: format!("served via search dork fallback ({dork_scope})"),
-                    });
-                    return Ok((dork_posts, warnings));
+                match dork_fut.await {
+                    DorkOutcome::Hits(dork_posts) => {
+                        warnings.push(PlatformDiagnostic::SourceError {
+                            platform: "reddit".to_string(),
+                            detail: format!("served via search dork fallback ({dork_scope})"),
+                        });
+                        return Ok((dork_posts, warnings));
+                    }
+                    DorkOutcome::Blocked(reason) => {
+                        dork_blocked_reason = Some(reason);
+                    }
+                    DorkOutcome::Empty => {}
                 }
             }
-            dork_posts = &mut dork_fut => {
-                if !dork_posts.is_empty() {
-                    warnings.push(PlatformDiagnostic::SourceError {
-                        platform: "reddit".to_string(),
-                        detail: format!("served via hedged search dork fallback ({dork_scope})"),
-                    });
-                    return Ok((dork_posts, warnings));
+            dork_outcome = &mut dork_fut => {
+                match dork_outcome {
+                    DorkOutcome::Hits(dork_posts) => {
+                        warnings.push(PlatformDiagnostic::SourceError {
+                            platform: "reddit".to_string(),
+                            detail: format!("served via hedged search dork fallback ({dork_scope})"),
+                        });
+                        return Ok((dork_posts, warnings));
+                    }
+                    DorkOutcome::Blocked(reason) => {
+                        dork_blocked_reason = Some(reason);
+                    }
+                    DorkOutcome::Empty => {}
                 }
                 let posts = pullpush_fut.await;
                 if !posts.is_empty() {
@@ -326,20 +381,34 @@ pub async fn search_reddit_zero_key(
             }
         }
     } else {
-        let dork_posts = fetch_dork_posts_leg(fetcher, &dork_url, limit).await;
-        if !dork_posts.is_empty() {
-            warnings.push(PlatformDiagnostic::SourceError {
-                platform: "reddit".to_string(),
-                detail: format!("served via search dork fallback ({dork_scope})"),
-            });
-            return Ok((dork_posts, warnings));
+        match fetch_dork_posts_leg(fetcher, &dork_url, limit).await {
+            DorkOutcome::Hits(dork_posts) => {
+                warnings.push(PlatformDiagnostic::SourceError {
+                    platform: "reddit".to_string(),
+                    detail: format!("served via search dork fallback ({dork_scope})"),
+                });
+                return Ok((dork_posts, warnings));
+            }
+            DorkOutcome::Blocked(reason) => {
+                dork_blocked_reason = Some(reason);
+            }
+            DorkOutcome::Empty => {}
         }
     }
 
-    warnings.push(PlatformDiagnostic::AuthRequired {
-        platform: "reddit".to_string(),
-        hint: "Zero-key archives and dork returned no hits; supply session cookies or --oauth-token / BS_REDDIT_OAUTH for live Reddit API".to_string(),
-    });
+    if let Some(reason) = dork_blocked_reason {
+        warnings.push(PlatformDiagnostic::SourceError {
+            platform: "reddit".to_string(),
+            detail: format!(
+                "zero-key archives returned no hits and DuckDuckGo search fallback was blocked ({reason}); retry later or use --oauth-token / BS_REDDIT_OAUTH for live Reddit API"
+            ),
+        });
+    } else {
+        warnings.push(PlatformDiagnostic::SourceError {
+            platform: "reddit".to_string(),
+            detail: "all zero-key Reddit fallback legs (archives and search dork) failed or returned no hits".to_string(),
+        });
+    }
     Ok((Vec::new(), warnings))
 }
 
@@ -623,4 +692,67 @@ fn extract_subreddit_from_url(url: &str) -> Option<String> {
         }
     }
     None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::test_support::MockFetcher;
+
+    #[tokio::test]
+    async fn ddg_bot_wall_is_not_mislabeled_as_auth_required() {
+        let bot_wall_html = r#"<html><body><div class="anomaly-modal">Unusual traffic from your IP. Bots use DuckDuckGo too.</div></body></html>"#;
+        let mock = MockFetcher::new()
+            .with_json("api.pullpush.io", r#"{"data":[]}"#)
+            .with_html("html.duckduckgo.com", bot_wall_html);
+
+        let query = RedditSearchQuery::new("rust async");
+        let (posts, warnings) = search_reddit_zero_key(&mock, &query, "rust async", 5, None)
+            .await
+            .expect("zero key search");
+
+        assert!(posts.is_empty());
+        assert!(
+            !warnings
+                .iter()
+                .any(|w| matches!(w, PlatformDiagnostic::AuthRequired { .. })),
+            "DDG bot-wall must not be labeled AuthRequired: {warnings:?}"
+        );
+        assert!(
+            warnings.iter().any(|w| matches!(
+                w,
+                PlatformDiagnostic::SourceError { detail, .. }
+                    if detail.contains("blocked") && detail.contains("bot-wall")
+            )),
+            "expected blocked bot-wall SourceError diagnostic: {warnings:?}"
+        );
+    }
+
+    #[tokio::test]
+    async fn all_zero_key_legs_empty_does_not_emit_auth_required() {
+        let mock = MockFetcher::new()
+            .with_json("api.pullpush.io", r#"{"data":[]}"#)
+            .with_html(
+                "html.duckduckgo.com",
+                r#"<html><body>No results</body></html>"#,
+            );
+
+        let query = RedditSearchQuery::new("nonexistentxyz");
+        let (posts, warnings) = search_reddit_zero_key(&mock, &query, "nonexistentxyz", 5, None)
+            .await
+            .expect("zero key search");
+
+        assert!(posts.is_empty());
+        assert!(
+            !warnings
+                .iter()
+                .any(|w| matches!(w, PlatformDiagnostic::AuthRequired { .. })),
+            "empty zero-key legs must not be labeled AuthRequired: {warnings:?}"
+        );
+        assert!(warnings.iter().any(|w| matches!(
+            w,
+            PlatformDiagnostic::SourceError { detail, .. }
+                if detail.contains("zero-key")
+        )));
+    }
 }

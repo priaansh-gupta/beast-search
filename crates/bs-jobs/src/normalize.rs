@@ -344,15 +344,16 @@ pub fn strip_html_snippet(raw: &str, max_chars: usize) -> Option<String> {
     if raw.trim().is_empty() {
         return None;
     }
-    let no_tags = RE_HTML_TAGS.replace_all(raw, " ");
-    let unescaped = no_tags
-        .replace("&amp;", "&")
+    let unescaped = raw
         .replace("&lt;", "<")
         .replace("&gt;", ">")
         .replace("&quot;", "\"")
         .replace("&#39;", "'")
-        .replace("&nbsp;", " ");
-    let collapsed = RE_WHITESPACE.replace_all(&unescaped, " ");
+        .replace("&apos;", "'")
+        .replace("&nbsp;", " ")
+        .replace("&amp;", "&");
+    let no_tags = RE_HTML_TAGS.replace_all(&unescaped, " ");
+    let collapsed = RE_WHITESPACE.replace_all(&no_tags, " ");
     let trimmed = collapsed.trim();
     if trimmed.is_empty() {
         return None;
@@ -396,5 +397,20 @@ pub fn matches_query_tokens(
         matched == tokens.len()
     } else {
         matched * 2 >= tokens.len()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::strip_html_snippet;
+
+    #[test]
+    fn strip_html_snippet_decodes_entities_before_stripping_tags() {
+        let raw = "&lt;div class=&quot;content-intro&quot;&gt;&lt;h3&gt;About Us&lt;/h3&gt;Hello world&lt;/div&gt;";
+        let out = strip_html_snippet(raw, 200).expect("expected non-empty snippet");
+        assert!(out.contains("About Us"), "missing 'About Us': {out}");
+        assert!(out.contains("Hello world"), "missing 'Hello world': {out}");
+        assert!(!out.contains('<'), "leaked '<': {out}");
+        assert!(!out.contains('>'), "leaked '>': {out}");
     }
 }

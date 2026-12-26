@@ -10,7 +10,7 @@ use bs_extract::{Document, Selector};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use crate::reddit_fallback::unwrap_ddg_redirect;
+use crate::reddit_fallback::{is_ddg_bot_wall, unwrap_ddg_redirect};
 use crate::session::SocialSessionConfig;
 use crate::types::{
     AuthFallbackConfig, PlatformDiagnostic, SocialError, SocialResult, SocialSearchResponse,
@@ -284,6 +284,26 @@ pub async fn search_platform(
         let resp = match fetcher.fetch(req).await {
             Ok(resp) => resp,
             Err(
+                bs_core::BeastError::HttpStatus(404)
+                | bs_core::BeastError::Blocked {
+                    status: Some(404), ..
+                },
+            ) => {
+                warnings.push(PlatformDiagnostic::SourceError {
+                    platform: platform.to_string(),
+                    detail: format!(
+                        "{platform} returned HTTP 404 (page not found or unavailable without login)"
+                    ),
+                });
+                return Ok(finish_platform_response(
+                    trimmed,
+                    Vec::new(),
+                    warnings,
+                    started,
+                    query.text_only,
+                ));
+            }
+            Err(
                 bs_core::BeastError::HttpStatus(401 | 403)
                 | bs_core::BeastError::Blocked {
                     status: Some(401 | 403),
@@ -310,11 +330,25 @@ pub async fn search_platform(
             }
             Err(err) => return Err(err.into()),
         };
-        let auth_blocked = resp.status == 401 || resp.status == 403 || {
-            let body = String::from_utf8_lossy(&resp.body);
-            is_auth_wall(platform, &body)
-        };
-        if auth_blocked {
+        if resp.status == 404 {
+            warnings.push(PlatformDiagnostic::SourceError {
+                platform: platform.to_string(),
+                detail: format!(
+                    "{platform} returned HTTP 404 (page not found or unavailable without login)"
+                ),
+            });
+            return Ok(finish_platform_response(
+                trimmed,
+                Vec::new(),
+                warnings,
+                started,
+                query.text_only,
+            ));
+        }
+        let body_str = String::from_utf8_lossy(&resp.body);
+        let http_auth_blocked = resp.status == 401 || resp.status == 403;
+        let page_auth_wall = !http_auth_blocked && is_auth_wall(platform, &body_str);
+        if http_auth_blocked {
             warnings.push(auth_hint(platform, &query.auth, &session));
             let items = run_dork_search(
                 &*fetcher,
@@ -333,6 +367,27 @@ pub async fn search_platform(
                 query.text_only,
             ));
         }
+        if page_auth_wall {
+            warnings.push(auth_hint(platform, &query.auth, &session));
+            if platform != "instagram" {
+                let items = run_dork_search(
+                    &*fetcher,
+                    query.platform,
+                    trimmed,
+                    query.limit.clamp(1, 50),
+                    &query.auth,
+                    &session,
+                )
+                .await;
+                return Ok(finish_platform_response(
+                    trimmed,
+                    items,
+                    warnings,
+                    started,
+                    query.text_only,
+                ));
+            }
+        }
 
         if let Some(post) =
             extract_og_jsonld_post(&resp.body, trimmed, resp.charset.as_deref(), platform, mode)
@@ -346,11 +401,12 @@ pub async fn search_platform(
             ));
         }
 
-        warnings.push(PlatformDiagnostic::SchemaChanged {
-            platform: platform.to_string(),
-            detail: "public page returned no OG/JSON-LD metadata or <title>; falling back to dork"
-                .to_string(),
-        });
+        if !page_auth_wall {
+            warnings.push(PlatformDiagnostic::SchemaChanged {
+                platform: platform.to_string(),
+                detail: "public page returned no OG/JSON-LD metadata or <title> (or only a bare placeholder shell); falling back to dork".to_string(),
+            });
+        }
         let items = run_dork_search(
             &*fetcher,
             query.platform,
@@ -380,13 +436,13 @@ pub async fn search_platform(
     let resp = match fetcher.fetch(req).await {
         Ok(resp) => resp,
         Err(
-            bs_core::BeastError::HttpStatus(401 | 403)
+            bs_core::BeastError::HttpStatus(status @ (401 | 403 | 429))
             | bs_core::BeastError::Blocked {
-                status: Some(401 | 403),
+                status: Some(status @ (401 | 403 | 429)),
                 ..
             },
         ) => {
-            warnings.push(auth_hint(platform, &query.auth, &session));
+            warnings.push(dork_blocked_diagnostic(platform, Some(status)));
             return Ok(finish_platform_response(
                 trimmed,
                 Vec::new(),
@@ -397,8 +453,8 @@ pub async fn search_platform(
         }
         Err(err) => return Err(err.into()),
     };
-    if resp.status == 401 || resp.status == 403 {
-        warnings.push(auth_hint(platform, &query.auth, &session));
+    if matches!(resp.status, 202 | 401 | 403 | 429) {
+        warnings.push(dork_blocked_diagnostic(platform, Some(resp.status)));
         return Ok(finish_platform_response(
             trimmed,
             Vec::new(),
@@ -408,8 +464,8 @@ pub async fn search_platform(
         ));
     }
     let body = String::from_utf8_lossy(&resp.body);
-    if is_auth_wall(platform, &body) {
-        warnings.push(auth_hint(platform, &query.auth, &session));
+    if is_ddg_bot_wall(&body) {
+        warnings.push(dork_blocked_diagnostic(platform, None));
         return Ok(finish_platform_response(
             trimmed,
             Vec::new(),
@@ -572,6 +628,9 @@ fn extract_og_jsonld_post(
         .or(ld_title)
         .or_else(|| (!page_title.is_empty()).then_some(page_title))?;
     let snippet = truncate_chars(&og_desc.or(ld_desc).unwrap_or_else(|| title.clone()), 400);
+    if is_generic_platform_shell(platform, &title, &snippet) {
+        return None;
+    }
 
     Some(PlatformPost {
         platform: platform.to_string(),
@@ -581,6 +640,48 @@ fn extract_og_jsonld_post(
         snippet,
         mode: mode.to_string(),
     })
+}
+
+fn is_generic_platform_shell(platform: &str, title: &str, snippet: &str) -> bool {
+    let t = title.trim().to_ascii_lowercase();
+    let s = snippet.trim().to_ascii_lowercase();
+    match platform {
+        "x" => {
+            let bare_title = matches!(
+                t.as_str(),
+                "x" | "twitter"
+                    | "x (formerly twitter)"
+                    | "home / x"
+                    | "x. it’s what’s happening / x"
+                    | "x. it's what's happening / x"
+            );
+            let bare_snippet = s.is_empty()
+                || s == t
+                || matches!(s.as_str(), "x" | "twitter" | "x (formerly twitter)");
+            bare_title && bare_snippet
+        }
+        "instagram" => {
+            t == "instagram"
+                && (s.is_empty() || s == t || s == "create an account or log in to instagram")
+        }
+        _ => false,
+    }
+}
+
+fn dork_blocked_diagnostic(platform: &str, status: Option<u16>) -> PlatformDiagnostic {
+    if status == Some(429) {
+        return PlatformDiagnostic::RateLimited {
+            platform: platform.to_string(),
+            retry_after_secs: None,
+        };
+    }
+    let suffix = status.map_or_else(String::new, |s| format!(" (HTTP {s})"));
+    PlatformDiagnostic::SourceError {
+        platform: platform.to_string(),
+        detail: format!(
+            "DuckDuckGo search fallback for {platform} was blocked by a bot-wall/rate-limit{suffix}; retry later or provide a direct URL"
+        ),
+    }
 }
 
 fn meta_content(sel: &Selector, css: &str) -> Option<String> {
@@ -982,5 +1083,127 @@ mod tests {
                 && r.impersonate == ImpersonateProfile::Chrome
                 && r.stealthy_headers
         }));
+    }
+
+    #[tokio::test]
+    async fn x_bare_placeholder_shell_is_rejected_with_warning() {
+        let shell_html = r#"<html><head>
+            <title>X</title>
+            <meta property="og:title" content="X" />
+        </head><body></body></html>"#;
+        let mock = Arc::new(
+            MockFetcher::new()
+                .with_html("x.com/someuser", shell_html)
+                .with_html(
+                    "html.duckduckgo.com",
+                    "<html><body>No results</body></html>",
+                ),
+        );
+
+        let res = search_platform(
+            mock,
+            PlatformQuery::new(PlatformKind::X, "https://x.com/someuser"),
+        )
+        .await
+        .expect("x shell");
+
+        assert!(
+            res.items.is_empty(),
+            "bare X shell must not be returned as a valid post: {:?}",
+            res.items
+        );
+        assert!(
+            !res.warnings.is_empty(),
+            "expected diagnostic warning when X returns a bare placeholder shell"
+        );
+    }
+
+    #[tokio::test]
+    async fn platform_dork_bot_wall_is_not_mislabeled_as_auth_required() {
+        let bot_wall_html =
+            r#"<html><body><div class="anomaly-modal">Unusual traffic</div></body></html>"#;
+        let mock = Arc::new(MockFetcher::new().with_html("html.duckduckgo.com", bot_wall_html));
+
+        let res = search_platform(mock, PlatformQuery::new(PlatformKind::X, "rustlang"))
+            .await
+            .expect("x dork bot-wall");
+
+        assert!(res.items.is_empty());
+        assert!(
+            !res.warnings
+                .iter()
+                .any(|w| matches!(w, PlatformDiagnostic::AuthRequired { .. })),
+            "DDG bot-wall must not be mislabeled as AuthRequired: {:?}",
+            res.warnings
+        );
+        assert!(res.warnings.iter().any(|w| matches!(
+            w,
+            PlatformDiagnostic::SourceError { detail, .. }
+                if detail.contains("blocked") && detail.contains("bot-wall")
+        )));
+    }
+
+    #[tokio::test]
+    async fn instagram_login_next_preserves_partial_og_with_warning() {
+        let ig_html = r#"<html><head>
+            <meta property="og:title" content="Ferris on Instagram: &quot;Hello Rust!&quot;" />
+            <meta property="og:description" content="120 likes, 5 comments - Ferris" />
+        </head><body><a href="/accounts/login/?next=/p/abc123/">Log in</a></body></html>"#;
+        let mock = Arc::new(MockFetcher::new().with_html("instagram.com/p/abc123", ig_html));
+
+        let res = search_platform(
+            mock,
+            PlatformQuery::new(
+                PlatformKind::Instagram,
+                "https://www.instagram.com/p/abc123/",
+            ),
+        )
+        .await
+        .expect("ig partial og");
+
+        assert_eq!(res.items.len(), 1);
+        assert!(res.items[0].title.contains("Ferris on Instagram"));
+        assert!(res.warnings.iter().any(|w| matches!(
+            w,
+            PlatformDiagnostic::AuthRequired { platform, .. } if platform == "instagram"
+        )));
+    }
+
+    #[tokio::test]
+    async fn linkedin_and_facebook_404_return_structured_diagnostic_empty() {
+        let mock = Arc::new(
+            MockFetcher::new()
+                .with_status("linkedin.com/in/missing", 404, "text/html", "not found")
+                .with_status("facebook.com/missing", 404, "text/html", "not found"),
+        );
+
+        let li = search_platform(
+            mock.clone(),
+            PlatformQuery::new(
+                PlatformKind::LinkedIn,
+                "https://www.linkedin.com/in/missing",
+            ),
+        )
+        .await
+        .expect("li 404");
+        assert!(li.items.is_empty());
+        assert!(li.warnings.iter().any(|w| matches!(
+            w,
+            PlatformDiagnostic::SourceError { platform, detail }
+                if platform == "linkedin" && detail.contains("404")
+        )));
+
+        let fb = search_platform(
+            mock,
+            PlatformQuery::new(PlatformKind::Facebook, "https://www.facebook.com/missing"),
+        )
+        .await
+        .expect("fb 404");
+        assert!(fb.items.is_empty());
+        assert!(fb.warnings.iter().any(|w| matches!(
+            w,
+            PlatformDiagnostic::SourceError { platform, detail }
+                if platform == "facebook" && detail.contains("404")
+        )));
     }
 }

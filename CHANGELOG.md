@@ -4,6 +4,23 @@ All notable changes to Beast Search (`bs`) are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.4.4] - 2026-12-26
+
+### Fixed
+- **MCP Registry endpoint:** Updated `/v0/servers` → `/v0.1/servers` with a `>= 3`-char search guard and `limit`.
+- **Centralized `USER_AGENT`:** Added `bs_core::USER_AGENT` and removed all hardcoded `beast-search/0.x` User-Agent strings.
+- **Windows `bs update` lock (`os error 5`):** Used unique `<exe>.old.<pid>.<seq>` backup filenames, added opportunistic stale backup cleanup, and emitted a helpful error hint.
+- **`bs colors` accuracy:** Fixed the `bs colors convert` HSL 100× scaling bug and synthesized a 5-color OKLCH harmony palette in `bs colors palette` for parseable color inputs (e.g. `#3b82f6`).
+- **`bs jobs` HTML cleanup:** Decoded HTML entities before stripping tags in Greenhouse snippets so raw HTML no longer leaks.
+- **`bs vuln` keyword routing:** Fixed bare-keyword HTTP 404 by routing non-advisory keywords (e.g. `openssl`) to CISA KEV keyword filtering with a warning.
+- **`bs reddit` & social diagnostics:** Detected DDG bot-walls accurately instead of mislabeling as `auth_required`, tightened per-leg timeouts, rejected bare `"X"`/`"Twitter"`/`"Instagram"` OG shells, preserved partial public IG OG metadata with a warning, and returned structured diagnostics on direct LinkedIn/Facebook 404s.
+- **YouTube community posts:** Added `/post/<id>` parsing (`backstagePostRenderer` / `backstagePostThreadRenderer`) wired into `bs youtube`.
+- **CLI & MCP polish:** Added clear domain/URL hints for bare hostless names in `bs hunter --site`, fixed the `bs communities` feed URL (`/master/README.md`), added an Urban IPEDS `&limit=` truncation guard in `bs academia`, and warned on the default `"tls"` check in MCP `site_check`.
+- **Sidecar spawn resilience:** Retried sidecar spawn on transient Linux `ETXTBSY`.
+
+### Changed
+- **Release automation:** Added `index-go-sdk` job to `.github/workflows/release.yml` to push `sdk/go/v*` tags and ping `proxy.golang.org` automatically on release.
+
 ## [0.4.3] - 2026-12-26
 
 ### Fixed

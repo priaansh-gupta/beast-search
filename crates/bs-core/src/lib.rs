@@ -1,6 +1,9 @@
 #![forbid(unsafe_code)]
 //! Core traits, error types, SSRF guard, and stealth HTTP client for Beast Search.
 
+/// Default `User-Agent` header value derived from the crate version.
+pub const USER_AGENT: &str = concat!("beast-search/", env!("CARGO_PKG_VERSION"));
+
 pub mod builder;
 pub mod cache;
 pub mod coalesce;

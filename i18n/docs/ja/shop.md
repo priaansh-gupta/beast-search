@@ -131,7 +131,7 @@ bs config set features.shop.enabled false
 
 ### レート制限、安全性、自己修復 `ErrorEnvelope`
 
-- **User-Agent とキャッシュ:** `beast-search/0.2` (`SHOP_USER_AGENT`) を送信し、Frankfurter の為替レートを 24 時間キャッシュして負荷を軽減します。
+- **User-Agent とキャッシュ:** `beast-search/0.4.4` (`SHOP_USER_AGENT`) を送信し、Frankfurter の為替レートを 24 時間キャッシュして負荷を軽減します。
 - **SSRF 保護:** すべての外向きリクエストに SSRF 検証およびリダイレクト再検証を適用します。
 - **自己修復 `ErrorEnvelope`:** 不正な `--kind` や空クエリでは `hint` と `retry_example` を返します:
 

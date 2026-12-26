@@ -37,8 +37,11 @@ use crate::util::{
 };
 
 /// Contactable `User-Agent` required by MusicBrainz, Cover Art Archive, LRCLIB, and Radio Browser.
-pub const MUSIC_USER_AGENT: &str =
-    "beast-search/0.2.0 (https://github.com/beast-search/beast-search; music-client)";
+pub const MUSIC_USER_AGENT: &str = concat!(
+    "beast-search/",
+    env!("CARGO_PKG_VERSION"),
+    " (https://github.com/beast-search/beast-search; music-client)"
+);
 
 /// Minimum interval enforced between MusicBrainz API requests (1 req/s policy + safety margin).
 pub const MUSICBRAINZ_MIN_INTERVAL: Duration = Duration::from_millis(1100);

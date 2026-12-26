@@ -129,7 +129,7 @@ bs config set features.shop.enabled false
 
 ### Límites de tasa, seguridad y `ErrorEnvelope` autorreparable
 
-- **User-Agent y caché:** envía `beast-search/0.2` (`SHOP_USER_AGENT`) y guarda las tasas FX de Frankfurter por 24 horas para minimizar la carga en origen.
+- **User-Agent y caché:** envía `beast-search/0.4.4` (`SHOP_USER_AGENT`) y guarda las tasas FX de Frankfurter por 24 horas para minimizar la carga en origen.
 - **Protección SSRF:** todas las solicitudes salientes aplican validación SSRF y revalidación de redirecciones.
 - **`ErrorEnvelope` autorreparable:** valores inválidos de `--kind` o consultas vacías emiten un envoltorio accionable con `hint` y `retry_example`:
 
