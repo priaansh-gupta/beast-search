@@ -583,6 +583,63 @@ pub async fn execute_tool_with_options(
     }
 }
 
+/// Canonical list of all leaf tool names accepted by [`execute_leaf_tool`] and `batch`.
+pub(crate) const LEAF_TOOL_NAMES: &[&str] = &[
+    "search",
+    "fetch",
+    "extract",
+    "fetch_batch",
+    "map",
+    "search_batch",
+    "news",
+    "reddit",
+    "youtube",
+    "doomscroll",
+    "intent",
+    "media",
+    "papers",
+    "startups",
+    "maps",
+    "social",
+    "git",
+    "design",
+    "audit",
+    "jobs",
+    "research",
+    "docs",
+    "dataset",
+    "pkg",
+    "osint",
+    "hunter",
+    "books",
+    "ui",
+    "fonts",
+    "colors",
+    "apis",
+    "free",
+    "skill_search",
+    "academia",
+    "communities",
+    "music",
+    "sponsors",
+    "investors",
+    "visas",
+    "shop",
+    "deals",
+    "prospects",
+    "safety",
+    "vuln",
+    "site_check",
+    "patents",
+    "legal",
+    "local",
+];
+
+/// Returns `true` if `name` is a known leaf tool name in [`LEAF_TOOL_NAMES`].
+pub(crate) fn is_leaf_tool(name: &str) -> bool {
+    LEAF_TOOL_NAMES.contains(&name)
+}
+
 #[allow(clippy::too_many_arguments)]
 pub(crate) async fn execute_leaf_tool(
     norm_name: &str,

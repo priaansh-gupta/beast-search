@@ -3,7 +3,7 @@
 
 use std::collections::HashMap;
 
-use crate::normalize::{canonicalize_url, dedup_key};
+use crate::normalize::{canonicalize_url, contains_token_word_boundary, dedup_key};
 use crate::types::{JobQuery, JobRecord, JobSort, JobTier};
 
 /// Default Reciprocal Rank Fusion smoothing constant.
@@ -19,7 +19,7 @@ pub fn score_job(job: &JobRecord, query: &JobQuery) -> f64 {
 
     let mut score = 0.0_f64;
 
-    if !q_lower.is_empty() && title_lower.contains(&q_lower) {
+    if !q_lower.is_empty() && contains_token_word_boundary(&title_lower, &q_lower) {
         score += 4.0;
     }
 
@@ -27,11 +27,11 @@ pub fn score_job(job: &JobRecord, query: &JobQuery) -> f64 {
         .split_whitespace()
         .filter(|t| t.chars().count() >= 2)
     {
-        if title_lower.contains(token) {
+        if contains_token_word_boundary(&title_lower, token) {
             score += 2.0;
-        } else if company_lower.contains(token) {
+        } else if contains_token_word_boundary(&company_lower, token) {
             score += 1.0;
-        } else if snippet_lower.contains(token) {
+        } else if contains_token_word_boundary(&snippet_lower, token) {
             score += 0.6;
         }
     }

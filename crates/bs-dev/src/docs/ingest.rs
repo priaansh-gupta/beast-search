@@ -78,6 +78,29 @@ pub fn detect_doc_format(url: &str, content_type: &str) -> DocFormat {
 /// Normalizes raw documentation bytes into clean Markdown text.
 #[must_use]
 pub fn ingest_document(bytes: &[u8], base_url: &str, content_type: &str) -> (DocFormat, String) {
+    if base_url.contains("registry.npmjs.org/") {
+        if let Ok(val) = serde_json::from_slice::<serde_json::Value>(bytes) {
+            if let Some(readme) = val.get("readme").and_then(serde_json::Value::as_str)
+                && !readme.trim().is_empty()
+                && readme.trim() != "ERROR: No README data found!"
+            {
+                return (DocFormat::Markdown, readme.to_string());
+            }
+            if let Some(desc) = val.get("description").and_then(serde_json::Value::as_str)
+                && !desc.trim().is_empty()
+            {
+                let name = val
+                    .get("name")
+                    .and_then(serde_json::Value::as_str)
+                    .unwrap_or("package");
+                return (DocFormat::Markdown, format!("# {name}\n\n{desc}\n"));
+            }
+        }
+        return (
+            DocFormat::Markdown,
+            String::from("No README found in npm registry metadata."),
+        );
+    }
     let mut format = detect_doc_format(base_url, content_type);
     if matches!(format, DocFormat::Text | DocFormat::OpenApi) {
         let preview = String::from_utf8_lossy(bytes);

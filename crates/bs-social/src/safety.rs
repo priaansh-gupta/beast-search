@@ -981,6 +981,70 @@ async fn fetch_openfda_enforcement(
     }
 }
 
+/// Normalizes common UTF-8/Latin-1 mojibake sequences in upstream safety text fields.
+#[must_use]
+pub fn normalize_mojibake(input: &str) -> String {
+    if !input.contains(['\u{00C2}', '\u{00E2}']) {
+        return input.to_string();
+    }
+    input
+        .replace("\u{00C2}\u{00BF}", "¿")
+        .replace("\u{00C2}\u{00A9}", "©")
+        .replace("\u{00C2}\u{00AE}", "®")
+        .replace("\u{00C2}\u{00B0}", "°")
+        .replace("\u{00C2}\u{00A0}", " ")
+        .replace("\u{00E2}\u{20AC}\u{2122}", "'")
+        .replace("\u{00E2}\u{20AC}\u{0153}", "\"")
+        .replace("\u{00E2}\u{20AC}\u{009D}", "\"")
+        .replace("\u{00E2}\u{20AC}\u{201C}", "-")
+        .replace("\u{00E2}\u{20AC}\u{201D}", "-")
+        .replace("\u{00E2}\u{20AC}\u{00A6}", "...")
+        .replace("\u{00C2}", "")
+}
+
+/// Returns `true` when `query` looks like a bare vehicle make (e.g. `"toyota"`, `"honda"`, `"ford"`).
+#[must_use]
+pub fn is_bare_vehicle_make(query: &str) -> bool {
+    let norm = query.trim().to_ascii_lowercase();
+    matches!(
+        norm.as_str(),
+        "toyota"
+            | "honda"
+            | "ford"
+            | "chevrolet"
+            | "chevy"
+            | "nissan"
+            | "bmw"
+            | "mercedes"
+            | "mercedes-benz"
+            | "audi"
+            | "volkswagen"
+            | "vw"
+            | "hyundai"
+            | "kia"
+            | "subaru"
+            | "mazda"
+            | "lexus"
+            | "acura"
+            | "infiniti"
+            | "jeep"
+            | "dodge"
+            | "ram"
+            | "chrysler"
+            | "gmc"
+            | "buick"
+            | "cadillac"
+            | "tesla"
+            | "rivian"
+            | "lucid"
+            | "volvo"
+            | "porsche"
+            | "jaguar"
+            | "mitsubishi"
+            | "suzuki"
+    )
+}
+
 /// Parses an openFDA enforcement JSON response.
 pub fn parse_openfda_enforcement_json(
     json: &str,
@@ -1006,7 +1070,7 @@ pub fn parse_openfda_enforcement_json(
         let title = item
             .get("product_description")
             .and_then(Value::as_str)
-            .map(|s| truncate_chars(s.trim(), 140))
+            .map(|s| normalize_mojibake(&truncate_chars(s.trim(), 140)))
             .unwrap_or_default();
         if title.is_empty() {
             continue;
@@ -1031,12 +1095,12 @@ pub fn parse_openfda_enforcement_json(
             summary: item
                 .get("reason_for_recall")
                 .and_then(Value::as_str)
-                .map(|s| truncate_chars(s.trim(), 400))
+                .map(|s| normalize_mojibake(&truncate_chars(s.trim(), 400)))
                 .unwrap_or_default(),
             firm_or_company: item
                 .get("recalling_firm")
                 .and_then(Value::as_str)
-                .map(str::to_string),
+                .map(normalize_mojibake),
         });
     }
     Ok(out)
@@ -1948,6 +2012,14 @@ pub async fn search_safety(
         }
         match query.category {
             SafetyCategory::All => {
+                if is_bare_vehicle_make(trimmed) {
+                    warnings.push(PlatformDiagnostic::SourceError {
+                        platform: "safety".to_string(),
+                        detail: format!(
+                            "'{trimmed}' looks like a bare vehicle make; for vehicle recalls pass 'MAKE MODEL' + --year (e.g. --category vehicle-recall)"
+                        ),
+                    });
+                }
                 let (food_res, drug_res, device_res) = tokio::join!(
                     fetch_openfda_enforcement(
                         fetcher.as_ref(),

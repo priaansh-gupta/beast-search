@@ -9,8 +9,8 @@
     "limits": {
       "max_file_size_bytes": 10485760,
       "max_directory_depth": 20,
-      "max_files": 10000,
-      "max_total_size_bytes": 524288000
+      "max_files": 500,
+      "max_total_size_bytes": 2097152
     }
   },
   "expected_output": {

@@ -828,7 +828,7 @@ pub struct StartupsArgs {
 #[derive(Debug, clap::Args)]
 pub struct DesignArgs {
     /// Target `http://` or `https://` URL (optional when `--lint`, `--patterns`, or `--breakpoints` is used).
-    pub url: String,
+    pub url: Option<String>,
     /// Optional Chrome DevTools Protocol HTTP endpoint.
     #[arg(long)]
     pub cdp_url: Option<String>,
@@ -1079,8 +1079,11 @@ pub struct ExtractArgs {
     #[arg(short = 'd', long)]
     pub data: Option<String>,
     /// JSON request body string for `post` / `put`.
-    #[arg(short = 'j', long)]
-    pub json: Option<String>,
+    #[arg(short = 'j', long = "json-body")]
+    pub json_body: Option<String>,
+    /// Emit structured JSON output.
+    #[arg(long)]
+    pub json: bool,
     /// Cookies string in `"name1=val1; name2=val2"` format.
     #[arg(long)]
     pub cookies: Option<String>,
@@ -2009,7 +2012,7 @@ async fn dispatch_inner(
                 args.main_only,
                 &args.headers,
                 args.data,
-                args.json,
+                args.json_body,
                 args.cookies,
                 &args.impersonate,
                 args.timeout,
@@ -2577,7 +2580,7 @@ async fn dispatch_inner(
                 bs_social::PlatformKind::LinkedIn,
                 query,
                 limit,
-                false,
+                global_text_only,
                 auth,
                 json,
             ))
@@ -2595,7 +2598,7 @@ async fn dispatch_inner(
                 bs_social::PlatformKind::Instagram,
                 query,
                 limit,
-                false,
+                global_text_only,
                 auth,
                 json,
             ))
@@ -2613,7 +2616,7 @@ async fn dispatch_inner(
                 bs_social::PlatformKind::TikTok,
                 query,
                 limit,
-                false,
+                global_text_only,
                 auth,
                 json,
             ))
@@ -2631,7 +2634,7 @@ async fn dispatch_inner(
                 bs_social::PlatformKind::Facebook,
                 query,
                 limit,
-                false,
+                global_text_only,
                 auth,
                 json,
             ))

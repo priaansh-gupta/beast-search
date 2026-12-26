@@ -288,6 +288,9 @@ async fn handle_fetch_error(
             let code = status.unwrap_or(429);
             record_blocked_error(ctx, entry, domain, robots_floor, latency, code).await;
         }
+        BeastError::NonPublicAddress(_) | BeastError::InvalidUrl(_) => {
+            ctx.metrics.blocked_requests.fetch_add(1, Ordering::Relaxed);
+        }
         BeastError::HttpStatus(code) if matches!(code, 429 | 500 | 502 | 503 | 504) => {
             record_blocked_error(ctx, entry, domain, robots_floor, latency, code).await;
         }

@@ -12,7 +12,7 @@ use serde_json::Value;
 
 use crate::reddit_fallback::{
     apply_reddit_session, extract_post_id_from_url, fetch_thread_archive,
-    fetch_user_comments_archive, fetch_user_posts_archive, search_reddit_zero_key,
+    fetch_user_comments_archive, fetch_user_posts_archive, search_reddit_zero_key, timed_api_get,
 };
 use crate::session::SocialSessionConfig;
 use crate::types::{
@@ -243,6 +243,9 @@ pub struct RedditThread {
     pub post: RedditPost,
     /// Nested comment tree.
     pub comments: Vec<RedditComment>,
+    /// Non-fatal diagnostics (e.g., comment count mismatch when archive omits replies).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub warnings: Vec<String>,
 }
 
 /// Searches Reddit using optional user OAuth/cookies first, then zero-key PullPush /
@@ -402,14 +405,19 @@ pub async fn get_post(
         && let Some((post, comments)) =
             fetch_thread_archive(&*fetcher, &link_id, max_depth, max_comments).await
     {
-        thread = Some(RedditThread { post, comments });
+        thread = Some(RedditThread {
+            post,
+            comments,
+            warnings: Vec::new(),
+        });
     }
 
     let mut thread = match thread {
         Some(t) => t,
         None => {
             let json_url = normalize_thread_json_url(url_or_permalink, false)?;
-            let listings: Vec<Value> = fetch_json(&*fetcher, api_get(json_url), "reddit").await?;
+            let listings: Vec<Value> =
+                fetch_json(&*fetcher, timed_api_get(json_url), "reddit").await?;
             parse_thread_listings(&listings, max_depth, max_comments).ok_or_else(|| {
                 SocialError::Parse {
                     source_name: "reddit".to_string(),
@@ -418,6 +426,13 @@ pub async fn get_post(
             })?
         }
     };
+
+    if thread.post.num_comments > 0 && thread.comments.is_empty() {
+        thread.warnings.push(format!(
+            "post reports {} comment(s), but none could be retrieved from archive/live sources",
+            thread.post.num_comments
+        ));
+    }
 
     if text_only {
         thread.post = trim_post_text_only(thread.post);
@@ -523,7 +538,11 @@ fn parse_thread_listings(
         .get(1)
         .map(|v| extract_comments_from_listing(v, 0, max_depth, &mut remaining))
         .unwrap_or_default();
-    Some(RedditThread { post, comments })
+    Some(RedditThread {
+        post,
+        comments,
+        warnings: Vec::new(),
+    })
 }
 
 fn normalize_thread_json_url(input: &str, use_oauth_host: bool) -> SocialResult<String> {
@@ -873,5 +892,35 @@ mod tests {
         assert_eq!(comments.items[0].body, "User comment body");
         assert_eq!(comments.items[0].created_utc, 0.0);
         mock.assert_no_fallbacks();
+    }
+
+    #[tokio::test]
+    async fn reddit_thread_warns_when_num_comments_positive_but_comments_empty() {
+        let mock = Arc::new(
+            MockFetcher::new()
+                .with_json(
+                    "arctic-shift.photon-reddit.com/api/posts/search",
+                    r#"{"data":[{"id":"10h3w8y","title":"Quiet Thread","subreddit":"rust","author":"op","score":5,"num_comments":3,"permalink":"/r/rust/comments/10h3w8y/t/","selftext":"Body","created_utc":1700000000}]}"#,
+                )
+                .with_json(
+                    "arctic-shift.photon-reddit.com/api/comments/search",
+                    r#"{"data":[]}"#,
+                )
+                .with_json(
+                    "api.pullpush.io/reddit/search/comment/",
+                    r#"{"data":[]}"#,
+                ),
+        );
+
+        let thread = fetch_reddit_thread(mock, "/r/rust/comments/10h3w8y/t/", 4, 20)
+            .await
+            .expect("thread");
+        assert_eq!(thread.post.num_comments, 3);
+        assert!(thread.comments.is_empty());
+        assert!(
+            thread.warnings.iter().any(|w| w.contains("3 comment")),
+            "expected warning for missing comments: {:?}",
+            thread.warnings
+        );
     }
 }

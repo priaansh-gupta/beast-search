@@ -38,7 +38,7 @@ pub async fn run_communities(
     let social = SocialService::new(svc.fetcher);
     let mut cq = CommunitiesQuery::new(norm.normalized);
     cq.persona = persona;
-    cq.limit = limit.clamp(1, 100);
+    cq.limit = limit.min(100);
     if !platforms.is_empty() {
         let mut parsed = Vec::new();
         for p in &platforms {

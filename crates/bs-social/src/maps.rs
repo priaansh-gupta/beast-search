@@ -163,6 +163,161 @@ pub struct MapPlace {
     pub url: String,
 }
 
+/// Common natural-language category prefixes mapped to Overpass QL tag filters.
+const AMENITY_PREFIXES: &[(&str, &str)] = &[
+    ("coffee shops", r#"["amenity"="cafe"]"#),
+    ("coffee shop", r#"["amenity"="cafe"]"#),
+    ("coffee", r#"["amenity"="cafe"]"#),
+    ("cafes", r#"["amenity"="cafe"]"#),
+    ("cafe", r#"["amenity"="cafe"]"#),
+    ("cafés", r#"["amenity"="cafe"]"#),
+    ("café", r#"["amenity"="cafe"]"#),
+    (
+        "pizza places",
+        r#"["amenity"~"^(restaurant|fast_food)$"]["cuisine"~"pizza",i]"#,
+    ),
+    (
+        "pizza shops",
+        r#"["amenity"~"^(restaurant|fast_food)$"]["cuisine"~"pizza",i]"#,
+    ),
+    (
+        "pizzerias",
+        r#"["amenity"~"^(restaurant|fast_food)$"]["cuisine"~"pizza",i]"#,
+    ),
+    (
+        "pizzeria",
+        r#"["amenity"~"^(restaurant|fast_food)$"]["cuisine"~"pizza",i]"#,
+    ),
+    (
+        "pizza",
+        r#"["amenity"~"^(restaurant|fast_food)$"]["cuisine"~"pizza",i]"#,
+    ),
+    ("restaurants", r#"["amenity"="restaurant"]"#),
+    ("restaurant", r#"["amenity"="restaurant"]"#),
+    ("bars", r#"["amenity"~"^(bar|pub)$"]"#),
+    ("bar", r#"["amenity"~"^(bar|pub)$"]"#),
+    ("pubs", r#"["amenity"~"^(bar|pub)$"]"#),
+    ("pub", r#"["amenity"~"^(bar|pub)$"]"#),
+    ("bakeries", r#"["shop"="bakery"]"#),
+    ("bakery", r#"["shop"="bakery"]"#),
+    ("bookstores", r#"["shop"="books"]"#),
+    ("bookstore", r#"["shop"="books"]"#),
+    ("book shops", r#"["shop"="books"]"#),
+    ("book shop", r#"["shop"="books"]"#),
+    ("pharmacies", r#"["amenity"="pharmacy"]"#),
+    ("pharmacy", r#"["amenity"="pharmacy"]"#),
+    ("hospitals", r#"["amenity"="hospital"]"#),
+    ("hospital", r#"["amenity"="hospital"]"#),
+    ("clinics", r#"["amenity"="clinic"]"#),
+    ("clinic", r#"["amenity"="clinic"]"#),
+    ("hotels", r#"["tourism"="hotel"]"#),
+    ("hotel", r#"["tourism"="hotel"]"#),
+    ("hostels", r#"["tourism"="hostel"]"#),
+    ("hostel", r#"["tourism"="hostel"]"#),
+    ("museums", r#"["tourism"="museum"]"#),
+    ("museum", r#"["tourism"="museum"]"#),
+    ("parks", r#"["leisure"="park"]"#),
+    ("park", r#"["leisure"="park"]"#),
+    ("gyms", r#"["leisure"="fitness_centre"]"#),
+    ("gym", r#"["leisure"="fitness_centre"]"#),
+    ("libraries", r#"["amenity"="library"]"#),
+    ("library", r#"["amenity"="library"]"#),
+    ("banks", r#"["amenity"="bank"]"#),
+    ("bank", r#"["amenity"="bank"]"#),
+    ("atms", r#"["amenity"="atm"]"#),
+    ("atm", r#"["amenity"="atm"]"#),
+    ("supermarkets", r#"["shop"="supermarket"]"#),
+    ("supermarket", r#"["shop"="supermarket"]"#),
+    ("grocery stores", r#"["shop"="supermarket"]"#),
+    ("grocery store", r#"["shop"="supermarket"]"#),
+    ("gas stations", r#"["amenity"="fuel"]"#),
+    ("gas station", r#"["amenity"="fuel"]"#),
+    ("petrol stations", r#"["amenity"="fuel"]"#),
+    ("petrol station", r#"["amenity"="fuel"]"#),
+    ("movie theaters", r#"["amenity"="cinema"]"#),
+    ("movie theater", r#"["amenity"="cinema"]"#),
+    ("cinemas", r#"["amenity"="cinema"]"#),
+    ("cinema", r#"["amenity"="cinema"]"#),
+    ("theaters", r#"["amenity"="theatre"]"#),
+    ("theater", r#"["amenity"="theatre"]"#),
+    ("theatres", r#"["amenity"="theatre"]"#),
+    ("theatre", r#"["amenity"="theatre"]"#),
+    ("train stations", r#"["railway"="station"]"#),
+    ("train station", r#"["railway"="station"]"#),
+    ("airports", r#"["aeroway"="aerodrome"]"#),
+    ("airport", r#"["aeroway"="aerodrome"]"#),
+];
+
+/// Splits a natural-language `<amenity> [in|near|around|at] <city>` query into an
+/// `(overpass_tag_filter, city)` pair. Returns `None` if no category+city pattern matches.
+#[must_use]
+pub fn split_amenity_city_query(raw: &str) -> Option<(&'static str, String)> {
+    let trimmed = raw.trim();
+    let lower = trimmed.to_ascii_lowercase();
+    for (prefix, tag_filter) in AMENITY_PREFIXES {
+        if let Some(rest_lower) = lower.strip_prefix(prefix) {
+            if rest_lower.starts_with(char::is_alphanumeric) {
+                continue;
+            }
+            let rest = trimmed[prefix.len()..].trim();
+            if rest.is_empty() {
+                return None;
+            }
+            let rest_l = rest.to_ascii_lowercase();
+            let city = ["in ", "near ", "around ", "at "]
+                .iter()
+                .find_map(|prep| rest_l.strip_prefix(prep).map(|_| rest[prep.len()..].trim()))
+                .unwrap_or(rest);
+            if !city.is_empty() {
+                return Some((tag_filter, city.to_string()));
+            }
+        }
+    }
+    None
+}
+
+fn is_bare_amenity_keyword(raw: &str) -> bool {
+    let lower = raw.trim().to_ascii_lowercase();
+    AMENITY_PREFIXES.iter().any(|(prefix, _)| *prefix == lower)
+}
+
+fn build_amenity_bbox_overpass_ql(
+    tag_filter: &str,
+    bbox: (f64, f64, f64, f64),
+    limit: usize,
+) -> String {
+    let (south, west, north, east) = bbox;
+    let lim = limit.clamp(1, 50);
+    format!(
+        "[out:json][timeout:25];nwr{tag_filter}({south:.6},{west:.6},{north:.6},{east:.6});out center tags {lim};"
+    )
+}
+
+async fn lookup_nominatim_bbox(
+    fetcher: &dyn Fetcher,
+    city: &str,
+) -> SocialResult<Option<(f64, f64, f64, f64)>> {
+    let url = format!(
+        "https://nominatim.openstreetmap.org/search?q={}&format=jsonv2&limit=1",
+        encode_param(city)
+    );
+    let rows: Vec<Value> = fetch_json(fetcher, api_get(url), "osm_nominatim").await?;
+    let Some(first) = rows.first() else {
+        return Ok(None);
+    };
+    let Some(arr) = first.get("boundingbox").and_then(Value::as_array) else {
+        return Ok(None);
+    };
+    if arr.len() != 4 {
+        return Ok(None);
+    }
+    let parse_f = |i: usize| arr[i].as_str().and_then(|s| s.parse::<f64>().ok());
+    match (parse_f(0), parse_f(1), parse_f(2), parse_f(3)) {
+        (Some(south), Some(north), Some(west), Some(east)) => Ok(Some((south, west, north, east))),
+        _ => Ok(None),
+    }
+}
+
 /// Searches OpenStreetMap Nominatim/Overpass (`--osm` default) or Google Maps fallback.
 pub async fn search_maps(
     fetcher: Arc<dyn Fetcher>,
@@ -180,8 +335,60 @@ pub async fn search_maps(
         MapBackend::Osm => {
             if let Some(ref ql) = query.overpass_ql {
                 query_overpass(&*fetcher, ql, limit).await?
+            } else if let Some((tag_filter, city)) = split_amenity_city_query(trimmed) {
+                match lookup_nominatim_bbox(&*fetcher, &city).await {
+                    Ok(Some(bbox)) => {
+                        let ql = build_amenity_bbox_overpass_ql(tag_filter, bbox, limit);
+                        match query_overpass(&*fetcher, &ql, limit).await {
+                            Ok(places) if !places.is_empty() => places,
+                            Ok(_) => {
+                                warnings.push(PlatformDiagnostic::SourceError {
+                                    platform: "osm_overpass".to_string(),
+                                    detail: format!(
+                                        "No POIs found via Overpass for '{trimmed}' inside '{city}' bbox"
+                                    ),
+                                });
+                                Vec::new()
+                            }
+                            Err(err) => {
+                                warnings
+                                    .push(crate::util::error_to_diagnostic("osm_overpass", err));
+                                Vec::new()
+                            }
+                        }
+                    }
+                    Ok(None) => {
+                        warnings.push(PlatformDiagnostic::SourceError {
+                            platform: "osm_nominatim".to_string(),
+                            detail: format!(
+                                "Nominatim returned 0 results for city '{city}' in '{trimmed}'; try a more specific place name"
+                            ),
+                        });
+                        Vec::new()
+                    }
+                    Err(err) => {
+                        warnings.push(crate::util::error_to_diagnostic("osm_nominatim", err));
+                        Vec::new()
+                    }
+                }
             } else {
-                query_nominatim(&*fetcher, trimmed, limit).await?
+                let places = query_nominatim(&*fetcher, trimmed, limit).await?;
+                if places.is_empty() {
+                    warnings.push(PlatformDiagnostic::SourceError {
+                        platform: "osm_nominatim".to_string(),
+                        detail: format!(
+                            "Nominatim returned 0 hits for '{trimmed}'; try adding a city name or using --overpass"
+                        ),
+                    });
+                } else if is_bare_amenity_keyword(trimmed) {
+                    warnings.push(PlatformDiagnostic::SourceError {
+                        platform: "osm_nominatim".to_string(),
+                        detail: format!(
+                            "Query '{trimmed}' has no city; Nominatim may return an ambiguous geographic place (e.g. a county). Add a city name like '{trimmed} Seattle'."
+                        ),
+                    });
+                }
+                places
             }
         }
         MapBackend::GoogleMaps => {
@@ -873,6 +1080,52 @@ mod tests {
         mock.assert_no_fallbacks();
         assert_eq!(ores.items[0].source, "osm_overpass");
         assert_eq!(ores.items[0].name, "Sightglass");
+    }
+
+    #[tokio::test]
+    async fn category_city_query_routes_to_overpass_with_nominatim_bbox_and_warns_when_ambiguous() {
+        assert_eq!(
+            split_amenity_city_query("coffee shops Seattle"),
+            Some((r#"["amenity"="cafe"]"#, "Seattle".to_string()))
+        );
+        assert_eq!(
+            split_amenity_city_query("pizza in New York"),
+            Some((
+                r#"["amenity"~"^(restaurant|fast_food)$"]["cuisine"~"pizza",i]"#,
+                "New York".to_string()
+            ))
+        );
+        assert_eq!(split_amenity_city_query("coffee"), None);
+
+        let mock = Arc::new(
+            MockFetcher::new()
+                .with_json(
+                    "nominatim.openstreetmap.org",
+                    r#"[{"name":"Seattle","display_name":"Seattle, WA","lat":"47.6","lon":"-122.3","boundingbox":["47.48","47.73","-122.46","-122.22"]}]"#,
+                )
+                .with_json(
+                    "overpass-api.de",
+                    r#"{"elements":[{"type":"node","id":99,"lat":47.61,"lon":-122.33,"tags":{"name":"Victrola Coffee","amenity":"cafe"}}]}"#,
+                ),
+        );
+        let res = search_maps(mock.clone(), MapsQuery::new("coffee shops Seattle"))
+            .await
+            .expect("amenity+city");
+        assert_eq!(res.items.len(), 1);
+        assert_eq!(res.items[0].source, "osm_overpass");
+        assert_eq!(res.items[0].name, "Victrola Coffee");
+
+        let bare = search_maps(mock.clone(), MapsQuery::new("coffee"))
+            .await
+            .expect("bare amenity");
+        assert!(
+            bare.warnings
+                .iter()
+                .any(|w| format!("{w:?}").contains("ambiguous")),
+            "expected ambiguity warning for bare 'coffee', got: {:?}",
+            bare.warnings
+        );
+        mock.assert_no_fallbacks();
     }
 
     #[tokio::test]

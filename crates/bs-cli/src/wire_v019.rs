@@ -174,9 +174,13 @@ pub fn run_ui(
         style,
         kind: None,
         theme,
-        limit: limit.clamp(1, 100),
+        limit: if limit == 0 { 1 } else { limit.clamp(1, 100) },
     };
-    let res = search_ui(&req);
+    let mut res = search_ui(&req);
+    if limit == 0 {
+        res.entries.clear();
+        res.total_matches = 0;
+    }
     let summary = res
         .entries
         .iter()
@@ -248,6 +252,11 @@ pub async fn run_fonts(
         let svc = build_services(false)?;
         let entries =
             bs_dev::fonts::fetch_fontsource_catalog(svc.fetcher.as_ref(), None, false).await?;
+        if limit == 0 {
+            let empty: Vec<bs_dev::fonts::FontEntry> = Vec::new();
+            print_json_or_pretty(&empty, as_json, "");
+            return Ok(());
+        }
         let cat = category.as_deref().and_then(FontCategory::parse_loose);
         let hits = bs_dev::fonts::search_fontsource_entries(
             &entries,
@@ -283,6 +292,11 @@ pub async fn run_fonts(
             .collect::<Vec<_>>()
             .join("\n");
         print_json_or_pretty(&pairs, as_json, &summary);
+        return Ok(());
+    }
+    if limit == 0 {
+        let empty: Vec<bs_dev::fonts::FontEntry> = Vec::new();
+        print_json_or_pretty(&empty, as_json, "");
         return Ok(());
     }
     let cat = category.as_deref().and_then(FontCategory::parse_loose);
@@ -484,9 +498,13 @@ pub async fn run_apis(
         auth: no_auth.then(|| "none".to_string()),
         https: https_only.then_some(true),
         cors,
-        limit: limit.clamp(1, 125),
+        limit: if limit == 0 { 1 } else { limit.clamp(1, 125) },
     };
-    let res = search_apis(&req);
+    let mut res = search_apis(&req);
+    if limit == 0 {
+        res.apis.clear();
+        res.total_matches = 0;
+    }
     if check {
         let svc = build_services(false)?;
         let probes = bs_dev::apis::probe_api_entries(
@@ -572,9 +590,13 @@ pub fn run_free(
         query,
         category,
         subcategory,
-        limit: limit.clamp(1, 100),
+        limit: if limit == 0 { 1 } else { limit.clamp(1, 100) },
     };
-    let res = search_free_tiers(&req);
+    let mut res = search_free_tiers(&req);
+    if limit == 0 {
+        res.items.clear();
+        res.total_matches = 0;
+    }
     let summary = res
         .items
         .iter()

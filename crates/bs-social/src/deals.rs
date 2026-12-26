@@ -483,10 +483,74 @@ pub fn parse_community_deal_rss(
     (deals, blocked_count)
 }
 
+/// Hardware / non-gaming product keywords that should not be routed to CheapShark PC game deals.
+const NON_GAMING_HARDWARE_KEYWORDS: &[&str] = &[
+    "laptop",
+    "laptops",
+    "notebook",
+    "macbook",
+    "monitor",
+    "monitors",
+    "keyboard",
+    "keyboards",
+    "mechanical",
+    "mouse",
+    "mice",
+    "headset",
+    "headphones",
+    "earbuds",
+    "speaker",
+    "speakers",
+    "webcam",
+    "microphone",
+    "ssd",
+    "hdd",
+    "nvme",
+    "ram",
+    "ddr4",
+    "ddr5",
+    "gpu",
+    "cpu",
+    "motherboard",
+    "router",
+    "charger",
+    "hub",
+    "dock",
+    "cable",
+    "tablet",
+    "ipad",
+    "phone",
+    "iphone",
+    "pixel",
+    "desk",
+    "chair",
+    "tv",
+    "television",
+    "printer",
+    "scanner",
+    "camera",
+    "lens",
+    "tripod",
+];
+
+/// Returns `true` when the query targets non-gaming hardware/consumer electronics.
+#[must_use]
+pub fn is_non_gaming_hardware_query(query: &str) -> bool {
+    let lower = query.to_ascii_lowercase();
+    lower
+        .split(|c: char| !c.is_alphanumeric())
+        .any(|tok| NON_GAMING_HARDWARE_KEYWORDS.contains(&tok))
+}
+
+fn is_zero_discount_noise(deal: &DealItem) -> bool {
+    deal.discount_summary.starts_with("-0% ") || deal.discount_summary == "-0%"
+}
+
 /// Executes a zero-key deal search across CheapShark and community deal RSS feeds.
 ///
-/// Drops any coupon-farm URLs, attaches mandatory provenance disclaimers, and degrades
-/// gracefully on offline or upstream errors.
+/// Drops any coupon-farm URLs, expired/`-0%` noise, attaches mandatory provenance disclaimers,
+/// skips CheapShark for non-gaming hardware queries, and degrades gracefully on offline or
+/// upstream errors.
 pub async fn search_deals(
     fetcher: Arc<dyn Fetcher>,
     query: DealsQuery,
@@ -497,7 +561,9 @@ pub async fn search_deals(
     let mut blocked_count = 0usize;
     let mut warnings = Vec::new();
 
-    if matches!(query.category, DealCategory::Games | DealCategory::General) {
+    let include_cheapshark = query.category == DealCategory::Games
+        || (query.category == DealCategory::General && !is_non_gaming_hardware_query(trimmed));
+    if include_cheapshark {
         let cs_url = build_cheapshark_url(trimmed, limit);
         match fetch_text(fetcher.as_ref(), shop_api_get(&cs_url), "cheapshark").await {
             Ok(body) => {
@@ -561,12 +627,21 @@ pub async fn search_deals(
         }
     }
 
-    // Final safety pass ensuring zero coupon-farm links leak into output.
+    // Final safety pass ensuring zero coupon-farm links and no expired/-0% noise leak into output.
     let before = deals.len();
     deals.retain(|d| !is_blocked_coupon_farm(&d.source_url));
     blocked_count += before.saturating_sub(deals.len());
+    deals.retain(|d| {
+        d.verified_status != VerifiedStatus::ExpiredReported && !is_zero_discount_noise(d)
+    });
     if deals.len() > limit {
         deals.truncate(limit);
+    }
+
+    if deals.is_empty() {
+        warnings.push(format!(
+            "No active deals found for '{trimmed}' across checked sources; try broader keywords or a different --category/--region."
+        ));
     }
 
     let official_offer_urls = query
@@ -784,11 +859,62 @@ mod tests {
         .expect("deals");
 
         assert_eq!(report.blocked_count, 1);
-        assert_eq!(report.deals.len(), 5);
+        assert_eq!(report.deals.len(), 3);
+        assert!(
+            report
+                .deals
+                .iter()
+                .all(|d| d.verified_status != VerifiedStatus::ExpiredReported)
+        );
         assert_eq!(report.official_offer_urls.len(), 4);
         assert!(report.reddit_subreddits.contains(&"deals".to_string()));
         assert!(deals_subreddits(DealCategory::Games).contains(&"GameDeals"));
         assert!(deals_subreddits(DealCategory::Tech).contains(&"buildapcsales"));
+        mock.assert_no_fallbacks();
+    }
+
+    #[tokio::test]
+    async fn hardware_query_skips_cheapshark_and_empty_deals_emit_warning() {
+        assert!(is_non_gaming_hardware_query("mechanical keyboard"));
+        assert!(is_non_gaming_hardware_query("gaming laptop"));
+        assert!(!is_non_gaming_hardware_query("hollow knight"));
+
+        let mock = Arc::new(
+            MockFetcher::new()
+                .with_xml("ozbargain.com.au", OZBARGAIN_RSS_FIXTURE)
+                .with_xml("dealnews.com", DEALNEWS_RSS_FIXTURE),
+        );
+        let report = search_deals(
+            mock.clone(),
+            DealsQuery::new("mechanical keyboard", DealCategory::General).with_limit(10),
+        )
+        .await
+        .expect("hardware deals");
+        assert!(
+            report
+                .deals
+                .iter()
+                .all(|d| d.category != DealCategory::Games),
+            "CheapShark game deals leaked into hardware query"
+        );
+        assert_eq!(report.deals.len(), 1);
+        assert!(report.deals[0].title.contains("Mechanical Keyboard"));
+
+        let empty = search_deals(
+            mock.clone(),
+            DealsQuery::new("nonexistent quantum toaster", DealCategory::General).with_limit(10),
+        )
+        .await
+        .expect("empty deals");
+        assert!(empty.deals.is_empty());
+        assert!(
+            empty
+                .warnings
+                .iter()
+                .any(|w| w.contains("No active deals found")),
+            "expected empty deals diagnostic warning, got: {:?}",
+            empty.warnings
+        );
         mock.assert_no_fallbacks();
     }
 }

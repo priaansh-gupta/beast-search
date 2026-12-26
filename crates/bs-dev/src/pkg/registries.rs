@@ -58,14 +58,18 @@ pub async fn fetch_package(
         return Err(BeastError::SearchEmptyQuery);
     }
     let url = registry_url(ecosystem, trimmed);
+    let accept = match ecosystem {
+        PkgEcosystem::Npm => "application/vnd.npm.install-v1+json",
+        _ => "application/json",
+    };
     let req = FetchRequest {
         url,
         method: HttpMethod::Get,
         allow_fallbacks: false,
         solve_challenges: false,
-        max_bytes: 4 * 1024 * 1024,
+        max_bytes: 16 * 1024 * 1024,
         headers: vec![
-            ("Accept".to_string(), "application/json".to_string()),
+            ("Accept".to_string(), accept.to_string()),
             ("User-Agent".to_string(), bs_core::USER_AGENT.to_string()),
         ],
         ..Default::default()

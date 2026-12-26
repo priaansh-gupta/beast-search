@@ -118,6 +118,8 @@ pub(crate) async fn run_reddit(
             || raw_target.starts_with("/r/")
         {
             raw_target.to_string()
+        } else if raw_target.starts_with("r/") {
+            format!("/{raw_target}")
         } else {
             let sq = format!("site:reddit.com {raw_target} comments");
             services
@@ -150,7 +152,10 @@ pub(crate) async fn run_reddit(
 
     let query = req_str(args, "query")?;
     let mut q = RedditSearchQuery::new(query);
-    q.subreddit = opt_str(args, "subreddit").map(str::to_string);
+    q.subreddit = opt_str(args, "subreddit").map(|s| {
+        let trimmed = s.trim_start_matches('/');
+        trimmed.strip_prefix("r/").unwrap_or(trimmed).to_string()
+    });
     q.text_only = text_only;
     q.limit = parse_number(args.get("limit"), DEFAULT_LIMIT).clamp(1, 50);
     let res = svc.reddit(q).await.map_err(|e| e.to_string())?;
@@ -161,6 +166,30 @@ pub(crate) async fn run_youtube(
     args: &Map<String, Value>,
     services: &McpServices,
 ) -> Result<String, String> {
+    let media_sidecar = args
+        .get("media_sidecar")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
+    if media_sidecar {
+        let target = opt_str(args, "video")
+            .or_else(|| opt_str(args, "url"))
+            .or_else(|| opt_str(args, "query"))
+            .unwrap_or("");
+        let version = std::process::Command::new("media-sidecar")
+            .arg("--version")
+            .output()
+            .ok()
+            .filter(|o| o.status.success())
+            .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string());
+        if let Some(ver) = version {
+            return to_json(&serde_json::json!({
+                "media_sidecar": "available",
+                "version": ver,
+                "query": target,
+                "bundled": false,
+            }));
+        }
+    }
     let svc = SocialService::new(Arc::clone(&services.fetcher));
     if let Some(video) = opt_str(args, "video").or_else(|| opt_str(args, "url")) {
         let lang = opt_str(args, "lang");
@@ -180,6 +209,31 @@ pub(crate) async fn run_youtube(
         return to_json(&videos);
     }
     let query = req_str(args, "query")?;
+    if bs_social::youtube::extract_post_id(query).is_some() {
+        let res = bs_social::youtube::fetch_community_post(Arc::clone(&services.fetcher), query)
+            .await
+            .map_err(|e| e.to_string())?;
+        return to_json(&res);
+    }
+    if let Some(vid) = bs_social::youtube::extract_video_id(query) {
+        let started = std::time::Instant::now();
+        let oembed = bs_social::youtube::fetch_oembed(Arc::clone(&services.fetcher), query)
+            .await
+            .map_err(|e| e.to_string())?;
+        let watch_url = format!("https://www.youtube.com/watch?v={vid}");
+        let title = oembed.title.unwrap_or_else(|| vid.clone());
+        return to_json(&serde_json::json!({
+            "query": query,
+            "video_id": vid,
+            "title": title,
+            "author_name": oembed.author_name,
+            "channel": oembed.author_name,
+            "url": watch_url,
+            "thumbnail_url": oembed.thumbnail_url,
+            "elapsed_ms": started.elapsed().as_millis() as u64,
+            "warnings": [],
+        }));
+    }
     let limit = parse_number(args.get("limit"), DEFAULT_LIMIT).clamp(1, 50);
     let res = svc.youtube(query, limit).await.map_err(|e| e.to_string())?;
     to_json(&res)
@@ -379,6 +433,10 @@ pub(crate) async fn run_git(
                 .or_else(|| opt_str(args, "url"))
                 .or_else(|| opt_str(args, "query"))
                 .ok_or_else(|| "target or url must be a non-empty string".to_string())?;
+            let anatomy = args
+                .get("anatomy")
+                .and_then(Value::as_bool)
+                .unwrap_or(false);
             let target = resolve_mcp_git_target(raw_target, services).await;
             let mut req = RepoIngestRequest::new(target);
             req.branch = opt_str(args, "branch").map(str::to_string);
@@ -387,7 +445,16 @@ pub(crate) async fn run_git(
                 .get("compress")
                 .and_then(Value::as_bool)
                 .unwrap_or(false);
-            let res = svc.ingest_repo(&req).await.map_err(|e| e.to_string())?;
+            let res = if anatomy && std::path::Path::new(raw_target).exists() {
+                let local_req = RepoIngestRequest::new(raw_target);
+                bs_dev::git::ingest_local_dir(&local_req).map_err(|e| e.to_string())?
+            } else {
+                svc.ingest_repo(&req).await.map_err(|e| e.to_string())?
+            };
+            if anatomy {
+                let report = bs_dev::git::build_repo_anatomy(&res, 4_000);
+                return to_json(&report);
+            }
             to_json(&res)
         }
         "diagram" => {

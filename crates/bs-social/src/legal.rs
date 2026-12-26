@@ -550,13 +550,48 @@ impl LegalReport {
     }
 }
 
+/// Quotes hyphenated or dotted legal tokens (e.g. `GPL-3.0`, `230-c`) so upstream
+/// search engines treat them as literals instead of splitting punctuation or negating terms.
+#[must_use]
+pub fn sanitize_legal_query(query: &str) -> String {
+    query
+        .split_whitespace()
+        .map(|tok| {
+            let already_quoted = tok.starts_with('"') && tok.ends_with('"') && tok.len() >= 2;
+            if !already_quoted && (tok.contains('-') || tok.contains('.')) {
+                format!("\"{tok}\"")
+            } else {
+                tok.to_string()
+            }
+        })
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+/// Returns `true` when the query references landmark EU legal instruments that should
+/// prioritize EU sources even when no explicit jurisdiction filter is passed.
+#[must_use]
+pub fn is_eu_primary_query(query: &str) -> bool {
+    let lower = query.to_ascii_lowercase();
+    if lower.contains("ai act") {
+        return true;
+    }
+    lower.split(|c: char| !c.is_alphanumeric()).any(|tok| {
+        matches!(
+            tok,
+            "gdpr" | "dma" | "dsa" | "dora" | "nis2" | "eidas" | "mifid" | "sfdr"
+        )
+    })
+}
+
 /// Builds the official US Federal Register search JSON URL.
 #[must_use]
 pub fn build_federal_register_url(query: &str, limit: usize) -> String {
     let clamped = limit.clamp(1, MAX_LEGAL_LIMIT);
+    let sanitized = sanitize_legal_query(query);
     format!(
         "{FEDERAL_REGISTER_API_URL}?conditions%5Bterm%5D={}&per_page={clamped}",
-        encode_param(query)
+        encode_param(&sanitized)
     )
 }
 
@@ -632,9 +667,10 @@ pub fn parse_federal_register_json(json: &str, limit: usize) -> SocialResult<Vec
 #[must_use]
 pub fn build_ecfr_search_url(query: &str, limit: usize) -> String {
     let clamped = limit.clamp(1, MAX_LEGAL_LIMIT);
+    let sanitized = sanitize_legal_query(query);
     format!(
         "{ECFR_SEARCH_API_URL}?query={}&per_page={clamped}",
-        encode_param(query)
+        encode_param(&sanitized)
     )
 }
 
@@ -1010,6 +1046,11 @@ pub async fn search_legal(
     let limit = query.limit.clamp(1, MAX_LEGAL_LIMIT);
     let jurisdictions = match query.country {
         Some(c) => vec![c],
+        None if is_eu_primary_query(trimmed) => vec![
+            LegalJurisdiction::Eu,
+            LegalJurisdiction::Gb,
+            LegalJurisdiction::Us,
+        ],
         None => vec![
             LegalJurisdiction::Us,
             LegalJurisdiction::Gb,
@@ -1389,11 +1430,40 @@ pub async fn search_legal(
     }
     completed.sort_by_key(|(order, _, _, _)| *order);
 
-    let mut items = Vec::new();
     let mut warnings = Vec::new();
+    let mut by_jur: Vec<Vec<LegalDocument>> = vec![Vec::new(); jurisdictions.len()];
     for (_, _, docs, warns) in completed {
-        items.extend(docs);
         warnings.extend(warns);
+        for doc in docs {
+            if let Some(pos) = jurisdictions.iter().position(|j| *j == doc.jurisdiction) {
+                by_jur[pos].push(doc);
+            }
+        }
+    }
+
+    let mut items = Vec::new();
+    if jurisdictions.len() > 1 {
+        // Interleave across jurisdictions so a single high-volume source cannot crowd out EU/GB.
+        let mut idx = 0usize;
+        while items.len() < limit {
+            let mut added_any = false;
+            for bucket in &by_jur {
+                if let Some(doc) = bucket.get(idx) {
+                    items.push(doc.clone());
+                    added_any = true;
+                    if items.len() >= limit {
+                        break;
+                    }
+                }
+            }
+            if !added_any {
+                break;
+            }
+            idx += 1;
+        }
+    } else if let Some(bucket) = by_jur.into_iter().next() {
+        items = bucket;
+        items.truncate(limit);
     }
 
     if query.text_only {
@@ -1401,7 +1471,6 @@ pub async fn search_legal(
             doc.summary = truncate_chars(&doc.summary, 160);
         }
     }
-    items.truncate(limit);
 
     Ok(LegalReport {
         query: trimmed.to_string(),
@@ -1597,6 +1666,41 @@ mod tests {
         assert!(sparql.contains("bif:contains"));
         assert!(sparql.contains("'artificial' AND 'intelligence'"));
         assert!(sparql.contains("2020-01-01"));
+    }
+
+    #[tokio::test]
+    async fn legal_sanitizes_punctuation_and_prioritizes_eu_for_gdpr() {
+        assert_eq!(sanitize_legal_query("GPL-3.0"), "\"GPL-3.0\"");
+        assert_eq!(sanitize_legal_query("section 230-c"), "section \"230-c\"");
+        assert!(build_federal_register_url("GPL-3.0", 5).contains(&encode_param("\"GPL-3.0\"")));
+        assert!(is_eu_primary_query("GDPR"));
+        assert!(is_eu_primary_query("EU AI Act compliance"));
+        assert!(!is_eu_primary_query("patent law"));
+
+        let mock = Arc::new(
+            MockFetcher::new()
+                .with_json("federalregister.gov", FIXTURE_FEDERAL_REGISTER)
+                .with_xml(
+                    "govinfo.gov/rss/bills.xml",
+                    "<rss><channel></channel></rss>",
+                )
+                .with_xml("caselaw.nationalarchives.gov.uk", "<feed></feed>")
+                .with_xml("legislation.gov.uk", "<feed></feed>")
+                .with_json("publications.europa.eu", FIXTURE_EURLEX_SPARQL)
+                .with_json("hudoc.echr.coe.int", r#"{"results":[]}"#),
+        );
+        let report = search_legal(mock, LegalQuery::new("GDPR").with_limit(5))
+            .await
+            .expect("gdpr search");
+        assert_eq!(report.jurisdictions[0], LegalJurisdiction::Eu);
+        assert!(
+            report
+                .items
+                .iter()
+                .any(|d| d.jurisdiction == LegalJurisdiction::Eu),
+            "expected EU documents for default GDPR query"
+        );
+        assert_eq!(report.items[0].jurisdiction, LegalJurisdiction::Eu);
     }
 
     #[test]

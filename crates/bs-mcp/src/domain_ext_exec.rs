@@ -559,6 +559,14 @@ pub(crate) async fn run_jobs(
     q.limit = parse_number(args.get("limit"), 15).clamp(1, 50);
     q.sort = JobSort::Relevance;
     let res = svc.search(q).await.map_err(|e| e.to_string())?;
+    if args
+        .get("analyze")
+        .and_then(Value::as_bool)
+        .unwrap_or(false)
+    {
+        let analytics = bs_jobs::analyze_jobs(&res.jobs);
+        return to_json(&analytics);
+    }
     to_json(&res)
 }
 
@@ -713,6 +721,41 @@ pub(crate) async fn run_dataset(
     let res = search_datasets(services.fetcher.as_ref(), &req)
         .await
         .map_err(|e| e.to_string())?;
+    if args
+        .get("preview")
+        .and_then(Value::as_bool)
+        .unwrap_or(false)
+    {
+        let qcfg = bs_dev::dataset::quality::QualityConfig::default();
+        let preview_limit = req.limit_per_source.clamp(1, 10);
+        let previews: Vec<Value> = res
+            .entries
+            .iter()
+            .take(preview_limit)
+            .map(|e| {
+                let sample = if e.description.trim().is_empty() {
+                    e.title.as_str()
+                } else {
+                    e.description.as_str()
+                };
+                let quality = bs_dev::dataset::quality::score_text(sample, &qcfg);
+                json!({
+                    "source": e.source,
+                    "title": e.title,
+                    "url": e.url,
+                    "quality_score": quality.score,
+                    "quality_passed": quality.passed,
+                    "line_count": quality.line_count,
+                })
+            })
+            .collect();
+        return to_json(&json!({
+            "mode": "preview",
+            "query": query,
+            "count": previews.len(),
+            "previews": previews,
+        }));
+    }
     to_json(&res)
 }
 
@@ -1547,10 +1590,40 @@ pub(crate) async fn run_vuln(
             }
             reports.push(r);
         }
-    } else {
+    } else if query.contains('-') && !query.contains(' ') {
         match fetch_osv_vuln(&fetcher, query).await {
             Ok(r) => reports.push(r),
             Err(e) => warnings.push(format!("osv: {e}")),
+        }
+    } else {
+        warnings.push(format!(
+            "'{query}' is not a CVE-/GHSA-/OSV advisory ID; searching CISA KEV catalog by keyword (use a CVE-YYYY-NNNN or GHSA-... ID for exact lookup)"
+        ));
+        let needle = query.to_ascii_lowercase();
+        match fetch_cisa_kev(&fetcher).await {
+            Ok(catalog) => {
+                for r in catalog {
+                    let matched = r.id.to_ascii_lowercase().contains(&needle)
+                        || r.title
+                            .as_deref()
+                            .is_some_and(|s| s.to_ascii_lowercase().contains(&needle))
+                        || r.summary
+                            .as_deref()
+                            .is_some_and(|s| s.to_ascii_lowercase().contains(&needle))
+                        || r.kev.as_ref().is_some_and(|k| {
+                            k.vendor_project
+                                .as_deref()
+                                .is_some_and(|s| s.to_ascii_lowercase().contains(&needle))
+                                || k.product
+                                    .as_deref()
+                                    .is_some_and(|s| s.to_ascii_lowercase().contains(&needle))
+                        });
+                    if matched {
+                        reports.push(r);
+                    }
+                }
+            }
+            Err(e) => warnings.push(format!("cisa_kev: {e}")),
         }
     }
 
@@ -1638,6 +1711,8 @@ pub(crate) async fn run_site_check(
             let dmarc_url = build_doh_url(&dmarc_name, "TXT");
             let make_req = |u: String| {
                 let mut r = FetchRequest::get(u);
+                r.impersonate = bs_core::traits::ImpersonateProfile::None;
+                r.stealthy_headers = false;
                 r.allow_fallbacks = false;
                 r.solve_challenges = false;
                 r.timeout_ms = 8_000;
@@ -1656,9 +1731,18 @@ pub(crate) async fn run_site_check(
             if !want_rep {
                 return None;
             }
+            let auth_key = std::env::var("BS_URLHAUS_AUTH_KEY")
+                .ok()
+                .map(|s| s.trim().to_string())
+                .filter(|s| !s.is_empty());
+            let mut headers = Vec::new();
+            if let Some(key) = auth_key {
+                headers.push(("Auth-Key".to_string(), key));
+            }
             let req = FetchRequest {
                 url: urlhaus_lookup_url(),
                 method: HttpMethod::Post,
+                headers,
                 body: Some(format!("host={domain}").into_bytes()),
                 content_type: Some("application/x-www-form-urlencoded".to_string()),
                 allow_fallbacks: false,
@@ -1718,12 +1802,36 @@ pub(crate) async fn run_site_check(
     });
 
     let mut blocklists = Vec::new();
+    let has_urlhaus_key = std::env::var("BS_URLHAUS_AUTH_KEY")
+        .ok()
+        .is_some_and(|s| !s.trim().is_empty());
     match rep_res {
+        Some(Ok(resp)) if resp.status == 401 => {
+            if has_urlhaus_key {
+                warnings
+                    .push("reputation.urlhaus: HTTP 401 (check BS_URLHAUS_AUTH_KEY)".to_string());
+            } else {
+                warnings.push(
+                    "reputation.urlhaus: skipped (HTTP 401; set BS_URLHAUS_AUTH_KEY to enable)"
+                        .to_string(),
+                );
+            }
+        }
         Some(Ok(resp)) => {
             let body = String::from_utf8_lossy(&resp.body);
             blocklists.push(parse_urlhaus_response(&domain, &body));
         }
-        Some(Err(e)) => warnings.push(format!("reputation.urlhaus: {e}")),
+        Some(Err(e)) => {
+            let msg = e.to_string();
+            if msg.contains("401") && !has_urlhaus_key {
+                warnings.push(
+                    "reputation.urlhaus: skipped (HTTP 401; set BS_URLHAUS_AUTH_KEY to enable)"
+                        .to_string(),
+                );
+            } else {
+                warnings.push(format!("reputation.urlhaus: {msg}"));
+            }
+        }
         None => {}
     }
 

@@ -34,8 +34,8 @@ use tokio::task::JoinSet;
 
 use crate::types::{PlatformDiagnostic, SocialError, SocialResult};
 use crate::util::{
-    api_get, canonicalize_url, elapsed_ms, encode_param, error_to_diagnostic, fetch_json,
-    truncate_chars,
+    api_get, canonicalize_url, decode_html_entities, elapsed_ms, encode_param, error_to_diagnostic,
+    fetch_json, truncate_chars,
 };
 
 /// Overlay name passed to [`bs_core::overlay::load_overlay_dir`].
@@ -814,11 +814,12 @@ pub fn parse_stackexchange_signals(
     items
         .iter()
         .filter_map(|item| {
-            let title = item.get("title").and_then(Value::as_str)?.trim();
+            let raw_title = item.get("title").and_then(Value::as_str)?.trim();
             let link = item.get("link").and_then(Value::as_str)?.trim();
-            if title.is_empty() || !is_safe_public_signal_url(link) {
+            if raw_title.is_empty() || !is_safe_public_signal_url(link) {
                 return None;
             }
+            let title = decode_html_entities(raw_title);
             let score = item.get("score").and_then(Value::as_i64).unwrap_or(0);
             let answers = item
                 .get("answer_count")
@@ -826,7 +827,7 @@ pub fn parse_stackexchange_signals(
                 .unwrap_or(0);
             Some(ProspectSignal {
                 entity_name: "Stack Exchange".to_string(),
-                signal_title: truncate_chars(&sanitize_public_text(title), 160),
+                signal_title: truncate_chars(&sanitize_public_text(&title), 160),
                 evidence_url: link.to_string(),
                 source: ProspectSource::StackExchange,
                 mode,
@@ -1340,6 +1341,29 @@ mod tests {
         );
         assert!(loaded.items.iter().any(|e| e.id == "gleif_lei"));
         assert!(loaded.items.iter().any(|e| e.id == "ats_greenhouse"));
+    }
+
+    #[test]
+    fn stackexchange_parser_decodes_html_entities() {
+        let body: Value = serde_json::json!({
+            "items": [{
+                "title": "Rust &amp; Go &#x2F; &quot;borrow&quot; &#39;checker&#39;&nbsp;help",
+                "link": "https://stackoverflow.com/questions/12345",
+                "score": 10,
+                "answer_count": 2
+            }]
+        });
+        let sigs = parse_stackexchange_signals(&body, ProspectMode::B2b, "2026-12-26");
+        assert_eq!(sigs.len(), 1);
+        assert_eq!(
+            sigs[0].signal_title,
+            "Rust & Go / \"borrow\" 'checker' help"
+        );
+        assert!(
+            sigs[0]
+                .summary
+                .contains("Rust & Go / \"borrow\" 'checker' help")
+        );
     }
 
     #[tokio::test]

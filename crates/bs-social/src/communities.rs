@@ -21,7 +21,7 @@ use std::fmt;
 use std::path::Path;
 use std::str::FromStr;
 use std::sync::Arc;
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use bs_core::overlay::{LoadedOverlay, OverlayEntry, load_overlay_dir, resolve_sources_dir};
 use bs_core::traits::Fetcher;
@@ -33,7 +33,7 @@ use url::Url;
 use crate::reddit_fallback::unwrap_ddg_redirect;
 use crate::types::{SocialError, SocialResult};
 use crate::util::{
-    api_get, canonicalize_url, encode_param, fetch_json, fetch_text, public_html_get,
+    api_get, canonicalize_url, elapsed_ms, encode_param, fetch_json, fetch_text, public_html_get,
     truncate_chars, url_matches_domain,
 };
 
@@ -55,17 +55,17 @@ pub const MAX_DISCORD_HYDRATIONS_CAP: usize = 20;
 /// Polite delay between consecutive Discord invite API hydration calls.
 const DISCORD_HYDRATION_DELAY: Duration = Duration::from_millis(120);
 
+/// Hard timeout applied to each individual upstream fetch in `discover_communities`.
+const PER_FETCH_TIMEOUT: Duration = Duration::from_millis(2_500);
+
+/// Overall wall-clock deadline for a single `discover_communities` call.
+const OVERALL_DEADLINE: Duration = Duration::from_millis(7_500);
+
 /// Curated raw GitHub awesome-lists for zero-key Discord/community discovery.
-pub const CURATED_AWESOME_LIST_URLS: &[(&str, &str)] = &[
-    (
-        "awesome-discord-communities",
-        "https://raw.githubusercontent.com/mhxion/awesome-discord-communities/master/README.md",
-    ),
-    (
-        "awesome-communities",
-        "https://raw.githubusercontent.com/RichardLitt/awesome-communities/master/README.md",
-    ),
-];
+pub const CURATED_AWESOME_LIST_URLS: &[(&str, &str)] = &[(
+    "awesome-discord-communities",
+    "https://raw.githubusercontent.com/mhxion/awesome-discord-communities/master/README.md",
+)];
 
 /// Hosts/paths explicitly refused because they are Turnstile-gated or private invite pools.
 const BLOCKED_HOST_SUBSTRINGS: &[&str] = &[
@@ -312,6 +312,9 @@ pub struct CommunitiesReport {
     pub platforms_checked: Vec<String>,
     /// Non-fatal warnings from partial source failures, rate limits, or skipped overlays.
     pub warnings: Vec<String>,
+    /// Total elapsed wall-clock milliseconds.
+    #[serde(default)]
+    pub elapsed_ms: u64,
 }
 
 /// Overlay entry schema for optional user `communities.toml` / `communities.json` (`[[communities]]`).
@@ -1464,6 +1467,15 @@ fn query_tokens(query: &str) -> Vec<String> {
         .collect()
 }
 
+/// Returns remaining time capped to `cap`, or `None` if `deadline` has already passed.
+fn remaining_budget(deadline: Instant, cap: Duration) -> Option<Duration> {
+    let rem = deadline.checked_duration_since(Instant::now())?;
+    if rem.is_zero() {
+        return None;
+    }
+    Some(rem.min(cap))
+}
+
 /// Executes zero-key multi-platform community discovery across overlay entries, curated
 /// raw GitHub awesome-lists, public `site:` search+extract dorks, and live Discord v9
 /// invite hydration.
@@ -1471,20 +1483,13 @@ pub async fn discover_communities(
     fetcher: Arc<dyn Fetcher>,
     query: CommunitiesQuery,
 ) -> SocialResult<CommunitiesReport> {
+    let started = Instant::now();
+    let deadline = started + OVERALL_DEADLINE;
     let trimmed = query.query.trim();
     if trimmed.is_empty() {
         return Err(SocialError::EmptyQuery);
     }
     let normalized = normalize_query(trimmed);
-    let tokens = query_tokens(&normalized);
-    let persona_ref = query
-        .persona
-        .as_deref()
-        .map(str::trim)
-        .filter(|s| !s.is_empty());
-    let limit = query.limit.clamp(1, 100);
-    let now = current_utc_timestamp();
-
     let platforms: Vec<CommunityPlatform> = if query.platforms.is_empty() {
         CommunityPlatform::defaults().to_vec()
     } else {
@@ -1497,6 +1502,26 @@ pub async fn discover_communities(
         dedup
     };
     let platforms_checked: Vec<String> = platforms.iter().map(|p| p.as_str().to_string()).collect();
+
+    if query.limit == 0 {
+        return Ok(CommunitiesReport {
+            query: trimmed.to_string(),
+            normalized_query: normalized,
+            hits: Vec::new(),
+            platforms_checked,
+            warnings: Vec::new(),
+            elapsed_ms: elapsed_ms(started),
+        });
+    }
+
+    let tokens = query_tokens(&normalized);
+    let persona_ref = query
+        .persona
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty());
+    let limit = query.limit.min(100);
+    let now = current_utc_timestamp();
 
     let mut warnings = Vec::new();
     let mut all_hits: Vec<CommunityHit> = Vec::new();
@@ -1558,8 +1583,14 @@ pub async fn discover_communities(
     // 2. Curated raw GitHub awesome-lists (only when Discord is requested).
     if query.include_awesome_lists && platforms.contains(&CommunityPlatform::Discord) {
         for (source_name, list_url) in CURATED_AWESOME_LIST_URLS {
-            match fetch_text(&*fetcher, api_get(*list_url), source_name).await {
-                Ok(markdown) => {
+            let Some(budget) = remaining_budget(deadline, PER_FETCH_TIMEOUT) else {
+                warnings.push("deadline exceeded before awesome-list fetch".to_string());
+                break;
+            };
+            let mut req = api_get(*list_url);
+            req.timeout_ms = budget.as_millis() as u64;
+            match tokio::time::timeout(budget, fetch_text(&*fetcher, req, source_name)).await {
+                Ok(Ok(markdown)) => {
                     let entries = parse_awesome_list_entries(
                         &markdown,
                         trimmed,
@@ -1578,23 +1609,33 @@ pub async fn discover_communities(
                         all_hits.push(hit);
                     }
                 }
-                Err(err) => {
+                Ok(Err(err)) => {
                     warnings.push(format!("{source_name}: {err}"));
+                }
+                Err(_) => {
+                    warnings.push(format!("{source_name}: timed out"));
                 }
             }
         }
     }
 
     // 3. Zero-key public Search+Extract queries per requested platform.
-    for &platform in &platforms {
+    'platforms: for &platform in &platforms {
         for dork in build_platform_search_queries(platform, trimmed) {
+            let Some(budget) = remaining_budget(deadline, PER_FETCH_TIMEOUT) else {
+                warnings.push(format!(
+                    "search_extract({platform}): overall deadline exceeded; returning partial results"
+                ));
+                break 'platforms;
+            };
             let dork_url = format!(
                 "https://html.duckduckgo.com/html/?q={}",
                 encode_param(&dork)
             );
-            let req = public_html_get(&dork_url);
-            match fetcher.fetch(req).await {
-                Ok(resp) if resp.status < 400 => {
+            let mut req = public_html_get(&dork_url);
+            req.timeout_ms = budget.as_millis() as u64;
+            match tokio::time::timeout(budget, fetcher.fetch(req)).await {
+                Ok(Ok(resp)) if resp.status < 400 => {
                     let hits = parse_dork_community_hits(
                         &resp.body,
                         &dork_url,
@@ -1616,11 +1657,15 @@ pub async fn discover_communities(
                         all_hits.push(hit);
                     }
                 }
-                Ok(resp) => {
+                Ok(Ok(resp)) => {
                     warnings.push(format!("search_extract({platform}): HTTP {}", resp.status));
                 }
-                Err(err) => {
+                Ok(Err(err)) => {
                     warnings.push(format!("search_extract({platform}): {err}"));
+                }
+                Err(_) => {
+                    warnings.push(format!("search_extract({platform}): timed out"));
+                    break;
                 }
             }
         }
@@ -1630,23 +1675,46 @@ pub async fn discover_communities(
     if query.hydrate_discord && platforms.contains(&CommunityPlatform::Discord) {
         let cap = query.max_discord_hydrations.min(MAX_DISCORD_HYDRATIONS_CAP);
         for (idx, code) in discord_codes.into_iter().take(cap).enumerate() {
+            let Some(budget) = remaining_budget(deadline, PER_FETCH_TIMEOUT) else {
+                warnings.push(
+                    "discord_invite: overall deadline exceeded; stopping further hydrations"
+                        .to_string(),
+                );
+                break;
+            };
             if idx > 0 {
-                tokio::time::sleep(DISCORD_HYDRATION_DELAY).await;
+                tokio::time::sleep(DISCORD_HYDRATION_DELAY.min(budget)).await;
             }
-            match hydrate_discord_invite(&*fetcher, &code, persona_ref).await {
-                Ok(Some(hit)) => all_hits.push(hit),
-                Ok(None) => {}
-                Err(SocialError::Fetch(bs_core::BeastError::Blocked {
-                    status: Some(429), ..
-                })) => {
+            let Some(budget) = remaining_budget(deadline, PER_FETCH_TIMEOUT) else {
+                warnings.push(
+                    "discord_invite: overall deadline exceeded; stopping further hydrations"
+                        .to_string(),
+                );
+                break;
+            };
+            match tokio::time::timeout(
+                budget,
+                hydrate_discord_invite(&*fetcher, &code, persona_ref),
+            )
+            .await
+            {
+                Ok(Ok(Some(hit))) => all_hits.push(hit),
+                Ok(Ok(None)) => {}
+                Ok(Err(SocialError::Fetch(bs_core::BeastError::Blocked {
+                    status: Some(429),
+                    ..
+                }))) => {
                     warnings.push(
                         "discord_invite: HTTP 429 rate limit reached; stopping further hydrations"
                             .to_string(),
                     );
                     break;
                 }
-                Err(err) => {
+                Ok(Err(err)) => {
                     warnings.push(format!("discord_invite({code}): {err}"));
+                }
+                Err(_) => {
+                    warnings.push(format!("discord_invite({code}): timed out"));
                 }
             }
         }
@@ -1686,6 +1754,7 @@ pub async fn discover_communities(
         hits,
         platforms_checked,
         warnings,
+        elapsed_ms: elapsed_ms(started),
     })
 }
 
@@ -1993,5 +2062,24 @@ mod tests {
             .await
             .expect_err("chat invite must be refused");
         assert!(matches!(err, SocialError::InvalidInput(_)));
+    }
+
+    #[tokio::test]
+    async fn discover_communities_limit_zero_returns_empty_without_fetching() {
+        let mock = Arc::new(MockFetcher::new());
+        let report = discover_communities(
+            mock.clone(),
+            CommunitiesQuery::new("zzzzqqqq9999").with_limit(0),
+        )
+        .await
+        .expect("limit 0 should return empty report");
+        assert!(report.hits.is_empty());
+        assert!(report.warnings.is_empty());
+        assert!(mock.recorded_requests().is_empty());
+        assert!(
+            CURATED_AWESOME_LIST_URLS
+                .iter()
+                .all(|(name, _)| *name != "awesome-communities")
+        );
     }
 }

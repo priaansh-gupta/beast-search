@@ -778,9 +778,11 @@ async fn fetch_urban_ipeds(
     }
 
     let started = Instant::now();
+    let mut dir_req = api_get(dir_url);
+    dir_req.max_bytes = 16 * 1024 * 1024;
     let dir_json: Value = match tokio::time::timeout(
         URBAN_IPEDS_TIMEOUT,
-        fetch_json(fetcher.as_ref(), api_get(dir_url), "urban_ipeds"),
+        fetch_json(fetcher.as_ref(), dir_req, "urban_ipeds"),
     )
     .await
     {
@@ -1461,9 +1463,37 @@ pub fn search_scholarships(
             if let Some(ref fld) = query.field {
                 let fl = fld.trim().to_ascii_lowercase();
                 if !fl.is_empty() && fl != "all" {
+                    let aliases: &[&str] = match fl.as_str() {
+                        "cs" | "computer science" | "comp sci" | "computing" => &[
+                            "cs",
+                            "computer science",
+                            "computing",
+                            "stem",
+                            "engineering",
+                            "technology",
+                        ],
+                        "engineering" | "eng" => &["engineering", "stem", "technology"],
+                        "stem" => &[
+                            "stem",
+                            "science",
+                            "technology",
+                            "engineering",
+                            "math",
+                            "computer science",
+                        ],
+                        "science" | "sciences" => &["science", "sciences", "stem"],
+                        _ => &[],
+                    };
                     let ok = rec.field.iter().any(|f| {
-                        f.eq_ignore_ascii_case("all") || f.to_ascii_lowercase().contains(&fl)
-                    });
+                        let f_low = f.to_ascii_lowercase();
+                        if f_low == "all" || f_low.contains(&fl) {
+                            return true;
+                        }
+                        aliases.iter().any(|a| f_low.contains(a))
+                    }) || (!aliases.is_empty()
+                        && aliases
+                            .iter()
+                            .any(|a| rec.name.to_ascii_lowercase().contains(a)));
                     if !ok {
                         return false;
                     }

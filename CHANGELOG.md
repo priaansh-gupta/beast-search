@@ -4,6 +4,15 @@ All notable changes to Beast Search (`bs`) are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.4.5] - 2026-12-27
+
+### Fixed
+- **Core reliability, limits & CLI ergonomics:** Bounded `communities` deadlines, `--limit 0`, and `elapsed_ms` (removed dead `awesome-communities` 404); fixed `pkg react` (npm abbreviated metadata + 16 MiB cap) and `academia uni MIT` 4 MiB truncation; counted `crawl` SSRF `NonPublicAddress` as `blocked_requests`; added `git` compact default limits and `docs` npm README extraction; unshadowed global `--json` via `extract -j, --json-body`; made `design <URL>` optional for offline flags; added `batch` UTF-8 BOM stripping and shared 48-entry leaf-tool allowlist; supported `--limit 0` in `ui`/`fonts`/`apis`/`free`; and emitted Clap `rc=2` JSON error envelopes under `--json`.
+- **Domain search & provider accuracy:** Added `jobs` word-boundary token matching (`rust`/`go`/`zzzzqqqq9999`) and HTML entity decoding; routed `maps <amenity> <city>` via Overpass + Nominatim bbox; added `deals` hardware query filter and empty warning; sanitized `legal` punctuation with EU-first `GDPR` prioritization; added `safety` bare vehicle make hint and mojibake normalization; added `academia scholarships --field` aliases; suppressed false `insta` `404`/`auth_required` warnings and rejected bare `TikTok` OG shells; added `news` `hashnode` empty/HTML guard and `lobsters` tag matching; normalized `music` Openverse keys, added MusicBrainz 503 hint, and labeled `bbc_sfx` search links.
+- **MCP parity & social `--text-only`:** Added MCP parity for `vuln` CISA KEV plain-keyword fallback, `site_check` Cloudflare DoH `ImpersonateProfile::None` + graceful URLhaus `401`, `reddit` `r/...` normalization, dead schema param cleanup (`youtube.media_sidecar`, `git.anatomy`, `jobs.analyze`, `dataset.preview`), and CLI `--text-only` parity on social commands.
+- **`bs youtube` direct URLs & redaction:** Resolved direct video, `/shorts/`, `/live/`, `youtu.be/`, `m.youtube.com/`, and `/post/` URLs directly via oEmbed / community post fetchers in CLI and MCP, warned when `search_youtube` returns 0 items, and redacted ephemeral signed query params (`signature`, `ei`, `expire`, `sparams`) from `--list-tracks` output.
+- **`reddit` thread fallback:** Skipped bare base36 post IDs in thread handling and added PullPush archive fallback timeout handling.
+
 ## [0.4.4] - 2026-12-26
 
 ### Fixed

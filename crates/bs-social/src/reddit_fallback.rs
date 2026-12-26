@@ -21,15 +21,23 @@ use crate::util::{
 };
 
 const PULLPUSH_BASE: &str = "https://api.pullpush.io/reddit/search/submission/";
+const PULLPUSH_COMMENTS_BASE: &str = "https://api.pullpush.io/reddit/search/comment/";
 const ARCTIC_POSTS_BASE: &str = "https://arctic-shift.photon-reddit.com/api/posts/search";
 const ARCTIC_COMMENTS_BASE: &str = "https://arctic-shift.photon-reddit.com/api/comments/search";
 const LEG_TIMEOUT_MS: u64 = 2_800;
+const PULLPUSH_FALLBACK_TIMEOUT_MS: u64 = 6_500;
 const DORK_TIMEOUT_MS: u64 = 2_200;
 const PULLPUSH_HEDGE_GRACE: Duration = Duration::from_millis(800);
 
-fn timed_api_get(url: impl Into<String>) -> FetchRequest {
+pub(crate) fn timed_api_get(url: impl Into<String>) -> FetchRequest {
     let mut req = api_get(url);
     req.timeout_ms = LEG_TIMEOUT_MS;
+    req
+}
+
+fn pullpush_api_get(url: impl Into<String>) -> FetchRequest {
+    let mut req = api_get(url);
+    req.timeout_ms = PULLPUSH_FALLBACK_TIMEOUT_MS;
     req
 }
 
@@ -192,7 +200,7 @@ pub fn build_arctic_user_comments_url(username: &str, limit: usize) -> String {
     )
 }
 
-/// Fetches a Reddit user's recent submissions via Arctic Shift zero-key archive.
+/// Fetches a Reddit user's recent submissions via Arctic Shift, falling back to PullPush.
 pub async fn fetch_user_posts_archive(
     fetcher: &dyn Fetcher,
     username: &str,
@@ -205,23 +213,113 @@ pub async fn fetch_user_posts_archive(
     let Some(url) = build_arctic_posts_url(None, Some(clean), None, limit) else {
         return Ok(Vec::new());
     };
-    let val: Value = fetch_json(fetcher, api_get(url), "reddit").await?;
-    Ok(extract_archive_posts(&val))
+    let primary_err = match tokio::time::timeout(
+        Duration::from_millis(LEG_TIMEOUT_MS),
+        fetch_json::<Value>(fetcher, timed_api_get(url), "reddit"),
+    )
+    .await
+    {
+        Ok(Ok(val)) => {
+            let posts = extract_archive_posts(&val);
+            if !posts.is_empty() {
+                return Ok(posts);
+            }
+            None
+        }
+        Ok(Err(err)) => Some(err),
+        Err(_) => None,
+    };
+
+    let pp_url = format!(
+        "{PULLPUSH_BASE}?author={}&size={limit}",
+        encode_param(clean)
+    );
+    match tokio::time::timeout(
+        Duration::from_millis(PULLPUSH_FALLBACK_TIMEOUT_MS),
+        fetch_json::<Value>(fetcher, pullpush_api_get(pp_url), "reddit"),
+    )
+    .await
+    {
+        Ok(Ok(val)) => Ok(extract_archive_posts(&val)),
+        Ok(Err(pp_err)) => Err(primary_err.unwrap_or(pp_err)),
+        Err(_) => {
+            if let Some(err) = primary_err {
+                Err(crate::types::SocialError::Fetch(bs_core::BeastError::HttpStatus(504)))
+                    .map_err(|_| {
+                        crate::types::SocialError::Parse {
+                            source_name: "reddit".to_string(),
+                            detail: format!(
+                                "Arctic Shift failed ({err}) and PullPush fallback timed out after {PULLPUSH_FALLBACK_TIMEOUT_MS}ms"
+                            ),
+                        }
+                    })
+            } else {
+                Ok(Vec::new())
+            }
+        }
+    }
 }
 
-/// Fetches a Reddit user's recent comments via Arctic Shift zero-key archive.
+/// Fetches a Reddit user's recent comments via Arctic Shift, falling back to PullPush.
 pub async fn fetch_user_comments_archive(
     fetcher: &dyn Fetcher,
     username: &str,
     limit: usize,
 ) -> SocialResult<Vec<RedditComment>> {
-    let url = build_arctic_user_comments_url(username, limit);
-    let val: Value = fetch_json(fetcher, api_get(url), "reddit").await?;
-    let Some(rows) = val.get("data").and_then(Value::as_array) else {
-        return Ok(Vec::new());
+    let clean = username
+        .trim()
+        .strip_prefix("u/")
+        .unwrap_or(username.trim());
+    let url = build_arctic_user_comments_url(clean, limit);
+    let primary_err = match tokio::time::timeout(
+        Duration::from_millis(LEG_TIMEOUT_MS),
+        fetch_json::<Value>(fetcher, timed_api_get(url), "reddit"),
+    )
+    .await
+    {
+        Ok(Ok(val)) => {
+            let comments = extract_archive_comments(&val, limit);
+            if !comments.is_empty() {
+                return Ok(comments);
+            }
+            None
+        }
+        Ok(Err(err)) => Some(err),
+        Err(_) => None,
     };
-    Ok(rows
-        .iter()
+
+    let pp_url = format!(
+        "{PULLPUSH_COMMENTS_BASE}?author={}&size={limit}",
+        encode_param(clean)
+    );
+    match tokio::time::timeout(
+        Duration::from_millis(PULLPUSH_FALLBACK_TIMEOUT_MS),
+        fetch_json::<Value>(fetcher, pullpush_api_get(pp_url), "reddit"),
+    )
+    .await
+    {
+        Ok(Ok(val)) => Ok(extract_archive_comments(&val, limit)),
+        Ok(Err(pp_err)) => Err(primary_err.unwrap_or(pp_err)),
+        Err(_) => {
+            if let Some(err) = primary_err {
+                Err(crate::types::SocialError::Parse {
+                    source_name: "reddit".to_string(),
+                    detail: format!(
+                        "Arctic Shift failed ({err}) and PullPush fallback timed out after {PULLPUSH_FALLBACK_TIMEOUT_MS}ms"
+                    ),
+                })
+            } else {
+                Ok(Vec::new())
+            }
+        }
+    }
+}
+
+fn extract_archive_comments(val: &Value, limit: usize) -> Vec<RedditComment> {
+    let Some(rows) = val.get("data").and_then(Value::as_array) else {
+        return Vec::new();
+    };
+    rows.iter()
         .filter_map(|d| {
             let body = d.get("body").and_then(Value::as_str)?;
             Some(RedditComment {
@@ -243,7 +341,7 @@ pub async fn fetch_user_comments_archive(
             })
         })
         .take(limit)
-        .collect())
+        .collect()
 }
 
 /// Parses an optional `author:<name>` or `u/<name>` filter from a query string.
@@ -412,7 +510,7 @@ pub async fn search_reddit_zero_key(
     Ok((Vec::new(), warnings))
 }
 
-/// Fetches a Reddit post and its comment tree from Arctic Shift (with PullPush post fallback).
+/// Fetches a Reddit post and its comment tree from Arctic Shift (with PullPush post and comment fallback).
 pub async fn fetch_thread_archive(
     fetcher: &dyn Fetcher,
     link_id: &str,
@@ -424,28 +522,58 @@ pub async fn fetch_thread_archive(
         return None;
     }
     let post_url = format!("{ARCTIC_POSTS_BASE}?ids={}", encode_param(clean_id));
-    let post = match fetch_json::<Value>(fetcher, api_get(post_url), "reddit").await {
-        Ok(v) => extract_archive_posts(&v).into_iter().next(),
-        Err(_) => None,
-    }
-    .or(None);
+    let post = match tokio::time::timeout(
+        Duration::from_millis(LEG_TIMEOUT_MS),
+        fetch_json::<Value>(fetcher, timed_api_get(post_url), "reddit"),
+    )
+    .await
+    {
+        Ok(Ok(v)) => extract_archive_posts(&v).into_iter().next(),
+        _ => None,
+    };
 
     let post = match post {
         Some(p) => p,
         None => {
             let pp_url = format!("{PULLPUSH_BASE}?ids={}", encode_param(clean_id));
-            let v = fetch_json::<Value>(fetcher, api_get(pp_url), "reddit")
-                .await
-                .ok()?;
+            let v = tokio::time::timeout(
+                Duration::from_millis(PULLPUSH_FALLBACK_TIMEOUT_MS),
+                fetch_json::<Value>(fetcher, pullpush_api_get(pp_url), "reddit"),
+            )
+            .await
+            .ok()?
+            .ok()?;
             extract_archive_posts(&v).into_iter().next()?
         }
     };
 
-    let comments_url = build_arctic_comments_url(clean_id, max_comments.max(1));
-    let comments = match fetch_json::<Value>(fetcher, api_get(comments_url), "reddit").await {
-        Ok(v) => build_comment_tree(&v, clean_id, max_depth, max_comments.max(1)),
-        Err(_) => Vec::new(),
+    let comment_limit = max_comments.max(1);
+    let comments_url = build_arctic_comments_url(clean_id, comment_limit);
+    let mut comments = match tokio::time::timeout(
+        Duration::from_millis(LEG_TIMEOUT_MS),
+        fetch_json::<Value>(fetcher, timed_api_get(comments_url), "reddit"),
+    )
+    .await
+    {
+        Ok(Ok(v)) => build_comment_tree(&v, clean_id, max_depth, comment_limit),
+        _ => Vec::new(),
     };
+
+    if comments.is_empty() && post.num_comments > 0 {
+        let pp_comments_url = format!(
+            "{PULLPUSH_COMMENTS_BASE}?link_id={}&size={comment_limit}",
+            encode_param(clean_id)
+        );
+        if let Ok(Ok(v)) = tokio::time::timeout(
+            Duration::from_millis(PULLPUSH_FALLBACK_TIMEOUT_MS),
+            fetch_json::<Value>(fetcher, pullpush_api_get(pp_comments_url), "reddit"),
+        )
+        .await
+        {
+            comments = build_comment_tree(&v, clean_id, max_depth, comment_limit);
+        }
+    }
+
     Some((post, comments))
 }
 
@@ -502,17 +630,23 @@ pub fn build_comment_tree(
     let Some(rows) = val.get("data").and_then(Value::as_array) else {
         return Vec::new();
     };
-    let root_parent = format!("t3_{}", link_id.strip_prefix("t3_").unwrap_or(link_id));
+    let clean_id = link_id.strip_prefix("t3_").unwrap_or(link_id);
+    let root_parent = format!("t3_{clean_id}");
     let mut children_map: HashMap<String, Vec<&Value>> = HashMap::new();
     for row in rows {
         if row.get("body").and_then(Value::as_str).is_none() {
             continue;
         }
-        let parent = row
+        let raw_parent = row
             .get("parent_id")
             .and_then(Value::as_str)
-            .unwrap_or(&root_parent)
-            .to_string();
+            .map(str::trim)
+            .filter(|s| !s.is_empty());
+        let parent = match raw_parent {
+            Some(p) if p == clean_id => root_parent.clone(),
+            Some(p) => p.to_string(),
+            None => root_parent.clone(),
+        };
         children_map.entry(parent).or_default().push(row);
     }
 
@@ -754,5 +888,27 @@ mod tests {
             PlatformDiagnostic::SourceError { detail, .. }
                 if detail.contains("zero-key")
         )));
+    }
+
+    #[tokio::test]
+    async fn user_comments_falls_back_to_pullpush_on_arctic_shift_500() {
+        let mock = MockFetcher::new()
+            .with_status(
+                "arctic-shift.photon-reddit.com/api/comments/search",
+                500,
+                "text/plain",
+                "internal error",
+            )
+            .with_json(
+                "api.pullpush.io/reddit/search/comment/",
+                r#"{"data":[{"id":"ppc1","author":"ferris","body":"Recovered from PullPush","score":4,"created_utc":1700000000}]}"#,
+            );
+
+        let comments = fetch_user_comments_archive(&mock, "ferris", 10)
+            .await
+            .expect("should fall back to pullpush");
+        assert_eq!(comments.len(), 1);
+        assert_eq!(comments[0].id, "ppc1");
+        assert_eq!(comments[0].body, "Recovered from PullPush");
     }
 }

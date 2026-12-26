@@ -392,6 +392,22 @@ pub async fn search_platform(
         if let Some(post) =
             extract_og_jsonld_post(&resp.body, trimmed, resp.charset.as_deref(), platform, mode)
         {
+            if platform == "instagram" {
+                let is_rich_profile = !page_auth_wall
+                    || post.title.contains("(@")
+                    || post.snippet.contains("Followers");
+                warnings.retain(|w| {
+                    !matches!(
+                        w,
+                        PlatformDiagnostic::SourceError { platform: p, detail }
+                            if p == "instagram" && detail.contains("404")
+                    ) && !(is_rich_profile
+                        && matches!(
+                            w,
+                            PlatformDiagnostic::AuthRequired { platform: p, .. } if p == "instagram"
+                        ))
+                });
+            }
             return Ok(finish_platform_response(
                 trimmed,
                 vec![post],
@@ -663,6 +679,11 @@ fn is_generic_platform_shell(platform: &str, title: &str, snippet: &str) -> bool
         "instagram" => {
             t == "instagram"
                 && (s.is_empty() || s == t || s == "create an account or log in to instagram")
+        }
+        "tiktok" => {
+            let bare_title = matches!(t.as_str(), "tiktok" | "tiktok - make your day");
+            let bare_snippet = s.is_empty() || s == t || s == "tiktok - make your day";
+            bare_title && bare_snippet
         }
         _ => false,
     }

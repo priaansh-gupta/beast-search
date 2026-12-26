@@ -215,10 +215,18 @@ pub async fn search_youtube(
     let mut videos = Vec::new();
     collect_video_renderers(&json, &mut videos, limit.max(1));
 
+    let mut warnings = Vec::new();
+    if videos.is_empty() {
+        warnings.push(PlatformDiagnostic::SourceError {
+            platform: "youtube".to_string(),
+            detail: format!("no videoRenderer items found in ytInitialData for query '{trimmed}'"),
+        });
+    }
+
     Ok(SocialSearchResponse {
         query: trimmed.to_string(),
         items: videos,
-        warnings: Vec::new(),
+        warnings,
         elapsed_ms: elapsed_ms(started),
         demand: None,
     })
@@ -277,8 +285,40 @@ pub struct CaptionTrack {
     pub name: Option<String>,
     /// `true` when the track is auto-generated speech recognition (`kind == "asr"`).
     pub is_asr: bool,
-    /// Direct timedtext XML endpoint URL.
+    /// Direct timedtext XML endpoint URL (kept raw for internal transcript fetch).
     pub base_url: String,
+}
+
+impl CaptionTrack {
+    /// Returns [`Self::base_url`] with ephemeral signature/tracking parameters redacted.
+    #[must_use]
+    pub fn redacted_base_url(&self) -> String {
+        redact_caption_url(&self.base_url)
+    }
+}
+
+/// Strips sensitive/ephemeral query parameters (`signature`, `sig`, `ei`, `expire`, `sparams`)
+/// from a YouTube timedtext caption URL for safe public display.
+#[must_use]
+pub fn redact_caption_url(url: &str) -> String {
+    let Some((base, query)) = url.split_once('?') else {
+        return url.to_string();
+    };
+    let kept: Vec<&str> = query
+        .split('&')
+        .filter(|pair| {
+            let key = pair.split_once('=').map_or(*pair, |(k, _)| k);
+            !matches!(
+                key.to_ascii_lowercase().as_str(),
+                "signature" | "sig" | "ei" | "expire" | "sparams"
+            )
+        })
+        .collect();
+    if kept.is_empty() {
+        base.to_string()
+    } else {
+        format!("{base}?{}", kept.join("&"))
+    }
 }
 
 /// Configuration for the optional `compact_stt` local audio sidecar hook.
@@ -1460,5 +1500,25 @@ mod tests {
         let err = media_sidecar_hook(&enabled).expect_err("no binary bundled");
         assert!(err.to_string().contains("--skip-download"));
         assert!(err.to_string().contains("no media sidecar binary bundled"));
+    }
+
+    #[test]
+    fn redact_caption_url_strips_ephemeral_params() {
+        let raw = "https://www.youtube.com/api/timedtext?v=abc12345678&lang=en&signature=SECRET&ei=TRACK&expire=9999&sparams=v,lang&fmt=json3";
+        let redacted = redact_caption_url(raw);
+        assert!(redacted.contains("v=abc12345678"));
+        assert!(redacted.contains("lang=en"));
+        assert!(redacted.contains("fmt=json3"));
+        assert!(!redacted.contains("signature="));
+        assert!(!redacted.contains("ei="));
+        assert!(!redacted.contains("expire="));
+        assert!(!redacted.contains("sparams="));
+        let track = CaptionTrack {
+            language_code: "en".to_string(),
+            name: None,
+            is_asr: false,
+            base_url: raw.to_string(),
+        };
+        assert_eq!(track.redacted_base_url(), redacted);
     }
 }

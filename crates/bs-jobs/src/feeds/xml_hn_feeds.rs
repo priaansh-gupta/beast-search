@@ -4,14 +4,17 @@
 use serde_json::Value;
 
 use crate::ats::parsers_b::{extract_xml_tag, split_xml_blocks};
-use crate::normalize::{detect_remote, infer_country, parse_salary, strip_html_snippet};
+use crate::normalize::{
+    decode_html_entities, detect_remote, infer_country, parse_salary, strip_html_snippet,
+};
 use crate::types::{JobError, JobRecord, JobResult, JobTier};
 
 /// Parses WeWorkRemotely RSS XML (`https://weworkremotely.com/remote-jobs.rss`).
 pub fn parse_weworkremotely_rss(xml: &str) -> JobResult<Vec<JobRecord>> {
     let mut out = Vec::new();
     for block in split_xml_blocks(xml, "item") {
-        let Some(raw_title) = extract_xml_tag(block, "title") else {
+        let Some(raw_title) = extract_xml_tag(block, "title").map(|t| decode_html_entities(&t))
+        else {
             continue;
         };
         let Some(apply_url) = extract_xml_tag(block, "link") else {
@@ -22,7 +25,9 @@ pub fn parse_weworkremotely_rss(xml: &str) -> JobResult<Vec<JobRecord>> {
             Some((c, t)) => (c.trim().to_string(), t.trim().to_string()),
             None => ("Unknown".to_string(), raw_title),
         };
-        let location = extract_xml_tag(block, "region").unwrap_or_else(|| "Remote".to_string());
+        let location = extract_xml_tag(block, "region")
+            .map(|r| decode_html_entities(&r))
+            .unwrap_or_else(|| "Remote".to_string());
         let posted = extract_xml_tag(block, "pubDate");
         let desc = extract_xml_tag(block, "description").unwrap_or_default();
         let snippet = strip_html_snippet(&desc, 240);

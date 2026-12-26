@@ -362,6 +362,12 @@ pub async fn search_news(
     }
 
     let items = fuse_rrf(batches, 60.0, query.limit);
+    if items.is_empty() && !trimmed.is_empty() && warnings.is_empty() {
+        warnings.push(PlatformDiagnostic::SourceError {
+            platform: "news".to_string(),
+            detail: format!("no matching stories found for '{trimmed}' in the queried feed(s)"),
+        });
+    }
     let response_query = if trimmed.is_empty() {
         topic
             .as_deref()
@@ -722,6 +728,8 @@ struct LobstersStory {
     submitter_user: Option<String>,
     created_at: Option<String>,
     description: Option<String>,
+    #[serde(default)]
+    tags: Vec<String>,
 }
 
 async fn fetch_lobsters(
@@ -747,8 +755,13 @@ async fn fetch_lobsters(
                 return true;
             }
             let title = s.title.as_deref().unwrap_or("");
-            let hay =
-                format!("{} {}", title, s.description.as_deref().unwrap_or("")).to_lowercase();
+            let hay = format!(
+                "{} {} {}",
+                title,
+                s.description.as_deref().unwrap_or(""),
+                s.tags.join(" ")
+            )
+            .to_lowercase();
             terms.iter().any(|t| hay.contains(t))
         })
         .take(limit)
@@ -885,12 +898,23 @@ async fn fetch_hashnode(
         "variables": { "first": limit.min(20) }
     });
     let body = serde_json::to_vec(&gql).unwrap_or_default();
-    let resp: HashnodeGql = fetch_json(
+    let raw = fetch_text(
         fetcher,
         api_post_json("https://gql.hashnode.com", body),
         "hashnode",
     )
     .await?;
+    let trimmed_raw = raw.trim_start();
+    if trimmed_raw.is_empty() || trimmed_raw.starts_with('<') {
+        return Err(SocialError::Parse {
+            source_name: "hashnode".to_string(),
+            detail: "hashnode returned empty or HTML response instead of JSON".to_string(),
+        });
+    }
+    let resp: HashnodeGql = serde_json::from_str(trimmed_raw).map_err(|e| SocialError::Parse {
+        source_name: "hashnode".to_string(),
+        detail: e.to_string(),
+    })?;
     let edges = resp
         .data
         .and_then(|d| d.search.or(d.feed))
@@ -1105,5 +1129,32 @@ mod tests {
         assert_eq!(items[0].url, "");
         assert_eq!(items[1].title, "Rust Fallback");
         assert_eq!(items[1].url, "https://lobste.rs/s/xyz");
+    }
+
+    #[tokio::test]
+    async fn hashnode_guards_empty_or_html_and_lobsters_matches_tags() {
+        let html_mock = Arc::new(MockFetcher::new().with_html(
+            "gql.hashnode.com",
+            "<html><body>Just a moment...</body></html>",
+        ));
+        let mut hq = NewsQuery::new("rust");
+        hq.sources = vec![NewsSource::Hashnode];
+        let hres = search_news(html_mock, hq).await.expect("graceful warning");
+        assert!(hres.items.is_empty());
+        assert!(hres.warnings.iter().any(|w| matches!(
+            w,
+            PlatformDiagnostic::SourceError { platform, detail }
+                if platform == "hashnode" && detail.contains("empty or HTML")
+        )));
+
+        let lob_mock = Arc::new(MockFetcher::new().with_json(
+            "lobste.rs/newest.json",
+            r#"[{"title":"Borrow Checker Notes","url":"https://example.org/bc","description":"memory safety","tags":["Rust","compilers"]}]"#,
+        ));
+        let items = fetch_lobsters(lob_mock.as_ref(), "rust", 10)
+            .await
+            .expect("lobsters tag match");
+        assert_eq!(items.len(), 1);
+        assert_eq!(items[0].title, "Borrow Checker Notes");
     }
 }

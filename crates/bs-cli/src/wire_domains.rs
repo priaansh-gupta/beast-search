@@ -364,7 +364,15 @@ pub async fn run_reddit_with_auth(
         return Ok(());
     }
     if post || thread {
-        let resolved = resolve_reddit_target(&query, true, svc.search.as_ref()).await?;
+        let is_bare_post_id = {
+            let trimmed = query.trim();
+            (5..=10).contains(&trimmed.len()) && trimmed.chars().all(|c| c.is_ascii_alphanumeric())
+        };
+        let resolved = if thread && is_bare_post_id {
+            query.trim().to_string()
+        } else {
+            resolve_reddit_target(&query, true, svc.search.as_ref()).await?
+        };
         let th = if post {
             social
                 .reddit_post(&resolved, 4, limit.max(20), text_only)
@@ -467,9 +475,12 @@ pub async fn run_youtube(
     let svc = build_services(false)?;
     let social = SocialService::new(svc.fetcher);
     if list_tracks {
-        let tracks = bs_social::youtube::list_caption_tracks(social.fetcher().clone(), &query)
+        let mut tracks = bs_social::youtube::list_caption_tracks(social.fetcher().clone(), &query)
             .await
             .map_err(social_err)?;
+        for t in &mut tracks {
+            t.base_url = t.redacted_base_url();
+        }
         let summary = tracks
             .iter()
             .enumerate()
@@ -522,6 +533,33 @@ pub async fn run_youtube(
             .map(|(i, p)| format!("{}. [{}] {} ({})", i + 1, p.author, p.text, p.url))
             .collect();
         print_social_response(&res, as_json, &lines, &res.warnings);
+        return Ok(());
+    }
+    if let Some(vid) = bs_social::youtube::extract_video_id(&query) {
+        let started = std::time::Instant::now();
+        let oembed = bs_social::youtube::fetch_oembed(social.fetcher().clone(), &query)
+            .await
+            .map_err(social_err)?;
+        let watch_url = format!("https://www.youtube.com/watch?v={vid}");
+        let title = oembed.title.unwrap_or_else(|| vid.clone());
+        let author = oembed.author_name.clone().unwrap_or_default();
+        let payload = serde_json::json!({
+            "query": query,
+            "video_id": vid,
+            "title": title,
+            "author_name": oembed.author_name,
+            "channel": oembed.author_name,
+            "url": watch_url,
+            "thumbnail_url": oembed.thumbnail_url,
+            "elapsed_ms": started.elapsed().as_millis() as u64,
+            "warnings": [],
+        });
+        let lines = vec![if author.is_empty() {
+            format!("1. {title} ({watch_url})")
+        } else {
+            format!("1. {title} — {author} ({watch_url})")
+        }];
+        print_social_response(&payload, as_json, &lines, &[]);
         return Ok(());
     }
     let res = social.youtube(&query, limit).await.map_err(social_err)?;
@@ -1209,7 +1247,7 @@ pub async fn run_git(
 /// Executes `bs design <url>`.
 #[allow(clippy::too_many_arguments)]
 pub async fn run_design(
-    url: String,
+    url: Option<String>,
     cdp_url: Option<String>,
     width: u32,
     height: u32,
@@ -1246,6 +1284,11 @@ pub async fn run_design(
         print_json_or_pretty(&report, as_json, &report.summary);
         return Ok(());
     }
+    let url = url.ok_or_else(|| {
+        BeastError::Config(
+            "URL is required unless --breakpoints, --patterns, or --lint is provided".into(),
+        )
+    })?;
     let svc = build_services(true)?;
     let resolved_url = resolve_target_url(&url, svc.search.as_ref()).await?;
     let dev = DevService::new(svc.fetcher);
@@ -1639,7 +1682,8 @@ pub async fn run_batch_cli(
     } else {
         spec
     };
-    let mut val: serde_json::Value = serde_json::from_str(&raw)
+    let raw = raw.strip_prefix('\u{feff}').unwrap_or(&raw);
+    let mut val: serde_json::Value = serde_json::from_str(raw)
         .map_err(|e| BeastError::Config(format!("invalid batch JSON: {e}")))?;
     if compact && let Some(obj) = val.as_object_mut() {
         obj.insert("compact".to_string(), serde_json::Value::Bool(true));

@@ -521,42 +521,7 @@ fn validate_and_build_dag(steps: Vec<BatchStep>) -> Result<Vec<NormalizedStep>, 
                 ids[idx]
             ));
         }
-        if !matches!(
-            tool.as_str(),
-            "search"
-                | "fetch"
-                | "extract"
-                | "map"
-                | "fetch_batch"
-                | "search_batch"
-                | "news"
-                | "reddit"
-                | "youtube"
-                | "doomscroll"
-                | "intent"
-                | "media"
-                | "papers"
-                | "startups"
-                | "maps"
-                | "social"
-                | "git"
-                | "design"
-                | "audit"
-                | "jobs"
-                | "research"
-                | "docs"
-                | "dataset"
-                | "pkg"
-                | "osint"
-                | "hunter"
-                | "books"
-                | "ui"
-                | "fonts"
-                | "colors"
-                | "apis"
-                | "free"
-                | "local"
-        ) {
+        if !crate::tools::is_leaf_tool(&tool) {
             return Err(format!(
                 "step '{}' references unknown tool '{}'",
                 ids[idx], step.tool

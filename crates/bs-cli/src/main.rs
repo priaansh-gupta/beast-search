@@ -25,7 +25,23 @@ fn run_main() -> ExitCode {
     let cli = if interactive_repl {
         None
     } else {
-        Some(Cli::parse())
+        let raw_args: Vec<String> = std::env::args().collect();
+        let wants_json = raw_args.iter().any(|a| a == "--json");
+        match Cli::try_parse_from(&raw_args) {
+            Ok(parsed) => Some(parsed),
+            Err(err) => {
+                if wants_json && err.exit_code() == 2 {
+                    let payload = serde_json::json!({
+                        "error": err.to_string().trim(),
+                        "code": "INVALID_ARGS",
+                        "exit_code": 2,
+                    });
+                    println!("{payload}");
+                    return ExitCode::from(2);
+                }
+                err.exit();
+            }
+        }
     };
     let runtime = match tokio::runtime::Builder::new_multi_thread()
         .worker_threads(4)

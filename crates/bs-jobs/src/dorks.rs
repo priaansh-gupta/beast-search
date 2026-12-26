@@ -9,7 +9,9 @@ use tokio::sync::Semaphore;
 use tokio::task::JoinSet;
 use url::Url;
 
-use crate::normalize::{canonicalize_url, detect_remote, infer_country, parse_salary};
+use crate::normalize::{
+    canonicalize_url, detect_remote, infer_country, matches_query_tokens, parse_salary,
+};
 use crate::registry::filter_job_boards;
 use crate::types::{JobBoardEntry, JobQuery, JobRecord, JobTier, SourceDiagnostic};
 
@@ -191,10 +193,13 @@ pub async fn fetch_dork_jobs(
     let sem = Arc::new(Semaphore::new(MAX_CONCURRENT_DORKS));
     let per_board_limit = query.limit.clamp(5, 15);
 
+    let q_text = query.query.clone();
+
     let mut set = JoinSet::new();
     for plan in plans {
         let provider = Arc::clone(&provider);
         let sem = Arc::clone(&sem);
+        let q_text = q_text.clone();
         set.spawn(async move {
             let source_name = format!("dork:{}", slugify_board(&plan.board.name));
             let _permit = sem.acquire_owned().await;
@@ -211,6 +216,14 @@ pub async fn fetch_dork_jobs(
                         .into_iter()
                         .filter(|h| url_matches_board_domain(&h.url, &plan.board.domain))
                         .map(|h| hit_to_job_record(h, &plan.board))
+                        .filter(|j| {
+                            matches_query_tokens(
+                                &q_text,
+                                &j.title,
+                                &j.company,
+                                j.snippet.as_deref(),
+                            )
+                        })
                         .collect();
                     let count = jobs.len();
                     let dropped = raw_count.saturating_sub(count);

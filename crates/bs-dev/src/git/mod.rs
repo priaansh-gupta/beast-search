@@ -63,8 +63,8 @@ impl Default for IngestLimits {
         Self {
             max_file_size_bytes: 10 * 1024 * 1024,
             max_directory_depth: 20,
-            max_files: 10_000,
-            max_total_size_bytes: 500 * 1024 * 1024,
+            max_files: 500,
+            max_total_size_bytes: 2 * 1024 * 1024,
         }
     }
 }

@@ -1564,7 +1564,7 @@ pub fn parse_openverse_audio_response_with_kind(
 pub fn build_bbc_sfx_discovery_item(query: &str) -> MusicItem {
     let clean = query.trim();
     MusicItem {
-        title: format!("BBC Sound Effects: {clean}"),
+        title: format!("BBC Sound Effects (search link): {clean}"),
         artist: Some("BBC".to_string()),
         album: None,
         kind: MusicKind::Sfx,
@@ -1580,12 +1580,13 @@ pub fn build_bbc_sfx_discovery_item(query: &str) -> MusicItem {
         attribution: Some(BBC_REMARC_LICENSE_WARNING.to_string()),
         tags: vec![
             "sfx".to_string(),
+            "search-link".to_string(),
             "bbc".to_string(),
             "remarc".to_string(),
             "non-commercial".to_string(),
         ],
         disambiguation: Some(
-            "Personal, educational, and research use only — not cleared for commercial use."
+            "Search URL (not a direct audio file). Personal, educational, and research use only — not cleared for commercial use."
                 .to_string(),
         ),
         score: 40.0,
@@ -2121,9 +2122,7 @@ pub async fn search_music(
                             }
                         }
                     }
-                    Err(err) => report
-                        .warnings
-                        .push(error_to_diagnostic("musicbrainz", err)),
+                    Err(err) => report.warnings.push(musicbrainz_error_diagnostic(err)),
                 }
             }
         }
@@ -2174,7 +2173,7 @@ pub async fn search_music(
             let lic = query.license.clone();
             set.spawn(async move {
                 (
-                    "openverse",
+                    "openverse_audio",
                     search_openverse_audio(f_ov.as_ref(), &q_ov, lic.as_deref(), limit).await,
                 )
             });
@@ -2183,6 +2182,9 @@ pub async fn search_music(
             while let Some(joined) = set.join_next().await {
                 match joined {
                     Ok((_src, Ok(items))) => collected.extend(items),
+                    Ok(("musicbrainz", Err(err))) => {
+                        report.warnings.push(musicbrainz_error_diagnostic(err));
+                    }
                     Ok((src, Err(err))) => report.warnings.push(error_to_diagnostic(src, err)),
                     Err(err) => report.warnings.push(PlatformDiagnostic::SourceError {
                         platform: "music".to_string(),
@@ -2197,9 +2199,7 @@ pub async fn search_music(
                 Ok(albums) => {
                     report.items = dedup_and_score_music_items(albums, q, limit);
                 }
-                Err(err) => report
-                    .warnings
-                    .push(error_to_diagnostic("musicbrainz", err)),
+                Err(err) => report.warnings.push(musicbrainz_error_diagnostic(err)),
             }
         }
         MusicKind::Artist => {
@@ -2228,6 +2228,9 @@ pub async fn search_music(
                     Ok(Ok((Some(mb_items), _))) => items.extend(mb_items),
                     Ok(Ok((_, Some(ents)))) => report.wikidata.extend(ents),
                     Ok(Ok(_)) => {}
+                    Ok(Err(("musicbrainz", err))) => {
+                        report.warnings.push(musicbrainz_error_diagnostic(err));
+                    }
                     Ok(Err((src, err))) => report.warnings.push(error_to_diagnostic(src, err)),
                     Err(err) => report.warnings.push(PlatformDiagnostic::SourceError {
                         platform: "music".to_string(),
@@ -2301,9 +2304,7 @@ async fn dispatch_explicit_source(
     match source.to_ascii_lowercase().as_str() {
         "musicbrainz" => match search_musicbrainz(fetcher.as_ref(), query.kind, q, limit).await {
             Ok(items) => report.items = dedup_and_score_music_items(items, q, limit),
-            Err(err) => report
-                .warnings
-                .push(error_to_diagnostic("musicbrainz", err)),
+            Err(err) => report.warnings.push(musicbrainz_error_diagnostic(err)),
         },
         "coverartarchive" | "coverart" => match fetch_cover_art(fetcher.as_ref(), q).await {
             Ok(cover) => report.covers.push(cover),
@@ -2435,6 +2436,19 @@ async fn dispatch_explicit_source(
     }
     report.elapsed_ms = elapsed_ms(started);
     Ok(report)
+}
+
+fn musicbrainz_error_diagnostic(err: SocialError) -> PlatformDiagnostic {
+    match err {
+        SocialError::Fetch(bs_core::BeastError::HttpStatus(503))
+        | SocialError::Fetch(bs_core::BeastError::Blocked {
+            status: Some(503), ..
+        }) => PlatformDiagnostic::SourceError {
+            platform: "musicbrainz".to_string(),
+            detail: "MusicBrainz returned HTTP 503 (temporarily unavailable or rate-limited); retry shortly or try --source openverse_audio / --source itunes".to_string(),
+        },
+        other => error_to_diagnostic("musicbrainz", other),
+    }
 }
 
 fn non_empty_str(obj: &Value, key: &str) -> Option<String> {
@@ -2910,5 +2924,37 @@ mod tests {
         assert_eq!(sim.len(), 1);
         assert_eq!(sim[0].title, "Related Band");
         assert!((sim[0].score - 87.0).abs() < 0.01);
+    }
+
+    #[tokio::test]
+    async fn musicbrainz_503_and_openverse_key_normalized_and_bbc_sfx_labeled() {
+        let mock = Arc::new(
+            MockFetcher::new()
+                .with_status("musicbrainz.org", 503, "text/plain", "Service Unavailable")
+                .with_status("api.openverse.org", 500, "text/plain", "boom"),
+        );
+        let report = search_music(mock, MusicQuery::new("ambient"))
+            .await
+            .expect("graceful partial failure");
+        assert!(report.items.is_empty());
+        assert!(report.warnings.iter().any(|w| matches!(
+            w,
+            PlatformDiagnostic::SourceError { platform, detail }
+                if platform == "musicbrainz" && detail.contains("503") && detail.contains("openverse_audio")
+        )));
+        assert!(report.warnings.iter().any(|w| matches!(
+            w,
+            PlatformDiagnostic::SourceError { platform, .. }
+                if platform == "openverse_audio"
+        )));
+
+        let bbc = build_bbc_sfx_discovery_item("rain");
+        assert!(bbc.title.contains("search link"));
+        assert!(bbc.tags.iter().any(|t| t == "search-link"));
+        assert!(
+            bbc.disambiguation
+                .as_deref()
+                .is_some_and(|d| d.contains("Search URL"))
+        );
     }
 }

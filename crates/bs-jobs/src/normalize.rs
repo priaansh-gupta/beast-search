@@ -338,20 +338,68 @@ pub fn dedup_key(company: &str, title: &str) -> String {
     format!("{c}|{t}")
 }
 
+/// Decodes named XML/HTML entities (including typography/punctuation) and decimal/hex
+/// numeric character references (`&#NNNN;`, `&#xXXXX;`) in a single pass.
+#[must_use]
+pub fn decode_html_entities(s: &str) -> String {
+    if !s.contains('&') {
+        return s.to_string();
+    }
+    let mut out = String::with_capacity(s.len());
+    let mut rest = s;
+    while let Some(amp_idx) = rest.find('&') {
+        out.push_str(&rest[..amp_idx]);
+        let after_amp = &rest[amp_idx + 1..];
+        let Some(semi_idx) = after_amp.find(';').filter(|&i| i > 0 && i <= 16) else {
+            out.push('&');
+            rest = after_amp;
+            continue;
+        };
+        let entity = &after_amp[..semi_idx];
+        let decoded = match entity {
+            "amp" => Some('&'),
+            "lt" => Some('<'),
+            "gt" => Some('>'),
+            "quot" => Some('"'),
+            "apos" => Some('\''),
+            "nbsp" => Some(' '),
+            "hellip" => Some('\u{2026}'),
+            "ndash" => Some('\u{2013}'),
+            "mdash" => Some('\u{2014}'),
+            "lsquo" => Some('\u{2018}'),
+            "rsquo" => Some('\u{2019}'),
+            "ldquo" => Some('\u{201C}'),
+            "rdquo" => Some('\u{201D}'),
+            "copy" => Some('\u{00A9}'),
+            "reg" => Some('\u{00AE}'),
+            "trade" => Some('\u{2122}'),
+            num if num.starts_with("#x") || num.starts_with("#X") => {
+                u32::from_str_radix(&num[2..], 16)
+                    .ok()
+                    .and_then(char::from_u32)
+            }
+            num if num.starts_with('#') => num[1..].parse::<u32>().ok().and_then(char::from_u32),
+            _ => None,
+        };
+        if let Some(ch) = decoded {
+            out.push(ch);
+            rest = &after_amp[semi_idx + 1..];
+        } else {
+            out.push('&');
+            rest = after_amp;
+        }
+    }
+    out.push_str(rest);
+    out
+}
+
 /// Strips basic HTML tags and collapses whitespace for clean snippets.
 #[must_use]
 pub fn strip_html_snippet(raw: &str, max_chars: usize) -> Option<String> {
     if raw.trim().is_empty() {
         return None;
     }
-    let unescaped = raw
-        .replace("&lt;", "<")
-        .replace("&gt;", ">")
-        .replace("&quot;", "\"")
-        .replace("&#39;", "'")
-        .replace("&apos;", "'")
-        .replace("&nbsp;", " ")
-        .replace("&amp;", "&");
+    let unescaped = decode_html_entities(raw);
     let no_tags = RE_HTML_TAGS.replace_all(&unescaped, " ");
     let collapsed = RE_WHITESPACE.replace_all(&no_tags, " ");
     let trimmed = collapsed.trim();
@@ -366,7 +414,41 @@ pub fn strip_html_snippet(raw: &str, max_chars: usize) -> Option<String> {
     }
 }
 
-/// Case-insensitive substring check matching all whitespace-separated query tokens.
+/// Returns `true` if `token` appears in `haystack` on word boundaries for alphanumeric edges.
+///
+/// Prevents substring traps such as `"rust"` matching `"trust"` or `"go"` matching `"governance"`/`"algos"`.
+/// Both `haystack` and `token` should already be lowercased.
+#[must_use]
+pub fn contains_token_word_boundary(haystack: &str, token: &str) -> bool {
+    if token.is_empty() {
+        return true;
+    }
+    let starts_alnum = token.chars().next().is_some_and(char::is_alphanumeric);
+    let ends_alnum = token.chars().last().is_some_and(char::is_alphanumeric);
+    let mut offset = 0;
+    while let Some(rel) = haystack[offset..].find(token) {
+        let start = offset + rel;
+        let end = start + token.len();
+        let left_ok = !starts_alnum
+            || haystack[..start]
+                .chars()
+                .next_back()
+                .is_none_or(|c| !c.is_alphanumeric());
+        let right_ok = !ends_alnum
+            || haystack[end..]
+                .chars()
+                .next()
+                .is_none_or(|c| !c.is_alphanumeric());
+        if left_ok && right_ok {
+            return true;
+        }
+        let step = haystack[start..].chars().next().map_or(1, char::len_utf8);
+        offset = start + step;
+    }
+    false
+}
+
+/// Case-insensitive word-boundary check matching query tokens.
 #[must_use]
 pub fn matches_query_tokens(
     query: &str,
@@ -390,7 +472,7 @@ pub fn matches_query_tokens(
     );
     let matched = tokens
         .iter()
-        .filter(|t| haystack.contains(t.as_str()))
+        .filter(|t| contains_token_word_boundary(&haystack, t.as_str()))
         .count();
     // Require all tokens for 1-2 word queries; at least half for longer queries.
     if tokens.len() <= 2 {
@@ -402,7 +484,7 @@ pub fn matches_query_tokens(
 
 #[cfg(test)]
 mod tests {
-    use super::strip_html_snippet;
+    use super::{decode_html_entities, matches_query_tokens, strip_html_snippet};
 
     #[test]
     fn strip_html_snippet_decodes_entities_before_stripping_tags() {
@@ -412,5 +494,45 @@ mod tests {
         assert!(out.contains("Hello world"), "missing 'Hello world': {out}");
         assert!(!out.contains('<'), "leaked '<': {out}");
         assert!(!out.contains('>'), "leaked '>': {out}");
+    }
+
+    #[test]
+    fn decode_html_entities_handles_named_and_hex_entities() {
+        let raw = "Remote&nbsp;EU &#x2F; US &amp; &quot;Rust&quot; &#39;dev&#39;";
+        assert_eq!(decode_html_entities(raw), "Remote EU / US & \"Rust\" 'dev'");
+    }
+
+    #[test]
+    fn matches_query_tokens_enforces_word_boundaries() {
+        assert!(!matches_query_tokens(
+            "rust",
+            "Trust & Safety Engineer",
+            "Acme",
+            Some("Keep users safe")
+        ));
+        assert!(matches_query_tokens(
+            "rust",
+            "Senior Rust/Go Engineer",
+            "Acme",
+            None
+        ));
+        assert!(!matches_query_tokens(
+            "go",
+            "Governance & Algos Lead",
+            "Acme",
+            Some("Policy governance")
+        ));
+        assert!(matches_query_tokens(
+            "go",
+            "Backend Go Developer",
+            "Acme",
+            None
+        ));
+        assert!(!matches_query_tokens(
+            "zzzzqqqq9999",
+            "Staff Engineer",
+            "Acme",
+            Some("Distributed systems")
+        ));
     }
 }
