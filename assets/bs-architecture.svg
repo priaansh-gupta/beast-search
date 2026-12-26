@@ -58,7 +58,7 @@
     <rect x="0" y="0" width="308" height="88" rx="10" fill="#241e1c" stroke="#839794" stroke-width="1.5"/>
     <text x="16" y="26" fill="#a3b8b5" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="14" font-weight="700">bs-mcp</text>
     <text x="80" y="26" fill="#f5efe8" font-size="13.5" font-weight="700">JSON-RPC 2.0 Server</text>
-    <text x="16" y="48" fill="#f5efe8" font-size="11.5">45 tools · stdio &amp; Streamable HTTP</text>
+    <text x="16" y="48" fill="#f5efe8" font-size="11.5">47 tools · stdio &amp; Streamable HTTP</text>
     <text x="16" y="68" fill="#b8aba0" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="10.5">lean · discover · full · spill files</text>
 
     <rect x="322" y="0" width="308" height="88" rx="10" fill="#241e1c" stroke="#c7964d" stroke-width="1.5"/>

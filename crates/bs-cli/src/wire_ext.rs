@@ -5,6 +5,8 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 
+use crate::resolve::resolve_docs_target;
+use crate::wire::{build_services, print_json_or_pretty};
 use bs_core::error::{BeastError, Result};
 use bs_core::traits::{FetchRequest, FetchResponse, Fetcher};
 use bs_dev::{
@@ -17,10 +19,6 @@ use bs_osint::{
     check_url, fetch_iocs,
 };
 use bs_research::{ResearchConfig, ResearchEngine};
-use serde::Serialize;
-
-use crate::resolve::resolve_docs_target;
-use crate::wire::{build_services, print_cli_text};
 
 struct ArcFetcher(Arc<dyn Fetcher>);
 
@@ -28,17 +26,6 @@ struct ArcFetcher(Arc<dyn Fetcher>);
 impl Fetcher for ArcFetcher {
     async fn fetch(&self, req: FetchRequest) -> Result<FetchResponse> {
         self.0.fetch(req).await
-    }
-}
-
-fn print_json_or_pretty<T: Serialize>(value: &T, as_json: bool, summary: &str) {
-    if as_json {
-        println!(
-            "{}",
-            serde_json::to_string_pretty(value).unwrap_or_default()
-        );
-    } else {
-        print_cli_text(summary);
     }
 }
 
@@ -153,11 +140,14 @@ pub async fn run_research(
     let route =
         bs_research::route_query_with_options(&query, category_override, country.as_deref());
     let svc = build_services(false)?;
+    let clamped_depth = depth.clamp(1, 3);
     let config = ResearchConfig {
-        depth: depth.clamp(1, 3),
+        depth: clamped_depth,
         budget_tokens: budget_tokens.clamp(200, 64_000),
         per_domain: per_domain.clamp(1, 10),
         include_academic: !no_academic,
+        fetch_pages: clamped_depth >= 2,
+        sources: (!route.sources.is_empty()).then_some(route.sources.clone()),
         ..ResearchConfig::default()
     };
     let engine = ResearchEngine::with_search_provider(svc.fetcher, svc.search, config);
@@ -536,13 +526,23 @@ pub async fn run_osint(
             )
         })?;
 
-    if handle {
+    let is_explicit_domain_op = rdap || subdomains || tech;
+    let auto_handle = !handle
+        && !is_explicit_domain_op
+        && (target.starts_with('@')
+            || (!target.contains('.')
+                && !target.starts_with("http://")
+                && !target.starts_with("https://")
+                && !crate::resolve::is_bare_domain(&target)
+                && bs_osint::normalize_domain(&target).is_none()));
+    if handle || auto_handle {
+        let handle_target = target.trim_start_matches('@');
         let mut opts = HandleCheckOptions::default();
         if let Some(n) = limit {
             opts.limit = Some(n.clamp(1, 50));
         }
         let results = engine
-            .check_handle(fetcher, &target, &opts)
+            .check_handle(fetcher, handle_target, &opts)
             .await
             .map_err(ext_err)?;
         let lines: Vec<String> = results
@@ -551,7 +551,7 @@ pub async fn run_osint(
             .map(|r| format!("[found] {} — {}", r.site, r.url))
             .collect();
         let summary = if lines.is_empty() {
-            format!("warn [osint] no matching profiles found for '{target}'")
+            format!("warn [osint] no matching profiles found for '{handle_target}'")
         } else {
             lines.join("\n")
         };

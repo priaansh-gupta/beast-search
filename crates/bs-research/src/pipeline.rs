@@ -17,9 +17,11 @@ use crate::render::render_dossier_markdown;
 use crate::rerank::{
     RankedBatch, fuse_with_domain_cap, fuse_with_domain_cap_and_diagnostics, rerank_mmr,
 };
+use crate::router::{RouteDecision, route_query};
 use crate::sources::{
     fan_out_web, fetch_academic_batch, fetch_hn_batch, fetch_local_batch, fetch_news_batch,
-    fetch_polymarket_batch, fetch_reddit_batch, hydrate_outbound_links, hydrate_selected_bodies,
+    fetch_polymarket_batch, fetch_reddit_batch, fetch_scholarly_extras_batch,
+    fetch_vertical_batches, hydrate_outbound_links, hydrate_selected_bodies,
 };
 use crate::types::{
     AngleQuery, MAX_DEPTH, ResearchAngle, ResearchConfig, ResearchDossier, ResearchError,
@@ -79,8 +81,24 @@ impl ResearchEngine {
         let started = Instant::now();
         let active_range = self.config.time_filter.resolve(CivilDate::today_utc())?;
         let time_filter_active = active_range.is_some();
-        let run_web = self.source_enabled(ResearchSource::Web);
+        let route = route_query(&normalized);
+        let routed_sources = if self.config.sources.is_some() {
+            None
+        } else {
+            let mut list = route.sources.clone();
+            if !self.config.include_academic {
+                list.retain(|s| *s != ResearchSource::Arxiv);
+            }
+            Some(list)
+        };
+        let effective_sources = self.config.sources.as_deref().or(routed_sources.as_deref());
+        let run_web = source_enabled_in(
+            effective_sources,
+            ResearchSource::Web,
+            self.config.include_academic,
+        );
         let target_depth = self.config.depth.clamp(1, MAX_DEPTH);
+        let effective_fetch_pages = self.config.fetch_pages || target_depth >= 2;
         let max_steps = self.config.max_steps.max(1);
         let mut steps_used = 0usize;
         let mut depth_reached = 1u8;
@@ -127,6 +145,8 @@ impl ResearchEngine {
                 self.run_depth_one_extras(
                     &normalized,
                     active_range.as_ref(),
+                    effective_sources,
+                    self.config.sources.is_none().then_some(&route),
                     &mut batches,
                     &mut warnings,
                     &mut total_candidates,
@@ -141,7 +161,7 @@ impl ResearchEngine {
                     self.config.per_domain,
                     self.config.max_sources,
                 );
-                if self.config.fetch_pages {
+                if effective_fetch_pages {
                     let outbound = hydrate_outbound_links(
                         Arc::clone(&self.fetcher),
                         &intermediate,
@@ -196,7 +216,7 @@ impl ResearchEngine {
             ));
         }
 
-        if self.config.fetch_pages && !selected.is_empty() {
+        if effective_fetch_pages && !selected.is_empty() {
             hydrate_selected_bodies(
                 Arc::clone(&self.fetcher),
                 &mut selected,
@@ -253,32 +273,31 @@ impl ResearchEngine {
         })
     }
 
-    fn source_enabled(&self, source: ResearchSource) -> bool {
-        match &self.config.sources {
-            Some(list) => list.contains(&source),
-            None => match source {
-                ResearchSource::Web => true,
-                ResearchSource::Arxiv => self.config.include_academic,
-                ResearchSource::Hn
-                | ResearchSource::Reddit
-                | ResearchSource::News
-                | ResearchSource::Polymarket => false,
-            },
-        }
-    }
-
+    #[allow(clippy::too_many_arguments)]
     async fn run_depth_one_extras(
         &self,
         query: &str,
         active_range: Option<&DateRange>,
+        effective_sources: Option<&[ResearchSource]>,
+        auto_route: Option<&RouteDecision>,
         batches: &mut Vec<RankedBatch>,
         warnings: &mut Vec<String>,
         total_candidates: &mut usize,
     ) {
-        if self.source_enabled(ResearchSource::Arxiv) {
-            match fetch_academic_batch(Arc::clone(&self.fetcher), query, self.config.hits_per_query)
-                .await
-            {
+        if source_enabled_in(
+            effective_sources,
+            ResearchSource::Arxiv,
+            self.config.include_academic,
+        ) {
+            let (acad_res, (extra_batches, extra_warnings)) = tokio::join!(
+                fetch_academic_batch(Arc::clone(&self.fetcher), query, self.config.hits_per_query),
+                fetch_scholarly_extras_batch(
+                    Arc::clone(&self.fetcher),
+                    query,
+                    self.config.hits_per_query,
+                ),
+            );
+            match acad_res {
                 Ok((acad_batch, acad_warnings)) => {
                     *total_candidates += acad_batch.docs.len();
                     if !acad_batch.docs.is_empty() {
@@ -288,9 +307,33 @@ impl ResearchEngine {
                 }
                 Err(err) => warnings.push(format!("academic: {err}")),
             }
+            for eb in extra_batches {
+                *total_candidates += eb.docs.len();
+                batches.push(eb);
+            }
+            warnings.extend(extra_warnings);
         }
 
-        if self.source_enabled(ResearchSource::Hn) {
+        if let Some(route) = auto_route {
+            let (vert_batches, vert_warnings) = fetch_vertical_batches(
+                Arc::clone(&self.fetcher),
+                query,
+                route,
+                self.config.hits_per_query,
+            )
+            .await;
+            for vb in vert_batches {
+                *total_candidates += vb.docs.len();
+                batches.push(vb);
+            }
+            warnings.extend(vert_warnings);
+        }
+
+        if source_enabled_in(
+            effective_sources,
+            ResearchSource::Hn,
+            self.config.include_academic,
+        ) {
             match fetch_hn_batch(Arc::clone(&self.fetcher), query, self.config.hits_per_query).await
             {
                 Ok((hn_batch, hn_warnings)) => {
@@ -304,7 +347,11 @@ impl ResearchEngine {
             }
         }
 
-        if self.source_enabled(ResearchSource::News) {
+        if source_enabled_in(
+            effective_sources,
+            ResearchSource::News,
+            self.config.include_academic,
+        ) {
             match fetch_news_batch(Arc::clone(&self.fetcher), query, self.config.hits_per_query)
                 .await
             {
@@ -319,7 +366,11 @@ impl ResearchEngine {
             }
         }
 
-        if self.source_enabled(ResearchSource::Reddit) {
+        if source_enabled_in(
+            effective_sources,
+            ResearchSource::Reddit,
+            self.config.include_academic,
+        ) {
             let hint = active_range.map_or("all", DateRange::reddit_time_hint);
             match fetch_reddit_batch(
                 Arc::clone(&self.fetcher),
@@ -340,7 +391,11 @@ impl ResearchEngine {
             }
         }
 
-        if self.source_enabled(ResearchSource::Polymarket) {
+        if source_enabled_in(
+            effective_sources,
+            ResearchSource::Polymarket,
+            self.config.include_academic,
+        ) {
             match fetch_polymarket_batch(
                 Arc::clone(&self.fetcher),
                 query,
@@ -373,6 +428,24 @@ impl ResearchEngine {
                 Err(err) => warnings.push(format!("local: {err}")),
             }
         }
+    }
+}
+
+fn source_enabled_in(
+    sources: Option<&[ResearchSource]>,
+    source: ResearchSource,
+    include_academic: bool,
+) -> bool {
+    match sources {
+        Some(list) => list.contains(&source),
+        None => match source {
+            ResearchSource::Web => true,
+            ResearchSource::Arxiv => include_academic,
+            ResearchSource::Hn
+            | ResearchSource::Reddit
+            | ResearchSource::News
+            | ResearchSource::Polymarket => false,
+        },
     }
 }
 

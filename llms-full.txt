@@ -50,8 +50,8 @@ Global compaction flags work across commands: `--text-only`, `--max-chars <N>`, 
 
 `bs mcp` supports `--mode lean|discover|full|custom`:
 - **`--mode lean` *(default)*:** exposes `search` and `fetch`
-- **`--mode discover`:** exposes `search_tools` and `call_tool` meta-router over all `45` tools
-- **`--mode full`:** exposes all `45` tools directly (add `--compact-schemas` to compress schemas)
+- **`--mode discover`:** exposes `search_tools` and `call_tool` meta-router over all `47` tools
+- **`--mode full`:** exposes all `47` tools directly (add `--compact-schemas` to compress schemas)
 - **`--mode custom --tools <list>`:** exact comma-separated allowlist (or `enabled_tools` in `config.toml`)
 - **Transports:** `stdio` (default) or Streamable HTTP (`POST /mcp`) via `BEAST_MCP_AUTH_TOKEN=... bs mcp --http --host 127.0.0.1 --port 8080 --allowed-host localhost:8080` (`1 MiB` body cap, `120` req / `60 s` per IP rate limiter, `Host`/`Origin` DNS-rebinding guards).
 - **Spill-file truncation guard:** Oversized outputs are compacted in place and saved locally (`MAX_SPILL_FILE_BYTES = 8 MiB`, `MAX_SPILL_FILES = 32`, `MAX_SPILL_TOTAL_BYTES = 32 MiB`) with `[Truncated — Full output saved: <path>]`.
@@ -220,8 +220,8 @@ Beast Search supports **14 fail-safe `sources/` overlays** for adding custom reg
 
 `bs mcp` supports `--mode lean|discover|full|custom`:
 - `--mode lean` *(default)* exposes `search` and `fetch`.
-- `--mode discover` exposes `search_tools` and `call_tool` as a dynamic meta-router over all **45** tools (`+site_check`, `+vuln`).
-- `--mode full` exposes all **45** tools directly (add `--compact-schemas` to trim prose).
+- `--mode discover` exposes `search_tools` and `call_tool` as a dynamic meta-router over all **47** tools (`+site_check`, `+vuln`, `+patents`, `+legal`).
+- `--mode full` exposes all **47** tools directly (add `--compact-schemas` to trim prose).
 - `--mode custom --tools <list>` exposes only the exact comma-separated allowlist you need (or `enabled_tools` from `config.toml`).
 
 ### How do I enable only specific MCP tools with `--mode custom`?
@@ -358,7 +358,7 @@ No. All 15 workspace crates enforce `#![forbid(unsafe_code)]` with zero `unsafe 
 
 ### Does `bs` stay 100% functional with zero AI sidecars installed?
 
-Yes. Every core workflow—search, fetch, Markdown extraction, 4-stage research, shopping/deals, YouTube `--list-tracks` captions, local file intel, audits, and all 45 MCP tools—works completely with pure-Rust fallbacks and zero AI sidecars.
+Yes. Every core workflow—search, fetch, Markdown extraction, 4-stage research, shopping/deals, YouTube `--list-tracks` captions, local file intel, audits, and all 47 MCP tools—works completely with pure-Rust fallbacks and zero AI sidecars.
 
 ---
 

@@ -542,6 +542,8 @@ pub fn list_safety_sources(
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum SafetyCategory {
+    /// Fan out across openFDA drug, food, and device enforcement recalls (`auto`/`all`).
+    All,
     /// openFDA food enforcement recalls.
     FoodRecall,
     /// openFDA drug enforcement recalls.
@@ -569,6 +571,7 @@ impl SafetyCategory {
     #[must_use]
     pub const fn as_str(self) -> &'static str {
         match self {
+            Self::All => "all",
             Self::FoodRecall => "food-recall",
             Self::DrugRecall => "drug-recall",
             Self::DeviceRecall => "device-recall",
@@ -587,6 +590,7 @@ impl SafetyCategory {
     pub fn parse(input: &str) -> Option<Self> {
         let norm = input.trim().to_ascii_lowercase().replace(['_', ' '], "-");
         match norm.as_str() {
+            "all" | "auto" | "any" | "fda" | "recalls" => Some(Self::All),
             "food-recall" | "food" | "fda-food" => Some(Self::FoodRecall),
             "drug-recall" | "drug" | "fda-drug" => Some(Self::DrugRecall),
             "device-recall" | "device" | "fda-device" => Some(Self::DeviceRecall),
@@ -616,7 +620,7 @@ impl FromStr for SafetyCategory {
     fn from_str(s: &str) -> Result<Self, Self::Err> {
         Self::parse(s).ok_or_else(|| {
             SocialError::InvalidInput(format!(
-                "unknown safety category '{s}'; expected one of: food-recall, drug-recall, device-recall, drug-label, rxnorm, product-recall, vehicle-recall, financial-complaint, drug-pricing, food-score"
+                "unknown safety category '{s}'; expected one of: auto, all, food-recall, drug-recall, device-recall, drug-label, rxnorm, product-recall, vehicle-recall, financial-complaint, drug-pricing, food-score"
             ))
         })
     }
@@ -889,14 +893,91 @@ pub const fn yuka_grade(score: u8) -> &'static str {
     }
 }
 
+/// Quotes multi-word Lucene queries safely for openFDA `search=` parameters.
+fn quote_openfda_query(query: &str) -> String {
+    let trimmed = query.trim();
+    if trimmed.is_empty() || trimmed.contains(':') {
+        return trimmed.to_string();
+    }
+    let cleaned = trimmed.replace('"', "");
+    if cleaned.contains(char::is_whitespace) {
+        format!("\"{cleaned}\"")
+    } else {
+        cleaned
+    }
+}
+
 /// Builds the official openFDA enforcement recall JSON URL (`drug`, `food`, or `device`).
 #[must_use]
 pub fn build_openfda_enforcement_url(endpoint: &str, query: &str, limit: usize) -> String {
     let clamped = limit.clamp(1, MAX_SAFETY_LIMIT);
+    let safe_query = quote_openfda_query(query);
     format!(
         "{OPENFDA_BASE_URL}/{endpoint}/enforcement.json?search={}&limit={clamped}",
-        encode_param(query)
+        encode_param(&safe_query)
     )
+}
+
+async fn fetch_openfda_enforcement(
+    fetcher: &dyn Fetcher,
+    endpoint: &str,
+    query: &str,
+    category: SafetyCategory,
+    limit: usize,
+) -> (Vec<SafetyRecord>, Option<PlatformDiagnostic>) {
+    let source = match category {
+        SafetyCategory::FoodRecall => "openfda-food",
+        SafetyCategory::DeviceRecall => "openfda-device",
+        _ => "openfda-drug",
+    };
+    let url = build_openfda_enforcement_url(endpoint, query, limit);
+    match fetcher.fetch(api_get(url)).await {
+        Ok(resp) if resp.status == 404 => {
+            let body = String::from_utf8_lossy(&resp.body);
+            if body.is_empty()
+                || body.contains("NOT_FOUND")
+                || body.to_ascii_lowercase().contains("no matches found")
+            {
+                return (Vec::new(), None);
+            }
+            (
+                Vec::new(),
+                Some(PlatformDiagnostic::SourceError {
+                    platform: source.to_string(),
+                    detail: format!("HTTP 404 from {source}"),
+                }),
+            )
+        }
+        Ok(resp) => match crate::util::check_status(&resp, source) {
+            Ok(()) => {
+                let body = String::from_utf8_lossy(&resp.body);
+                match parse_openfda_enforcement_json(&body, category, limit) {
+                    Ok(v) => (v, None),
+                    Err(e) => (
+                        Vec::new(),
+                        Some(PlatformDiagnostic::SchemaChanged {
+                            platform: source.to_string(),
+                            detail: e.to_string(),
+                        }),
+                    ),
+                }
+            }
+            Err(e) => (
+                Vec::new(),
+                Some(PlatformDiagnostic::SourceError {
+                    platform: source.to_string(),
+                    detail: e.to_string(),
+                }),
+            ),
+        },
+        Err(e) => (
+            Vec::new(),
+            Some(PlatformDiagnostic::SourceError {
+                platform: source.to_string(),
+                detail: e.to_string(),
+            }),
+        ),
+    }
 }
 
 /// Parses an openFDA enforcement JSON response.
@@ -1865,58 +1946,80 @@ pub async fn search_safety(
             return Err(SocialError::EmptyQuery);
         }
         match query.category {
-            SafetyCategory::FoodRecall => {
-                let url = build_openfda_enforcement_url("food", trimmed, limit);
-                match fetch_text(fetcher.as_ref(), api_get(url), "openfda-food").await {
-                    Ok(body) => {
-                        match parse_openfda_enforcement_json(&body, query.category, limit) {
-                            Ok(v) => items = v,
-                            Err(e) => warnings.push(PlatformDiagnostic::SchemaChanged {
-                                platform: "openfda-food".to_string(),
-                                detail: e.to_string(),
-                            }),
-                        }
+            SafetyCategory::All => {
+                let (food_res, drug_res, device_res) = tokio::join!(
+                    fetch_openfda_enforcement(
+                        fetcher.as_ref(),
+                        "food",
+                        trimmed,
+                        SafetyCategory::FoodRecall,
+                        limit,
+                    ),
+                    fetch_openfda_enforcement(
+                        fetcher.as_ref(),
+                        "drug",
+                        trimmed,
+                        SafetyCategory::DrugRecall,
+                        limit,
+                    ),
+                    fetch_openfda_enforcement(
+                        fetcher.as_ref(),
+                        "device",
+                        trimmed,
+                        SafetyCategory::DeviceRecall,
+                        limit,
+                    ),
+                );
+                for (recs, warn) in [food_res, drug_res, device_res] {
+                    items.extend(recs);
+                    if let Some(w) = warn {
+                        warnings.push(w);
                     }
-                    Err(e) => warnings.push(PlatformDiagnostic::SourceError {
-                        platform: "openfda-food".to_string(),
-                        detail: e.to_string(),
-                    }),
+                }
+                if items.len() > limit {
+                    items.truncate(limit);
+                }
+            }
+            SafetyCategory::FoodRecall => {
+                let (recs, warn) = fetch_openfda_enforcement(
+                    fetcher.as_ref(),
+                    "food",
+                    trimmed,
+                    query.category,
+                    limit,
+                )
+                .await;
+                items = recs;
+                if let Some(w) = warn {
+                    warnings.push(w);
                 }
             }
             SafetyCategory::DrugRecall => {
-                let url = build_openfda_enforcement_url("drug", trimmed, limit);
-                match fetch_text(fetcher.as_ref(), api_get(url), "openfda-drug").await {
-                    Ok(body) => {
-                        match parse_openfda_enforcement_json(&body, query.category, limit) {
-                            Ok(v) => items = v,
-                            Err(e) => warnings.push(PlatformDiagnostic::SchemaChanged {
-                                platform: "openfda-drug".to_string(),
-                                detail: e.to_string(),
-                            }),
-                        }
-                    }
-                    Err(e) => warnings.push(PlatformDiagnostic::SourceError {
-                        platform: "openfda-drug".to_string(),
-                        detail: e.to_string(),
-                    }),
+                let (recs, warn) = fetch_openfda_enforcement(
+                    fetcher.as_ref(),
+                    "drug",
+                    trimmed,
+                    query.category,
+                    limit,
+                )
+                .await;
+                items = recs;
+                if let Some(w) = warn {
+                    warnings.push(w);
                 }
             }
             SafetyCategory::DeviceRecall => {
-                let url = build_openfda_enforcement_url("device", trimmed, limit);
-                match fetch_text(fetcher.as_ref(), api_get(url), "openfda-device").await {
-                    Ok(body) => {
-                        match parse_openfda_enforcement_json(&body, query.category, limit) {
-                            Ok(v) => items = v,
-                            Err(e) => warnings.push(PlatformDiagnostic::SchemaChanged {
-                                platform: "openfda-device".to_string(),
-                                detail: e.to_string(),
-                            }),
-                        }
-                    }
-                    Err(e) => warnings.push(PlatformDiagnostic::SourceError {
-                        platform: "openfda-device".to_string(),
-                        detail: e.to_string(),
-                    }),
+                let (recs, warn) = fetch_openfda_enforcement(
+                    fetcher.as_ref(),
+                    "device",
+                    trimmed,
+                    query.category,
+                    limit,
+                )
+                .await;
+                items = recs;
+                if let Some(w) = warn {
+                    warnings.push(w);
                 }
             }
             SafetyCategory::DrugLabel => {
@@ -2556,5 +2659,72 @@ mod tests {
         assert_eq!(report.warnings.len(), 1);
         let msg = format!("{:?}", report.warnings[0]);
         assert!(msg.contains("MARS"));
+    }
+
+    #[test]
+    fn openfda_url_quotes_multi_word_lucene_queries() {
+        let url = build_openfda_enforcement_url("food", "peanut butter", 5);
+        assert!(url.contains("%22peanut%20butter%22"));
+        let single = build_openfda_enforcement_url("drug", "ibuprofen", 5);
+        assert!(single.contains("search=ibuprofen&"));
+        assert_eq!(
+            "auto".parse::<SafetyCategory>().unwrap(),
+            SafetyCategory::All
+        );
+        assert_eq!(
+            "all".parse::<SafetyCategory>().unwrap(),
+            SafetyCategory::All
+        );
+    }
+
+    #[tokio::test]
+    async fn openfda_404_no_matches_is_empty_and_all_fans_out() {
+        use bs_core::traits::{FetchRequest, FetchResponse};
+
+        struct OpenFdaTestFetcher;
+
+        #[async_trait::async_trait]
+        impl Fetcher for OpenFdaTestFetcher {
+            async fn fetch(&self, req: FetchRequest) -> bs_core::error::Result<FetchResponse> {
+                let (status, body) = if req.url.contains("/food/enforcement.json") {
+                    (
+                        404,
+                        r#"{"error":{"code":"NOT_FOUND","message":"No matches found!"}}"#,
+                    )
+                } else if req.url.contains("/drug/enforcement.json") {
+                    (
+                        200,
+                        r#"{"results":[{"recall_number":"D-1","product_description":"Drug Recall Item","classification":"Class II","report_date":"20260101","reason_for_recall":"Labeling"}]}"#,
+                    )
+                } else {
+                    (
+                        200,
+                        r#"{"results":[{"recall_number":"Z-1","product_description":"Device Recall Item","classification":"Class I","report_date":"20260102","reason_for_recall":"Battery"}]}"#,
+                    )
+                };
+                Ok(FetchResponse {
+                    url: req.url,
+                    status,
+                    headers: Vec::new(),
+                    content_type: "application/json".to_string(),
+                    charset: None,
+                    body: body.as_bytes().to_vec().into(),
+                    elapsed_ms: 1,
+                    title: None,
+                    text: None,
+                })
+            }
+        }
+
+        let report = search_safety(
+            Arc::new(OpenFdaTestFetcher),
+            SafetyQuery::new("tylenol", SafetyCategory::All).with_limit(10),
+        )
+        .await
+        .expect("safety all");
+        assert!(report.warnings.is_empty());
+        assert_eq!(report.items.len(), 2);
+        assert!(report.items.iter().any(|i| i.source == "openfda-drug"));
+        assert!(report.items.iter().any(|i| i.source == "openfda-device"));
     }
 }

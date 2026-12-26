@@ -96,7 +96,7 @@ fn cli_parses_all_subcommands() {
     .unwrap();
     assert!(matches!(
         c5.command,
-        Commands::Mcp(ref a) if a.http && a.port == 9090 && a.mode == McpModeArg::Full
+        Commands::Mcp(ref a) if a.http && a.port == 9090 && a.mode == Some(McpModeArg::Full)
     ));
 
     let c6 = Cli::try_parse_from(["bs", "install-mcp", "--client", "claude", "--dry-run"]).unwrap();
@@ -246,7 +246,7 @@ fn wire_parsers_and_percentile_stats_work() {
 fn compiled_bs_binary_serves_mcp_stdio_and_early_eof() {
     let exe = env!("CARGO_BIN_EXE_bs");
     let mut child = Command::new(exe)
-        .args(["mcp"])
+        .args(["mcp", "--mode", "lean"])
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -717,7 +717,7 @@ fn cli_parses_v020_flags_discover_uninstall_and_optional_positionals() {
     assert!(matches!(
         disc.command,
         Commands::Mcp(ref a)
-            if a.mode == McpModeArg::Discover && a.compact_schemas && a.wrap_untrusted
+            if a.mode == Some(McpModeArg::Discover) && a.compact_schemas && a.wrap_untrusted
     ));
 
     let ff = Cli::try_parse_from(["bs", "news", "--source", "forexfactory"]).unwrap();

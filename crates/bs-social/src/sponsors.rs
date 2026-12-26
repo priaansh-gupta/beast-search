@@ -210,37 +210,45 @@ pub async fn discover_sponsors(
 
     let mut set: JoinSet<(&'static str, SocialResult<Vec<SponsorHit>>)> = JoinSet::new();
 
-    if sources.contains(&SponsorSignalSource::OpenCollective)
-        && let Some(slug) = query
+    if sources.contains(&SponsorSignalSource::OpenCollective) {
+        let slug = query
             .opencollective_slug
             .as_deref()
             .map(str::trim)
             .filter(|s| !s.is_empty())
             .map(str::to_string)
-    {
-        let f = Arc::clone(&fetcher);
-        let lc = checked.clone();
-        set.spawn(async move {
-            (
-                "open_collective",
-                fetch_opencollective_sponsors(&*f, &slug, limit, &lc).await,
-            )
-        });
+            .or_else(|| normalize_slug_candidate(trimmed));
+        if let Some(slug) = slug {
+            let f = Arc::clone(&fetcher);
+            let lc = checked.clone();
+            set.spawn(async move {
+                (
+                    "open_collective",
+                    fetch_opencollective_sponsors(&*f, &slug, limit, &lc).await,
+                )
+            });
+        }
     }
 
     if sources.contains(&SponsorSignalSource::GitHubSponsors) {
-        for handle in &query.github_handles {
-            let trimmed_handle = handle.trim();
-            if trimmed_handle.is_empty() {
-                continue;
-            }
+        let mut handles: Vec<String> = query
+            .github_handles
+            .iter()
+            .map(|h| h.trim().to_string())
+            .filter(|h| !h.is_empty())
+            .collect();
+        if handles.is_empty()
+            && let Some(auto_handle) = normalize_github_handle_candidate(trimmed)
+        {
+            handles.push(auto_handle);
+        }
+        for handle in handles {
             let f = Arc::clone(&fetcher);
-            let h = trimmed_handle.to_string();
             let lc = checked.clone();
             set.spawn(async move {
                 (
                     "github_sponsors",
-                    fetch_github_sponsors_html(&*f, &h, &lc).await,
+                    fetch_github_sponsors_html(&*f, &handle, &lc).await,
                 )
             });
         }
@@ -851,6 +859,12 @@ pub async fn fetch_propublica_sponsors(
 }
 
 /// Parses ProPublica Nonprofit Explorer v2 JSON into normalized [`SponsorHit`] records.
+///
+/// Filters out unrelated nonprofits (e.g. housing/estate orgs that share a loose substring)
+/// by keeping organizations that either:
+/// - carry a grantmaking/philanthropy NTEE code (`T*`),
+/// - have strong token similarity to `sponsored_entity`, or
+/// - have no NTEE code and carry an explicit grantmaker keyword in their name.
 #[must_use]
 pub fn parse_propublica_sponsor_hits(
     val: &Value,
@@ -862,9 +876,15 @@ pub fn parse_propublica_sponsor_hits(
         return Vec::new();
     };
     arr.iter()
-        .take(limit.clamp(1, 100))
         .filter_map(|item| {
             let name = str_field(item, &["name"])?;
+            let ntee_code = str_field(item, &["ntee_code"]);
+            if !is_relevant_propublica_org(&name, ntee_code.as_deref(), sponsored_entity) {
+                return None;
+            }
+            let is_grantmaker_ntee = ntee_code
+                .as_deref()
+                .is_some_and(|c| c.starts_with('T') || c.starts_with('t'));
             let ein = str_field(item, &["strein", "ein"]).unwrap_or_default();
             let clean_ein: String = ein.chars().filter(char::is_ascii_digit).collect();
             let evidence_url = if clean_ein.is_empty() {
@@ -878,6 +898,7 @@ pub fn parse_propublica_sponsor_hits(
                 .and_then(Value::as_f64)
                 .map(format_amount);
             let currency = amount_if_public.as_ref().map(|_| "USD".to_string());
+            let confidence = if is_grantmaker_ntee { 0.82 } else { 0.78 };
             Some(SponsorHit {
                 sponsor_name: name,
                 sponsored_entity: sponsored_entity.to_string(),
@@ -885,12 +906,117 @@ pub fn parse_propublica_sponsor_hits(
                 amount_if_public,
                 currency,
                 category: "foundation".to_string(),
-                confidence: 0.78,
+                confidence,
                 source: SponsorSignalSource::ProPublica990,
                 last_checked: last_checked.to_string(),
             })
         })
+        .take(limit.clamp(1, 100))
         .collect()
+}
+
+fn normalize_slug_candidate(query: &str) -> Option<String> {
+    let trimmed = query.trim().trim_start_matches('@');
+    if trimmed.is_empty() || trimmed.len() > 64 {
+        return None;
+    }
+    let slug = trimmed
+        .to_ascii_lowercase()
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join("-");
+    if slug
+        .chars()
+        .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+        && !slug.starts_with('-')
+        && !slug.ends_with('-')
+    {
+        Some(slug)
+    } else {
+        None
+    }
+}
+
+fn normalize_github_handle_candidate(query: &str) -> Option<String> {
+    let trimmed = query.trim().trim_start_matches('@');
+    github_sponsors_url(trimmed).map(|_| trimmed.to_string())
+}
+
+fn is_relevant_propublica_org(name: &str, ntee_code: Option<&str>, query: &str) -> bool {
+    let is_grantmaker_ntee = ntee_code
+        .map(str::trim)
+        .filter(|c| !c.is_empty())
+        .is_some_and(|c| c.starts_with('T') || c.starts_with('t'));
+    if is_grantmaker_ntee {
+        return true;
+    }
+
+    let name_lower = name.to_ascii_lowercase();
+    let query_lower = query.trim().to_ascii_lowercase();
+    let query_tokens: Vec<&str> = query_lower
+        .split(|c: char| !c.is_ascii_alphanumeric())
+        .filter(|t| t.len() >= 2)
+        .collect();
+    let name_tokens: Vec<&str> = name_lower
+        .split(|c: char| !c.is_ascii_alphanumeric())
+        .filter(|t| t.len() >= 2)
+        .collect();
+
+    if !query_tokens.is_empty() {
+        let has_exact_token = query_tokens.iter().any(|qt| name_tokens.contains(qt));
+        if has_exact_token {
+            return true;
+        }
+        let has_strong_bigram = query_tokens.iter().filter(|qt| qt.len() >= 4).any(|qt| {
+            name_tokens
+                .iter()
+                .filter(|nt| nt.len() >= 4)
+                .any(|nt| bigram_dice_similarity(qt, nt) >= 0.65)
+        });
+        if has_strong_bigram {
+            return true;
+        }
+    }
+
+    if ntee_code.map(str::trim).is_none_or(str::is_empty) {
+        const GRANTMAKER_KEYWORDS: &[&str] = &[
+            "foundation",
+            "grant",
+            "endowment",
+            "philanthrop",
+            "charitable",
+            "giving",
+            "funder",
+        ];
+        if GRANTMAKER_KEYWORDS.iter().any(|kw| name_lower.contains(kw)) {
+            return true;
+        }
+    }
+
+    false
+}
+
+fn bigram_dice_similarity(a: &str, b: &str) -> f32 {
+    if a.len() < 2 || b.len() < 2 {
+        return 0.0;
+    }
+    let ab = a.as_bytes();
+    let bb = b.as_bytes();
+    let mut a_grams = HashMap::<(u8, u8), usize>::new();
+    for pair in ab.windows(2) {
+        *a_grams.entry((pair[0], pair[1])).or_insert(0) += 1;
+    }
+    let mut overlap = 0usize;
+    for pair in bb.windows(2) {
+        if let Some(count) = a_grams.get_mut(&(pair[0], pair[1]))
+            && *count > 0
+        {
+            *count -= 1;
+            overlap += 1;
+        }
+    }
+    let total = (ab.len() - 1) + (bb.len() - 1);
+    (2.0 * overlap as f32) / (total as f32)
 }
 
 // =============================================================================
@@ -1169,5 +1295,52 @@ mod tests {
         let report = discover_sponsors(mock, q).await.expect("discover sponsors");
         assert!(report.hits.len() >= 3);
         assert!(!report.press_queries.is_empty());
+    }
+
+    #[test]
+    fn propublica_filters_unrelated_non_grantmakers_and_keeps_ntee_t() {
+        let pp_json = serde_json::json!({
+            "organizations": [
+                { "name": "Webark Estates", "ein": 111111111 },
+                { "name": "Random Housing Corp", "ein": 222222222, "ntee_code": "L20" },
+                { "name": "Open Web Philanthropy", "ein": 333333333, "ntee_code": "T20" },
+                { "name": "Webpack JS Collective", "ein": 444444444, "ntee_code": "U41" }
+            ]
+        });
+        let hits = parse_propublica_sponsor_hits(&pp_json, "webpack", 10, "2026-12-26");
+        let names: Vec<&str> = hits.iter().map(|h| h.sponsor_name.as_str()).collect();
+        assert!(!names.contains(&"Webark Estates"));
+        assert!(!names.contains(&"Random Housing Corp"));
+        assert!(names.contains(&"Open Web Philanthropy"));
+        assert!(names.contains(&"Webpack JS Collective"));
+    }
+
+    #[tokio::test]
+    async fn discover_sponsors_auto_probes_oc_and_gh_on_bare_query() {
+        let mock = Arc::new(
+            MockFetcher::new()
+                .with_json(
+                    "api.opencollective.com/graphql/v2",
+                    r#"{"data":{"account":{"name":"Webpack","slug":"webpack","members":{"nodes":[{"account":{"name":"BackerOne","slug":"backer-one"},"totalDonations":{"value":1000,"currency":"USD"}}]}}}}"#,
+                )
+                .with_html(
+                    "github.com/sponsors/webpack",
+                    r#"<img alt="@GhBacker" src="x" />"#,
+                )
+                .with_json(
+                    "projects.propublica.org/nonprofits/api/v2",
+                    r#"{"organizations":[{"name":"Webark Estates","ein":111111111}]}"#,
+                ),
+        );
+        let q = SponsorsQuery::new("webpack");
+        let report = discover_sponsors(mock, q).await.expect("auto probe");
+        assert!(report.hits.iter().any(|h| h.sponsor_name == "BackerOne"));
+        assert!(report.hits.iter().any(|h| h.sponsor_name == "GhBacker"));
+        assert!(
+            !report
+                .hits
+                .iter()
+                .any(|h| h.sponsor_name == "Webark Estates")
+        );
     }
 }

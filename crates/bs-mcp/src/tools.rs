@@ -21,9 +21,9 @@ use crate::domain_exec::{
 };
 use crate::domain_ext_exec::{
     ext_domain_tool_definitions, run_academia, run_apis, run_books, run_colors, run_communities,
-    run_dataset, run_deals, run_docs, run_fonts, run_free, run_investors, run_jobs, run_music,
-    run_osint, run_pkg, run_prospects, run_research, run_safety, run_shop, run_site_check,
-    run_skill_search, run_sponsors, run_ui, run_visas, run_vuln,
+    run_dataset, run_deals, run_docs, run_fonts, run_free, run_investors, run_jobs, run_legal,
+    run_music, run_osint, run_patents, run_pkg, run_prospects, run_research, run_safety, run_shop,
+    run_site_check, run_skill_search, run_sponsors, run_ui, run_visas, run_vuln,
 };
 use crate::tools_exec::{
     run_batch_tool, run_extract, run_fetch, run_fetch_batch, run_map, run_search, run_search_batch,
@@ -116,7 +116,17 @@ pub fn parse_tools_list(raw: &str) -> Vec<String> {
 }
 
 fn normalize_tool_name(raw: &str) -> String {
-    raw.trim().to_ascii_lowercase().replace('-', "_")
+    let norm = raw.trim().to_ascii_lowercase().replace('-', "_");
+    match norm.as_str() {
+        "x" | "twitter" | "linkedin" | "insta" | "instagram" | "tiktok" | "facebook" | "fb" => {
+            "social".to_string()
+        }
+        "hunter" => "osint".to_string(),
+        "cve" | "sec" => "vuln".to_string(),
+        "seo" => "audit".to_string(),
+        "skill" => "skill_search".to_string(),
+        _ => norm,
+    }
 }
 
 fn resolved_custom_allowlist(enabled_tools: &[String]) -> HashSet<String> {
@@ -642,6 +652,8 @@ pub(crate) async fn execute_leaf_tool(
         "safety" if allow_extended_tools => run_safety(args, services).await,
         "vuln" if allow_extended_tools => run_vuln(args, services).await,
         "site_check" if allow_extended_tools => run_site_check(args, services).await,
+        "patents" if allow_extended_tools => run_patents(args, services).await,
+        "legal" if allow_extended_tools => run_legal(args, services).await,
         "local" if allow_extended_tools && !allow_local_roots.is_empty() => {
             run_local(args, allow_local_roots).await
         }
@@ -781,11 +793,11 @@ fn domain_tool_definitions(allow_local_roots: &[PathBuf]) -> Vec<Value> {
         }),
         json!({
             "name": "social",
-            "description": "Search public social platforms (x, linkedin, insta, tiktok) with auth diagnostics.",
+            "description": "Search public social platforms (x, linkedin, insta, tiktok, facebook) with auth diagnostics.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
-                    "platform": {"type": "string", "description": "Platform: x, linkedin, insta, or tiktok (default x)"},
+                    "platform": {"type": "string", "description": "Platform: x, linkedin, insta, tiktok, or facebook (default x)"},
                     "query": {"type": "string", "description": "Search query, @handle, or URL"},
                     "text_only": {"type": "boolean", "description": "Trim redundant URL/mode fields to save tokens"},
                     "limit": {"type": "number", "description": "Maximum results (default 8, max 50)"}

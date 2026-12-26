@@ -208,7 +208,7 @@ mod os_impl {
 }
 
 /// Extract a Windows drive root (such as `C:\`) from `path` if present.
-#[cfg(any(windows, test))]
+#[cfg(test)]
 #[must_use]
 fn extract_drive_root(path: &Path) -> Option<PathBuf> {
     let raw = path.to_string_lossy();
@@ -222,7 +222,7 @@ fn extract_drive_root(path: &Path) -> Option<PathBuf> {
 }
 
 /// Parse `fsutil fsinfo volumeinfo` and optional `fsutil usn queryjournal` output.
-#[cfg(any(windows, test))]
+#[cfg(test)]
 #[must_use]
 fn parse_ntfs_probe_output(
     volume_info_stdout: &str,
@@ -272,83 +272,22 @@ fn parse_ntfs_probe_output(
 
 #[cfg(windows)]
 mod os_impl {
-    use super::{
-        FastPathBackend, FastPathOutcome, FastPathProbe, extract_drive_root,
-        parse_ntfs_probe_output,
-    };
+    use super::{FastPathBackend, FastPathOutcome, FastPathProbe};
     use std::path::Path;
-    use std::process::Command;
 
-    pub(super) fn probe(root: &Path) -> FastPathProbe {
-        let candidate = if root.is_absolute() {
-            root.to_path_buf()
-        } else {
-            match std::env::current_dir() {
-                Ok(cwd) => cwd.join(root),
-                Err(err) => {
-                    return FastPathProbe {
-                        backend: FastPathBackend::WalkFallback,
-                        available: false,
-                        reason: Some(err.to_string()),
-                    };
-                }
-            }
-        };
-
-        let Some(drive_root) = extract_drive_root(&candidate) else {
-            return FastPathProbe {
-                backend: FastPathBackend::WalkFallback,
-                available: false,
-                reason: Some(format!(
-                    "could not determine Windows drive root for {}",
-                    candidate.display()
-                )),
-            };
-        };
-
-        let drive_arg = drive_root.to_string_lossy();
-        let drive_trimmed = drive_arg.trim_end_matches('\\');
-
-        let vol_stdout = match Command::new("fsutil")
-            .args(["fsinfo", "volumeinfo", drive_trimmed])
-            .output()
-        {
-            Ok(output) => String::from_utf8_lossy(&output.stdout).into_owned(),
-            Err(err) => {
-                return FastPathProbe {
-                    backend: FastPathBackend::WalkFallback,
-                    available: false,
-                    reason: Some(err.to_string()),
-                };
-            }
-        };
-
-        let (usn_stdout, usn_stderr) = match Command::new("fsutil")
-            .args(["usn", "queryjournal", drive_trimmed])
-            .output()
-        {
-            Ok(output) => (
-                Some(String::from_utf8_lossy(&output.stdout).into_owned()),
-                Some(String::from_utf8_lossy(&output.stderr).into_owned()),
-            ),
-            Err(err) => (None, Some(err.to_string())),
-        };
-
-        parse_ntfs_probe_output(&vol_stdout, usn_stdout.as_deref(), usn_stderr.as_deref())
+    pub(super) fn probe(_root: &Path) -> FastPathProbe {
+        FastPathProbe {
+            backend: FastPathBackend::WalkFallback,
+            available: false,
+            reason: Some("Windows uses parallel walk fallback directly".to_string()),
+        }
     }
 
-    pub(super) fn query_paths(root: &Path, _query: &str, _limit: usize) -> FastPathOutcome {
-        let info = probe(root);
-        let fallback_reason = if info.available {
-            "safe NTFS adapter delegates full enumeration to parallel walker".to_string()
-        } else {
-            info.reason
-                .unwrap_or_else(|| "NTFS fast path unavailable".to_string())
-        };
+    pub(super) fn query_paths(_root: &Path, _query: &str, _limit: usize) -> FastPathOutcome {
         FastPathOutcome {
             backend: FastPathBackend::WalkFallback,
             paths: None,
-            fallback_reason: Some(fallback_reason),
+            fallback_reason: Some("Windows uses parallel walk fallback directly".to_string()),
         }
     }
 }

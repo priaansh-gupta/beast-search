@@ -3,6 +3,7 @@
 
 use std::path::PathBuf;
 
+use crate::wire::{build_services, print_json_or_pretty};
 use bs_core::error::{BeastError, Result};
 use bs_core::fs_atomic::atomic_write_with_backup;
 use bs_social::academia::{
@@ -11,20 +12,6 @@ use bs_social::academia::{
     scholarships_to_calendar_events, search_entrance_tests, search_exchange_programs,
     search_scholarships, search_universities,
 };
-use serde::Serialize;
-
-use crate::wire::{build_services, print_cli_text};
-
-fn print_json_or_pretty<T: Serialize>(value: &T, as_json: bool, summary: &str) {
-    if as_json {
-        println!(
-            "{}",
-            serde_json::to_string_pretty(value).unwrap_or_default()
-        );
-    } else {
-        print_cli_text(summary);
-    }
-}
 
 /// Executes `bs academia uni`.
 pub async fn run_academia_uni(
@@ -96,25 +83,34 @@ pub async fn run_academia_uni(
 }
 
 /// Executes `bs academia scholarships`.
+#[allow(clippy::too_many_arguments)]
 pub fn run_academia_scholarships(
     query: Option<String>,
     country: Option<String>,
+    host_country: Option<String>,
+    origin_country: Option<String>,
     level: Option<String>,
+    field: Option<String>,
     ics_out: Option<PathBuf>,
     limit: usize,
     as_json: bool,
 ) -> Result<()> {
+    let resolved_host = host_country.or(country);
     let mut sq = ScholarshipQuery {
         query,
-        host_country: country.clone(),
+        host_country: resolved_host.clone(),
+        origin_country: origin_country.clone(),
         level: level.clone(),
+        field: field.clone(),
         limit: limit.clamp(1, 50),
         ..Default::default()
     };
-    if country.is_some() || level.is_some() {
+    if resolved_host.is_some() || origin_country.is_some() || level.is_some() || field.is_some() {
         sq.profile = Some(ScholarshipProfile {
-            origin_country: country,
+            origin_country,
             target_level: level,
+            preferred_countries: resolved_host.into_iter().collect(),
+            fields: field.into_iter().collect(),
             ..Default::default()
         });
     }

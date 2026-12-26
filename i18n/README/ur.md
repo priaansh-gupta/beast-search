@@ -8,7 +8,7 @@
   <img src="https://img.shields.io/badge/rust-1.98%2B-c74d33.svg" alt="Rust 1.98+" />
   <img src="https://img.shields.io/badge/binary-26.92%20MiB-1D1B1A.svg" alt="بائنری 26.92 MiB" />
   <img src="https://img.shields.io/badge/unsafe-0%20blocks-c7964d.svg" alt="0 unsafe بلاکس" />
-  <img src="https://img.shields.io/badge/MCP-45%20tools-c7964d.svg" alt="MCP 43 ٹولز" />
+  <img src="https://img.shields.io/badge/MCP-47%20tools-c7964d.svg" alt="MCP 47 ٹولز" />
   <a href="../../docs/README.md"><img src="https://img.shields.io/badge/docs-63%20guides-839794.svg" alt="62 گائیڈز" /></a>
   <a href="../../LICENSE"><img src="https://img.shields.io/badge/license-AGPL--3.0--only-839794.svg" alt="لائسنس: AGPL-3.0-only" /></a>
 </p>

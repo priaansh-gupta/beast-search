@@ -34,7 +34,7 @@ Führe `bs uninstall` (Alias `bs uninstall-mcp`) aus. Es entfernt gezielt nur de
 
 ### Wie starte ich den minimalen Read-Only-GHCR-Container für `bs mcp`?
 
-Führe `docker run --rm -i --read-only --cap-drop ALL --memory 64m ghcr.io/priaansh-gupta/beast-search:latest mcp` aus. Für progressive Erkennung aller 45 Tools hänge `--mode discover` an.
+Führe `docker run --rm -i --read-only --cap-drop ALL --memory 64m ghcr.io/priaansh-gupta/beast-search:latest mcp` aus. Für progressive Erkennung aller 47 Tools hänge `--mode discover` an.
 
 ### Wie prüfe und installiere ich Updates mit `bs update --check`?
 
@@ -79,8 +79,8 @@ Beast Search unterstützt **14 ausfallsichere `sources/`-Overlays** für eigene 
 ### Was ist der Unterschied zwischen `lean`, `discover`, `full` und `custom`?
 
 - `--mode lean` *(Standard)* stellt `search` und `fetch` mit minimalem Overhead bereit.
-- `--mode discover` stellt `search_tools` und `call_tool` als Meta-Router über alle **45** Tools bereit.
-- `--mode full` exponiert alle **45** Tools direkt (mit `--compact-schemas` kompakter).
+- `--mode discover` stellt `search_tools` und `call_tool` als Meta-Router über alle **47** Tools bereit.
+- `--mode full` exponiert alle **47** Tools direkt (mit `--compact-schemas` kompakter).
 - `--mode custom --tools <liste>` gibt nur die gewünschte Allowlist frei (oder `enabled_tools` aus `config.toml`).
 
 ### Wie viele Tools und Zeichen nutzt `discover` im Vergleich zu `full`?
@@ -93,7 +93,7 @@ Statt 43 ausführliche JSON-Schemas in jeden Prompt zu injizieren, bewirbt `disc
 
 ### Wann sollte ich `bs mcp --mode full --compact-schemas` nutzen?
 
-Wenn dein Client keinen Meta-Router nutzen kann und alle 45 Tools sofort sichtbar sein sollen: `12,952` RPC-Zeichen (`~3,218` Tokens, **`-49.7%`** gegenüber `full`).
+Wenn dein Client keinen Meta-Router nutzen kann und alle 47 Tools sofort sichtbar sein sollen: `12,952` RPC-Zeichen (`~3,218` Tokens, **`-49.7%`** gegenüber `full`).
 
 ### Wie aktiviere ich gezielt einzelne MCP-Tools mit `--mode custom`?
 

@@ -363,6 +363,23 @@ jobs:
         run: |
           curl -fsSL "https://github.com/modelcontextprotocol/registry/releases/latest/download/mcp-publisher_linux_amd64.tar.gz" | tar -xz mcp-publisher
           sudo mv mcp-publisher /usr/local/bin/
+      - name: Wait for npm CDN propagation
+        run: |
+          VERSION="${GITHUB_REF_NAME#v}"
+          PKG="@priaansh-gupta/beast-search@${VERSION}"
+          for i in $(seq 1 12); do
+            PUBLISHED="$(npm view "$PKG" version 2>/dev/null || true)"
+            if [ "$PUBLISHED" = "$VERSION" ]; then
+              echo "Confirmed $PKG is live on npm (attempt $i/12)."
+              exit 0
+            fi
+            echo "Waiting for $PKG on npm (attempt $i/12, got '${PUBLISHED:-empty}')..."
+            if [ "$i" -lt 12 ]; then
+              sleep 10
+            fi
+          done
+          echo "::error::Timed out waiting for $PKG to propagate on npm after ~2 minutes."
+          exit 1
       - name: Authenticate via GitHub OIDC & publish server.json
         run: |
           mcp-publisher login github-oidc

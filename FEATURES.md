@@ -2,7 +2,7 @@
 
 **One static 27.77 MiB Rust binary that replaces a dozen paid APIs, fragile scrapers, and bloated MCP servers.**
 
-Beast Search (`bs`) `v0.4.0` packs **45 MCP tools**, **63 documentation files** (`62` feature guides + `docs/README.md`), **31 focused agent skills**, **10 `recipes/*.json` presets**, and **15 pure-safe-Rust crates** (`#![forbid(unsafe_code)]`, `918` passed / `0` failed / `0` ignored) into a single executable (`27.774 MiB` / `29,123,072` B stripped Fat-LTO, `93.57 ms` median warm start). Core workflows run immediately with **zero mandatory API keys**, zero Python, Node.js, Deno, Docker, or Chromium dependencies, and **`AGPL-3.0-only`** licensing (commercial dual license available; see [`CLA.md`](CLA.md)).
+Beast Search (`bs`) `v0.4.2` packs **47 MCP tools**, **63 documentation files** (`62` feature guides + `docs/README.md`), **31 focused agent skills**, **10 `recipes/*.json` presets**, and **15 pure-safe-Rust crates** (`#![forbid(unsafe_code)]`, `918` passed / `0` failed / `0` ignored) into a single executable (`27.774 MiB` / `29,123,072` B stripped Fat-LTO, `93.57 ms` median warm start). Core workflows run immediately with **zero mandatory API keys**, zero Python, Node.js, Deno, Docker, or Chromium dependencies, and **`AGPL-3.0-only`** licensing (commercial dual license available; see [`CLA.md`](CLA.md)).
 
 ---
 
@@ -93,7 +93,7 @@ Beast Search (`bs`) `v0.4.0` packs **45 MCP tools**, **63 documentation files** 
 | **File Search** | `bs local <query>` / `bs find` | `bs-local` | Cross-platform fast paths, read-only `intel` (`--props` SHA-256 + magic-byte MIME spoof detection, `--all-drives`, `--list-archive` zip/tar/tar.gz, `--duplicates`, `--scan` pure-Rust threat + YARA-like rules + git badge + local AV check), fail-closed `allow_local_roots`, and **9** AI coding tool `--sessions` search |
 | **Batch Workflows** | `bs batch <json>` | `bs-mcp` | Chains up to 32 tool calls with `$prev.<id>` substitution, dot-path `select` projection, cycle detection, and per-host concurrency limits; includes **10** ready-to-run `recipes/*.json` presets ([recipes](docs/recipes.md)) |
 | **Price, Restock & Page Watch** | `bs watch price\|page\|status` | `bs-local` | Atomic local JSON watch state (`16 MiB` cap) with JSONPath/CSS selectors for all-time-low (ATL) price tracking, `OutOfStock -> InStock` restock flips, and SHA-256 page-diff snapshots ([guide](docs/watch.md)) |
-| **MCP Server** | `bs mcp [--mode lean\|discover\|full\|custom]` | `bs-mcp` | `stdio` or Streamable HTTP (`/mcp`); supports `lean`, `discover`, `full` (**45** tools incl. `site_check` & `vuln`), and `custom` modes, `--compact-schemas`, spill-file truncation hint, and self-healing `ErrorEnvelope` |
+| **MCP Server** | `bs mcp [--mode lean\|discover\|full\|custom]` | `bs-mcp` | `stdio` or Streamable HTTP (`/mcp`); supports `lean`, `discover`, `full` (**47** tools incl. `site_check` & `vuln`), and `custom` modes, `--compact-schemas`, spill-file truncation hint, and self-healing `ErrorEnvelope` |
 | **Customizability** | `sources/` + `config.toml` + `skills/` | `bs-core`, `bs-cli` | **14 fail-safe `sources/` overlay domains**, OPML 2.0 feed imports (`bs config sources`), persistent `config.toml`, and **31** focused `/` command skills (`description <= 16` words) ([guide](docs/sources.md)) |
 | **Operations** | `install`, `uninstall`, `update`, `bench`, `shell` | `bs-cli` | Dynamic IDE installer & surgical uninstaller, SHA-256 verified self-update, 30-query search & 61-site bot benchmarks + smoke check, interactive `bs>` REPL |
 

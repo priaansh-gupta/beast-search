@@ -2,17 +2,30 @@
 //! Tier 3 declarative country job board dork routing via [`SearchProvider`].
 
 use std::sync::Arc;
+use std::time::Duration;
 
 use bs_core::traits::{SearchHit, SearchProvider};
-use futures_util::future::join_all;
 use tokio::sync::Semaphore;
+use tokio::task::JoinSet;
 use url::Url;
 
 use crate::normalize::{canonicalize_url, detect_remote, infer_country, parse_salary};
 use crate::registry::filter_job_boards;
 use crate::types::{JobBoardEntry, JobQuery, JobRecord, JobTier, SourceDiagnostic};
 
-const MAX_CONCURRENT_DORKS: usize = 4;
+const MAX_CONCURRENT_DORKS: usize = 8;
+const DORK_LEG_TIMEOUT: Duration = Duration::from_millis(3_500);
+const DORK_TIER_DEADLINE: Duration = Duration::from_secs(6);
+
+/// Returns a latency-tuned [`bs_search::MetaSearchConfig`] for Tier 3 job board dorks.
+#[must_use]
+pub fn fast_dork_meta_config() -> bs_search::MetaSearchConfig {
+    bs_search::MetaSearchConfig {
+        soft_timeout: Duration::from_secs(2),
+        hard_timeout: DORK_LEG_TIMEOUT,
+        ..bs_search::MetaSearchConfig::default()
+    }
+}
 
 /// A planned `site:` dork search targeting a single job board entry.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -178,14 +191,20 @@ pub async fn fetch_dork_jobs(
     let sem = Arc::new(Semaphore::new(MAX_CONCURRENT_DORKS));
     let per_board_limit = query.limit.clamp(5, 15);
 
-    let tasks = plans.into_iter().map(|plan| {
+    let mut set = JoinSet::new();
+    for plan in plans {
         let provider = Arc::clone(&provider);
         let sem = Arc::clone(&sem);
-        async move {
+        set.spawn(async move {
             let source_name = format!("dork:{}", slugify_board(&plan.board.name));
             let _permit = sem.acquire_owned().await;
-            match provider.search(&plan.search_query, per_board_limit).await {
-                Ok(res) => {
+            match tokio::time::timeout(
+                DORK_LEG_TIMEOUT,
+                provider.search(&plan.search_query, per_board_limit),
+            )
+            .await
+            {
+                Ok(Ok(res)) => {
                     let raw_count = res.hits.len();
                     let jobs: Vec<JobRecord> = res
                         .hits
@@ -232,7 +251,7 @@ pub async fn fetch_dork_jobs(
                         },
                     )
                 }
-                Err(e) => (
+                Ok(Err(e)) => (
                     Vec::new(),
                     SourceDiagnostic {
                         source: source_name,
@@ -241,16 +260,52 @@ pub async fn fetch_dork_jobs(
                         warning: Some(e.to_string()),
                     },
                 ),
+                Err(_) => (
+                    Vec::new(),
+                    SourceDiagnostic {
+                        source: source_name,
+                        tier: JobTier::Dork,
+                        count: 0,
+                        warning: Some(format!(
+                            "dork timed out after {}ms",
+                            DORK_LEG_TIMEOUT.as_millis()
+                        )),
+                    },
+                ),
+            }
+        });
+    }
+
+    let mut jobs = Vec::new();
+    let mut diagnostics = Vec::new();
+    let deadline = tokio::time::Instant::now() + DORK_TIER_DEADLINE;
+    loop {
+        match tokio::time::timeout_at(deadline, set.join_next()).await {
+            Ok(Some(Ok((batch, diag)))) => {
+                jobs.extend(batch);
+                diagnostics.push(diag);
+            }
+            Ok(Some(Err(e))) => diagnostics.push(SourceDiagnostic {
+                source: "dork".to_string(),
+                tier: JobTier::Dork,
+                count: 0,
+                warning: Some(e.to_string()),
+            }),
+            Ok(None) => break,
+            Err(_) => {
+                set.abort_all();
+                diagnostics.push(SourceDiagnostic {
+                    source: "dork".to_string(),
+                    tier: JobTier::Dork,
+                    count: 0,
+                    warning: Some(format!(
+                        "tier deadline reached ({}ms); returning partial results",
+                        DORK_TIER_DEADLINE.as_millis()
+                    )),
+                });
+                break;
             }
         }
-    });
-
-    let results = join_all(tasks).await;
-    let mut jobs = Vec::new();
-    let mut diagnostics = Vec::with_capacity(results.len());
-    for (batch, diag) in results {
-        jobs.extend(batch);
-        diagnostics.push(diag);
     }
     (jobs, diagnostics)
 }

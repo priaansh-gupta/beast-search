@@ -49,9 +49,9 @@ Jamais pour la recherche de base. Uniquement pour des accès authentifiés plus 
 ## 3. Modes MCP, budgets de contexte et `ErrorEnvelope`
 
 - `--mode lean` *(défaut)* : `search` et `fetch` (`2` outils, `1,033` car. RPC, `~247` tokens).
-- `--mode discover` : méta-routeur dynamique sur les **45** outils (`search_tools` + `call_tool`, `1,022` car. RPC, `~235` tokens — **`-96.3%`** vs `full`).
-- `--mode full --compact-schemas` : les **45** outils avec schémas compressés (`12,952` car. RPC, **`-49.7%`**).
-- `--mode full` : les **45** outils complets (`25,680` car. RPC).
+- `--mode discover` : méta-routeur dynamique sur les **47** outils (`search_tools` + `call_tool`, `1,022` car. RPC, `~235` tokens — **`-96.3%`** vs `full`).
+- `--mode full --compact-schemas` : les **47** outils avec schémas compressés (`12,952` car. RPC, **`-49.7%`**).
+- `--mode full` : les **47** outils complets (`25,680` car. RPC).
 - `--mode custom --tools <list>` : liste blanche personnalisée.
 
 Pour Streamable HTTP : `BEAST_MCP_AUTH_TOKEN=secret bs mcp --http --host 127.0.0.1 --port 8080 --allowed-host localhost:8080` (corps limité à `1 MiB`, `120` req/`60s` par IP, vérification `Host`/`Origin` et Bearer auth). Les réponses volumineuses sont déversées dans un fichier local (`MAX_SPILL_FILE_BYTES = 8 MiB`). Chaque erreur renvoie une `ErrorEnvelope` (`code`, `message`, `retryable`, `did_you_mean`, `retry_example`, `hint`). Les drapeaux globaux `--text-only`, `--max-chars`, `--budget-tokens` et `--wrap-untrusted` économisent des tokens et protègent contre les injections de prompt.

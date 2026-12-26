@@ -9,11 +9,13 @@ use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use bs_core::traits::{FetchRequest, Fetcher, ImpersonateProfile};
-use futures_util::future::join_all;
 use percent_encoding::{NON_ALPHANUMERIC, utf8_percent_encode};
+use tokio::task::JoinSet;
 
 use crate::normalize::matches_query_tokens;
 use crate::types::{JobQuery, JobRecord, JobResult, JobTier, SourceDiagnostic};
+
+const FEED_TIER_DEADLINE: Duration = Duration::from_secs(7);
 
 #[derive(Debug, Clone, Copy)]
 enum FeedKind {
@@ -54,9 +56,9 @@ impl FeedKind {
 
     const fn timeout_ms(self) -> u64 {
         match self {
-            Self::WeWorkRemotely => 18_000,
-            Self::LinkedinGuest => 15_000,
-            _ => 12_000,
+            Self::WeWorkRemotely => 6_000,
+            Self::LinkedinGuest => 6_000,
+            _ => 5_000,
         }
     }
 
@@ -137,33 +139,33 @@ pub async fn fetch_feed_jobs(
     let q_text = query.query.clone();
     let disabled = crate::registry::disabled_job_source_ids();
 
-    let tasks = FeedKind::ALL
-        .into_iter()
-        .filter(|kind| {
-            !disabled
-                .iter()
-                .any(|id| id.eq_ignore_ascii_case(kind.as_str()))
-        })
-        .map(|kind| {
-            let fetcher = Arc::clone(&fetcher);
-            let url = kind.url(&encoded_query, &encoded_location);
-            let q_text = q_text.clone();
-            async move {
-                let make_req = || {
-                    let mut req = FetchRequest::get(url.clone());
-                    req.allow_fallbacks = false;
-                    req.solve_challenges = false;
-                    req.timeout_ms = kind.timeout_ms();
-                    req.max_bytes = 16 * 1024 * 1024;
-                    if matches!(kind, FeedKind::LinkedinGuest) {
-                        req.impersonate = ImpersonateProfile::Chrome;
-                        req.stealthy_headers = true;
-                        req.headers
-                            .push(("Accept-Language".to_string(), "en-US,en;q=0.9".to_string()));
-                    }
-                    req
-                };
-                let result = match fetcher.fetch(make_req()).await {
+    let mut set = JoinSet::new();
+    for kind in FeedKind::ALL.into_iter().filter(|kind| {
+        !disabled
+            .iter()
+            .any(|id| id.eq_ignore_ascii_case(kind.as_str()))
+    }) {
+        let fetcher = Arc::clone(&fetcher);
+        let url = kind.url(&encoded_query, &encoded_location);
+        let q_text = q_text.clone();
+        set.spawn(async move {
+            let timeout = Duration::from_millis(kind.timeout_ms());
+            let make_req = || {
+                let mut req = FetchRequest::get(url.clone());
+                req.allow_fallbacks = false;
+                req.solve_challenges = false;
+                req.timeout_ms = kind.timeout_ms();
+                req.max_bytes = 16 * 1024 * 1024;
+                if matches!(kind, FeedKind::LinkedinGuest) {
+                    req.impersonate = ImpersonateProfile::Chrome;
+                    req.stealthy_headers = true;
+                    req.headers
+                        .push(("Accept-Language".to_string(), "en-US,en;q=0.9".to_string()));
+                }
+                req
+            };
+            let leg_fut = async {
+                match fetcher.fetch(make_req()).await {
                     Err(e)
                         if matches!(kind, FeedKind::HnHiring)
                             && is_transient_connect_error(&e.to_string()) =>
@@ -175,73 +177,108 @@ pub async fn fetch_feed_jobs(
                         fetcher.fetch(make_req()).await
                     }
                     other => other,
-                };
-                match result {
-                    Ok(resp) if resp.status < 400 => {
-                        let body = String::from_utf8_lossy(&resp.body);
-                        match kind.parse(&body) {
-                            Ok(all) => {
-                                let matched: Vec<JobRecord> = all
-                                    .into_iter()
-                                    .filter(|j| {
-                                        matches_query_tokens(
-                                            &q_text,
-                                            &j.title,
-                                            &j.company,
-                                            j.snippet.as_deref(),
-                                        )
-                                    })
-                                    .collect();
-                                let count = matched.len();
-                                (
-                                    matched,
-                                    SourceDiagnostic {
-                                        source: kind.as_str().to_string(),
-                                        tier: JobTier::Feed,
-                                        count,
-                                        warning: None,
-                                    },
-                                )
-                            }
-                            Err(e) => (
-                                Vec::new(),
+                }
+            };
+            let result = tokio::time::timeout(timeout, leg_fut).await;
+            match result {
+                Ok(Ok(resp)) if resp.status < 400 => {
+                    let body = String::from_utf8_lossy(&resp.body);
+                    match kind.parse(&body) {
+                        Ok(all) => {
+                            let matched: Vec<JobRecord> = all
+                                .into_iter()
+                                .filter(|j| {
+                                    matches_query_tokens(
+                                        &q_text,
+                                        &j.title,
+                                        &j.company,
+                                        j.snippet.as_deref(),
+                                    )
+                                })
+                                .collect();
+                            let count = matched.len();
+                            (
+                                matched,
                                 SourceDiagnostic {
                                     source: kind.as_str().to_string(),
                                     tier: JobTier::Feed,
-                                    count: 0,
-                                    warning: Some(e.to_string()),
+                                    count,
+                                    warning: None,
                                 },
-                            ),
+                            )
                         }
+                        Err(e) => (
+                            Vec::new(),
+                            SourceDiagnostic {
+                                source: kind.as_str().to_string(),
+                                tier: JobTier::Feed,
+                                count: 0,
+                                warning: Some(e.to_string()),
+                            },
+                        ),
                     }
-                    Ok(resp) => (
-                        Vec::new(),
-                        SourceDiagnostic {
-                            source: kind.as_str().to_string(),
-                            tier: JobTier::Feed,
-                            count: 0,
-                            warning: Some(format!("HTTP {}", resp.status)),
-                        },
-                    ),
-                    Err(e) => (
-                        Vec::new(),
-                        SourceDiagnostic {
-                            source: kind.as_str().to_string(),
-                            tier: JobTier::Feed,
-                            count: 0,
-                            warning: Some(e.to_string()),
-                        },
-                    ),
                 }
+                Ok(Ok(resp)) => (
+                    Vec::new(),
+                    SourceDiagnostic {
+                        source: kind.as_str().to_string(),
+                        tier: JobTier::Feed,
+                        count: 0,
+                        warning: Some(format!("HTTP {}", resp.status)),
+                    },
+                ),
+                Ok(Err(e)) => (
+                    Vec::new(),
+                    SourceDiagnostic {
+                        source: kind.as_str().to_string(),
+                        tier: JobTier::Feed,
+                        count: 0,
+                        warning: Some(e.to_string()),
+                    },
+                ),
+                Err(_) => (
+                    Vec::new(),
+                    SourceDiagnostic {
+                        source: kind.as_str().to_string(),
+                        tier: JobTier::Feed,
+                        count: 0,
+                        warning: Some(format!("timed out after {}ms", timeout.as_millis())),
+                    },
+                ),
             }
         });
+    }
 
-    let results = join_all(tasks).await;
     let mut jobs = Vec::new();
-    let mut diagnostics = Vec::with_capacity(results.len());
-    for (batch, diag) in results {
-        jobs.extend(batch);
-        diagnostics.push(diag);
+    let mut diagnostics = Vec::new();
+    let deadline = tokio::time::Instant::now() + FEED_TIER_DEADLINE;
+    loop {
+        match tokio::time::timeout_at(deadline, set.join_next()).await {
+            Ok(Some(Ok((batch, diag)))) => {
+                jobs.extend(batch);
+                diagnostics.push(diag);
+            }
+            Ok(Some(Err(e))) => diagnostics.push(SourceDiagnostic {
+                source: "feed".to_string(),
+                tier: JobTier::Feed,
+                count: 0,
+                warning: Some(e.to_string()),
+            }),
+            Ok(None) => break,
+            Err(_) => {
+                set.abort_all();
+                diagnostics.push(SourceDiagnostic {
+                    source: "feed".to_string(),
+                    tier: JobTier::Feed,
+                    count: 0,
+                    warning: Some(format!(
+                        "tier deadline reached ({}ms); returning partial results",
+                        FEED_TIER_DEADLINE.as_millis()
+                    )),
+                });
+                break;
+            }
+        }
     }
     (jobs, diagnostics)
 }

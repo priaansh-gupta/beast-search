@@ -8,7 +8,7 @@
   <img src="https://img.shields.io/badge/rust-1.98%2B-c74d33.svg" alt="Rust 1.98+" />
   <img src="https://img.shields.io/badge/binary-26.92%20MiB-1D1B1A.svg" alt="Бинарник 26.92 MiB" />
   <img src="https://img.shields.io/badge/unsafe-0%20blocks-c7964d.svg" alt="0 блоков unsafe" />
-  <img src="https://img.shields.io/badge/MCP-45%20tools-c7964d.svg" alt="MCP 45 инструмент" />
+  <img src="https://img.shields.io/badge/MCP-47%20tools-c7964d.svg" alt="MCP 47 инструмент" />
   <a href="../../docs/README.md"><img src="https://img.shields.io/badge/docs-63%20guides-839794.svg" alt="62 руководств" /></a>
   <a href="../../LICENSE"><img src="https://img.shields.io/badge/license-AGPL--3.0--only-839794.svg" alt="Лицензия: AGPL-3.0-only" /></a>
 </p>
@@ -128,9 +128,9 @@ docker run --rm -i --read-only --cap-drop ALL --memory 64m ghcr.io/priaansh-gupt
 
 ```bash
 bs mcp --mode lean                         # По умолчанию: search + fetch (2 инструмента)
-bs mcp --mode discover                     # Мета-маршрутизатор для всех 45 инструментов (2 инструмента, -96.5% символов)
-bs mcp --mode full --compact-schemas       # Все 45 инструмент в сжатом виде
-bs mcp --mode full                         # Полный каталог из 45 инструмента
+bs mcp --mode discover                     # Мета-маршрутизатор для всех 47 инструментов (2 инструмента, -96.5% символов)
+bs mcp --mode full --compact-schemas       # Все 47 инструмент в сжатом виде
+bs mcp --mode full                         # Полный каталог из 47 инструмента
 bs mcp --mode custom --tools search,fetch,research,git
 bs mcp --http --host 127.0.0.1 --port 8080 --auth-token "$BEAST_MCP_AUTH_TOKEN"
 ```

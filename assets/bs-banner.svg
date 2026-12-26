@@ -37,7 +37,7 @@
     <rect x="0" y="0" width="136" height="28" rx="6" fill="#241e1c" stroke="#3d322e" stroke-width="1.2"/>
     <text x="68" y="18" text-anchor="middle" fill="#a3b8b5">15 Safe Rust Crates</text>
     <rect x="146" y="0" width="134" height="28" rx="6" fill="#241e1c" stroke="#3d322e" stroke-width="1.2"/>
-    <text x="213" y="18" text-anchor="middle" fill="#e06d53">45 MCP Tools</text>
+    <text x="213" y="18" text-anchor="middle" fill="#e06d53">47 MCP Tools</text>
     <rect x="0" y="38" width="136" height="28" rx="6" fill="#241e1c" stroke="#3d322e" stroke-width="1.2"/>
     <text x="68" y="56" text-anchor="middle" fill="#dfb168">63 Doc Guides</text>
     <rect x="146" y="38" width="134" height="28" rx="6" fill="#241e1c" stroke="#3d322e" stroke-width="1.2"/>

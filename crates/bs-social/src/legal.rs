@@ -17,11 +17,12 @@
 use std::fmt;
 use std::str::FromStr;
 use std::sync::Arc;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use bs_core::traits::Fetcher;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use tokio::task::JoinSet;
 
 use crate::types::{PlatformDiagnostic, SocialError, SocialResult};
 use crate::util::{
@@ -65,8 +66,14 @@ pub const EURLEX_SPARQL_URL: &str = "https://publications.europa.eu/webapi/rdf/s
 /// Official EU EUR-Lex Official Journal daily RSS feed.
 pub const EURLEX_OJ_RSS_URL: &str = "https://eur-lex.europa.eu/oj/daily-view/rss.xml";
 
-/// Official European Court of Human Rights (HUDOC) RSS feed.
-pub const ECHR_HUDOC_RSS_URL: &str = "https://hudoc.echr.coe.int/eng/rss";
+/// Per-source timeout applied to parallel legal upstream requests.
+const LEGAL_SOURCE_TIMEOUT: Duration = Duration::from_secs(8);
+
+/// Official European Court of Human Rights (HUDOC) live JSON search API endpoint.
+pub const ECHR_HUDOC_JSON_URL: &str = "https://hudoc.echr.coe.int/app/query/results";
+
+/// Alias kept for backward compatibility (points to the live HUDOC JSON API; legacy RSS returns 404).
+pub const ECHR_HUDOC_RSS_URL: &str = ECHR_HUDOC_JSON_URL;
 
 /// Official German Gesetze im Internet RSS feed.
 pub const DE_GESETZE_RSS_URL: &str = "https://www.gesetze-im-internet.de/aktuell.xml";
@@ -337,12 +344,12 @@ pub const LEGAL_SOURCE_REGISTRY: &[LegalSourceEntry] = &[
         zero_key: true,
     },
     LegalSourceEntry {
-        id: "eu-echr-hudoc-rss",
-        name: "ECHR HUDOC RSS",
+        id: "eu-echr-hudoc",
+        name: "ECHR HUDOC JSON API",
         jurisdiction: LegalJurisdiction::Eu,
         kind: LegalSourceKind::CaseLaw,
-        format: "rss",
-        url: ECHR_HUDOC_RSS_URL,
+        format: "json",
+        url: ECHR_HUDOC_JSON_URL,
         zero_key: true,
     },
     LegalSourceEntry {
@@ -778,7 +785,9 @@ pub fn parse_egov_jp_json(json: &str, limit: usize) -> SocialResult<Vec<LegalDoc
     Ok(out)
 }
 
-/// Builds a read-only SPARQL query for the EU EUR-Lex CELLAR endpoint.
+/// Builds a read-only Virtuoso-optimized SPARQL query for the EU EUR-Lex CELLAR endpoint.
+///
+/// Uses `bif:contains` full-text indexing and a date bound to avoid full-graph scans.
 #[must_use]
 pub fn build_eurlex_sparql_query(keyword: &str, limit: usize) -> String {
     let clamped = limit.clamp(1, MAX_LEGAL_LIMIT);
@@ -786,16 +795,109 @@ pub fn build_eurlex_sparql_query(keyword: &str, limit: usize) -> String {
         .chars()
         .filter(|c| c.is_alphanumeric() || c.is_whitespace() || *c == '-' || *c == '_')
         .collect();
+    let terms: Vec<String> = safe_kw
+        .split_whitespace()
+        .filter(|t| !t.is_empty())
+        .map(|t| format!("'{t}'"))
+        .collect();
+    let bif_expr = if terms.is_empty() {
+        "'directive'".to_string()
+    } else {
+        terms.join(" AND ")
+    };
     format!(
         "PREFIX cdm: <http://publications.europa.eu/ontology/cdm#>\n\
+         PREFIX xsd: <http://www.w3.org/2001/XMLSchema#>\n\
          SELECT DISTINCT ?work ?title ?celex ?date WHERE {{\n\
            ?work cdm:resource_legal_id_celex ?celex .\n\
            ?work cdm:work_date_document ?date .\n\
+           FILTER(?date >= \"2020-01-01\"^^xsd:date)\n\
            ?exp cdm:expression_belongs_to_work ?work .\n\
            ?exp cdm:expression_title ?title .\n\
-           FILTER(CONTAINS(LCASE(STR(?title)), LCASE(\"{safe_kw}\")))\n\
+           ?title bif:contains \"{bif_expr}\" .\n\
          }} ORDER BY DESC(?date) LIMIT {clamped}"
     )
+}
+
+/// Builds the live ECHR HUDOC JSON search API URL.
+#[must_use]
+pub fn build_echr_hudoc_url(query: &str, limit: usize) -> String {
+    let clamped = limit.clamp(1, MAX_LEGAL_LIMIT);
+    let expr = format!("contentsitename:ECHR AND ({})", query.trim());
+    format!(
+        "{ECHR_HUDOC_JSON_URL}?query={}&select=sharepointid,itemid,docname,appno,conclusion,importance,kpdate,respondent&sort=&start=0&length={clamped}",
+        encode_param(&expr)
+    )
+}
+
+/// Parses an ECHR HUDOC `/app/query/results` JSON payload.
+pub fn parse_echr_hudoc_json(json: &str, limit: usize) -> SocialResult<Vec<LegalDocument>> {
+    let val: Value = serde_json::from_str(json).map_err(|e| SocialError::Parse {
+        source_name: "eu-echr-hudoc".to_string(),
+        detail: e.to_string(),
+    })?;
+    let results = val
+        .get("results")
+        .and_then(Value::as_array)
+        .map(Vec::as_slice)
+        .unwrap_or(&[]);
+    let mut out = Vec::new();
+    for item in results.iter().take(limit.clamp(1, MAX_LEGAL_LIMIT)) {
+        let cols = item.get("columns").unwrap_or(item);
+        let title = cols
+            .get("docname")
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .trim()
+            .to_string();
+        if title.is_empty() {
+            continue;
+        }
+        let itemid = cols
+            .get("itemid")
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|s| !s.is_empty());
+        let url = itemid
+            .map(|id| format!("https://hudoc.echr.coe.int/eng?i={id}"))
+            .unwrap_or_else(|| "https://hudoc.echr.coe.int/".to_string());
+        let citation = cols
+            .get("appno")
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_string);
+        let published = cols
+            .get("kpdate")
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_string);
+        let summary = cols
+            .get("conclusion")
+            .and_then(Value::as_str)
+            .map(|s| truncate_chars(&strip_html_tags(s), 400))
+            .unwrap_or_default();
+        let agency_or_court = cols
+            .get("respondent")
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(|r| format!("ECHR (Respondent: {r})"))
+            .or_else(|| Some("European Court of Human Rights".to_string()));
+        out.push(LegalDocument {
+            source: "eu-echr-hudoc".to_string(),
+            jurisdiction: LegalJurisdiction::Eu,
+            kind: LegalSourceKind::CaseLaw,
+            title,
+            url,
+            citation,
+            published,
+            summary,
+            agency_or_court,
+        });
+    }
+    Ok(out)
 }
 
 /// Parses an EU EUR-Lex SPARQL JSON results payload.
@@ -880,7 +982,19 @@ pub fn parse_legal_feed_xml(
         .collect()
 }
 
-/// Executes a zero-key public legal search across the requested jurisdiction(s).
+async fn fetch_text_with_timeout(
+    fetcher: &dyn Fetcher,
+    req: bs_core::traits::FetchRequest,
+    source_name: &str,
+) -> SocialResult<String> {
+    match tokio::time::timeout(LEGAL_SOURCE_TIMEOUT, fetch_text(fetcher, req, source_name)).await {
+        Ok(res) => res,
+        Err(_) => Err(SocialError::Fetch(bs_core::BeastError::Timeout)),
+    }
+}
+
+/// Executes a zero-key public legal search across the requested jurisdiction(s)
+/// concurrently with per-source 8-second timeouts.
 ///
 /// Always populates [`LegalReport::disclaimer`] with [`LEGAL_DISCLAIMER`].
 /// Partial upstream failures are recorded in [`LegalReport::warnings`].
@@ -903,228 +1017,383 @@ pub async fn search_legal(
         ],
     };
 
-    let mut items = Vec::new();
+    type TaskOutput = (usize, String, Vec<LegalDocument>, Vec<PlatformDiagnostic>);
+    let mut set: JoinSet<TaskOutput> = JoinSet::new();
     let mut sources_consulted = Vec::new();
-    let mut warnings = Vec::new();
+    let mut next_order = 0usize;
 
     for jur in &jurisdictions {
         match jur {
             LegalJurisdiction::Us => {
                 if query.kind.is_none() || query.kind == Some(LegalSourceKind::Regulation) {
+                    let order = next_order;
+                    next_order += 1;
                     sources_consulted.push("us-federal-register".to_string());
+                    let f = Arc::clone(&fetcher);
                     let url = build_federal_register_url(trimmed, limit);
-                    match fetch_text(fetcher.as_ref(), api_get(url), "us-federal-register").await {
-                        Ok(body) => match parse_federal_register_json(&body, limit) {
-                            Ok(docs) => items.extend(docs),
-                            Err(e) => warnings.push(PlatformDiagnostic::SchemaChanged {
+                    set.spawn(async move {
+                        let mut docs = Vec::new();
+                        let mut warns = Vec::new();
+                        match fetch_text_with_timeout(
+                            f.as_ref(),
+                            api_get(url),
+                            "us-federal-register",
+                        )
+                        .await
+                        {
+                            Ok(body) => match parse_federal_register_json(&body, limit) {
+                                Ok(parsed) => docs = parsed,
+                                Err(e) => warns.push(PlatformDiagnostic::SchemaChanged {
+                                    platform: "us-federal-register".to_string(),
+                                    detail: e.to_string(),
+                                }),
+                            },
+                            Err(e) => warns.push(PlatformDiagnostic::SourceError {
                                 platform: "us-federal-register".to_string(),
                                 detail: e.to_string(),
                             }),
-                        },
-                        Err(e) => warnings.push(PlatformDiagnostic::SourceError {
-                            platform: "us-federal-register".to_string(),
-                            detail: e.to_string(),
-                        }),
-                    }
+                        }
+                        (order, "us-federal-register".to_string(), docs, warns)
+                    });
                 }
                 if query.kind.is_none() || query.kind == Some(LegalSourceKind::Legislation) {
+                    let order = next_order;
+                    next_order += 1;
                     sources_consulted.push("us-govinfo-bills-rss".to_string());
-                    match fetch_text(
-                        fetcher.as_ref(),
-                        api_get(GOVINFO_BILLS_RSS_URL),
-                        "us-govinfo-bills-rss",
-                    )
-                    .await
-                    {
-                        Ok(xml) => items.extend(parse_legal_feed_xml(
-                            &xml,
+                    let f = Arc::clone(&fetcher);
+                    let kw = trimmed.to_string();
+                    set.spawn(async move {
+                        let mut docs = Vec::new();
+                        let mut warns = Vec::new();
+                        match fetch_text_with_timeout(
+                            f.as_ref(),
+                            api_get(GOVINFO_BILLS_RSS_URL),
                             "us-govinfo-bills-rss",
-                            LegalJurisdiction::Us,
-                            LegalSourceKind::Legislation,
-                            Some(trimmed),
-                            limit,
-                        )),
-                        Err(e) => warnings.push(PlatformDiagnostic::SourceError {
-                            platform: "us-govinfo-bills-rss".to_string(),
-                            detail: e.to_string(),
-                        }),
-                    }
+                        )
+                        .await
+                        {
+                            Ok(xml) => {
+                                docs = parse_legal_feed_xml(
+                                    &xml,
+                                    "us-govinfo-bills-rss",
+                                    LegalJurisdiction::Us,
+                                    LegalSourceKind::Legislation,
+                                    Some(&kw),
+                                    limit,
+                                );
+                            }
+                            Err(e) => warns.push(PlatformDiagnostic::SourceError {
+                                platform: "us-govinfo-bills-rss".to_string(),
+                                detail: e.to_string(),
+                            }),
+                        }
+                        (order, "us-govinfo-bills-rss".to_string(), docs, warns)
+                    });
                 }
             }
             LegalJurisdiction::Gb => {
                 if query.kind.is_none() || query.kind == Some(LegalSourceKind::CaseLaw) {
+                    let order = next_order;
+                    next_order += 1;
                     sources_consulted.push("gb-find-case-law".to_string());
+                    let f = Arc::clone(&fetcher);
                     let url = format!(
                         "{UK_FIND_CASE_LAW_ATOM_URL}?query={}",
                         encode_param(trimmed)
                     );
-                    match fetch_text(fetcher.as_ref(), api_get(url), "gb-find-case-law").await {
-                        Ok(xml) => items.extend(parse_legal_feed_xml(
-                            &xml,
-                            "gb-find-case-law",
-                            LegalJurisdiction::Gb,
-                            LegalSourceKind::CaseLaw,
-                            None,
-                            limit,
-                        )),
-                        Err(e) => warnings.push(PlatformDiagnostic::SourceError {
-                            platform: "gb-find-case-law".to_string(),
-                            detail: e.to_string(),
-                        }),
-                    }
+                    set.spawn(async move {
+                        let mut docs = Vec::new();
+                        let mut warns = Vec::new();
+                        match fetch_text_with_timeout(f.as_ref(), api_get(url), "gb-find-case-law")
+                            .await
+                        {
+                            Ok(xml) => {
+                                docs = parse_legal_feed_xml(
+                                    &xml,
+                                    "gb-find-case-law",
+                                    LegalJurisdiction::Gb,
+                                    LegalSourceKind::CaseLaw,
+                                    None,
+                                    limit,
+                                );
+                            }
+                            Err(e) => warns.push(PlatformDiagnostic::SourceError {
+                                platform: "gb-find-case-law".to_string(),
+                                detail: e.to_string(),
+                            }),
+                        }
+                        (order, "gb-find-case-law".to_string(), docs, warns)
+                    });
                 }
                 if query.kind.is_none() || query.kind == Some(LegalSourceKind::Legislation) {
+                    let order = next_order;
+                    next_order += 1;
                     sources_consulted.push("gb-legislation".to_string());
-                    match fetch_text(
-                        fetcher.as_ref(),
-                        api_get(UK_LEGISLATION_ATOM_URL),
-                        "gb-legislation",
-                    )
-                    .await
-                    {
-                        Ok(xml) => items.extend(parse_legal_feed_xml(
-                            &xml,
+                    let f = Arc::clone(&fetcher);
+                    let kw = trimmed.to_string();
+                    set.spawn(async move {
+                        let mut docs = Vec::new();
+                        let mut warns = Vec::new();
+                        match fetch_text_with_timeout(
+                            f.as_ref(),
+                            api_get(UK_LEGISLATION_ATOM_URL),
                             "gb-legislation",
-                            LegalJurisdiction::Gb,
-                            LegalSourceKind::Legislation,
-                            Some(trimmed),
-                            limit,
-                        )),
-                        Err(e) => warnings.push(PlatformDiagnostic::SourceError {
-                            platform: "gb-legislation".to_string(),
-                            detail: e.to_string(),
-                        }),
-                    }
+                        )
+                        .await
+                        {
+                            Ok(xml) => {
+                                docs = parse_legal_feed_xml(
+                                    &xml,
+                                    "gb-legislation",
+                                    LegalJurisdiction::Gb,
+                                    LegalSourceKind::Legislation,
+                                    Some(&kw),
+                                    limit,
+                                );
+                            }
+                            Err(e) => warns.push(PlatformDiagnostic::SourceError {
+                                platform: "gb-legislation".to_string(),
+                                detail: e.to_string(),
+                            }),
+                        }
+                        (order, "gb-legislation".to_string(), docs, warns)
+                    });
                 }
             }
             LegalJurisdiction::Eu => {
                 if query.kind.is_none() || query.kind == Some(LegalSourceKind::Legislation) {
+                    let order = next_order;
+                    next_order += 1;
                     sources_consulted.push("eu-eurlex-sparql".to_string());
+                    let f = Arc::clone(&fetcher);
+                    let kw = trimmed.to_string();
                     let sparql = build_eurlex_sparql_query(trimmed, limit);
-                    let mut req = api_post_json(
-                        format!("{EURLEX_SPARQL_URL}?format=application%2Fsparql-results%2Bjson"),
-                        sparql.into_bytes(),
-                    );
-                    req.content_type = Some("application/sparql-query".to_string());
-                    match fetch_text(fetcher.as_ref(), req, "eu-eurlex-sparql").await {
-                        Ok(body) => match parse_eurlex_sparql_json(&body, limit) {
-                            Ok(docs) => items.extend(docs),
-                            Err(e) => warnings.push(PlatformDiagnostic::SchemaChanged {
+                    set.spawn(async move {
+                        let mut docs = Vec::new();
+                        let mut warns = Vec::new();
+                        let mut req = api_post_json(
+                            format!(
+                                "{EURLEX_SPARQL_URL}?format=application%2Fsparql-results%2Bjson"
+                            ),
+                            sparql.into_bytes(),
+                        );
+                        req.content_type = Some("application/sparql-query".to_string());
+                        let mut sparql_ok = false;
+                        match fetch_text_with_timeout(f.as_ref(), req, "eu-eurlex-sparql").await {
+                            Ok(body) => match parse_eurlex_sparql_json(&body, limit) {
+                                Ok(parsed) => {
+                                    docs = parsed;
+                                    sparql_ok = true;
+                                }
+                                Err(e) => warns.push(PlatformDiagnostic::SchemaChanged {
+                                    platform: "eu-eurlex-sparql".to_string(),
+                                    detail: e.to_string(),
+                                }),
+                            },
+                            Err(e) => warns.push(PlatformDiagnostic::SourceError {
                                 platform: "eu-eurlex-sparql".to_string(),
                                 detail: e.to_string(),
                             }),
-                        },
-                        Err(e) => warnings.push(PlatformDiagnostic::SourceError {
-                            platform: "eu-eurlex-sparql".to_string(),
-                            detail: e.to_string(),
-                        }),
-                    }
+                        }
+                        if !sparql_ok {
+                            match fetch_text_with_timeout(
+                                f.as_ref(),
+                                api_get(EURLEX_OJ_RSS_URL),
+                                "eu-eurlex-oj-rss",
+                            )
+                            .await
+                            {
+                                Ok(xml) => {
+                                    docs = parse_legal_feed_xml(
+                                        &xml,
+                                        "eu-eurlex-oj-rss",
+                                        LegalJurisdiction::Eu,
+                                        LegalSourceKind::OfficialJournal,
+                                        Some(&kw),
+                                        limit,
+                                    );
+                                }
+                                Err(e) => warns.push(PlatformDiagnostic::SourceError {
+                                    platform: "eu-eurlex-oj-rss".to_string(),
+                                    detail: e.to_string(),
+                                }),
+                            }
+                        }
+                        (order, "eu-eurlex-sparql".to_string(), docs, warns)
+                    });
                 }
                 if query.kind.is_none() || query.kind == Some(LegalSourceKind::CaseLaw) {
-                    sources_consulted.push("eu-echr-hudoc-rss".to_string());
-                    match fetch_text(
-                        fetcher.as_ref(),
-                        api_get(ECHR_HUDOC_RSS_URL),
-                        "eu-echr-hudoc-rss",
-                    )
-                    .await
-                    {
-                        Ok(xml) => items.extend(parse_legal_feed_xml(
-                            &xml,
-                            "eu-echr-hudoc-rss",
-                            LegalJurisdiction::Eu,
-                            LegalSourceKind::CaseLaw,
-                            Some(trimmed),
-                            limit,
-                        )),
-                        Err(e) => warnings.push(PlatformDiagnostic::SourceError {
-                            platform: "eu-echr-hudoc-rss".to_string(),
-                            detail: e.to_string(),
-                        }),
-                    }
+                    let order = next_order;
+                    next_order += 1;
+                    sources_consulted.push("eu-echr-hudoc".to_string());
+                    let f = Arc::clone(&fetcher);
+                    let url = build_echr_hudoc_url(trimmed, limit);
+                    set.spawn(async move {
+                        let mut docs = Vec::new();
+                        let mut warns = Vec::new();
+                        match fetch_text_with_timeout(f.as_ref(), api_get(url), "eu-echr-hudoc")
+                            .await
+                        {
+                            Ok(body) => match parse_echr_hudoc_json(&body, limit) {
+                                Ok(parsed) => docs = parsed,
+                                Err(e) => warns.push(PlatformDiagnostic::SchemaChanged {
+                                    platform: "eu-echr-hudoc".to_string(),
+                                    detail: e.to_string(),
+                                }),
+                            },
+                            Err(e) => warns.push(PlatformDiagnostic::SourceError {
+                                platform: "eu-echr-hudoc".to_string(),
+                                detail: e.to_string(),
+                            }),
+                        }
+                        (order, "eu-echr-hudoc".to_string(), docs, warns)
+                    });
                 }
             }
             LegalJurisdiction::De => {
+                let order = next_order;
+                next_order += 1;
                 sources_consulted.push("de-gesetze-im-internet".to_string());
-                match fetch_text(
-                    fetcher.as_ref(),
-                    api_get(DE_GESETZE_RSS_URL),
-                    "de-gesetze-im-internet",
-                )
-                .await
-                {
-                    Ok(xml) => items.extend(parse_legal_feed_xml(
-                        &xml,
+                let f = Arc::clone(&fetcher);
+                let kw = trimmed.to_string();
+                set.spawn(async move {
+                    let mut docs = Vec::new();
+                    let mut warns = Vec::new();
+                    match fetch_text_with_timeout(
+                        f.as_ref(),
+                        api_get(DE_GESETZE_RSS_URL),
                         "de-gesetze-im-internet",
-                        LegalJurisdiction::De,
-                        LegalSourceKind::Legislation,
-                        Some(trimmed),
-                        limit,
-                    )),
-                    Err(e) => warnings.push(PlatformDiagnostic::SourceError {
-                        platform: "de-gesetze-im-internet".to_string(),
-                        detail: e.to_string(),
-                    }),
-                }
+                    )
+                    .await
+                    {
+                        Ok(xml) => {
+                            docs = parse_legal_feed_xml(
+                                &xml,
+                                "de-gesetze-im-internet",
+                                LegalJurisdiction::De,
+                                LegalSourceKind::Legislation,
+                                Some(&kw),
+                                limit,
+                            );
+                        }
+                        Err(e) => warns.push(PlatformDiagnostic::SourceError {
+                            platform: "de-gesetze-im-internet".to_string(),
+                            detail: e.to_string(),
+                        }),
+                    }
+                    (order, "de-gesetze-im-internet".to_string(), docs, warns)
+                });
             }
             LegalJurisdiction::Ca => {
+                let order = next_order;
+                next_order += 1;
                 sources_consulted.push("ca-scc-rss".to_string());
-                match fetch_text(fetcher.as_ref(), api_get(CA_SCC_RSS_URL), "ca-scc-rss").await {
-                    Ok(xml) => items.extend(parse_legal_feed_xml(
-                        &xml,
-                        "ca-scc-rss",
-                        LegalJurisdiction::Ca,
-                        LegalSourceKind::CaseLaw,
-                        Some(trimmed),
-                        limit,
-                    )),
-                    Err(e) => warnings.push(PlatformDiagnostic::SourceError {
-                        platform: "ca-scc-rss".to_string(),
-                        detail: e.to_string(),
-                    }),
-                }
+                let f = Arc::clone(&fetcher);
+                let kw = trimmed.to_string();
+                set.spawn(async move {
+                    let mut docs = Vec::new();
+                    let mut warns = Vec::new();
+                    match fetch_text_with_timeout(f.as_ref(), api_get(CA_SCC_RSS_URL), "ca-scc-rss")
+                        .await
+                    {
+                        Ok(xml) => {
+                            docs = parse_legal_feed_xml(
+                                &xml,
+                                "ca-scc-rss",
+                                LegalJurisdiction::Ca,
+                                LegalSourceKind::CaseLaw,
+                                Some(&kw),
+                                limit,
+                            );
+                        }
+                        Err(e) => warns.push(PlatformDiagnostic::SourceError {
+                            platform: "ca-scc-rss".to_string(),
+                            detail: e.to_string(),
+                        }),
+                    }
+                    (order, "ca-scc-rss".to_string(), docs, warns)
+                });
             }
             LegalJurisdiction::Au => {
+                let order = next_order;
+                next_order += 1;
                 sources_consulted.push("au-federal-register-legislation".to_string());
-                match fetch_text(
-                    fetcher.as_ref(),
-                    api_get(AU_LEGISLATION_RSS_URL),
-                    "au-federal-register-legislation",
-                )
-                .await
-                {
-                    Ok(xml) => items.extend(parse_legal_feed_xml(
-                        &xml,
+                let f = Arc::clone(&fetcher);
+                let kw = trimmed.to_string();
+                set.spawn(async move {
+                    let mut docs = Vec::new();
+                    let mut warns = Vec::new();
+                    match fetch_text_with_timeout(
+                        f.as_ref(),
+                        api_get(AU_LEGISLATION_RSS_URL),
                         "au-federal-register-legislation",
-                        LegalJurisdiction::Au,
-                        LegalSourceKind::Legislation,
-                        Some(trimmed),
-                        limit,
-                    )),
-                    Err(e) => warnings.push(PlatformDiagnostic::SourceError {
-                        platform: "au-federal-register-legislation".to_string(),
-                        detail: e.to_string(),
-                    }),
-                }
+                    )
+                    .await
+                    {
+                        Ok(xml) => {
+                            docs = parse_legal_feed_xml(
+                                &xml,
+                                "au-federal-register-legislation",
+                                LegalJurisdiction::Au,
+                                LegalSourceKind::Legislation,
+                                Some(&kw),
+                                limit,
+                            );
+                        }
+                        Err(e) => warns.push(PlatformDiagnostic::SourceError {
+                            platform: "au-federal-register-legislation".to_string(),
+                            detail: e.to_string(),
+                        }),
+                    }
+                    (
+                        order,
+                        "au-federal-register-legislation".to_string(),
+                        docs,
+                        warns,
+                    )
+                });
             }
             LegalJurisdiction::Jp => {
+                let order = next_order;
+                next_order += 1;
                 sources_consulted.push("jp-egov-v2".to_string());
+                let f = Arc::clone(&fetcher);
                 let url = build_egov_jp_url(trimmed, limit);
-                match fetch_text(fetcher.as_ref(), api_get(url), "jp-egov-v2").await {
-                    Ok(body) => match parse_egov_jp_json(&body, limit) {
-                        Ok(docs) => items.extend(docs),
-                        Err(e) => warnings.push(PlatformDiagnostic::SchemaChanged {
+                set.spawn(async move {
+                    let mut docs = Vec::new();
+                    let mut warns = Vec::new();
+                    match fetch_text_with_timeout(f.as_ref(), api_get(url), "jp-egov-v2").await {
+                        Ok(body) => match parse_egov_jp_json(&body, limit) {
+                            Ok(parsed) => docs = parsed,
+                            Err(e) => warns.push(PlatformDiagnostic::SchemaChanged {
+                                platform: "jp-egov-v2".to_string(),
+                                detail: e.to_string(),
+                            }),
+                        },
+                        Err(e) => warns.push(PlatformDiagnostic::SourceError {
                             platform: "jp-egov-v2".to_string(),
                             detail: e.to_string(),
                         }),
-                    },
-                    Err(e) => warnings.push(PlatformDiagnostic::SourceError {
-                        platform: "jp-egov-v2".to_string(),
-                        detail: e.to_string(),
-                    }),
-                }
+                    }
+                    (order, "jp-egov-v2".to_string(), docs, warns)
+                });
             }
         }
+    }
+
+    let mut completed: Vec<TaskOutput> = Vec::with_capacity(next_order);
+    while let Some(joined) = set.join_next().await {
+        if let Ok(output) = joined {
+            completed.push(output);
+        }
+    }
+    completed.sort_by_key(|(order, _, _, _)| *order);
+
+    let mut items = Vec::new();
+    let mut warnings = Vec::new();
+    for (_, _, docs, warns) in completed {
+        items.extend(docs);
+        warnings.extend(warns);
     }
 
     if query.text_only {
@@ -1320,5 +1589,39 @@ mod tests {
             .block_on(search_legal(mock, LegalQuery::new("   ")))
             .expect_err("should fail");
         assert!(matches!(err, SocialError::EmptyQuery));
+    }
+
+    #[test]
+    fn eurlex_sparql_uses_bif_contains_and_date_bound() {
+        let sparql = build_eurlex_sparql_query("artificial intelligence", 10);
+        assert!(sparql.contains("bif:contains"));
+        assert!(sparql.contains("'artificial' AND 'intelligence'"));
+        assert!(sparql.contains("2020-01-01"));
+    }
+
+    #[test]
+    fn parse_echr_hudoc_json_extracts_case_fields() {
+        let fixture = r#"{
+            "results": [
+                {
+                    "columns": {
+                        "itemid": "001-234567",
+                        "docname": "CASE OF DOE v. EXAMPLE",
+                        "appno": "12345/20",
+                        "kpdate": "2025-05-01T00:00:00",
+                        "conclusion": "Violation of Article 8",
+                        "respondent": "DEU"
+                    }
+                }
+            ]
+        }"#;
+        let url = build_echr_hudoc_url("privacy", 5);
+        assert!(url.starts_with(ECHR_HUDOC_JSON_URL));
+        let docs = parse_echr_hudoc_json(fixture, 5).expect("parse hudoc");
+        assert_eq!(docs.len(), 1);
+        assert_eq!(docs[0].source, "eu-echr-hudoc");
+        assert_eq!(docs[0].url, "https://hudoc.echr.coe.int/eng?i=001-234567");
+        assert_eq!(docs[0].citation.as_deref(), Some("12345/20"));
+        assert_eq!(docs[0].summary, "Violation of Article 8");
     }
 }

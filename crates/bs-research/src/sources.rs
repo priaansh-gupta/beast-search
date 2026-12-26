@@ -4,26 +4,36 @@
 use std::collections::HashSet;
 use std::path::PathBuf;
 use std::sync::Arc;
+use std::time::Duration;
 
 use bs_core::traits::{ExtractOptions, Extractor, FetchRequest, Fetcher, SearchProvider};
 use bs_extract::BeastExtractor;
 use bs_local::{LocalSearchConfig, LocalSearchEngine, LocalSearchMode};
+use bs_social::legal::{LegalQuery, search_legal};
 use bs_social::news::{NewsQuery, NewsSource, search_news};
 use bs_social::papers::{PaperQuery, PaperSource, search_papers};
+use bs_social::patents::{PatentQuery, search_patents};
 use bs_social::reddit::{RedditSearchQuery, RedditSort, RedditTime, search_reddit};
+use bs_social::safety::{SafetyCategory, SafetyQuery, search_safety};
+use bs_social::youtube::search_youtube;
 use serde_json::Value;
 use tokio::task::JoinSet;
 
 use crate::cite::extract_publication_date;
 use crate::decompose::extract_outbound_links;
 use crate::rerank::{RankedBatch, derive_domain, normalize_doc_url};
+use crate::router::{ResearchIntent, RouteDecision};
 use crate::types::{AngleQuery, ResearchAngle, ResearchDocument, ResearchResult, SourceKind};
+use crate::window::{CivilDate, DurationSpec};
 
 const ACADEMIC_WEIGHT: f64 = 1.25;
 const LOCAL_WEIGHT: f64 = 1.10;
 const COMMUNITY_WEIGHT: f64 = 1.05;
 const NEWS_WEIGHT: f64 = 1.10;
 const MARKET_WEIGHT: f64 = 1.00;
+const VERTICAL_WEIGHT: f64 = 1.15;
+const VERTICAL_LEG_TIMEOUT: Duration = Duration::from_secs(5);
+const VERTICAL_DEADLINE: Duration = Duration::from_secs(6);
 const MAX_OUTBOUND_PER_DOC: usize = 6;
 
 /// Executes a batch of angle queries concurrently against a [`SearchProvider`].
@@ -537,7 +547,9 @@ pub async fn hydrate_selected_bodies(
                             .map(|p| p.text)
                     })
                     .unwrap_or_default();
-                if !text.trim().is_empty() {
+                let trimmed = text.trim();
+                let min_useful = docs[idx].snippet.len().min(60);
+                if !trimmed.is_empty() && trimmed.len() >= min_useful {
                     if docs[idx].outbound_links.is_empty() {
                         docs[idx].outbound_links =
                             extract_outbound_links(&text, MAX_OUTBOUND_PER_DOC);
@@ -1020,6 +1032,636 @@ pub async fn fetch_crossref_batch(
             vec![format!("crossref: {err}")],
         )),
     }
+}
+
+/// Activates the zero-key `crossref`, `biorxiv`, and `medrxiv` scholarly adapters concurrently.
+///
+/// bioRxiv and medRxiv are interval-based APIs, so returned preprints are filtered by
+/// non-stopword query token overlap to avoid polluting unrelated research queries.
+pub async fn fetch_scholarly_extras_batch(
+    fetcher: Arc<dyn Fetcher>,
+    query: &str,
+    limit: usize,
+) -> (Vec<RankedBatch>, Vec<String>) {
+    let today = CivilDate::today_utc();
+    let start = DurationSpec::parse("30d")
+        .ok()
+        .flatten()
+        .map_or(today, |d| today.subtract(d));
+    let interval = format!("{start}/{today}");
+    let capped = limit.clamp(1, 15);
+    let tokens = query_filter_tokens(query);
+
+    let (crossref_res, biorxiv_res, medrxiv_res) = tokio::join!(
+        tokio::time::timeout(
+            VERTICAL_LEG_TIMEOUT,
+            fetch_crossref_batch(Arc::clone(&fetcher), query, capped, None),
+        ),
+        tokio::time::timeout(
+            VERTICAL_LEG_TIMEOUT,
+            fetch_biorxiv_batch(Arc::clone(&fetcher), &interval, 0, 25),
+        ),
+        tokio::time::timeout(
+            VERTICAL_LEG_TIMEOUT,
+            fetch_medrxiv_batch(Arc::clone(&fetcher), &interval, 0, 25),
+        ),
+    );
+
+    let mut batches = Vec::new();
+    let mut warnings = Vec::new();
+
+    match crossref_res {
+        Ok(Ok((batch, w))) => {
+            if !batch.docs.is_empty() {
+                batches.push(batch);
+            }
+            warnings.extend(w);
+        }
+        Ok(Err(err)) => warnings.push(format!("crossref: {err}")),
+        Err(_) => warnings.push("crossref: timed out".to_string()),
+    }
+
+    for (name, res) in [("biorxiv", biorxiv_res), ("medrxiv", medrxiv_res)] {
+        match res {
+            Ok(Ok((mut batch, w))) => {
+                if !tokens.is_empty() {
+                    batch.docs.retain(|doc| {
+                        let hay = format!("{} {}", doc.title, doc.snippet).to_ascii_lowercase();
+                        tokens.iter().any(|t| hay.contains(t.as_str()))
+                    });
+                }
+                batch.docs.truncate(capped);
+                if !batch.docs.is_empty() {
+                    batches.push(batch);
+                }
+                warnings.extend(w);
+            }
+            Ok(Err(err)) => warnings.push(format!("{name}: {err}")),
+            Err(_) => warnings.push(format!("{name}: timed out")),
+        }
+    }
+
+    (batches, warnings)
+}
+
+/// Identifies specialized zero-key vertical backends to activate from a [`RouteDecision`].
+#[must_use]
+pub fn select_vertical_intents(route: &RouteDecision) -> Vec<&'static str> {
+    let mut selected = Vec::new();
+    let has_tool = |name: &str| {
+        route.tool_plan.iter().any(|t| t == name) || route.backends.iter().any(|b| b == name)
+    };
+
+    if route.intent == ResearchIntent::EntityThreat
+        && route.matched_signals.iter().any(|s| {
+            matches!(
+                s.as_str(),
+                "cve-"
+                    | "vulnerability"
+                    | "exploit"
+                    | "zero-day"
+                    | "breach"
+                    | "ransomware"
+                    | "malware"
+            )
+        })
+    {
+        selected.push("vuln");
+    }
+    for name in [
+        "legal", "safety", "patents", "youtube", "docs", "git", "pkg",
+    ] {
+        if has_tool(name) {
+            selected.push(name);
+        }
+    }
+    selected
+}
+
+/// Routes specialized vertical intents (`vuln`, `legal`, `safety`, `patents`, `youtube`, `docs`, `git`, `pkg`)
+/// concurrently with bounded per-leg timeouts and an overall tier deadline.
+pub async fn fetch_vertical_batches(
+    fetcher: Arc<dyn Fetcher>,
+    query: &str,
+    route: &RouteDecision,
+    limit: usize,
+) -> (Vec<RankedBatch>, Vec<String>) {
+    let verticals = select_vertical_intents(route);
+    if verticals.is_empty() {
+        return (Vec::new(), Vec::new());
+    }
+    let capped = limit.clamp(1, 10);
+    let mut set: JoinSet<(&'static str, Option<RankedBatch>, Vec<String>)> = JoinSet::new();
+
+    for vertical in verticals {
+        let f = Arc::clone(&fetcher);
+        let q = query.to_string();
+        set.spawn(async move {
+            let fut = async move {
+                match vertical {
+                    "vuln" => fetch_vuln_vertical(f, &q, capped).await,
+                    "legal" => fetch_legal_vertical(f, &q, capped).await,
+                    "safety" => fetch_safety_vertical(f, &q, capped).await,
+                    "patents" => fetch_patents_vertical(f, &q, capped).await,
+                    "youtube" => fetch_youtube_vertical(f, &q, capped).await,
+                    "docs" => fetch_docs_vertical(f, &q, capped).await,
+                    "git" => fetch_git_vertical(f, &q, capped).await,
+                    "pkg" => fetch_pkg_vertical(f, &q, capped).await,
+                    _ => (None, Vec::new()),
+                }
+            };
+            match tokio::time::timeout(VERTICAL_LEG_TIMEOUT, fut).await {
+                Ok((batch, w)) => (vertical, batch, w),
+                Err(_) => (
+                    vertical,
+                    None,
+                    vec![format!(
+                        "{vertical}: timed out after {}ms",
+                        VERTICAL_LEG_TIMEOUT.as_millis()
+                    )],
+                ),
+            }
+        });
+    }
+
+    let mut batches = Vec::new();
+    let mut warnings = Vec::new();
+    let deadline = tokio::time::Instant::now() + VERTICAL_DEADLINE;
+    loop {
+        match tokio::time::timeout_at(deadline, set.join_next()).await {
+            Ok(Some(Ok((_v, Some(batch), w)))) => {
+                if !batch.docs.is_empty() {
+                    batches.push(batch);
+                }
+                warnings.extend(w);
+            }
+            Ok(Some(Ok((_v, None, w)))) => warnings.extend(w),
+            Ok(Some(Err(err))) => warnings.push(format!("vertical task failed: {err}")),
+            Ok(None) => break,
+            Err(_) => {
+                set.abort_all();
+                warnings.push(format!(
+                    "vertical router deadline reached ({}ms); returning partial results",
+                    VERTICAL_DEADLINE.as_millis()
+                ));
+                break;
+            }
+        }
+    }
+
+    (batches, warnings)
+}
+
+fn query_filter_tokens(query: &str) -> Vec<String> {
+    query
+        .split(|c: char| !c.is_alphanumeric())
+        .map(str::to_ascii_lowercase)
+        .filter(|t| t.len() >= 4)
+        .filter(|t| {
+            !matches!(
+                t.as_str(),
+                "what"
+                    | "with"
+                    | "from"
+                    | "that"
+                    | "this"
+                    | "about"
+                    | "into"
+                    | "have"
+                    | "been"
+                    | "more"
+                    | "best"
+            )
+        })
+        .collect()
+}
+
+fn make_vertical_doc(
+    url: String,
+    title: String,
+    snippet: String,
+    engine: &str,
+    angle: ResearchAngle,
+    published_date_hint: Option<&str>,
+) -> ResearchDocument {
+    let url = normalize_doc_url(&url, SourceKind::Web);
+    let domain = derive_domain(&url, SourceKind::Web);
+    let (published_year, published_date) = published_date_hint
+        .map(extract_publication_date)
+        .unwrap_or_else(|| extract_publication_date(&format!("{url} {title} {snippet}")));
+    ResearchDocument {
+        url,
+        domain,
+        title,
+        snippet,
+        body: String::new(),
+        source_kind: SourceKind::Web,
+        engine: engine.to_string(),
+        published_year,
+        published_date,
+        rrf_score: 0.0,
+        depth: 1,
+        origin_angle: angle,
+        outbound_links: Vec::new(),
+    }
+}
+
+async fn fetch_vuln_vertical(
+    fetcher: Arc<dyn Fetcher>,
+    query: &str,
+    limit: usize,
+) -> (Option<RankedBatch>, Vec<String>) {
+    let encoded: String = url::form_urlencoded::byte_serialize(query.as_bytes()).collect();
+    let url = format!(
+        "https://services.nvd.nist.gov/rest/json/cves/2.0?keywordSearch={encoded}&resultsPerPage={limit}"
+    );
+    let mut req = FetchRequest::get(url);
+    req.timeout_ms = 4_500;
+    req.allow_fallbacks = false;
+    req.max_bytes = 512 * 1024;
+    let Ok(resp) = fetcher.fetch(req).await else {
+        return (None, Vec::new());
+    };
+    if resp.status >= 400 {
+        return (None, vec![format!("vuln: HTTP {}", resp.status)]);
+    }
+    let Ok(json) = serde_json::from_slice::<Value>(&resp.body) else {
+        return (None, Vec::new());
+    };
+    let docs: Vec<ResearchDocument> = json
+        .get("vulnerabilities")
+        .and_then(Value::as_array)
+        .map(|items| {
+            items
+                .iter()
+                .take(limit)
+                .filter_map(|row| {
+                    let cve = row.get("cve")?;
+                    let id = cve.get("id").and_then(Value::as_str)?.trim();
+                    let desc = cve
+                        .get("descriptions")
+                        .and_then(Value::as_array)
+                        .and_then(|arr| {
+                            arr.iter()
+                                .find(|d| d.get("lang").and_then(Value::as_str) == Some("en"))
+                        })
+                        .and_then(|d| d.get("value"))
+                        .and_then(Value::as_str)
+                        .unwrap_or("")
+                        .trim();
+                    let published = cve.get("published").and_then(Value::as_str);
+                    Some(make_vertical_doc(
+                        format!("https://nvd.nist.gov/vuln/detail/{id}"),
+                        id.to_string(),
+                        desc.to_string(),
+                        "vuln",
+                        ResearchAngle::Critiques,
+                        published,
+                    ))
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    let batch = (!docs.is_empty()).then_some(RankedBatch {
+        weight: VERTICAL_WEIGHT,
+        docs,
+    });
+    (batch, Vec::new())
+}
+
+async fn fetch_legal_vertical(
+    fetcher: Arc<dyn Fetcher>,
+    query: &str,
+    limit: usize,
+) -> (Option<RankedBatch>, Vec<String>) {
+    let mut lq = LegalQuery::new(query);
+    lq.limit = limit;
+    match search_legal(fetcher, lq).await {
+        Ok(report) => {
+            let docs: Vec<ResearchDocument> = report
+                .items
+                .into_iter()
+                .take(limit)
+                .filter(|d| !d.url.is_empty())
+                .map(|d| {
+                    make_vertical_doc(
+                        d.url,
+                        d.title,
+                        d.summary,
+                        "legal",
+                        ResearchAngle::Papers,
+                        d.published.as_deref(),
+                    )
+                })
+                .collect();
+            let batch = (!docs.is_empty()).then_some(RankedBatch {
+                weight: VERTICAL_WEIGHT,
+                docs,
+            });
+            (batch, Vec::new())
+        }
+        Err(err) => (None, vec![format!("legal: {err}")]),
+    }
+}
+
+async fn fetch_safety_vertical(
+    fetcher: Arc<dyn Fetcher>,
+    query: &str,
+    limit: usize,
+) -> (Option<RankedBatch>, Vec<String>) {
+    let mut sq = SafetyQuery::new(query, SafetyCategory::All);
+    sq.limit = limit;
+    match search_safety(fetcher, sq).await {
+        Ok(report) => {
+            let docs: Vec<ResearchDocument> = report
+                .items
+                .into_iter()
+                .take(limit)
+                .filter_map(|r| {
+                    let url = r.url.filter(|u| !u.is_empty())?;
+                    Some(make_vertical_doc(
+                        url,
+                        r.title,
+                        r.summary,
+                        "safety",
+                        ResearchAngle::Critiques,
+                        r.published.as_deref(),
+                    ))
+                })
+                .collect();
+            let batch = (!docs.is_empty()).then_some(RankedBatch {
+                weight: VERTICAL_WEIGHT,
+                docs,
+            });
+            (batch, Vec::new())
+        }
+        Err(err) => (None, vec![format!("safety: {err}")]),
+    }
+}
+
+async fn fetch_patents_vertical(
+    fetcher: Arc<dyn Fetcher>,
+    query: &str,
+    limit: usize,
+) -> (Option<RankedBatch>, Vec<String>) {
+    let mut pq = PatentQuery::new(query);
+    pq.limit = limit;
+    match search_patents(fetcher, pq).await {
+        Ok(resp) => {
+            let docs: Vec<ResearchDocument> = resp
+                .items
+                .into_iter()
+                .take(limit)
+                .filter(|p| !p.url.is_empty())
+                .map(|p| {
+                    make_vertical_doc(
+                        p.url,
+                        p.title,
+                        p.abstract_text,
+                        "patents",
+                        ResearchAngle::Papers,
+                        p.pub_date.as_deref(),
+                    )
+                })
+                .collect();
+            let batch = (!docs.is_empty()).then_some(RankedBatch {
+                weight: VERTICAL_WEIGHT,
+                docs,
+            });
+            (batch, Vec::new())
+        }
+        Err(err) => (None, vec![format!("patents: {err}")]),
+    }
+}
+
+async fn fetch_youtube_vertical(
+    fetcher: Arc<dyn Fetcher>,
+    query: &str,
+    limit: usize,
+) -> (Option<RankedBatch>, Vec<String>) {
+    match search_youtube(fetcher, query, limit).await {
+        Ok(resp) => {
+            let docs: Vec<ResearchDocument> = resp
+                .items
+                .into_iter()
+                .take(limit)
+                .filter(|v| !v.url.is_empty())
+                .map(|v| {
+                    let snippet = format!(
+                        "{} {} {}",
+                        v.channel,
+                        v.views_text.as_deref().unwrap_or(""),
+                        v.published_text.as_deref().unwrap_or("")
+                    )
+                    .trim()
+                    .to_string();
+                    make_vertical_doc(
+                        v.url,
+                        v.title,
+                        snippet,
+                        "youtube",
+                        ResearchAngle::Overview,
+                        v.published_text.as_deref(),
+                    )
+                })
+                .collect();
+            let batch = (!docs.is_empty()).then_some(RankedBatch {
+                weight: MARKET_WEIGHT,
+                docs,
+            });
+            (batch, Vec::new())
+        }
+        Err(err) => (None, vec![format!("youtube: {err}")]),
+    }
+}
+
+async fn fetch_docs_vertical(
+    fetcher: Arc<dyn Fetcher>,
+    query: &str,
+    limit: usize,
+) -> (Option<RankedBatch>, Vec<String>) {
+    let encoded: String = url::form_urlencoded::byte_serialize(query.as_bytes()).collect();
+    let url = format!("https://docs.rs/releases/search?query={encoded}&paginate=1");
+    let mut req = FetchRequest::get(url);
+    req.timeout_ms = 4_500;
+    req.allow_fallbacks = false;
+    req.max_bytes = 256 * 1024;
+    req.headers
+        .push(("Accept".to_string(), "application/json".to_string()));
+    let Ok(resp) = fetcher.fetch(req).await else {
+        return (None, Vec::new());
+    };
+    if resp.status >= 400 {
+        return (None, Vec::new());
+    }
+    let Ok(json) = serde_json::from_slice::<Value>(&resp.body) else {
+        return (None, Vec::new());
+    };
+    let docs: Vec<ResearchDocument> = json
+        .get("results")
+        .and_then(Value::as_array)
+        .map(|items| {
+            items
+                .iter()
+                .take(limit)
+                .filter_map(|item| {
+                    let name = item.get("name").and_then(Value::as_str)?.trim();
+                    let version = item
+                        .get("version")
+                        .and_then(Value::as_str)
+                        .unwrap_or("latest");
+                    let desc = item
+                        .get("description")
+                        .and_then(Value::as_str)
+                        .unwrap_or("")
+                        .trim();
+                    Some(make_vertical_doc(
+                        format!("https://docs.rs/{name}/{version}"),
+                        format!("{name} {version} docs"),
+                        desc.to_string(),
+                        "docs",
+                        ResearchAngle::Overview,
+                        None,
+                    ))
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    let batch = (!docs.is_empty()).then_some(RankedBatch {
+        weight: VERTICAL_WEIGHT,
+        docs,
+    });
+    (batch, Vec::new())
+}
+
+async fn fetch_git_vertical(
+    fetcher: Arc<dyn Fetcher>,
+    query: &str,
+    limit: usize,
+) -> (Option<RankedBatch>, Vec<String>) {
+    let encoded: String = url::form_urlencoded::byte_serialize(query.as_bytes()).collect();
+    let url = format!("https://api.github.com/search/repositories?q={encoded}&per_page={limit}");
+    let mut req = FetchRequest::get(url);
+    req.timeout_ms = 4_500;
+    req.allow_fallbacks = false;
+    req.max_bytes = 512 * 1024;
+    req.headers.push((
+        "Accept".to_string(),
+        "application/vnd.github+json".to_string(),
+    ));
+    req.headers.push((
+        "User-Agent".to_string(),
+        "beast-search/0.4 (research-router)".to_string(),
+    ));
+    let Ok(resp) = fetcher.fetch(req).await else {
+        return (None, Vec::new());
+    };
+    if resp.status >= 400 {
+        return (None, Vec::new());
+    }
+    let Ok(json) = serde_json::from_slice::<Value>(&resp.body) else {
+        return (None, Vec::new());
+    };
+    let docs: Vec<ResearchDocument> = json
+        .get("items")
+        .and_then(Value::as_array)
+        .map(|items| {
+            items
+                .iter()
+                .take(limit)
+                .filter_map(|item| {
+                    let html_url = item.get("html_url").and_then(Value::as_str)?.trim();
+                    let full_name = item.get("full_name").and_then(Value::as_str)?.trim();
+                    let desc = item
+                        .get("description")
+                        .and_then(Value::as_str)
+                        .unwrap_or("")
+                        .trim();
+                    let stars = item
+                        .get("stargazers_count")
+                        .and_then(Value::as_u64)
+                        .unwrap_or(0);
+                    let pushed = item.get("pushed_at").and_then(Value::as_str);
+                    Some(make_vertical_doc(
+                        html_url.to_string(),
+                        format!("{full_name} ({stars} stars)"),
+                        desc.to_string(),
+                        "git",
+                        ResearchAngle::Overview,
+                        pushed,
+                    ))
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    let batch = (!docs.is_empty()).then_some(RankedBatch {
+        weight: VERTICAL_WEIGHT,
+        docs,
+    });
+    (batch, Vec::new())
+}
+
+async fn fetch_pkg_vertical(
+    fetcher: Arc<dyn Fetcher>,
+    query: &str,
+    limit: usize,
+) -> (Option<RankedBatch>, Vec<String>) {
+    let encoded: String = url::form_urlencoded::byte_serialize(query.as_bytes()).collect();
+    let url = format!("https://crates.io/api/v1/crates?q={encoded}&per_page={limit}");
+    let mut req = FetchRequest::get(url);
+    req.timeout_ms = 4_500;
+    req.allow_fallbacks = false;
+    req.max_bytes = 512 * 1024;
+    req.headers.push((
+        "User-Agent".to_string(),
+        "beast-search/0.4 (research-router)".to_string(),
+    ));
+    let Ok(resp) = fetcher.fetch(req).await else {
+        return (None, Vec::new());
+    };
+    if resp.status >= 400 {
+        return (None, Vec::new());
+    }
+    let Ok(json) = serde_json::from_slice::<Value>(&resp.body) else {
+        return (None, Vec::new());
+    };
+    let docs: Vec<ResearchDocument> = json
+        .get("crates")
+        .and_then(Value::as_array)
+        .map(|items| {
+            items
+                .iter()
+                .take(limit)
+                .filter_map(|item| {
+                    let name = item.get("name").and_then(Value::as_str)?.trim();
+                    let version = item
+                        .get("newest_version")
+                        .or_else(|| item.get("max_version"))
+                        .and_then(Value::as_str)
+                        .unwrap_or("");
+                    let desc = item
+                        .get("description")
+                        .and_then(Value::as_str)
+                        .unwrap_or("")
+                        .trim();
+                    let updated = item.get("updated_at").and_then(Value::as_str);
+                    Some(make_vertical_doc(
+                        format!("https://crates.io/crates/{name}"),
+                        format!("{name} {version}"),
+                        desc.to_string(),
+                        "pkg",
+                        ResearchAngle::Overview,
+                        updated,
+                    ))
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    let batch = (!docs.is_empty()).then_some(RankedBatch {
+        weight: VERTICAL_WEIGHT,
+        docs,
+    });
+    (batch, Vec::new())
 }
 
 #[cfg(test)]

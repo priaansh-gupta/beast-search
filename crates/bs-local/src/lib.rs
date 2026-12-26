@@ -21,7 +21,10 @@ pub use frecency::{
     frecency_decay_weight, frecency_score, rank_with_frecency,
 };
 pub use fuzzy::{ExtendedQuery, FuzzyMatch, FuzzyMatcher, QueryClause, QueryTerm, QueryTermKind};
-pub use index::{ContentHit, DEFAULT_MAX_INDEX_FILE_BYTES, IndexStats, LocalContentIndex};
+pub use index::{
+    ContentHit, DEFAULT_MAX_INDEX_FILE_BYTES, IndexStats, LocalContentIndex,
+    is_skipped_binary_extension, persistent_index_dir,
+};
 pub use intel::{
     ActionConfirmToken, ArchiveEntry, ArchiveFormat, ArchiveListing, AvailableAvScanner,
     CustomRule, DEFAULT_MAX_ARCHIVE_ENTRIES, DEFAULT_MAX_DUPLICATE_FILE_BYTES,
@@ -193,9 +196,18 @@ impl LocalSearchEngine {
         }
 
         if matches!(mode, LocalSearchMode::ContentBm25 | LocalSearchMode::Hybrid) {
-            let index = LocalContentIndex::in_ram()?;
+            let index_dir = persistent_index_dir(&validated_roots);
+            let index = match LocalContentIndex::open_or_create(&index_dir) {
+                Ok(idx) => idx,
+                Err(err) => {
+                    response.warnings.push(format!(
+                        "persistent index unavailable ({err}); falling back to in-RAM index"
+                    ));
+                    LocalContentIndex::in_ram()?
+                }
+            };
             index
-                .index_files(candidate_files, self.config.max_index_file_bytes)
+                .index_files_incremental(candidate_files, self.config.max_index_file_bytes, true)
                 .await?;
             response.content_hits = index.search(trimmed, self.config.limit).await?;
         }

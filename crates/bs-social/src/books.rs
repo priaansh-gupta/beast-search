@@ -9,10 +9,13 @@
 use std::collections::HashMap;
 use std::path::Path;
 use std::sync::Arc;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use bs_core::overlay::{LoadedOverlay, OverlayEntry, load_overlay_dir, resolve_sources_dir};
 use bs_core::traits::Fetcher;
+
+/// Per-source timeout for concurrent open-access book queries (prevents slow endpoints like Gutendex from hanging).
+const BOOK_SOURCE_TIMEOUT: Duration = Duration::from_secs(7);
 
 pub use crate::papers::{
     MAX_OA_DOC_BYTES, OaDocResult, download_oa_doc, fetch_and_extract_oa_doc, fetch_oa_bytes,
@@ -233,7 +236,11 @@ pub async fn search_books(
                     (
                         "openlibrary",
                         1.15,
-                        fetch_openlibrary(&*f, &q, per_source).await,
+                        fetch_book_with_timeout(
+                            "openlibrary",
+                            fetch_openlibrary(&*f, &q, per_source),
+                        )
+                        .await,
                     )
                 });
             }
@@ -242,29 +249,53 @@ pub async fn search_books(
                     (
                         "internet_archive",
                         1.05,
-                        fetch_internet_archive(&*f, &q, per_source).await,
+                        fetch_book_with_timeout(
+                            "internet_archive",
+                            fetch_internet_archive(&*f, &q, per_source),
+                        )
+                        .await,
                     )
                 });
             }
             BookSource::Doab => {
-                set.spawn(async move { ("doab", 1.2, fetch_doab(&*f, &q, per_source).await) });
+                set.spawn(async move {
+                    (
+                        "doab",
+                        1.2,
+                        fetch_book_with_timeout("doab", fetch_doab(&*f, &q, per_source)).await,
+                    )
+                });
             }
             BookSource::OpenStax => {
-                set.spawn(
-                    async move { ("openstax", 1.15, fetch_openstax(&*f, &q, per_source).await) },
-                );
+                set.spawn(async move {
+                    (
+                        "openstax",
+                        1.15,
+                        fetch_book_with_timeout("openstax", fetch_openstax(&*f, &q, per_source))
+                            .await,
+                    )
+                });
             }
             BookSource::Gutendex => {
-                set.spawn(
-                    async move { ("gutendex", 1.0, fetch_gutendex(&*f, &q, per_source).await) },
-                );
+                set.spawn(async move {
+                    (
+                        "gutendex",
+                        1.0,
+                        fetch_book_with_timeout("gutendex", fetch_gutendex(&*f, &q, per_source))
+                            .await,
+                    )
+                });
             }
             BookSource::GoogleBooks => {
                 set.spawn(async move {
                     (
                         "google_books",
                         1.0,
-                        fetch_google_books(&*f, &q, per_source).await,
+                        fetch_book_with_timeout(
+                            "google_books",
+                            fetch_google_books(&*f, &q, per_source),
+                        )
+                        .await,
                     )
                 });
             }
@@ -275,9 +306,27 @@ pub async fn search_books(
     let mut warnings = Vec::new();
     while let Some(joined) = set.join_next().await {
         match joined {
-            Ok((_name, weight, Ok(items))) => {
+            Ok((name, weight, Ok(items))) => {
                 let filtered: Vec<BookItem> = if query.open_access_only {
-                    items.into_iter().filter(|b| b.open_access).collect()
+                    let top_dropped = items
+                        .first()
+                        .filter(|b| !b.open_access)
+                        .map(|b| b.title.clone());
+                    let raw_count = items.len();
+                    let kept: Vec<BookItem> = items.into_iter().filter(|b| b.open_access).collect();
+                    if let Some(top_title) = top_dropped
+                        && (name == "openlibrary" || kept.is_empty())
+                    {
+                        warnings.push(PlatformDiagnostic::SourceError {
+                            platform: format!("{name}:open_access_filter"),
+                            detail: format!(
+                                "open_access_only=true dropped top match '{top_title}' ({}/{} records excluded); pass open_access_only=false to include metadata-only records",
+                                raw_count.saturating_sub(kept.len()),
+                                raw_count
+                            ),
+                        });
+                    }
+                    kept
                 } else {
                     items
                 };
@@ -291,7 +340,8 @@ pub async fn search_books(
         }
     }
 
-    let items = dedup_and_rank_books(batches, query.limit);
+    let deduped = dedup_and_rank_books(batches, 0);
+    let items = rank_books_for_query(deduped, trimmed, query.limit);
     Ok(SocialSearchResponse {
         query: trimmed.to_string(),
         items,
@@ -299,6 +349,71 @@ pub async fn search_books(
         elapsed_ms: elapsed_ms(started),
         demand: None,
     })
+}
+
+async fn fetch_book_with_timeout<F>(source: &str, fut: F) -> SocialResult<Vec<BookItem>>
+where
+    F: std::future::Future<Output = SocialResult<Vec<BookItem>>>,
+{
+    match tokio::time::timeout(BOOK_SOURCE_TIMEOUT, fut).await {
+        Ok(res) => res,
+        Err(_) => {
+            let _ = source;
+            Err(SocialError::Fetch(bs_core::BeastError::Timeout))
+        }
+    }
+}
+
+/// Applies title/author/subject relevance scoring on top of RRF scores and truncates to `limit`.
+#[must_use]
+pub fn rank_books_for_query(mut items: Vec<BookItem>, query: &str, limit: usize) -> Vec<BookItem> {
+    let norm_query = normalize_book_text(query);
+    let tokens: Vec<&str> = norm_query
+        .split_whitespace()
+        .filter(|t| t.len() >= 2)
+        .collect();
+    if !tokens.is_empty() {
+        for item in &mut items {
+            let norm_title = normalize_book_text(&item.title);
+            let norm_authors = normalize_book_text(&item.authors.join(" "));
+            let norm_subjects = normalize_book_text(&item.subjects.join(" "));
+
+            let title_hits = tokens.iter().filter(|t| norm_title.contains(*t)).count();
+            let author_hits = tokens.iter().filter(|t| norm_authors.contains(*t)).count();
+            let subject_hits = tokens.iter().filter(|t| norm_subjects.contains(*t)).count();
+
+            let mut boost = 0.0_f64;
+            if norm_title == norm_query {
+                boost += 1.0;
+            } else if norm_title.contains(&norm_query) {
+                boost += 0.6;
+            }
+            boost += 0.4 * (title_hits as f64 / tokens.len() as f64);
+            boost += 0.3 * (author_hits as f64 / tokens.len() as f64);
+            boost += 0.1 * (subject_hits as f64 / tokens.len() as f64);
+
+            if title_hits == 0 && author_hits == 0 {
+                item.score = item.score * 0.25 + boost;
+            } else {
+                item.score += boost;
+            }
+        }
+    }
+    items.sort_by(|a, b| b.score.total_cmp(&a.score));
+    if limit > 0 && items.len() > limit {
+        items.truncate(limit);
+    }
+    items
+}
+
+fn normalize_book_text(s: &str) -> String {
+    s.to_ascii_lowercase()
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric() || c.is_whitespace())
+        .collect::<String>()
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
 }
 
 /// Deduplicates book records by ISBN, normalized title+year, or canonical URL using RRF scoring.
@@ -447,7 +562,10 @@ async fn fetch_internet_archive(
     q: &str,
     limit: usize,
 ) -> SocialResult<Vec<BookItem>> {
-    let encoded_q = encode_param(&format!("({q}) AND mediatype:texts"));
+    let escaped = q.replace('"', "");
+    let encoded_q = encode_param(&format!(
+        "(title:(\"{escaped}\") OR creator:(\"{escaped}\") OR subject:(\"{escaped}\")) AND mediatype:texts"
+    ));
     let url = format!(
         "https://archive.org/advancedsearch.php?q={encoded_q}&fl[]=identifier,title,creator,year,description,publisher,subject,language,isbn&rows={limit}&output=json"
     );
@@ -904,5 +1022,52 @@ mod tests {
             .await
             .expect_err("empty query");
         assert!(matches!(err, SocialError::EmptyQuery));
+    }
+
+    #[tokio::test]
+    async fn books_warns_when_open_access_filter_drops_top_openlibrary_match() {
+        let mock = Arc::new(MockFetcher::new().with_json(
+            "openlibrary.org/search.json",
+            r#"{"docs":[{"key":"/works/OL9W","title":"Dune","author_name":["Frank Herbert"],"ebook_access":"no_ebook"}]}"#,
+        ));
+        let mut q = BookQuery::new("Dune");
+        q.sources = vec![BookSource::OpenLibrary];
+        q.open_access_only = true;
+        let res = search_books(mock, q).await.expect("books");
+        assert!(res.items.is_empty());
+        assert!(res.warnings.iter().any(|w| matches!(
+            w,
+            PlatformDiagnostic::SourceError { platform, detail }
+                if platform == "openlibrary:open_access_filter" && detail.contains("Dune")
+        )));
+    }
+
+    #[test]
+    fn books_relevance_scoring_prioritizes_title_and_author_matches() {
+        let make = |title: &str, author: &str| BookItem {
+            id: title.to_string(),
+            title: title.to_string(),
+            authors: vec![author.to_string()],
+            year: None,
+            url: format!("https://example.org/{title}"),
+            source: "openlibrary".to_string(),
+            isbn: None,
+            publisher: None,
+            subjects: Vec::new(),
+            language: None,
+            snippet: String::new(),
+            download_url: None,
+            open_access: true,
+            score: 0.02,
+        };
+        let ranked = rank_books_for_query(
+            vec![
+                make("Unrelated Almanac", "Nobody"),
+                make("The Rust Programming Language", "Steve Klabnik"),
+            ],
+            "rust programming",
+            5,
+        );
+        assert_eq!(ranked[0].title, "The Rust Programming Language");
     }
 }

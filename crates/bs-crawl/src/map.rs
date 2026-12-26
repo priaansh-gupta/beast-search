@@ -29,6 +29,8 @@ pub struct MapConfig {
     pub timeout_ms: u64,
     /// Whether to run a 1-hop `<a href>` link scan on `seed_url`.
     pub include_links: bool,
+    /// When `true` and `seed_url` has a non-root path, ignore path-prefix scoping and map the whole host.
+    pub whole_site: bool,
 }
 
 impl MapConfig {
@@ -41,6 +43,7 @@ impl MapConfig {
             max_sitemap_depth: 2,
             timeout_ms: 15_000,
             include_links: true,
+            whole_site: false,
         }
     }
 }
@@ -70,6 +73,11 @@ pub async fn map_site(fetcher: &dyn Fetcher, config: &MapConfig) -> Result<MapRe
     let validated_seed = validate_url(&config.seed_url)?;
     let seed_host = validated_seed.host.clone();
     let origin = origin_from_validated(&validated_seed);
+    let path_prefix = if config.whole_site {
+        None
+    } else {
+        seed_path_prefix(&validated_seed)
+    };
     let normalized_seed: String = validated_seed.url.into();
 
     let llms_url = format!("{origin}/llms.txt");
@@ -77,10 +85,25 @@ pub async fn map_site(fetcher: &dyn Fetcher, config: &MapConfig) -> Result<MapRe
     let robots_url = format!("{origin}/robots.txt");
     let default_sitemap_url = format!("{origin}/sitemap.xml");
 
-    let (llms_txt, llms_full_txt, robots_body) = tokio::join!(
+    let (llms_txt, llms_full_txt, robots_body, seed_links) = tokio::join!(
         fetch_text_non_html(fetcher, &llms_url, config.timeout_ms),
         fetch_text_non_html(fetcher, &llms_full_url, config.timeout_ms),
         fetch_text_non_html(fetcher, &robots_url, config.timeout_ms),
+        async {
+            if config.include_links {
+                collect_seed_links(
+                    fetcher,
+                    &normalized_seed,
+                    &seed_host,
+                    config.timeout_ms,
+                    config.max_urls,
+                    path_prefix.as_deref(),
+                )
+                .await
+            } else {
+                Vec::new()
+            }
+        },
     );
 
     let mut sitemap_queue: VecDeque<(String, usize)> = VecDeque::new();
@@ -142,6 +165,7 @@ pub async fn map_site(fetcher: &dyn Fetcher, config: &MapConfig) -> Result<MapRe
                     break;
                 }
                 if let Some(valid_url) = validate_same_host(&loc, &seed_host)
+                    && matches_path_prefix(&valid_url, path_prefix.as_deref())
                     && seen_urls.insert(valid_url.clone())
                 {
                     urls.push(valid_url);
@@ -150,17 +174,13 @@ pub async fn map_site(fetcher: &dyn Fetcher, config: &MapConfig) -> Result<MapRe
         }
     }
 
-    if config.include_links && urls.len() < config.max_urls {
-        collect_seed_links(
-            fetcher,
-            &normalized_seed,
-            &seed_host,
-            config.timeout_ms,
-            config.max_urls,
-            &mut seen_urls,
-            &mut urls,
-        )
-        .await;
+    for valid_url in seed_links {
+        if urls.len() >= config.max_urls {
+            break;
+        }
+        if seen_urls.insert(valid_url.clone()) {
+            urls.push(valid_url);
+        }
     }
 
     Ok(MapResult {
@@ -178,19 +198,20 @@ async fn collect_seed_links(
     seed_host: &str,
     timeout_ms: u64,
     max_urls: usize,
-    seen_urls: &mut HashSet<String>,
-    urls: &mut Vec<String>,
-) {
+    path_prefix: Option<&str>,
+) -> Vec<String> {
+    let mut collected = Vec::new();
+    let mut seen = HashSet::new();
     let mut req = FetchRequest::get(seed_url.to_string());
     req.timeout_ms = timeout_ms;
     req.allow_fallbacks = false;
     req.solve_challenges = false;
 
     let Ok(resp) = fetcher.fetch(req).await else {
-        return;
+        return collected;
     };
     if !(200..300).contains(&resp.status) {
-        return;
+        return collected;
     }
     let is_html = resp.content_type.is_empty()
         || matches!(
@@ -198,29 +219,31 @@ async fn collect_seed_links(
             "text/html" | "application/xhtml+xml"
         );
     if !is_html {
-        return;
+        return collected;
     }
 
     let doc = Document::parse(&resp.body, &resp.url, resp.charset.as_deref());
     let opts = ExtractOptions::markdown(resp.url.clone());
     let mut scratch = String::new();
     let Ok((_, raw_links)) = doc.extract_markdown_and_links(&opts, &mut scratch) else {
-        return;
+        return collected;
     };
 
     for link in raw_links {
-        if urls.len() >= max_urls {
+        if collected.len() >= max_urls {
             break;
         }
         if let Some(valid_url) = validate_same_host(&link, seed_host)
+            && matches_path_prefix(&valid_url, path_prefix)
             && url::Url::parse(&valid_url)
                 .map(|u| !has_ignored_extension(u.path()))
                 .unwrap_or(false)
-            && seen_urls.insert(valid_url.clone())
+            && seen.insert(valid_url.clone())
         {
-            urls.push(valid_url);
+            collected.push(valid_url);
         }
     }
+    collected
 }
 
 async fn fetch_text_non_html(fetcher: &dyn Fetcher, url: &str, timeout_ms: u64) -> Option<String> {
@@ -306,6 +329,26 @@ fn validate_same_host(raw_url: &str, seed_host: &str) -> Option<String> {
         return None;
     }
     Some(validated.url.into())
+}
+
+fn seed_path_prefix(v: &ValidatedUrl) -> Option<String> {
+    let trimmed = v.url.path().trim_end_matches('/');
+    if trimmed.is_empty() {
+        None
+    } else {
+        Some(trimmed.to_string())
+    }
+}
+
+fn matches_path_prefix(raw_url: &str, prefix: Option<&str>) -> bool {
+    let Some(prefix) = prefix else {
+        return true;
+    };
+    let Ok(parsed) = url::Url::parse(raw_url) else {
+        return false;
+    };
+    let path = parsed.path();
+    path == prefix || (path.starts_with(prefix) && path.as_bytes().get(prefix.len()) == Some(&b'/'))
 }
 
 fn origin_from_validated(v: &ValidatedUrl) -> String {
@@ -505,5 +548,57 @@ mod tests {
         let fetcher = MockFetcher::new(vec![]);
         let cfg = MapConfig::for_url("http://127.0.0.1:8080/");
         assert!(map_site(&fetcher, &cfg).await.is_err());
+    }
+
+    #[tokio::test]
+    async fn scopes_non_root_seed_path_unless_whole_site() {
+        let fetcher = MockFetcher::new(vec![
+            (
+                "https://example.com/sitemap.xml",
+                200,
+                "application/xml",
+                br#"<urlset>
+                    <url><loc>https://example.com/docs</loc></url>
+                    <url><loc>https://example.com/docs/guide</loc></url>
+                    <url><loc>https://example.com/docs-v2/intro</loc></url>
+                    <url><loc>https://example.com/pricing</loc></url>
+                </urlset>"#,
+            ),
+            (
+                "https://example.com/docs/start",
+                200,
+                "text/html",
+                br#"<html><body>
+                    <a href="/docs/faq">FAQ</a>
+                    <a href="/blog/post">Blog</a>
+                </body></html>"#,
+            ),
+        ]);
+
+        let scoped_cfg = MapConfig::for_url("https://example.com/docs/");
+        let scoped = map_site(&fetcher, &scoped_cfg).await.expect("scoped map");
+        assert_eq!(
+            scoped.urls,
+            vec!["https://example.com/docs", "https://example.com/docs/guide",]
+        );
+
+        let mut whole_cfg = MapConfig::for_url("https://example.com/docs/start");
+        whole_cfg.whole_site = true;
+        let whole = map_site(&fetcher, &whole_cfg).await.expect("whole map");
+        assert!(
+            whole
+                .urls
+                .contains(&"https://example.com/pricing".to_string())
+        );
+        assert!(
+            whole
+                .urls
+                .contains(&"https://example.com/docs-v2/intro".to_string())
+        );
+        assert!(
+            whole
+                .urls
+                .contains(&"https://example.com/blog/post".to_string())
+        );
     }
 }

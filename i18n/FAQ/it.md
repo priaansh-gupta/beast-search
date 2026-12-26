@@ -79,8 +79,8 @@ Beast Search supporta **14 overlay `sources/` sicuri** per aggiungere feed RSS, 
 ### Qual è la differenza tra `lean`, `discover`, `full` e `custom`?
 
 - `--mode lean` *(predefinita)*: espone solo `search` e `fetch`.
-- `--mode discover`: espone `search_tools` e `call_tool` come meta-router dinamico su tutti i **45** strumenti.
-- `--mode full`: espone tutti i **45** strumenti direttamente (aggiungi `--compact-schemas` per accorciare le descrizioni).
+- `--mode discover`: espone `search_tools` e `call_tool` come meta-router dinamico su tutti i **47** strumenti.
+- `--mode full`: espone tutti i **47** strumenti direttamente (aggiungi `--compact-schemas` per accorciare le descrizioni).
 - `--mode custom --tools <list>`: espone solo l'elenco consentito specificato.
 
 ### Quanto risparmia `discover` rispetto a `full`?

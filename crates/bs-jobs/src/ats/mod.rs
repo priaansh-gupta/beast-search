@@ -11,10 +11,11 @@ pub mod parsers_fh_t_z;
 pub mod wave_b2;
 
 use std::sync::Arc;
+use std::time::Duration;
 
 use bs_core::traits::{FetchRequest, Fetcher, HttpMethod};
-use futures_util::future::join_all;
 use tokio::sync::Semaphore;
+use tokio::task::JoinSet;
 
 use crate::normalize::matches_query_tokens;
 use crate::registry::{ats_companies, detect_ats_target};
@@ -22,7 +23,9 @@ use crate::types::{
     AtsCompany, AtsPlatform, JobQuery, JobRecord, JobResult, JobTier, SourceDiagnostic,
 };
 
-const MAX_CONCURRENT_ATS: usize = 6;
+const MAX_CONCURRENT_ATS: usize = 8;
+const ATS_LEG_TIMEOUT_MS: u64 = 5_000;
+const ATS_TIER_DEADLINE: Duration = Duration::from_secs(7);
 
 /// Selects ATS targets for `query` (explicit `companies` or top matching registry boards).
 #[must_use]
@@ -149,20 +152,26 @@ pub async fn fetch_ats_jobs(
     let sem = Arc::new(Semaphore::new(MAX_CONCURRENT_ATS));
     let q_text = query.query.clone();
 
-    let tasks = targets.into_iter().map(|company| {
+    let mut set = JoinSet::new();
+    for company in targets {
         let fetcher = Arc::clone(&fetcher);
         let sem = Arc::clone(&sem);
         let q_text = q_text.clone();
-        async move {
+        set.spawn(async move {
             let source_name = format!("{}:{}", company.ats.as_str(), company.slug);
             let _permit = sem.acquire_owned().await;
             let mut req = build_ats_request(&company, &q_text);
             req.allow_fallbacks = false;
             req.solve_challenges = false;
-            req.timeout_ms = 12_000;
+            req.timeout_ms = ATS_LEG_TIMEOUT_MS;
 
-            match fetcher.fetch(req).await {
-                Ok(resp) if resp.status < 400 => {
+            match tokio::time::timeout(
+                Duration::from_millis(ATS_LEG_TIMEOUT_MS),
+                fetcher.fetch(req),
+            )
+            .await
+            {
+                Ok(Ok(resp)) if resp.status < 400 => {
                     let body = String::from_utf8_lossy(&resp.body);
                     match parse_ats_response(&company, &body) {
                         Ok(all) => {
@@ -199,7 +208,7 @@ pub async fn fetch_ats_jobs(
                         ),
                     }
                 }
-                Ok(resp) => (
+                Ok(Ok(resp)) => (
                     Vec::new(),
                     SourceDiagnostic {
                         source: source_name,
@@ -208,7 +217,7 @@ pub async fn fetch_ats_jobs(
                         warning: Some(format!("HTTP {}", resp.status)),
                     },
                 ),
-                Err(e) => (
+                Ok(Err(e)) => (
                     Vec::new(),
                     SourceDiagnostic {
                         source: source_name,
@@ -217,16 +226,49 @@ pub async fn fetch_ats_jobs(
                         warning: Some(e.to_string()),
                     },
                 ),
+                Err(_) => (
+                    Vec::new(),
+                    SourceDiagnostic {
+                        source: source_name,
+                        tier: JobTier::Ats,
+                        count: 0,
+                        warning: Some(format!("timed out after {ATS_LEG_TIMEOUT_MS}ms")),
+                    },
+                ),
+            }
+        });
+    }
+
+    let mut jobs = Vec::new();
+    let mut diagnostics = Vec::new();
+    let deadline = tokio::time::Instant::now() + ATS_TIER_DEADLINE;
+    loop {
+        match tokio::time::timeout_at(deadline, set.join_next()).await {
+            Ok(Some(Ok((batch, diag)))) => {
+                jobs.extend(batch);
+                diagnostics.push(diag);
+            }
+            Ok(Some(Err(e))) => diagnostics.push(SourceDiagnostic {
+                source: "ats".to_string(),
+                tier: JobTier::Ats,
+                count: 0,
+                warning: Some(e.to_string()),
+            }),
+            Ok(None) => break,
+            Err(_) => {
+                set.abort_all();
+                diagnostics.push(SourceDiagnostic {
+                    source: "ats".to_string(),
+                    tier: JobTier::Ats,
+                    count: 0,
+                    warning: Some(format!(
+                        "tier deadline reached ({}ms); returning partial results",
+                        ATS_TIER_DEADLINE.as_millis()
+                    )),
+                });
+                break;
             }
         }
-    });
-
-    let results = join_all(tasks).await;
-    let mut jobs = Vec::new();
-    let mut diagnostics = Vec::with_capacity(results.len());
-    for (batch, diag) in results {
-        jobs.extend(batch);
-        diagnostics.push(diag);
     }
     (jobs, diagnostics)
 }

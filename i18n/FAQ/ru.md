@@ -30,7 +30,7 @@ Stripped Fat-LTO релизный бинарник `bs.exe` (`v0.4.0`) веси�
 
 ### Как запустить минимальный read-only контейнер GHCR или проверить обновления?
 
-Выполните `docker run --rm -i --read-only --cap-drop ALL --memory 64m ghcr.io/priaansh-gupta/beast-search:latest mcp` (добавьте `--mode discover` для прогрессивного поиска по 45 инструменту). Для проверки обновлений выполните `bs update --check`, затем `bs update`.
+Выполните `docker run --rm -i --read-only --cap-drop ALL --memory 64m ghcr.io/priaansh-gupta/beast-search:latest mcp` (добавьте `--mode discover` для прогрессивного поиска по 47 инструменту). Для проверки обновлений выполните `bs update --check`, затем `bs update`.
 
 ---
 
@@ -55,8 +55,8 @@ Beast Search поддерживает **14 безопасных оверлеев
 ### В чём разница между режимами `lean`, `discover`, `full` и `custom`?
 
 - `--mode lean` *(по умолчанию)* открывает `search` и `fetch` (`1,033` символов RPC).
-- `--mode discover` открывает `search_tools` и `call_tool` как мета-маршрутизатор для всех **45** инструмента (`1,022` символов RPC, **`-96.3%`** к `full`).
-- `--mode full` открывает все **45** инструмент напрямую (с `--compact-schemas` — `12,952` символов RPC, **`-49.7%`**).
+- `--mode discover` открывает `search_tools` и `call_tool` как мета-маршрутизатор для всех **47** инструмента (`1,022` символов RPC, **`-96.3%`** к `full`).
+- `--mode full` открывает все **47** инструмент напрямую (с `--compact-schemas` — `12,952` символов RPC, **`-49.7%`**).
 - `--mode custom --tools <list>` открывает только указанный список инструментов.
 
 ### Как запустить `bs mcp` по Streamable HTTP с Bearer-авторизацией?

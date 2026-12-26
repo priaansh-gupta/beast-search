@@ -31,18 +31,18 @@ live-tests = []
 
 [dependencies]
 async-trait.workspace = true
-bs-challenge = { version = "0.4.1", path = "../bs-challenge" }
-bs-core = { version = "0.4.1", path = "../bs-core" }
-bs-crawl = { version = "0.4.1", path = "../bs-crawl" }
-bs-dev = { version = "0.4.1", path = "../bs-dev" }
-bs-extract = { version = "0.4.1", path = "../bs-extract" }
-bs-jobs = { version = "0.4.1", path = "../bs-jobs" }
-bs-local = { version = "0.4.1", path = "../bs-local" }
-bs-mcp = { version = "0.4.1", path = "../bs-mcp" }
-bs-osint = { version = "0.4.1", path = "../bs-osint" }
-bs-research = { version = "0.4.1", path = "../bs-research" }
-bs-search = { version = "0.4.1", path = "../bs-search" }
-bs-social = { version = "0.4.1", path = "../bs-social" }
+bs-challenge = { version = "0.4.2", path = "../bs-challenge" }
+bs-core = { version = "0.4.2", path = "../bs-core" }
+bs-crawl = { version = "0.4.2", path = "../bs-crawl" }
+bs-dev = { version = "0.4.2", path = "../bs-dev" }
+bs-extract = { version = "0.4.2", path = "../bs-extract" }
+bs-jobs = { version = "0.4.2", path = "../bs-jobs" }
+bs-local = { version = "0.4.2", path = "../bs-local" }
+bs-mcp = { version = "0.4.2", path = "../bs-mcp" }
+bs-osint = { version = "0.4.2", path = "../bs-osint" }
+bs-research = { version = "0.4.2", path = "../bs-research" }
+bs-search = { version = "0.4.2", path = "../bs-search" }
+bs-social = { version = "0.4.2", path = "../bs-social" }
 clap = { version = "4.5", features = ["derive", "env"] }
 crossterm = "0.29"
 flate2 = "1"

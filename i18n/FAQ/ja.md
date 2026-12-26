@@ -55,8 +55,8 @@ Google Antigravity、Claude Code、Claude Desktop、OpenAI Codex CLI、Cursor、
 ### `lean`・`discover`・`full`・`custom` モードの違いは？
 
 - `--mode lean` *（デフォルト）*：`search` と `fetch` のみ公開（`1,033` RPC文字）。
-- `--mode discover`：`search_tools` と `call_tool` で全 **45** ツールを動的ルーティング（`1,022` RPC文字、`full` 比 **`-96.3%`**）。
-- `--mode full`：全 **45** ツールを直接公開（`--compact-schemas` で `12,952` RPC文字、**`-49.7%`**）。
+- `--mode discover`：`search_tools` と `call_tool` で全 **47** ツールを動的ルーティング（`1,022` RPC文字、`full` 比 **`-96.3%`**）。
+- `--mode full`：全 **47** ツールを直接公開（`--compact-schemas` で `12,952` RPC文字、**`-49.7%`**）。
 - `--mode custom --tools <list>`：指定したツールのみ公開。
 
 ### Bearer認証付き Streamable HTTP で `bs mcp` を起動するには？

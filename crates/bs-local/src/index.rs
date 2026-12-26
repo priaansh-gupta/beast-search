@@ -4,6 +4,8 @@
 use crate::error::{LocalError, Result};
 use crate::security::is_sensitive_path;
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
+use std::collections::{HashMap, HashSet};
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -11,20 +13,43 @@ use std::time::UNIX_EPOCH;
 use tantivy::collector::TopDocs;
 use tantivy::query::QueryParser;
 use tantivy::schema::{Field, STORED, STRING, Schema, TEXT, TantivyDocument, Value};
-use tantivy::{Index, IndexWriter, doc};
+use tantivy::{Index, IndexWriter, Term, doc};
 
 /// Default maximum file size (2 MiB) indexed into Tantivy.
 pub const DEFAULT_MAX_INDEX_FILE_BYTES: usize = 2 * 1024 * 1024;
 
+/// Maximum bytes read from a single winning hit file when generating a snippet on demand.
+const MAX_SNIPPET_READ_BYTES: u64 = 64 * 1024;
+
 /// Maximum query character length forwarded to Tantivy's lenient query parser.
 const MAX_QUERY_CHARS: usize = 2_048;
+
+/// Schema version suffix for persistent on-disk Tantivy index directories.
+const INDEX_SCHEMA_VERSION: &str = "v2";
+
+/// Sidecar manifest filename storing `(mtime_unix_secs, size_bytes)` per indexed path.
+const MANIFEST_FILENAME: &str = "manifest.json";
+
+/// Binary extensions always skipped before `File::open`.
+const SKIP_BINARY_EXTS: &[&str] = &[
+    "png", "jpg", "jpeg", "gif", "webp", "ico", "bmp", "tif", "tiff", "psd", "avif", "svg", "mp3",
+    "mp4", "mov", "avi", "mkv", "wav", "flac", "ogg", "webm", "m4a", "aac", "exe", "dll", "so",
+    "dylib", "lib", "obj", "o", "a", "pdb", "wasm", "bin", "class", "pyc", "pyo", "woff", "woff2",
+    "ttf", "otf", "eot", "tar", "gz", "bz2", "xz", "7z", "rar", "sqlite", "sqlite3", "db", "iso",
+    "dmg", "lock",
+];
+
+/// Heavy document/archive container extensions skipped during bulk workspace indexing
+/// so `bs local search` stays fast without opening binary containers.
+const SKIP_HEAVY_CONTAINER_EXTS: &[&str] =
+    &["pdf", "zip", "docx", "pptx", "xlsx", "odt", "ods", "epub"];
 
 /// Summary statistics from an indexing pass.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct IndexStats {
     /// Number of text files indexed.
     pub indexed_files: usize,
-    /// Number of files skipped (binary, oversized, unreadable, or sensitive).
+    /// Number of files skipped (binary, oversized, unreadable, unchanged, or sensitive).
     pub skipped_files: usize,
 }
 
@@ -41,10 +66,65 @@ pub struct ContentHit {
     pub modified_unix: Option<u64>,
 }
 
+/// Returns `true` when `path` has a known binary extension that should be skipped before `File::open`.
+#[must_use]
+pub fn is_skipped_binary_extension(path: &Path, skip_heavy_containers: bool) -> bool {
+    let Some(ext) = path.extension().and_then(|e| e.to_str()) else {
+        return false;
+    };
+    let lower = ext.to_ascii_lowercase();
+    SKIP_BINARY_EXTS.contains(&lower.as_str())
+        || (skip_heavy_containers && SKIP_HEAVY_CONTAINER_EXTS.contains(&lower.as_str()))
+}
+
+/// Computes the deterministic persistent index directory for `roots`.
+#[must_use]
+pub fn persistent_index_dir(roots: &[PathBuf]) -> PathBuf {
+    let mut normalized: Vec<String> = roots
+        .iter()
+        .map(|r| {
+            r.canonicalize()
+                .unwrap_or_else(|_| r.clone())
+                .to_string_lossy()
+                .into_owned()
+        })
+        .collect();
+    normalized.sort();
+    normalized.dedup();
+
+    let mut hasher = Sha256::new();
+    hasher.update(INDEX_SCHEMA_VERSION.as_bytes());
+    for root in &normalized {
+        hasher.update(b"\0");
+        hasher.update(root.as_bytes());
+    }
+    let digest = hasher.finalize();
+    let hex: String = digest.iter().take(8).map(|b| format!("{b:02x}")).collect();
+
+    cache_base_dir()
+        .join("beast-search")
+        .join("local-index")
+        .join(format!("{INDEX_SCHEMA_VERSION}-{hex}"))
+}
+
+fn cache_base_dir() -> PathBuf {
+    if cfg!(windows) {
+        if let Some(local) = std::env::var_os("LOCALAPPDATA") {
+            return PathBuf::from(local);
+        }
+    } else if let Some(xdg) = std::env::var_os("XDG_CACHE_HOME") {
+        return PathBuf::from(xdg);
+    } else if let Some(home) = std::env::var_os("HOME") {
+        return PathBuf::from(home).join(".cache");
+    }
+    std::env::temp_dir()
+}
+
 /// Thread-safe Tantivy BM25 index wrapper for local files.
 #[derive(Clone)]
 pub struct LocalContentIndex {
     index: Arc<Index>,
+    index_dir: Option<PathBuf>,
     path_field: Field,
     file_name_field: Field,
     body_field: Field,
@@ -58,6 +138,7 @@ impl LocalContentIndex {
         let index = Index::create_in_ram(schema);
         Ok(Self {
             index: Arc::new(index),
+            index_dir: None,
             path_field,
             file_name_field,
             body_field,
@@ -78,6 +159,7 @@ impl LocalContentIndex {
 
         Ok(Self {
             index: Arc::new(index),
+            index_dir: Some(dir.to_path_buf()),
             path_field,
             file_name_field,
             body_field,
@@ -91,20 +173,37 @@ impl LocalContentIndex {
         files: Vec<PathBuf>,
         max_file_bytes: usize,
     ) -> Result<IndexStats> {
+        self.index_files_incremental(files, max_file_bytes, false)
+            .await
+    }
+
+    /// Incrementally index `files` on blocking worker threads, comparing `(path, mtime, size)`
+    /// against the persisted sidecar manifest so unchanged warm trees avoid opening any files
+    /// or committing an `IndexWriter`.
+    pub async fn index_files_incremental(
+        &self,
+        files: Vec<PathBuf>,
+        max_file_bytes: usize,
+        skip_heavy_containers: bool,
+    ) -> Result<IndexStats> {
         let index = Arc::clone(&self.index);
+        let index_dir = self.index_dir.clone();
         let path_field = self.path_field;
         let file_name_field = self.file_name_field;
         let body_field = self.body_field;
         let modified_field = self.modified_field;
 
         tokio::task::spawn_blocking(move || {
-            let mut writer: IndexWriter = index
-                .writer(50_000_000)
-                .map_err(|e| LocalError::IndexError(e.to_string()))?;
+            let mut manifest = index_dir.as_deref().map(load_manifest).unwrap_or_default();
 
             let mut stats = IndexStats::default();
+            let mut seen_paths: HashSet<String> = HashSet::with_capacity(files.len());
+            let mut to_index: Vec<(PathBuf, String, u64, u64)> = Vec::new();
+
             for path in files {
-                if is_sensitive_path(&path) {
+                if is_sensitive_path(&path)
+                    || is_skipped_binary_extension(&path, skip_heavy_containers)
+                {
                     stats.skipped_files += 1;
                     continue;
                 }
@@ -121,52 +220,79 @@ impl LocalContentIndex {
                     continue;
                 }
 
-                let Ok(file) = std::fs::File::open(&path) else {
-                    stats.skipped_files += 1;
-                    continue;
-                };
-                let mut bytes = Vec::new();
-                let limit_plus_one = (max_file_bytes as u64).saturating_add(1);
-                if file.take(limit_plus_one).read_to_end(&mut bytes).is_err()
-                    || bytes.len() > max_file_bytes
-                {
-                    stats.skipped_files += 1;
-                    continue;
-                }
-
-                let body = match extract_indexable_text(&path, &bytes) {
-                    Some(text) => text,
-                    None => {
-                        stats.skipped_files += 1;
-                        continue;
-                    }
-                };
                 let path_str = path.to_string_lossy().into_owned();
-                let file_name = path
-                    .file_name()
-                    .map(|n| n.to_string_lossy().into_owned())
-                    .unwrap_or_default();
                 let modified_unix = meta
                     .modified()
                     .ok()
                     .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
                     .map(|d| d.as_secs())
                     .unwrap_or(0);
+                let size_bytes = meta.len();
 
-                writer
-                    .add_document(doc!(
-                        path_field => path_str,
-                        file_name_field => file_name,
-                        body_field => body,
-                        modified_field => modified_unix,
-                    ))
-                    .map_err(|e| LocalError::IndexError(e.to_string()))?;
-                stats.indexed_files += 1;
+                seen_paths.insert(path_str.clone());
+                if manifest.get(&path_str) == Some(&(modified_unix, size_bytes)) {
+                    stats.skipped_files += 1;
+                    continue;
+                }
+                to_index.push((path, path_str, modified_unix, size_bytes));
+            }
+
+            let deleted_paths: Vec<String> = if index_dir.is_some() {
+                manifest
+                    .keys()
+                    .filter(|p| !seen_paths.contains(*p))
+                    .cloned()
+                    .collect()
+            } else {
+                Vec::new()
+            };
+
+            if to_index.is_empty() && deleted_paths.is_empty() {
+                return Ok(stats);
+            }
+
+            let extracted = read_and_extract_parallel(&to_index, max_file_bytes);
+
+            let mut writer: IndexWriter = index
+                .writer(50_000_000)
+                .map_err(|e| LocalError::IndexError(e.to_string()))?;
+
+            for old_path in &deleted_paths {
+                writer.delete_term(Term::from_field_text(path_field, old_path));
+                manifest.remove(old_path);
+            }
+
+            for item in extracted {
+                match item {
+                    Some((path_str, file_name, body, modified_unix, size_bytes)) => {
+                        if manifest.contains_key(&path_str) {
+                            writer.delete_term(Term::from_field_text(path_field, &path_str));
+                        }
+                        writer
+                            .add_document(doc!(
+                                path_field => path_str.clone(),
+                                file_name_field => file_name,
+                                body_field => body,
+                                modified_field => modified_unix,
+                            ))
+                            .map_err(|e| LocalError::IndexError(e.to_string()))?;
+                        manifest.insert(path_str, (modified_unix, size_bytes));
+                        stats.indexed_files += 1;
+                    }
+                    None => {
+                        stats.skipped_files += 1;
+                    }
+                }
             }
 
             writer
                 .commit()
                 .map_err(|e| LocalError::IndexError(e.to_string()))?;
+
+            if let Some(dir) = index_dir.as_deref() {
+                save_manifest(dir, &manifest);
+            }
+
             Ok(stats)
         })
         .await
@@ -216,11 +342,7 @@ impl LocalContentIndex {
                     continue;
                 }
 
-                let body = doc
-                    .get_first(body_field)
-                    .and_then(|v| v.as_str())
-                    .unwrap_or("");
-                let snippet = extract_snippet(body, &capped_query);
+                let snippet = read_snippet_from_disk(&path, &capped_query);
                 let modified_unix = doc.get_first(modified_field).and_then(|v| v.as_u64());
 
                 hits.push(ContentHit {
@@ -238,11 +360,126 @@ impl LocalContentIndex {
     }
 }
 
+type ExtractedDoc = (String, String, String, u64, u64);
+
+fn read_and_extract_parallel(
+    candidates: &[(PathBuf, String, u64, u64)],
+    max_file_bytes: usize,
+) -> Vec<Option<ExtractedDoc>> {
+    if candidates.is_empty() {
+        return Vec::new();
+    }
+    let workers = std::thread::available_parallelism()
+        .map(|n| n.get())
+        .unwrap_or(4)
+        .clamp(1, 8)
+        .min(candidates.len());
+
+    if workers <= 1 || candidates.len() < 16 {
+        return candidates
+            .iter()
+            .map(|(path, path_str, modified_unix, size_bytes)| {
+                read_and_extract_one(path, path_str, *modified_unix, *size_bytes, max_file_bytes)
+            })
+            .collect();
+    }
+
+    let chunk_size = candidates.len().div_ceil(workers);
+    let mut results: Vec<Option<ExtractedDoc>> = Vec::with_capacity(candidates.len());
+    std::thread::scope(|scope| {
+        let mut handles = Vec::with_capacity(workers);
+        for chunk in candidates.chunks(chunk_size) {
+            handles.push(scope.spawn(move || {
+                chunk
+                    .iter()
+                    .map(|(path, path_str, modified_unix, size_bytes)| {
+                        read_and_extract_one(
+                            path,
+                            path_str,
+                            *modified_unix,
+                            *size_bytes,
+                            max_file_bytes,
+                        )
+                    })
+                    .collect::<Vec<_>>()
+            }));
+        }
+        for handle in handles {
+            if let Ok(part) = handle.join() {
+                results.extend(part);
+            }
+        }
+    });
+    results
+}
+
+fn read_and_extract_one(
+    path: &Path,
+    path_str: &str,
+    modified_unix: u64,
+    size_bytes: u64,
+    max_file_bytes: usize,
+) -> Option<ExtractedDoc> {
+    let file = std::fs::File::open(path).ok()?;
+    let mut bytes = Vec::new();
+    let limit_plus_one = (max_file_bytes as u64).saturating_add(1);
+    file.take(limit_plus_one).read_to_end(&mut bytes).ok()?;
+    if bytes.len() > max_file_bytes {
+        return None;
+    }
+    let body = extract_indexable_text(path, &bytes)?;
+    let file_name = path
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    Some((
+        path_str.to_string(),
+        file_name,
+        body,
+        modified_unix,
+        size_bytes,
+    ))
+}
+
+fn read_snippet_from_disk(path: &Path, query: &str) -> String {
+    let Ok(file) = std::fs::File::open(path) else {
+        return String::new();
+    };
+    let mut bytes = Vec::new();
+    if file
+        .take(MAX_SNIPPET_READ_BYTES)
+        .read_to_end(&mut bytes)
+        .is_err()
+    {
+        return String::new();
+    }
+    let Some(body) = extract_indexable_text(path, &bytes) else {
+        return String::new();
+    };
+    extract_snippet(&body, query)
+}
+
+fn load_manifest(dir: &Path) -> HashMap<String, (u64, u64)> {
+    let path = dir.join(MANIFEST_FILENAME);
+    let Ok(raw) = std::fs::read_to_string(path) else {
+        return HashMap::new();
+    };
+    serde_json::from_str(&raw).unwrap_or_default()
+}
+
+fn save_manifest(dir: &Path, manifest: &HashMap<String, (u64, u64)>) {
+    let path = dir.join(MANIFEST_FILENAME);
+    if let Ok(json) = serde_json::to_string(manifest) {
+        let _ = std::fs::write(path, json);
+    }
+}
+
 fn build_schema() -> (Schema, Field, Field, Field, Field) {
     let mut builder = Schema::builder();
     let path_field = builder.add_text_field("path", STRING | STORED);
     let file_name_field = builder.add_text_field("file_name", TEXT | STORED);
-    let body_field = builder.add_text_field("body", TEXT | STORED);
+    // Index body for BM25 without storing full raw file bytes inside Tantivy's doc store.
+    let body_field = builder.add_text_field("body", TEXT);
     let modified_field = builder.add_u64_field("modified_unix", STORED);
     (
         builder.build(),

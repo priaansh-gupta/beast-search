@@ -34,7 +34,7 @@ Ejecuta `bs uninstall` (alias `bs uninstall-mcp`). Elimina únicamente la entrad
 
 ### ¿Cómo ejecuto el contenedor GHCR mínimo de solo lectura para `bs mcp`?
 
-Ejecuta `docker run --rm -i --read-only --cap-drop ALL --memory 64m ghcr.io/priaansh-gupta/beast-search:latest mcp`. Añade `--mode discover` para descubrimiento progresivo sobre las 45 herramientas.
+Ejecuta `docker run --rm -i --read-only --cap-drop ALL --memory 64m ghcr.io/priaansh-gupta/beast-search:latest mcp`. Añade `--mode discover` para descubrimiento progresivo sobre las 47 herramientas.
 
 ### ¿Cómo verifico e instalo actualizaciones con `bs update --check`?
 
@@ -79,8 +79,8 @@ Beast Search admite **14 overlays `sources/` a prueba de fallos** para añadir r
 ### ¿Qué diferencia hay entre los modos `lean`, `discover`, `full` y `custom`?
 
 - `--mode lean` *(por defecto)*: expone `search` y `fetch` con mínimo uso de contexto.
-- `--mode discover`: expone `search_tools` y `call_tool` como meta-enrutador dinámico sobre las **45** herramientas.
-- `--mode full`: expone directamente las **45** herramientas (añade `--compact-schemas` para acortar descripciones).
+- `--mode discover`: expone `search_tools` y `call_tool` como meta-enrutador dinámico sobre las **47** herramientas.
+- `--mode full`: expone directamente las **47** herramientas (añade `--compact-schemas` para acortar descripciones).
 - `--mode custom --tools <list>`: expone solo la lista permitida separada por comas (o `enabled_tools` en `config.toml`).
 
 ### ¿Cuántas herramientas y caracteres usa `discover` frente a `full`?
@@ -93,7 +93,7 @@ En lugar de inyectar 43 esquemas JSON extensos en cada prompt, solo anuncia `sea
 
 ### ¿Cuándo conviene usar `bs mcp --mode full --compact-schemas`?
 
-Cuando tu cliente necesita ver las 45 herramientas directamente a la mitad del costo en tokens: `12,952` chars RPC (`12,871` tools JSON, `~3,218` tokens), **`-49.7%`** frente a los esquemas completos.
+Cuando tu cliente necesita ver las 47 herramientas directamente a la mitad del costo en tokens: `12,952` chars RPC (`12,871` tools JSON, `~3,218` tokens), **`-49.7%`** frente a los esquemas completos.
 
 ### ¿Cómo habilito solo herramientas MCP específicas con `--mode custom`?
 
@@ -229,7 +229,7 @@ No. Los 15 crates mantienen `#![forbid(unsafe_code)]` con cero bloques `unsafe {
 
 ### ¿Sigue siendo `bs` 100% funcional sin sidecars instalados?
 
-Sí. Todos los flujos principales y las 45 herramientas MCP funcionan completamente en Rust puro.
+Sí. Todos los flujos principales y las 47 herramientas MCP funcionan completamente en Rust puro.
 
 ---
 

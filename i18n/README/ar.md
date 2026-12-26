@@ -8,7 +8,7 @@
   <img src="https://img.shields.io/badge/rust-1.98%2B-c74d33.svg" alt="Rust 1.98+" />
   <img src="https://img.shields.io/badge/binary-26.92%20MiB-1D1B1A.svg" alt="الحجم 26.92 MiB" />
   <img src="https://img.shields.io/badge/unsafe-0%20blocks-c7964d.svg" alt="0 كتل unsafe" />
-  <img src="https://img.shields.io/badge/MCP-45%20tools-c7964d.svg" alt="MCP 45 أداة" />
+  <img src="https://img.shields.io/badge/MCP-47%20tools-c7964d.svg" alt="MCP 47 أداة" />
   <a href="../../docs/README.md"><img src="https://img.shields.io/badge/docs-63%20guides-839794.svg" alt="62 دليلاً" /></a>
   <a href="../../LICENSE"><img src="https://img.shields.io/badge/license-AGPL--3.0--only-839794.svg" alt="الترخيص: AGPL-3.0-only" /></a>
 </p>
@@ -148,9 +148,9 @@ docker run --rm -i --read-only --cap-drop ALL --memory 64m ghcr.io/priaansh-gupt
 
 ```bash
 bs mcp --mode lean                         # الافتراضي: search + fetch (أداتان)
-bs mcp --mode discover                     # موجّه ديناميكي لجميع الـ 45 أداة (أداتان، -96.5% حرفاً)
-bs mcp --mode full --compact-schemas       # جميع الـ 45 أداة مضغوطة
-bs mcp --mode full                         # الكتالوج الكامل لـ 45 أداة
+bs mcp --mode discover                     # موجّه ديناميكي لجميع الـ 47 أداة (أداتان، -96.5% حرفاً)
+bs mcp --mode full --compact-schemas       # جميع الـ 47 أداة مضغوطة
+bs mcp --mode full                         # الكتالوج الكامل لـ 47 أداة
 bs mcp --mode custom --tools search,fetch,research,git
 bs mcp --http --host 127.0.0.1 --port 8080 --auth-token "$BEAST_MCP_AUTH_TOKEN"
 ```

@@ -53,9 +53,9 @@ Beast Search (`bs`) `v0.4.0` का उपयोग करने वाले �
 ## 3. MCP मोड्स, कॉन्टेक्स्ट बजट और `ErrorEnvelope`
 
 - `--mode lean` *(डिफ़ॉल्ट)*: `search` और `fetch` (`2` टूल, `1,033` RPC कैरेक्टर, `~247` टोकन)।
-- `--mode discover`: सभी **45** टूल्स पर डायनामिक मेटा-राउटर (`search_tools` + `call_tool`, `1,022` RPC कैरेक्टर, `~235` टोकन — `full` से **`-96.3%`** कम)।
-- `--mode full --compact-schemas`: सभी **45** टूल कॉम्पैक्ट स्कीमा के साथ (`12,952` RPC कैरेक्टर, **`-49.7%`** कम)।
-- `--mode full`: सभी **45** टूल (`25,680` RPC कैरेक्टर)।
+- `--mode discover`: सभी **47** टूल्स पर डायनामिक मेटा-राउटर (`search_tools` + `call_tool`, `1,022` RPC कैरेक्टर, `~235` टोकन — `full` से **`-96.3%`** कम)।
+- `--mode full --compact-schemas`: सभी **47** टूल कॉम्पैक्ट स्कीमा के साथ (`12,952` RPC कैरेक्टर, **`-49.7%`** कम)।
+- `--mode full`: सभी **47** टूल (`25,680` RPC कैरेक्टर)।
 - `--mode custom --tools <list>`: केवल चुनिंदा टूल्स की अनुमति।
 
 Streamable HTTP के लिए `BEAST_MCP_AUTH_TOKEN=secret bs mcp --http --host 127.0.0.1 --port 8080 --allowed-host localhost:8080` चलाएँ (`1 MiB` बॉडी लिमिट, `120` req/`60s` प्रति IP, Bearer ऑथ)। बड़े रिस्पॉन्स लोकल स्पिल फ़ाइल (`MAX_SPILL_FILE_BYTES = 8 MiB`) में सेव होते हैं।

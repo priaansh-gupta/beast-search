@@ -79,8 +79,8 @@ Beast Search 支持 **14 个故障安全的 `sources/` 覆盖层**，无需重�
 ### `lean`、`discover`、`full` 与 `custom` MCP 模式有何区别？
 
 - `--mode lean` *(默认)*：暴露 `search` 与 `fetch`，上下文开销极低。
-- `--mode discover`：暴露 `search_tools` 与 `call_tool`，作为覆盖全部 **45** 个工具的动态元路由器。
-- `--mode full`：直接暴露全部 **45** 个工具（可加 `--compact-schemas` 精简说明）。
+- `--mode discover`：暴露 `search_tools` 与 `call_tool`，作为覆盖全部 **47** 个工具的动态元路由器。
+- `--mode full`：直接暴露全部 **47** 个工具（可加 `--compact-schemas` 精简说明）。
 - `--mode custom --tools <list>`：仅暴露逗号分隔的白名单工具（或读取 `config.toml` 中的 `enabled_tools`）。
 
 ### `discover` 模式相比 `full` 使用多少工具和字符？

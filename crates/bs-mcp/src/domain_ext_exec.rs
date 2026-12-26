@@ -459,7 +459,7 @@ pub(crate) fn ext_domain_tool_definitions() -> Vec<Value> {
                 "type": "object",
                 "properties": {
                     "query": {"type": "string", "description": "Product, drug, company, vehicle (make model), or barcode"},
-                    "category": {"type": "string", "enum": ["food-recall", "drug-recall", "device-recall", "drug-label", "rxnorm", "product-recall", "vehicle-recall", "financial-complaint", "drug-pricing", "food-score"], "description": "Safety category (default food-recall)"},
+                    "category": {"type": "string", "enum": ["auto", "all", "food-recall", "drug-recall", "device-recall", "drug-label", "rxnorm", "product-recall", "vehicle-recall", "financial-complaint", "drug-pricing", "food-score"], "description": "Safety category (default auto)"},
                     "model_year": {"type": "number", "description": "Optional vehicle model year for vehicle-recall"},
                     "limit": {"type": "number", "description": "Max records (default 15, max 50)"},
                     "text_only": {"type": "boolean", "description": "Trim summaries for compact context output"}
@@ -493,6 +493,34 @@ pub(crate) fn ext_domain_tool_definitions() -> Vec<Value> {
                     "checks": {"type": "array", "items": {"type": "string"}, "description": "Optional subset: headers, tls, dns, reputation"}
                 },
                 "required": ["url"]
+            },
+            "annotations": {"readOnlyHint": true, "openWorldHint": true}
+        }),
+        json!({
+            "name": "patents",
+            "description": "Search zero-key Google Patents by keyword, assignee, inventor, or patent number.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "query": {"type": "string", "description": "Patent search query"},
+                    "limit": {"type": "number", "description": "Max patents (default 10, max 50)"}
+                },
+                "required": ["query"]
+            },
+            "annotations": {"readOnlyHint": true, "openWorldHint": true}
+        }),
+        json!({
+            "name": "legal",
+            "description": "Zero-key official legal, regulatory, legislation, and case-law search across US, GB, EU, DE, CA, AU, and JP.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "query": {"type": "string", "description": "Search query (optional when list_sources=true)"},
+                    "country": {"type": "string", "description": "Optional jurisdiction: us, gb, eu, de, ca, au, or jp"},
+                    "kind": {"type": "string", "description": "Optional document kind: legislation, regulation, case-law, official-journal"},
+                    "list_sources": {"type": "boolean", "description": "List configured official legal sources instead of searching"},
+                    "limit": {"type": "number", "description": "Max documents (default 15, max 50)"}
+                }
             },
             "annotations": {"readOnlyHint": true, "openWorldHint": true}
         }),
@@ -745,15 +773,32 @@ pub(crate) async fn run_osint(
     }
 
     let target = req_str(args, "target")?;
+    let explicit_action = opt_str(args, "action");
+    let effective_action = if explicit_action.is_none() || action == "pivot" {
+        let trimmed = target.trim();
+        let looks_like_handle = trimmed.starts_with('@')
+            || (!trimmed.contains('.')
+                && !trimmed.contains('/')
+                && !trimmed.contains(':')
+                && !trimmed.is_empty());
+        if looks_like_handle && (explicit_action.is_none() || action == "pivot") {
+            "handle"
+        } else {
+            action.as_str()
+        }
+    } else {
+        action.as_str()
+    };
 
-    match action.as_str() {
+    match effective_action {
         "handle" => {
+            let clean_target = target.trim().trim_start_matches('@');
             let mut opts = HandleCheckOptions::default();
             if args.get("limit").is_some() {
                 opts.limit = Some(parse_number(args.get("limit"), 50).clamp(1, 50));
             }
             let res = engine
-                .check_handle(fetcher, target, &opts)
+                .check_handle(fetcher, clean_target, &opts)
                 .await
                 .map_err(|e| e.to_string())?;
             to_json(&res)
@@ -1281,7 +1326,7 @@ pub(crate) async fn run_safety(
     let query = req_str(args, "query")?;
     let category = match opt_str(args, "category") {
         Some(raw) => raw.parse::<SafetyCategory>().map_err(|e| e.to_string())?,
-        None => SafetyCategory::FoodRecall,
+        None => SafetyCategory::All,
     };
     let mut sq = SafetyQuery::new(query, category).with_limit(parse_number(args.get("limit"), 15));
     if args.get("model_year").is_some() {
@@ -1368,38 +1413,390 @@ pub(crate) async fn run_skill_search(
 
 pub(crate) async fn run_vuln(
     args: &Map<String, Value>,
-    _services: &McpServices,
+    services: &McpServices,
 ) -> Result<String, String> {
+    use bs_dev::pkg::ManifestDep;
+    use bs_osint::sec::{
+        VulnReport, VulnSource,
+        vuln::{
+            fetch_cisa_kev, fetch_epss_scores, fetch_ghsa_advisory, fetch_nvd_cve, fetch_osv_vuln,
+            lookup_cisa_kev,
+        },
+    };
+
     let query = req_str(args, "query")?;
     let ecosystem = opt_str(args, "ecosystem");
-    let source = opt_str(args, "source").unwrap_or("all");
+    let source = opt_str(args, "source")
+        .unwrap_or("all")
+        .to_ascii_lowercase();
     let limit = parse_number(args.get("limit"), 15).clamp(1, 50);
+    let upper = query.to_ascii_uppercase();
+    let fetcher = ArcFetcher(Arc::clone(&services.fetcher));
+    let mut warnings: Vec<String> = Vec::new();
+    let mut reports: Vec<VulnReport> = Vec::new();
+
+    if upper.starts_with("CVE-") {
+        let want_nvd = matches!(source.as_str(), "all" | "nvd");
+        let want_kev = matches!(source.as_str(), "all" | "kev");
+        let want_epss = matches!(source.as_str(), "all" | "epss");
+        let (nvd_res, kev_res, epss_res) = tokio::join!(
+            async {
+                if want_nvd {
+                    Some(fetch_nvd_cve(&fetcher, &upper).await)
+                } else {
+                    None
+                }
+            },
+            async {
+                if want_kev {
+                    Some(fetch_cisa_kev(&fetcher).await)
+                } else {
+                    None
+                }
+            },
+            async {
+                if want_epss {
+                    Some(fetch_epss_scores(&fetcher, &[upper.as_str()]).await)
+                } else {
+                    None
+                }
+            }
+        );
+
+        if let Some(res) = nvd_res {
+            match res {
+                Ok(mut r) => reports.append(&mut r),
+                Err(e) => warnings.push(format!("nvd: {e}")),
+            }
+        }
+        if let Some(res) = kev_res {
+            match res {
+                Ok(catalog) => {
+                    if let Some(kev_hit) = lookup_cisa_kev(&catalog, &upper) {
+                        if let Some(first) = reports.first_mut() {
+                            first.kev = kev_hit.kev.clone();
+                        } else {
+                            reports.push(kev_hit.clone());
+                        }
+                    }
+                }
+                Err(e) => warnings.push(format!("cisa_kev: {e}")),
+            }
+        }
+        if let Some(res) = epss_res {
+            match res {
+                Ok(epss_map) => {
+                    if let Some(score) = epss_map.get(&upper) {
+                        if let Some(first) = reports.first_mut() {
+                            first.epss = Some(score.clone());
+                        } else {
+                            let mut r = VulnReport::new(&upper, VulnSource::Epss);
+                            r.epss = Some(score.clone());
+                            reports.push(r);
+                        }
+                    }
+                }
+                Err(e) => warnings.push(format!("first_epss: {e}")),
+            }
+        }
+    } else if upper.starts_with("GHSA-") {
+        match fetch_ghsa_advisory(&fetcher, &upper).await {
+            Ok(r) => reports.push(r),
+            Err(e) => {
+                warnings.push(format!("ghsa: {e}"));
+                if source == "all" {
+                    match fetch_osv_vuln(&fetcher, &upper).await {
+                        Ok(r) => reports.push(r),
+                        Err(e2) => warnings.push(format!("osv: {e2}")),
+                    }
+                }
+            }
+        }
+    } else if upper.starts_with("RUSTSEC-")
+        || upper.starts_with("OSV-")
+        || upper.starts_with("PYSEC-")
+        || upper.starts_with("GO-")
+        || upper.starts_with("DSA-")
+        || upper.starts_with("ALAS-")
+        || upper.starts_with("RHSA-")
+    {
+        match fetch_osv_vuln(&fetcher, &upper).await {
+            Ok(r) => reports.push(r),
+            Err(e) => warnings.push(format!("osv: {e}")),
+        }
+    } else if let Some(eco_raw) = ecosystem {
+        let eco = parse_pkg_ecosystem(eco_raw)
+            .ok_or_else(|| format!("unsupported package ecosystem '{eco_raw}'"))?;
+        let dep = ManifestDep {
+            name: query.to_string(),
+            version: None,
+            ecosystem: eco,
+        };
+        let advisories = bs_dev::pkg::osv::check_advisories(&fetcher, &[dep])
+            .await
+            .map_err(|e| e.to_string())?;
+        for adv in advisories.into_iter().flatten().take(limit) {
+            let mut r = VulnReport::new(&adv.id, VulnSource::Osv);
+            r.summary = (!adv.summary.is_empty()).then_some(adv.summary);
+            r.aliases = adv.aliases;
+            if let Some(sev) = adv.severity.as_deref() {
+                r.severity = bs_osint::sec::Severity::from_label(sev);
+            }
+            if !adv.url.is_empty() {
+                r.references.push(adv.url);
+            }
+            reports.push(r);
+        }
+    } else {
+        match fetch_osv_vuln(&fetcher, query).await {
+            Ok(r) => reports.push(r),
+            Err(e) => warnings.push(format!("osv: {e}")),
+        }
+    }
+
+    reports.truncate(limit);
     to_json(&json!({
         "tool": "vuln",
         "query": query,
         "ecosystem": ecosystem,
         "source": source,
-        "limit": limit,
-        "status": "registered",
-        "hint": "Use CLI `bs vuln` or enable the v0.4.0 vuln backend handler for live NVD/KEV/EPSS/OSV/GHSA results."
+        "count": reports.len(),
+        "reports": reports,
+        "warnings": warnings,
     }))
 }
 
 pub(crate) async fn run_site_check(
     args: &Map<String, Value>,
-    _services: &McpServices,
+    services: &McpServices,
 ) -> Result<String, String> {
-    let url = req_str(args, "url")?;
-    let checks: Vec<&str> = args
+    use bs_core::traits::HttpMethod;
+    use bs_osint::sec::site_check::{
+        DnsPosture, SiteCheckReport, build_doh_url, build_site_check_advisories,
+        evaluate_security_headers, parse_doh_response, parse_urlhaus_response, urlhaus_lookup_url,
+    };
+    use std::collections::BTreeMap;
+
+    let raw_url = req_str(args, "url")?;
+    let checked_url = if raw_url.starts_with("http://") || raw_url.starts_with("https://") {
+        raw_url.to_string()
+    } else {
+        format!("https://{raw_url}")
+    };
+    let parsed_url =
+        url::Url::parse(&checked_url).map_err(|e| format!("invalid url '{raw_url}': {e}"))?;
+    let domain = parsed_url
+        .host_str()
+        .ok_or_else(|| format!("url '{raw_url}' is missing a host"))?
+        .to_ascii_lowercase();
+
+    let checks: Vec<String> = args
         .get("checks")
         .and_then(Value::as_array)
-        .map(|arr| arr.iter().filter_map(Value::as_str).collect())
-        .unwrap_or_else(|| vec!["headers", "tls", "dns", "reputation"]);
+        .map(|arr| {
+            arr.iter()
+                .filter_map(Value::as_str)
+                .map(|s| s.trim().to_ascii_lowercase())
+                .collect()
+        })
+        .unwrap_or_else(|| {
+            vec![
+                "headers".to_string(),
+                "tls".to_string(),
+                "dns".to_string(),
+                "reputation".to_string(),
+            ]
+        });
+
+    let want_headers = checks.iter().any(|c| c == "headers");
+    let want_dns = checks.iter().any(|c| c == "dns");
+    let want_rep = checks.iter().any(|c| c == "reputation" || c == "blocklist");
+    let fetcher = ArcFetcher(Arc::clone(&services.fetcher));
+    let mut warnings: Vec<String> = Vec::new();
+
+    let (hdr_res, dns_res, rep_res) = tokio::join!(
+        async {
+            if !want_headers {
+                return None;
+            }
+            let mut req = FetchRequest::get(&checked_url);
+            req.allow_fallbacks = false;
+            req.solve_challenges = false;
+            req.timeout_ms = 12_000;
+            Some(fetcher.fetch(req).await)
+        },
+        async {
+            if !want_dns {
+                return None;
+            }
+            let mx_url = build_doh_url(&domain, "MX");
+            let txt_url = build_doh_url(&domain, "TXT");
+            let dmarc_name = format!("_dmarc.{domain}");
+            let dmarc_url = build_doh_url(&dmarc_name, "TXT");
+            let make_req = |u: String| {
+                let mut r = FetchRequest::get(u);
+                r.allow_fallbacks = false;
+                r.solve_challenges = false;
+                r.timeout_ms = 8_000;
+                r.headers
+                    .push(("Accept".to_string(), "application/dns-json".to_string()));
+                r
+            };
+            let (mx_r, txt_r, dmarc_r) = tokio::join!(
+                fetcher.fetch(make_req(mx_url)),
+                fetcher.fetch(make_req(txt_url)),
+                fetcher.fetch(make_req(dmarc_url)),
+            );
+            Some((mx_r, txt_r, dmarc_r))
+        },
+        async {
+            if !want_rep {
+                return None;
+            }
+            let req = FetchRequest {
+                url: urlhaus_lookup_url(),
+                method: HttpMethod::Post,
+                body: Some(format!("host={domain}").into_bytes()),
+                content_type: Some("application/x-www-form-urlencoded".to_string()),
+                allow_fallbacks: false,
+                solve_challenges: false,
+                timeout_ms: 8_000,
+                ..Default::default()
+            };
+            Some(fetcher.fetch(req).await)
+        }
+    );
+
+    let headers_map = match hdr_res {
+        Some(Ok(resp)) => {
+            let mut m = BTreeMap::new();
+            for (k, v) in &resp.headers {
+                m.insert(k.to_ascii_lowercase(), v.clone());
+            }
+            m
+        }
+        Some(Err(e)) => {
+            warnings.push(format!("headers: {e}"));
+            BTreeMap::new()
+        }
+        None => BTreeMap::new(),
+    };
+    let headers_report = evaluate_security_headers(&headers_map);
+
+    let dns_posture = dns_res.map(|(mx_r, txt_r, dmarc_r)| {
+        let mut dnssec = false;
+        let mut mx_records = Vec::new();
+        let mut txt_records = Vec::new();
+        let mut dmarc_records = Vec::new();
+        if let Ok(r) = mx_r {
+            if let Ok(parsed) = parse_doh_response(&String::from_utf8_lossy(&r.body)) {
+                dnssec = dnssec || parsed.ad;
+                mx_records = parsed.answer.into_iter().map(|a| a.data).collect();
+            }
+        } else if let Err(e) = mx_r {
+            warnings.push(format!("dns.mx: {e}"));
+        }
+        if let Ok(r) = txt_r {
+            if let Ok(parsed) = parse_doh_response(&String::from_utf8_lossy(&r.body)) {
+                dnssec = dnssec || parsed.ad;
+                txt_records = parsed.answer.into_iter().map(|a| a.data).collect();
+            }
+        } else if let Err(e) = txt_r {
+            warnings.push(format!("dns.txt: {e}"));
+        }
+        if let Ok(r) = dmarc_r {
+            if let Ok(parsed) = parse_doh_response(&String::from_utf8_lossy(&r.body)) {
+                dmarc_records = parsed.answer.into_iter().map(|a| a.data).collect();
+            }
+        } else if let Err(e) = dmarc_r {
+            warnings.push(format!("dns.dmarc: {e}"));
+        }
+        DnsPosture::from_doh_records(dnssec, mx_records, txt_records, dmarc_records)
+    });
+
+    let mut blocklists = Vec::new();
+    match rep_res {
+        Some(Ok(resp)) => {
+            let body = String::from_utf8_lossy(&resp.body);
+            blocklists.push(parse_urlhaus_response(&domain, &body));
+        }
+        Some(Err(e)) => warnings.push(format!("reputation.urlhaus: {e}")),
+        None => {}
+    }
+
+    let advisories =
+        build_site_check_advisories(&headers_report, None, dns_posture.as_ref(), &blocklists);
+    let report = SiteCheckReport {
+        domain,
+        checked_url,
+        headers: headers_report,
+        tls: None,
+        dns: dns_posture,
+        blocklists,
+        advisories,
+    };
+
     to_json(&json!({
         "tool": "site_check",
-        "url": url,
         "checks": checks,
-        "status": "registered",
-        "hint": "Use CLI `bs site-check` or enable the v0.4.0 site_check backend handler for live headers/TLS/DoH/reputation results."
+        "report": report,
+        "warnings": warnings,
     }))
+}
+
+pub(crate) async fn run_patents(
+    args: &Map<String, Value>,
+    services: &McpServices,
+) -> Result<String, String> {
+    use bs_social::{PatentQuery, search_patents};
+
+    let query = req_str(args, "query")?;
+    let mut pq = PatentQuery::new(query);
+    pq.limit = parse_number(args.get("limit"), 10).clamp(1, 50);
+    let res = search_patents(Arc::clone(&services.fetcher), pq)
+        .await
+        .map_err(|e| e.to_string())?;
+    to_json(&res)
+}
+
+pub(crate) async fn run_legal(
+    args: &Map<String, Value>,
+    services: &McpServices,
+) -> Result<String, String> {
+    use bs_social::{
+        LegalJurisdiction, LegalQuery, LegalSourceKind, list_legal_sources, search_legal,
+    };
+
+    if args
+        .get("list_sources")
+        .and_then(Value::as_bool)
+        .unwrap_or(false)
+    {
+        let country = opt_str(args, "country")
+            .map(|c| {
+                c.parse::<LegalJurisdiction>()
+                    .map_err(|e: bs_social::SocialError| e.to_string())
+            })
+            .transpose()?;
+        return to_json(&list_legal_sources(country));
+    }
+    let query = req_str(args, "query")?;
+    let mut lq = LegalQuery::new(query);
+    if let Some(c) = opt_str(args, "country") {
+        let parsed = c
+            .parse::<LegalJurisdiction>()
+            .map_err(|e: bs_social::SocialError| e.to_string())?;
+        lq.country = Some(parsed);
+    }
+    if let Some(k) = opt_str(args, "kind") {
+        let parsed = k
+            .parse::<LegalSourceKind>()
+            .map_err(|e: bs_social::SocialError| e.to_string())?;
+        lq.kind = Some(parsed);
+    }
+    lq.limit = parse_number(args.get("limit"), 15).clamp(1, 50);
+    let report = search_legal(Arc::clone(&services.fetcher), lq)
+        .await
+        .map_err(|e| e.to_string())?;
+    to_json(&report)
 }

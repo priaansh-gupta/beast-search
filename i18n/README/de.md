@@ -8,7 +8,7 @@
   <img src="https://img.shields.io/badge/rust-1.98%2B-c74d33.svg" alt="Rust 1.98+" />
   <img src="https://img.shields.io/badge/binary-26.92%20MiB-1D1B1A.svg" alt="Binary 26.92 MiB" />
   <img src="https://img.shields.io/badge/unsafe-0%20blocks-c7964d.svg" alt="0 unsafe blocks" />
-  <img src="https://img.shields.io/badge/MCP-45%20tools-c7964d.svg" alt="MCP 45 tools" />
+  <img src="https://img.shields.io/badge/MCP-47%20tools-c7964d.svg" alt="MCP 47 tools" />
   <a href="../../docs/README.md"><img src="https://img.shields.io/badge/docs-63%20guides-839794.svg" alt="62 Anleitungen" /></a>
   <a href="../../LICENSE"><img src="https://img.shields.io/badge/license-AGPL--3.0--only-839794.svg" alt="Lizenz: AGPL-3.0-only" /></a>
 </p>
@@ -128,9 +128,9 @@ Führe `bs install` (oder `bs install --dry-run`) aus, um erkannte Clients zu ko
 
 ```bash
 bs mcp --mode lean                         # Standard: search + fetch (2 Tools)
-bs mcp --mode discover                     # Meta-Router über alle 45 Tools (2 Tools, -96.5% Zeichen)
-bs mcp --mode full --compact-schemas       # Alle 45 Tools komprimiert
-bs mcp --mode full                         # Vollständiger Katalog mit 45 Tools
+bs mcp --mode discover                     # Meta-Router über alle 47 Tools (2 Tools, -96.5% Zeichen)
+bs mcp --mode full --compact-schemas       # Alle 47 Tools komprimiert
+bs mcp --mode full                         # Vollständiger Katalog mit 47 Tools
 bs mcp --mode custom --tools search,fetch,research,git
 bs mcp --http --host 127.0.0.1 --port 8080 --auth-token "$BEAST_MCP_AUTH_TOKEN"
 ```

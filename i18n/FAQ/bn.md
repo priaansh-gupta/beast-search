@@ -45,9 +45,9 @@ Google Antigravity, Claude Code, Claude Desktop, OpenAI Codex CLI, Cursor, OpenC
 ## 3. MCP মোড, কনটেক্সট বাজেট ও `ErrorEnvelope`
 
 - `--mode lean` *(ডিফল্ট)*: `search` ও `fetch` (`2` টুল, `1,033` RPC অক্ষর, `~247` টোকেন)।
-- `--mode discover`: **45**টি টুলের ওপর মেটা-রাউটার (`search_tools` ও `call_tool`, `1,022` RPC অক্ষর, `~235` টোকেন, `-96.3%`)।
-- `--mode full --compact-schemas`: একসাথে সব **45**টি টুল (`12,952` RPC অক্ষর, `~3,218` টোকেন, `-49.7%`)।
-- `--mode full`: পূর্ণ **45**-টুল ক্যাটালগ (`25,680` RPC অক্ষর)।
+- `--mode discover`: **47**টি টুলের ওপর মেটা-রাউটার (`search_tools` ও `call_tool`, `1,022` RPC অক্ষর, `~235` টোকেন, `-96.3%`)।
+- `--mode full --compact-schemas`: একসাথে সব **47**টি টুল (`12,952` RPC অক্ষর, `~3,218` টোকেন, `-49.7%`)।
+- `--mode full`: পূর্ণ **47**-টুল ক্যাটালগ (`25,680` RPC অক্ষর)।
 - `--mode custom --tools <list>`: নির্দিষ্ট টুলের অনুমোদিত তালিকা।
 
 HTTP মোড: `BEAST_MCP_AUTH_TOKEN=secret bs mcp --http --host 127.0.0.1 --port 8080 --allowed-host localhost:8080` (`1 MiB` বডি সীমা, `120` রিকোয়েস্ট/`60` সেকেন্ড)। বড় আউটপুট স্পিল ফাইলে (`MAX_SPILL_FILE_BYTES = 8 MiB`) সংরক্ষিত হয়। ত্রুটির সময় `isError: true`-সহ সেলফ-হিলিং `ErrorEnvelope` (`code`, `message`, `retryable`, `did_you_mean`, `retry_example`, `hint`) ফেরত আসে। টোকেন বাঁচাতে `--text-only`, `--max-chars`, `--budget-tokens` এবং `--wrap-untrusted` ব্যবহার করুন।

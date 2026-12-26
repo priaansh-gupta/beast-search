@@ -11,7 +11,7 @@ use crate::tools::{McpMode, McpServices, execute_leaf_tool, tool_definitions_for
 use crate::tools_exec::run_batch_tool;
 
 /// Maximum results returned by a single `search_tools` query.
-pub const MAX_DISCOVER_LIMIT: usize = 43;
+pub const MAX_DISCOVER_LIMIT: usize = 50;
 
 /// Default results returned by `search_tools`.
 pub const DEFAULT_DISCOVER_LIMIT: usize = 10;
@@ -42,7 +42,7 @@ pub fn discover_tool_definitions() -> Vec<Value> {
                     "query": {"type": "string", "description": "Keyword or tool name (empty lists all)"},
                     "category": {"type": "string", "description": "core, social, research, dev, design, osint, local"},
                     "include_schema": {"type": "boolean", "description": "Include inputSchema (default: exact match only)"},
-                    "limit": {"type": "number", "description": "Max matches (default 10, max 43)"}
+                    "limit": {"type": "number", "description": "Max matches (default 10, max 50)"}
                 }
             },
             "annotations": {"readOnlyHint": true, "openWorldHint": false}
@@ -395,7 +395,16 @@ const TOOL_CATALOG: &[ToolMeta] = &[
     ToolMeta {
         name: "social",
         category: "social",
-        keywords: &["x", "twitter", "linkedin", "instagram", "insta", "tiktok"],
+        keywords: &[
+            "x",
+            "twitter",
+            "linkedin",
+            "instagram",
+            "insta",
+            "tiktok",
+            "facebook",
+            "fb",
+        ],
     },
     ToolMeta {
         name: "papers",
@@ -747,6 +756,84 @@ const TOOL_CATALOG: &[ToolMeta] = &[
             "props",
             "drives",
             "scan",
+        ],
+    },
+    ToolMeta {
+        name: "prospects",
+        category: "research",
+        keywords: &[
+            "prospect",
+            "prospects",
+            "leads",
+            "b2b",
+            "b2c",
+            "hn",
+            "ats",
+            "gleif",
+            "edgar",
+            "reviews",
+        ],
+    },
+    ToolMeta {
+        name: "safety",
+        category: "research",
+        keywords: &[
+            "safety", "recall", "recalls", "fda", "openfda", "cpsc", "nhtsa", "cfpb", "drug",
+            "food", "barcode",
+        ],
+    },
+    ToolMeta {
+        name: "vuln",
+        category: "osint",
+        keywords: &[
+            "vuln", "cve", "nvd", "kev", "cisa", "epss", "osv", "ghsa", "advisory", "security",
+        ],
+    },
+    ToolMeta {
+        name: "site_check",
+        category: "osint",
+        keywords: &[
+            "site",
+            "headers",
+            "hsts",
+            "csp",
+            "tls",
+            "dns",
+            "doh",
+            "spf",
+            "dmarc",
+            "urlhaus",
+            "reputation",
+            "security",
+        ],
+    },
+    ToolMeta {
+        name: "patents",
+        category: "research",
+        keywords: &[
+            "patent",
+            "patents",
+            "google-patents",
+            "assignee",
+            "inventor",
+            "ip",
+            "filing",
+        ],
+    },
+    ToolMeta {
+        name: "legal",
+        category: "research",
+        keywords: &[
+            "legal",
+            "law",
+            "legislation",
+            "regulation",
+            "case-law",
+            "federal-register",
+            "ecfr",
+            "eur-lex",
+            "hudoc",
+            "statute",
         ],
     },
 ];

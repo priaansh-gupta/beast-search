@@ -49,6 +49,22 @@ pub struct WalkResult {
 /// Maximum traversal warnings retained to keep memory bounded on hostile trees.
 const MAX_WARNINGS: usize = 1_000;
 
+/// Fallback directory names skipped even when no `.gitignore` is present.
+const DEFAULT_SKIP_DIRS: &[&str] = &[
+    "target",
+    "node_modules",
+    "dist",
+    "build",
+    ".venv",
+    "__pycache__",
+];
+
+fn is_default_skipped_dir(path: &Path) -> bool {
+    path.file_name()
+        .and_then(|n| n.to_str())
+        .is_some_and(|name| DEFAULT_SKIP_DIRS.contains(&name))
+}
+
 /// Traverse `roots` in parallel using `ignore`, enforcing the sensitive-path denylist.
 #[must_use]
 pub fn walk_parallel(roots: &[PathBuf], options: &WalkOptions) -> WalkResult {
@@ -79,7 +95,19 @@ pub fn walk_parallel(roots: &[PathBuf], options: &WalkOptions) -> WalkResult {
             .ignore(options.respect_gitignore)
             .parents(options.respect_gitignore)
             .max_depth(options.max_depth)
-            .filter_entry(|entry| !is_sensitive_path(entry.path()));
+            .filter_entry(|entry| {
+                let path = entry.path();
+                if is_sensitive_path(path) {
+                    return false;
+                }
+                if entry.depth() > 0
+                    && entry.file_type().is_some_and(|ft| ft.is_dir())
+                    && is_default_skipped_dir(path)
+                {
+                    return false;
+                }
+                true
+            });
 
         let max_files = options.max_files;
         let count_ref = Arc::clone(&count);

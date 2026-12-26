@@ -35,8 +35,8 @@ use crate::util::{
 pub const SEC_EDGAR_EFTS_URL: &str = "https://efts.sec.gov/LATEST/search-index";
 
 /// Contactable `User-Agent` required by SEC EDGAR fair-access policy (generic UAs get HTTP 403).
-pub const SEC_EDGAR_USER_AGENT: &str =
-    "BeastSearch/0.2 (https://github.com/priaansh-gupta/beast-search)";
+/// Override at runtime via `BEAST_SEC_USER_AGENT` if desired.
+pub const SEC_EDGAR_USER_AGENT: &str = "BeastSearch/0.4 (contact@beast-search.org)";
 
 /// Minimum spacing between consecutive SEC EDGAR requests (`>= 110ms` keeps traffic under 10 req/s).
 pub const SEC_MIN_INTERVAL_MS: u64 = 110;
@@ -427,8 +427,12 @@ pub fn build_sec_efts_request(url: impl Into<String>) -> FetchRequest {
         "Accept".to_string(),
         "application/json, text/plain;q=0.8, */*;q=0.5".to_string(),
     ));
-    req.headers
-        .push(("User-Agent".to_string(), SEC_EDGAR_USER_AGENT.to_string()));
+    let ua = std::env::var("BEAST_SEC_USER_AGENT")
+        .ok()
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| SEC_EDGAR_USER_AGENT.to_string());
+    req.headers.push(("User-Agent".to_string(), ua));
     req
 }
 

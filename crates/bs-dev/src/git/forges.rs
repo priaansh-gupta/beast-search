@@ -74,7 +74,7 @@ impl ForgeRepo {
         match self.forge {
             GitForge::Github => {
                 format!(
-                    "https://api.github.com/repos/{}/{}/zipball/{enc_ref}",
+                    "https://codeload.github.com/{}/{}/zip/{enc_ref}",
                     self.owner, self.name
                 )
             }

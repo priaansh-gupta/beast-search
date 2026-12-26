@@ -45,10 +45,10 @@ pub const AVAILABLE_TOOLS: &[(&str, &str)] = &[
         "YC directory, Show HN, and Product Hunt launches",
     ),
     ("maps", "OpenStreetMap Nominatim/Overpass and Google Maps"),
-    ("x", "X / Twitter public search and post extraction"),
-    ("linkedin", "LinkedIn public profile and post discovery"),
-    ("insta", "Instagram public profile and post discovery"),
-    ("tiktok", "TikTok public video and creator discovery"),
+    (
+        "social",
+        "Public social platform search (x, linkedin, insta, tiktok, facebook)",
+    ),
     (
         "git",
         "Repo ingest, Mermaid diagram, wiki, and registry search",
@@ -106,7 +106,88 @@ pub const AVAILABLE_TOOLS: &[(&str, &str)] = &[
         "academia",
         "Higher-ed universities, scholarships, and entrance exams",
     ),
+    (
+        "communities",
+        "Public communities across Discord, Threads, WhatsApp, Reddit, forums, Lemmy, Matrix, and Slack",
+    ),
+    (
+        "music",
+        "Zero-key open music & SFX (MusicBrainz, LRCLIB, Radio Browser, Openverse Audio)",
+    ),
+    (
+        "sponsors",
+        "Public sponsor signals (OpenCollective, GitHub Sponsors, JSON-LD, ProPublica 990)",
+    ),
+    (
+        "investors",
+        "Public investor signals (SEC EDGAR Form D/C, IARD Form ADV, open VC directories)",
+    ),
+    (
+        "visas",
+        "Official government visa portals across 15 jurisdictions",
+    ),
+    (
+        "shop",
+        "Zero-key product/barcode lookup, Open Prices, FX conversion, and travel links",
+    ),
+    (
+        "deals",
+        "Zero-key deal discovery with coupon-farm blocking and disclaimers",
+    ),
+    (
+        "prospects",
+        "Ethical public-signal B2B/B2C prospect discovery",
+    ),
+    (
+        "safety",
+        "Public recalls, drug labels/pricing, complaints, and Open Food Facts scores",
+    ),
+    (
+        "vuln",
+        "Vulnerability intelligence across NVD, CISA KEV, EPSS, OSV, and GHSA",
+    ),
+    (
+        "site_check",
+        "Passive Web Check: security headers, TLS, DoH DNS, and URLHaus reputation",
+    ),
+    (
+        "patents",
+        "Zero-key Google Patents search by keyword, assignee, or inventor",
+    ),
+    (
+        "legal",
+        "Official legal, regulatory, legislation, and case-law search across US/GB/EU/DE/CA/AU/JP",
+    ),
 ];
+
+/// Maps legacy or alias tool names to their canonical `bs-mcp` tool name.
+#[must_use]
+pub fn migrate_legacy_tool_name(raw: &str) -> String {
+    let norm = raw.trim().to_ascii_lowercase().replace('-', "_");
+    match norm.as_str() {
+        "x" | "twitter" | "linkedin" | "insta" | "instagram" | "tiktok" | "facebook" | "fb" => {
+            "social".to_string()
+        }
+        "hunter" => "osint".to_string(),
+        "cve" | "sec" => "vuln".to_string(),
+        "seo" => "audit".to_string(),
+        "skill" => "skill_search".to_string(),
+        _ => norm,
+    }
+}
+
+/// Normalizes and deduplicates a tool allowlist while migrating legacy aliases.
+#[must_use]
+pub fn migrate_legacy_tools(tools: &[String]) -> Vec<String> {
+    let mut out = Vec::with_capacity(tools.len());
+    for raw in tools {
+        let mapped = migrate_legacy_tool_name(raw);
+        if !mapped.is_empty() && !out.contains(&mapped) {
+            out.push(mapped);
+        }
+    }
+    out
+}
 
 /// Default tools enabled in `lean` mode.
 pub const DEFAULT_LEAN_TOOLS: &[&str] = &["search", "fetch"];
@@ -618,8 +699,10 @@ impl BsConfig {
         if raw.trim().is_empty() {
             return Ok(Self::default());
         }
-        toml::from_str(&raw)
-            .map_err(|e| BeastError::Config(format!("invalid TOML in {}: {e}", path.display())))
+        let mut cfg: Self = toml::from_str(&raw)
+            .map_err(|e| BeastError::Config(format!("invalid TOML in {}: {e}", path.display())))?;
+        cfg.enabled_tools = migrate_legacy_tools(&cfg.enabled_tools);
+        Ok(cfg)
     }
 
     /// Saves configuration to the OS-specific default `config.toml` path.
@@ -659,7 +742,7 @@ impl BsConfig {
                 .iter()
                 .map(|(name, _)| (*name).to_string())
                 .collect(),
-            ConfigMcpMode::Custom => self.enabled_tools.clone(),
+            ConfigMcpMode::Custom => migrate_legacy_tools(&self.enabled_tools),
         }
     }
 }
@@ -1260,10 +1343,11 @@ pub fn config_path_with(
     Ok(dir.join("beast-search").join("config.toml"))
 }
 
-/// Validates that all requested tool names are known [`AVAILABLE_TOOLS`].
+/// Validates that all requested tool names are known [`AVAILABLE_TOOLS`] (accepting legacy aliases).
 pub fn validate_tools(tools: &[String]) -> Result<()> {
     for tool in tools {
-        let known = AVAILABLE_TOOLS.iter().any(|(name, _)| *name == tool);
+        let canonical = migrate_legacy_tool_name(tool);
+        let known = AVAILABLE_TOOLS.iter().any(|(name, _)| *name == canonical);
         if !known {
             let valid = AVAILABLE_TOOLS
                 .iter()

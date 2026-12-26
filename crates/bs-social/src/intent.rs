@@ -2,10 +2,11 @@
 //! Pain-point and alternative discovery (`bs intent`: `"alternative to ..."` / `"how do I ..."`).
 
 use std::sync::Arc;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use bs_core::traits::Fetcher;
 use serde::{Deserialize, Serialize};
+use tokio::sync::Semaphore;
 use tokio::task::JoinSet;
 
 use crate::news::{NewsQuery, NewsSource, search_news};
@@ -14,6 +15,10 @@ use crate::types::{
     DemandSummary, PlatformDiagnostic, SocialError, SocialResult, SocialSearchResponse,
 };
 use crate::util::{canonicalize_url, elapsed_ms, error_to_diagnostic};
+
+const INTENT_OVERALL_DEADLINE: Duration = Duration::from_secs(9);
+const INTENT_LEG_TIMEOUT: Duration = Duration::from_millis(4_500);
+const PULLPUSH_CONCURRENCY: usize = 2;
 
 /// Category of user intent discovered by `bs intent`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -116,6 +121,7 @@ pub async fn discover_intent(
     let now_secs = current_epoch_secs();
     let disabled = crate::reddit::disabled_forum_source_ids();
     let reddit_disabled = disabled.iter().any(|id| id.eq_ignore_ascii_case("reddit"));
+    let pp_sem = Arc::new(Semaphore::new(PULLPUSH_CONCURRENCY));
 
     for (kind, probe_q) in probes {
         if reddit_disabled {
@@ -123,13 +129,17 @@ pub async fn discover_intent(
         }
         let f_reddit = Arc::clone(&fetcher);
         let q_reddit = probe_q.clone();
+        let pp_sem = Arc::clone(&pp_sem);
         set.spawn(async move {
+            let Ok(_permit) = pp_sem.acquire_owned().await else {
+                return ("reddit".to_string(), Ok(Vec::new()), Vec::new());
+            };
             let mut rq = RedditSearchQuery::new(q_reddit);
             rq.sort = RedditSort::Relevance;
             rq.time = reddit_time;
             rq.limit = 10;
-            match search_reddit(f_reddit, rq).await {
-                Ok(res) => {
+            match tokio::time::timeout(INTENT_LEG_TIMEOUT, search_reddit(f_reddit, rq)).await {
+                Ok(Ok(res)) => {
                     let items = res
                         .items
                         .into_iter()
@@ -156,7 +166,15 @@ pub async fn discover_intent(
                         .collect();
                     ("reddit".to_string(), Ok(items), res.warnings)
                 }
-                Err(e) => ("reddit".to_string(), Err(e), Vec::new()),
+                Ok(Err(e)) => ("reddit".to_string(), Err(e), Vec::new()),
+                Err(_) => (
+                    "reddit".to_string(),
+                    Ok(Vec::new()),
+                    vec![PlatformDiagnostic::SourceError {
+                        platform: "reddit".to_string(),
+                        detail: format!("timed out after {}ms", INTENT_LEG_TIMEOUT.as_millis()),
+                    }],
+                ),
             }
         });
 
@@ -165,8 +183,8 @@ pub async fn discover_intent(
             let mut nq = NewsQuery::new(probe_q);
             nq.sources = vec![NewsSource::HackerNews];
             nq.limit = 10;
-            match search_news(f_hn, nq).await {
-                Ok(res) => {
+            match tokio::time::timeout(INTENT_LEG_TIMEOUT, search_news(f_hn, nq)).await {
+                Ok(Ok(res)) => {
                     let items = res
                         .items
                         .into_iter()
@@ -191,27 +209,48 @@ pub async fn discover_intent(
                         .collect();
                     ("hackernews".to_string(), Ok(items), res.warnings)
                 }
-                Err(e) => ("hackernews".to_string(), Err(e), Vec::new()),
+                Ok(Err(e)) => ("hackernews".to_string(), Err(e), Vec::new()),
+                Err(_) => (
+                    "hackernews".to_string(),
+                    Ok(Vec::new()),
+                    vec![PlatformDiagnostic::SourceError {
+                        platform: "hackernews".to_string(),
+                        detail: format!("timed out after {}ms", INTENT_LEG_TIMEOUT.as_millis()),
+                    }],
+                ),
             }
         });
     }
 
     let mut items = Vec::new();
     let mut warnings = Vec::new();
-    while let Some(joined) = set.join_next().await {
-        match joined {
-            Ok((_src, Ok(batch), sub_w)) => {
+    let deadline = tokio::time::Instant::now() + INTENT_OVERALL_DEADLINE;
+    loop {
+        match tokio::time::timeout_at(deadline, set.join_next()).await {
+            Ok(Some(Ok((_src, Ok(batch), sub_w)))) => {
                 items.extend(batch);
                 warnings.extend(sub_w);
             }
-            Ok((src, Err(err), sub_w)) => {
+            Ok(Some(Ok((src, Err(err), sub_w)))) => {
                 warnings.push(error_to_diagnostic(&src, err));
                 warnings.extend(sub_w);
             }
-            Err(err) => warnings.push(PlatformDiagnostic::SourceError {
+            Ok(Some(Err(err))) => warnings.push(PlatformDiagnostic::SourceError {
                 platform: "intent".to_string(),
                 detail: err.to_string(),
             }),
+            Ok(None) => break,
+            Err(_) => {
+                set.abort_all();
+                warnings.push(PlatformDiagnostic::SourceError {
+                    platform: "intent".to_string(),
+                    detail: format!(
+                        "overall deadline reached ({}ms); returning partial results",
+                        INTENT_OVERALL_DEADLINE.as_millis()
+                    ),
+                });
+                break;
+            }
         }
     }
 

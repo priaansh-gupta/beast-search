@@ -1,6 +1,6 @@
 {
   "name": "beast-search",
-  "version": "0.4.1",
+  "version": "0.4.2",
   "description": "Zero-dependency Rust stealth web search, fetch, HTML-to-Markdown extraction, crawler, and MCP plugin (bs).",
   "author": {
     "name": "Priaansh Gupta",

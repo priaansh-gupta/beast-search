@@ -79,8 +79,8 @@ Google Antigravity, Claude Code, Claude Desktop, OpenAI Codex CLI, Cursor, OpenC
 ### `lean`, `discover`, `full`, `custom` MCP 모드의 차이는 무엇인가요?
 
 - `--mode lean` *(기본값)*: `search`와 `fetch`만 노출합니다.
-- `--mode discover`: 전체 **45**개 도구의 동적 메타 라우터로 `search_tools`와 `call_tool`만 노출합니다.
-- `--mode full`: 전체 **45**개 도구를 직접 노출합니다(`--compact-schemas`로 축약 가능).
+- `--mode discover`: 전체 **47**개 도구의 동적 메타 라우터로 `search_tools`와 `call_tool`만 노출합니다.
+- `--mode full`: 전체 **47**개 도구를 직접 노출합니다(`--compact-schemas`로 축약 가능).
 - `--mode custom --tools <list>`: 지정한 도구 목록만 노출합니다.
 
 ### `discover` 모드는 `full` 대비 얼마나 가볍나요?

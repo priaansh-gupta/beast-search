@@ -15,6 +15,8 @@ use std::fs::{self, File};
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -405,10 +407,17 @@ pub fn run_sidecar_with_max_bytes(
             source,
         })?;
 
-    let stdout_handle = child
-        .stdout
-        .take()
-        .map(|stdout| thread::spawn(move || read_bounded(stdout, max_output_bytes)));
+    let stdout_truncated = Arc::new(AtomicBool::new(false));
+    let stdout_truncated_reader = Arc::clone(&stdout_truncated);
+    let stdout_handle = child.stdout.take().map(|stdout| {
+        thread::spawn(move || {
+            let res = read_bounded(stdout, max_output_bytes);
+            if matches!(res, Ok((_, true))) {
+                stdout_truncated_reader.store(true, Ordering::Release);
+            }
+            res
+        })
+    });
     let stderr_handle = child
         .stderr
         .take()
@@ -422,7 +431,7 @@ pub fn run_sidecar_with_max_bytes(
     });
 
     let start = Instant::now();
-    let status = wait_with_timeout(&mut child, timeout, config.timeout_ms)?;
+    let status = wait_with_timeout(&mut child, timeout, config.timeout_ms, &stdout_truncated);
     let latency_ms = start.elapsed().as_millis().min(u128::from(u64::MAX)) as u64;
 
     if let Some(h) = stdin_handle {
@@ -432,8 +441,8 @@ pub fn run_sidecar_with_max_bytes(
     let stdout_res = match stdout_handle {
         Some(h) => h
             .join()
-            .unwrap_or_else(|_| Err(io::Error::other("stdout reader thread panicked")))?,
-        None => (Vec::new(), false),
+            .unwrap_or_else(|_| Err(io::Error::other("stdout reader thread panicked"))),
+        None => Ok((Vec::new(), false)),
     };
     let stderr_bytes = match stderr_handle {
         Some(h) => h
@@ -445,11 +454,17 @@ pub fn run_sidecar_with_max_bytes(
         None => Vec::new(),
     };
 
-    if stdout_res.1 {
+    let truncated = stdout_truncated.load(Ordering::Acquire) || matches!(stdout_res, Ok((_, true)));
+    if truncated {
+        let _ = child.kill();
+        let _ = child.wait();
         return Err(LocalAiError::OutputTooLarge {
             limit_bytes: max_output_bytes,
         });
     }
+
+    let status = status?;
+    let (stdout_bytes, _) = stdout_res?;
 
     if !status.success() {
         return Err(LocalAiError::NonZeroExit {
@@ -459,7 +474,7 @@ pub fn run_sidecar_with_max_bytes(
     }
 
     let mut response: SidecarResponse =
-        serde_json::from_slice(&stdout_res.0).map_err(|err| LocalAiError::InvalidResponse {
+        serde_json::from_slice(&stdout_bytes).map_err(|err| LocalAiError::InvalidResponse {
             message: err.to_string(),
         })?;
     if response.latency_ms == 0 {
@@ -473,9 +488,15 @@ fn wait_with_timeout(
     child: &mut Child,
     timeout: Duration,
     timeout_ms: u64,
+    stdout_truncated: &AtomicBool,
 ) -> Result<std::process::ExitStatus, LocalAiError> {
     let deadline = Instant::now() + timeout;
     loop {
+        if stdout_truncated.load(Ordering::Acquire) {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err(LocalAiError::OutputTooLarge { limit_bytes: 0 });
+        }
         if let Some(status) = child.try_wait()? {
             return Ok(status);
         }
@@ -493,14 +514,19 @@ fn read_bounded<R: Read>(mut reader: R, limit: usize) -> io::Result<(Vec<u8>, bo
     let mut buf = Vec::new();
     let mut chunk = [0u8; 8192];
     loop {
-        let n = reader.read(&mut chunk)?;
+        let n = match reader.read(&mut chunk) {
+            Ok(n) => n,
+            Err(err) if err.kind() == io::ErrorKind::Interrupted => continue,
+            Err(err) if err.kind() == io::ErrorKind::BrokenPipe => return Ok((buf, false)),
+            Err(err) => return Err(err),
+        };
         if n == 0 {
             return Ok((buf, false));
         }
         let remaining = limit.saturating_sub(buf.len());
         if n > remaining {
             buf.extend_from_slice(&chunk[..remaining]);
-            // Drain or stop immediately; caller kills/checks status.
+            // Stop immediately; caller kills and waits on child before returning OutputTooLarge.
             return Ok((buf, true));
         }
         buf.extend_from_slice(&chunk[..n]);
@@ -1047,18 +1073,28 @@ mod tests {
         {
             let _ = body_unix;
             let path = dir.join(format!("{name}.cmd"));
-            fs::write(&path, body_win).expect("write mock cmd");
+            {
+                let mut file = File::create(&path).expect("create mock cmd");
+                file.write_all(body_win.as_bytes()).expect("write mock cmd");
+                file.sync_all().expect("sync mock cmd");
+            }
             path
         }
         #[cfg(not(windows))]
         {
             use std::os::unix::fs::PermissionsExt;
             let _ = body_win;
+            let tmp = dir.join(format!(".{name}.sh.tmp"));
             let path = dir.join(format!("{name}.sh"));
-            fs::write(&path, body_unix).expect("write mock sh");
-            let mut perms = fs::metadata(&path).unwrap().permissions();
+            {
+                let mut file = File::create(&tmp).expect("create mock sh");
+                file.write_all(body_unix.as_bytes()).expect("write mock sh");
+                file.sync_all().expect("sync mock sh");
+            }
+            let mut perms = fs::metadata(&tmp).unwrap().permissions();
             perms.set_mode(0o755);
-            fs::set_permissions(&path, perms).unwrap();
+            fs::set_permissions(&tmp, perms).unwrap();
+            fs::rename(&tmp, &path).expect("rename mock sh");
             path
         }
     }

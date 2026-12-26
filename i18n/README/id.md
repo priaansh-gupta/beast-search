@@ -8,7 +8,7 @@
   <img src="https://img.shields.io/badge/rust-1.98%2B-c74d33.svg" alt="Rust 1.98+" />
   <img src="https://img.shields.io/badge/binary-26.92%20MiB-1D1B1A.svg" alt="Binary 26.92 MiB" />
   <img src="https://img.shields.io/badge/unsafe-0%20blocks-c7964d.svg" alt="0 blok unsafe" />
-  <img src="https://img.shields.io/badge/MCP-45%20tools-c7964d.svg" alt="MCP 45 alat" />
+  <img src="https://img.shields.io/badge/MCP-47%20tools-c7964d.svg" alt="MCP 47 alat" />
   <a href="../../docs/README.md"><img src="https://img.shields.io/badge/docs-63%20guides-839794.svg" alt="62 panduan" /></a>
   <a href="../../LICENSE"><img src="https://img.shields.io/badge/license-AGPL--3.0--only-839794.svg" alt="Lisensi: AGPL-3.0-only" /></a>
 </p>
@@ -128,9 +128,9 @@ Jalankan `bs install` (atau `bs install --dry-run`) untuk mengonfigurasi klien y
 
 ```bash
 bs mcp --mode lean                         # Default: search + fetch (2 alat)
-bs mcp --mode discover                     # Meta-router untuk semua 45 alat (2 alat, -96.5% karakter)
-bs mcp --mode full --compact-schemas       # Semua 45 alat terkompresi
-bs mcp --mode full                         # Katalog lengkap 45 alat
+bs mcp --mode discover                     # Meta-router untuk semua 47 alat (2 alat, -96.5% karakter)
+bs mcp --mode full --compact-schemas       # Semua 47 alat terkompresi
+bs mcp --mode full                         # Katalog lengkap 47 alat
 bs mcp --mode custom --tools search,fetch,research,git
 bs mcp --http --host 127.0.0.1 --port 8080 --auth-token "$BEAST_MCP_AUTH_TOKEN"
 ```

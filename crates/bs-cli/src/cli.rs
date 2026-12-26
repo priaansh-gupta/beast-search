@@ -497,8 +497,8 @@ pub enum Commands {
     Safety {
         /// Product, drug, company, vehicle (`make model`), or barcode. Optional with `--list-sources`.
         query: Option<String>,
-        /// Category (`food-recall`, `drug-recall`, `device-recall`, `drug-label`, `rxnorm`, `product-recall`, `vehicle-recall`, `financial-complaint`, `drug-pricing`, `food-score`).
-        #[arg(long, default_value = "food-recall")]
+        /// Category (`auto`, `all`, `food-recall`, `drug-recall`, `device-recall`, `drug-label`, `rxnorm`, `product-recall`, `vehicle-recall`, `financial-complaint`, `drug-pricing`, `food-score`).
+        #[arg(long, default_value = "auto")]
         category: String,
         /// Optional country filter (e.g. `US`, `CA`, `GB`, `UK`, `AU`, `IN`, `SG`, `JP`, `HK`, `ZA`, `EU`).
         #[arg(long)]
@@ -986,12 +986,21 @@ pub enum AcademiaAction {
     Scholarships {
         /// Optional keyword filter.
         query: Option<String>,
-        /// Optional host/origin country code filter.
+        /// Optional legacy country code filter (applied to both host and origin).
         #[arg(long)]
         country: Option<String>,
+        /// Optional host country code filter (e.g. `DE`, `US`, `GB`).
+        #[arg(long)]
+        host_country: Option<String>,
+        /// Optional applicant origin country code filter (e.g. `IN`, `BR`).
+        #[arg(long)]
+        origin_country: Option<String>,
         /// Optional target degree level (`ug`, `masters`, `phd`, `postdoc`).
         #[arg(long)]
         level: Option<String>,
+        /// Optional field of study filter (e.g. `cs`, `engineering`, `humanities`).
+        #[arg(long)]
+        field: Option<String>,
         /// Optional RFC 5545 `.ics` calendar export path.
         #[arg(long)]
         ics: Option<PathBuf>,
@@ -1141,9 +1150,9 @@ pub struct McpArgs {
     /// Allow unauthenticated `--http` on non-loopback interfaces.
     #[arg(long)]
     pub no_auth: bool,
-    /// Tool exposure profile (`lean` = 2 tools, `discover` = 2-tool meta-router, `full` = all tools, `custom` = `--tools`).
-    #[arg(long, value_enum, default_value_t = McpModeArg::Lean)]
-    pub mode: McpModeArg,
+    /// Tool exposure profile (`lean` = 2 tools, `discover` = 2-tool meta-router, `full` = all tools, `custom` = `--tools`). Defaults to `config.toml`'s `mcp_mode`.
+    #[arg(long, value_enum)]
+    pub mode: Option<McpModeArg>,
     /// Strip verbose prose and annotations from `tools/list` and lazy discovery schemas.
     #[arg(long)]
     pub compact_schemas: bool,
@@ -2916,6 +2925,11 @@ async fn dispatch_inner(
                 }
                 return Ok(());
             }
+            let effective_limit = if args.ioc && args.limit.is_none() {
+                Some(50)
+            } else {
+                args.limit
+            };
             Box::pin(run_osint(
                 args.target,
                 args.handle,
@@ -2928,7 +2942,7 @@ async fn dispatch_inner(
                 args.check_url,
                 args.check_ip,
                 args.check_hash,
-                args.limit,
+                effective_limit,
                 args.json,
             ))
             .await
@@ -2936,15 +2950,55 @@ async fn dispatch_inner(
         Commands::Vuln(args) => {
             let svc = crate::wire::build_services(false)?;
             let q = args.query.trim();
-            let reports = if q.to_ascii_uppercase().starts_with("CVE-") {
-                bs_osint::sec::vuln::fetch_nvd_cve(svc.fetcher.as_ref(), q)
-                    .await
-                    .map_err(|e| {
-                        bs_core::BeastError::ExtractionFailed(format!("vuln lookup failed: {e}"))
-                    })?
-            } else if q.to_ascii_uppercase().starts_with("GHSA-") {
+            let upper = q.to_ascii_uppercase();
+            let mut warnings: Vec<String> = Vec::new();
+            let mut reports = if upper.starts_with("CVE-") {
+                let cves = [upper.as_str()];
+                let (nvd_res, kev_res, epss_res) = tokio::join!(
+                    bs_osint::sec::vuln::fetch_nvd_cve(svc.fetcher.as_ref(), &upper),
+                    bs_osint::sec::vuln::fetch_cisa_kev(svc.fetcher.as_ref()),
+                    bs_osint::sec::vuln::fetch_epss_scores(svc.fetcher.as_ref(), &cves)
+                );
+                let mut out = match nvd_res {
+                    Ok(r) => r,
+                    Err(e) => {
+                        warnings.push(format!("nvd: {e}"));
+                        Vec::new()
+                    }
+                };
+                if let Ok(kev_catalog) = kev_res {
+                    if let Some(kev_hit) =
+                        bs_osint::sec::vuln::lookup_cisa_kev(&kev_catalog, &upper)
+                    {
+                        if let Some(first) = out.first_mut() {
+                            first.kev = kev_hit.kev.clone();
+                        } else {
+                            out.push(kev_hit.clone());
+                        }
+                    }
+                } else if let Err(e) = kev_res {
+                    warnings.push(format!("cisa_kev: {e}"));
+                }
+                if let Ok(epss_map) = epss_res {
+                    if let Some(score) = epss_map.get(&upper) {
+                        if let Some(first) = out.first_mut() {
+                            first.epss = Some(score.clone());
+                        } else {
+                            let mut r = bs_osint::sec::VulnReport::new(
+                                &upper,
+                                bs_osint::sec::VulnSource::Epss,
+                            );
+                            r.epss = Some(score.clone());
+                            out.push(r);
+                        }
+                    }
+                } else if let Err(e) = epss_res {
+                    warnings.push(format!("first_epss: {e}"));
+                }
+                out
+            } else if upper.starts_with("GHSA-") {
                 vec![
-                    bs_osint::sec::vuln::fetch_ghsa_advisory(svc.fetcher.as_ref(), q)
+                    bs_osint::sec::vuln::fetch_ghsa_advisory(svc.fetcher.as_ref(), &upper)
                         .await
                         .map_err(|e| {
                             bs_core::BeastError::ExtractionFailed(format!(
@@ -2963,31 +3017,47 @@ async fn dispatch_inner(
                         })?,
                 ]
             };
+            reports.truncate(args.limit.max(1));
             let payload = serde_json::json!({
                 "mode": "vuln",
                 "query": args.query,
                 "count": reports.len(),
                 "reports": reports,
+                "warnings": warnings,
             });
             if args.json {
-                println!(
-                    "{}",
-                    serde_json::to_string_pretty(&payload).unwrap_or_else(|_| payload.to_string())
-                );
+                crate::wire::print_json_or_pretty(&payload, true, "");
             } else {
-                println!(
+                let mut lines = vec![format!(
                     "Vulnerability results for '{}' ({}):",
                     args.query,
                     reports.len()
-                );
-                for r in reports.iter().take(args.limit.max(1)) {
-                    println!(
-                        "  - {} [{:?}] {}",
+                )];
+                for r in &reports {
+                    let mut tags = Vec::new();
+                    if r.kev.is_some() {
+                        tags.push("KEV".to_string());
+                    }
+                    if let Some(epss) = &r.epss {
+                        tags.push(format!("EPSS={:.1}%", epss.score * 100.0));
+                    }
+                    let extra = if tags.is_empty() {
+                        String::new()
+                    } else {
+                        format!(" [{}]", tags.join(", "))
+                    };
+                    lines.push(format!(
+                        "  - {} [{:?}]{} {}",
                         r.id,
                         r.severity,
+                        extra,
                         r.summary.as_deref().unwrap_or("")
-                    );
+                    ));
                 }
+                for w in &warnings {
+                    eprintln!("warn [vuln] {w}");
+                }
+                crate::wire::print_cli_text(&lines.join("\n"));
             }
             Ok(())
         }
@@ -3014,11 +3084,24 @@ async fn dispatch_inner(
             AcademiaAction::Scholarships {
                 query,
                 country,
+                host_country,
+                origin_country,
                 level,
+                field,
                 ics,
                 limit,
                 json,
-            } => run_academia_scholarships(query, country, level, ics, limit, json),
+            } => run_academia_scholarships(
+                query,
+                country,
+                host_country,
+                origin_country,
+                level,
+                field,
+                ics,
+                limit,
+                json,
+            ),
             AcademiaAction::Tests {
                 query,
                 country,

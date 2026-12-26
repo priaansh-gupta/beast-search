@@ -304,9 +304,10 @@ pub(crate) async fn run_social(
         "linkedin" => PlatformKind::LinkedIn,
         "insta" | "instagram" => PlatformKind::Instagram,
         "tiktok" => PlatformKind::TikTok,
+        "facebook" | "fb" => PlatformKind::Facebook,
         other => {
             return Err(format!(
-                "unsupported social platform '{other}': expected x, linkedin, insta, or tiktok"
+                "unsupported social platform '{other}': expected x, linkedin, insta, tiktok, or facebook"
             ));
         }
     };

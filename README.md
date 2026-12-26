@@ -4,11 +4,11 @@
 
 <p align="center">
   <a href="https://github.com/priaansh-gupta/beast-search/actions/workflows/ci.yml"><img src="https://github.com/priaansh-gupta/beast-search/actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
-  <a href="https://github.com/priaansh-gupta/beast-search/releases"><img src="https://img.shields.io/github/v/release/priaansh-gupta/beast-search?label=release&color=c74d33" alt="Release v0.4.1" /></a>
+  <a href="https://github.com/priaansh-gupta/beast-search/releases"><img src="https://img.shields.io/github/v/release/priaansh-gupta/beast-search?label=release&color=c74d33" alt="Release v0.4.2" /></a>
   <img src="https://img.shields.io/badge/rust-1.98%2B-c74d33.svg" alt="Rust 1.98+" />
   <img src="https://img.shields.io/badge/binary-27.77%20MiB-1D1B1A.svg" alt="Binary 27.77 MiB" />
   <img src="https://img.shields.io/badge/unsafe-0%20blocks-c7964d.svg" alt="0 unsafe blocks" />
-  <img src="https://img.shields.io/badge/MCP-45%20tools-c7964d.svg" alt="MCP 45 tools" />
+  <img src="https://img.shields.io/badge/MCP-47%20tools-c7964d.svg" alt="MCP 47 tools" />
   <a href="docs/README.md"><img src="https://img.shields.io/badge/docs-63%20guides-839794.svg" alt="63 guides" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-AGPL--3.0--only-839794.svg" alt="License: AGPL-3.0-only" /></a>
 </p>
@@ -59,7 +59,7 @@ uvx --from beast-search-cli bs --version                # Python launcher (zero 
 | **Design Systems** — Capture colors, spacing, and tokens from live sites into ready-to-use specs | **YouTube, TikTok & IG** — Shorts/embed/live IDs, `oEmbed`, `json3`/`srv3`, optional `--media-sidecar` |
 | **UI & Themes** — Pick from curated component libraries, theme presets, and conversion patterns | **Travel, Visas & Maps** — Explore official government visa guides and rich local place discovery |
 | **Fonts & Colors** — Explore open fonts, build fluid type scales, and check accessible palettes | **File Search** — Inspect local files safely for duplicates, metadata, threats, and past AI chats |
-| **Intent & Pain Points** — Surface buyer-intent discussions, complaints, and comparisons with sentiment scoring | **MCP & Agent SDKs** — 45 MCP tools across `lean`/`discover`/`full` modes plus Rust, Python, TS & Go SDKs |
+| **Intent & Pain Points** — Surface buyer-intent discussions, complaints, and comparisons with sentiment scoring | **MCP & Agent SDKs** — 47 MCP tools across `lean`/`discover`/`full` modes plus Rust, Python, TS & Go SDKs |
 
 *\*Optional **Vision, OCR & Embeddings** hooks are off by default, include zero bundled model weights, and fall back cleanly when not configured.*
 
@@ -136,9 +136,9 @@ Run `bs install` (or `bs install --dry-run`) to configure installed clients with
 
 ```bash
 bs mcp --mode lean                         # Default: search + fetch (2 tools)
-bs mcp --mode discover                     # Meta-router over all 45 tools
-bs mcp --mode full --compact-schemas       # All 45 tools compressed
-bs mcp --mode full                         # Full 45-tool catalog
+bs mcp --mode discover                     # Meta-router over all 47 tools
+bs mcp --mode full --compact-schemas       # All 47 tools compressed
+bs mcp --mode full                         # Full 47-tool catalog
 bs mcp --mode custom --tools search,fetch,research,git
 bs mcp --http --host 127.0.0.1 --port 8080 --auth-token "$BEAST_MCP_AUTH_TOKEN"
 ```
@@ -174,11 +174,11 @@ Embed Beast Search directly inside your own apps, agents, or CI pipelines — sa
 
 | Ecosystem | Package | Best For |
 | :--- | :--- | :--- |
-| **Rust** | `bs-sdk = "0.4.1"` ([guide](docs/sdk.md)) | Native typed builders, hooks, SSRF-safe webhooks, or direct crate embedding |
+| **Rust** | `bs-sdk = "0.4.2"` ([guide](docs/sdk.md)) | Native typed builders, hooks, SSRF-safe webhooks, or direct crate embedding |
 | **Python** | [`beast-search`](sdk/python/) (`pip install beast-search`) | Typed AI pipelines, data workflows, and optional local sidecar configuration |
 | **Python CLI** | [`beast-search-cli`](packaging/pypi-cli/) (`uvx --from beast-search-cli bs`) | SHA-256 verified binary launcher (zero Rust/Node required) |
 | **TypeScript** | [`@priaansh-gupta/beast-search-sdk`](sdk/ts/) (`npm install @priaansh-gupta/beast-search-sdk`) | Zero-dep ESM SDK for Node.js services, web apps, and agent toolchains |
-| **Go** | [`github.com/priaansh-gupta/beast-search/sdk/go`](https://pkg.go.dev/github.com/priaansh-gupta/beast-search/sdk/go@v0.4.1) | Lightweight backend services wrapping the local `bs` CLI |
+| **Go** | [`github.com/priaansh-gupta/beast-search/sdk/go`](https://pkg.go.dev/github.com/priaansh-gupta/beast-search/sdk/go@v0.4.2) | Lightweight backend services wrapping the local `bs` CLI |
 | **npm CLI** | `@priaansh-gupta/beast-search` | Instant install with automatic SHA-256 binary verification (no Rust toolchain needed) |
 
 ---

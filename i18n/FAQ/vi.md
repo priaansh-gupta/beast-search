@@ -79,8 +79,8 @@ Beast Search hỗ trợ **14 lớp phủ `sources/` an toàn** để thêm ngu�
 ### Sự khác biệt giữa `lean`, `discover`, `full` và `custom` là gì?
 
 - `--mode lean` *(mặc định)*: chỉ mở `search` và `fetch`.
-- `--mode discover`: mở `search_tools` và `call_tool` làm meta-router động cho cả **45** công cụ.
-- `--mode full`: mở trực tiếp toàn bộ **45** công cụ (thêm `--compact-schemas` để nén mô tả).
+- `--mode discover`: mở `search_tools` và `call_tool` làm meta-router động cho cả **47** công cụ.
+- `--mode full`: mở trực tiếp toàn bộ **47** công cụ (thêm `--compact-schemas` để nén mô tả).
 - `--mode custom --tools <list>`: chỉ mở đúng danh sách công cụ bạn chọn.
 
 ### Chế độ `discover` tiết kiệm bao nhiêu so với `full`?

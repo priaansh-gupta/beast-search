@@ -79,8 +79,8 @@ Beast Search inasaidia **overlays 14 za `sources/`** za kuongeza sajili maalum, 
 ### Kuna tofauti gani kati ya hali za MCP `lean`, `discover`, `full`, na `custom`?
 
 - `--mode lean` *(chaguo-msingi)*: `search` na `fetch` pekee.
-- `--mode discover`: `search_tools` na `call_tool` kama meta-router juu ya zana zote **45**.
-- `--mode full`: zana zote **45** moja kwa moja (ongeza `--compact-schemas` kubana).
+- `--mode discover`: `search_tools` na `call_tool` kama meta-router juu ya zana zote **47**.
+- `--mode full`: zana zote **47** moja kwa moja (ongeza `--compact-schemas` kubana).
 - `--mode custom --tools <orodha>`: zana ulizozichagua pekee.
 
 ### Hali ya `discover` hutumia zana na herufi ngapi?

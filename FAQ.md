@@ -34,7 +34,7 @@ Run `bs uninstall` (alias `bs uninstall-mcp`). It surgically removes only the `b
 
 ### How do I run the minimal read-only GHCR container for `bs mcp`?
 
-Run `docker run --rm -i --read-only --cap-drop ALL --memory 64m ghcr.io/priaansh-gupta/beast-search:latest mcp`. For progressive discovery across all 45 tools, append `--mode discover`.
+Run `docker run --rm -i --read-only --cap-drop ALL --memory 64m ghcr.io/priaansh-gupta/beast-search:latest mcp`. For progressive discovery across all 47 tools, append `--mode discover`.
 
 ### How do I verify and install updates via `bs update --check`?
 
@@ -79,17 +79,17 @@ Beast Search supports **14 fail-safe `sources/` overlays** for adding custom reg
 ### What is the difference between `lean`, `discover`, `full`, and `custom` MCP modes?
 
 - `--mode lean` *(default)* exposes `search` and `fetch` for ultra-low context overhead.
-- `--mode discover` exposes `search_tools` and `call_tool` as a dynamic meta-router over all **45** tools.
-- `--mode full` exposes all **45** tools directly (add `--compact-schemas` to trim prose).
+- `--mode discover` exposes `search_tools` and `call_tool` as a dynamic meta-router over all **47** tools.
+- `--mode full` exposes all **47** tools directly (add `--compact-schemas` to trim prose).
 - `--mode custom --tools <list>` exposes only the exact comma-separated allowlist you need (or `enabled_tools` from `config.toml`).
 
 ### How does `discover` mode keep tool exposure compact on Turn 0?
 
-Instead of injecting 45 verbose JSON schemas into every conversation prompt, `discover` advertises only `search_tools` and `call_tool`. The agent searches for relevant tools on demand, pulls only the schema it needs, and invokes it immediately—keeping Turn 0 context lean.
+Instead of injecting 47 verbose JSON schemas into every conversation prompt, `discover` advertises only `search_tools` and `call_tool`. The agent searches for relevant tools on demand, pulls only the schema it needs, and invokes it immediately—keeping Turn 0 context lean.
 
 ### When should I use `bs mcp --mode full --compact-schemas`?
 
-Use `--mode full --compact-schemas` when your client cannot easily call a meta-router and wants all 45 tools immediately visible with trimmed schema descriptions.
+Use `--mode full --compact-schemas` when your client cannot easily call a meta-router and wants all 47 tools immediately visible with trimmed schema descriptions.
 
 ### How do I enable only specific MCP tools with `--mode custom`?
 
@@ -225,7 +225,7 @@ No. All 15 workspace crates enforce `#![forbid(unsafe_code)]` with zero `unsafe 
 
 ### Does `bs` stay 100% functional with zero AI sidecars installed?
 
-Yes. Every core workflow—search, fetch, Markdown extraction, 4-stage research, shopping/deals, YouTube `--list-tracks` captions, local file intel, audits, and all 45 MCP tools—works completely with pure-Rust fallbacks and zero AI sidecars.
+Yes. Every core workflow—search, fetch, Markdown extraction, 4-stage research, shopping/deals, YouTube `--list-tracks` captions, local file intel, audits, and all 47 MCP tools—works completely with pure-Rust fallbacks and zero AI sidecars.
 
 ---
 

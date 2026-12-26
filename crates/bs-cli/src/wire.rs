@@ -34,6 +34,79 @@ pub fn format_cli_output(raw: &str) -> String {
 pub fn print_cli_text(raw: &str) {
     println!("{}", format_cli_output(raw));
 }
+
+/// Prints structured JSON (applying budget-safe compaction when `CLI_COMPACT` specifies
+/// `max_chars` or `budget_tokens`) or compacted plain-text summary.
+pub(crate) fn print_json_or_pretty<T: serde::Serialize>(value: &T, as_json: bool, summary: &str) {
+    if !as_json {
+        print_cli_text(summary);
+        return;
+    }
+    let opts = CLI_COMPACT.try_with(|o| *o).unwrap_or_default();
+    let max_chars = opts
+        .max_chars
+        .or_else(|| opts.budget_tokens.map(|t| t.saturating_mul(4)));
+    let rendered = match max_chars {
+        Some(limit) if limit > 0 => {
+            if let Ok(mut json_val) = serde_json::to_value(value) {
+                let compact = serde_json::to_string(&json_val).unwrap_or_default();
+                if compact.chars().count() <= limit {
+                    compact
+                } else {
+                    compact_json_value(&mut json_val, limit);
+                    let trimmed = serde_json::to_string(&json_val).unwrap_or_default();
+                    if trimmed.chars().count() <= limit {
+                        trimmed
+                    } else {
+                        serde_json::json!({
+                            "truncated": true,
+                            "max_chars": limit,
+                            "original_chars": compact.chars().count(),
+                            "hint": "Use smaller --limit or narrower query to fit within budget."
+                        })
+                        .to_string()
+                    }
+                }
+            } else {
+                serde_json::to_string(value).unwrap_or_default()
+            }
+        }
+        _ => serde_json::to_string_pretty(value).unwrap_or_default(),
+    };
+    println!("{rendered}");
+}
+
+fn compact_json_value(val: &mut serde_json::Value, budget: usize) {
+    // First pass: shrink long string fields and large arrays progressively.
+    let string_cap = (budget / 8).clamp(80, 1000);
+    let array_cap = (budget / 250).clamp(3, 25);
+    truncate_json_recursive(val, string_cap, array_cap);
+}
+
+fn truncate_json_recursive(val: &mut serde_json::Value, str_cap: usize, arr_cap: usize) {
+    match val {
+        serde_json::Value::String(s) => {
+            if s.chars().count() > str_cap {
+                let prefix: String = s.chars().take(str_cap.saturating_sub(1)).collect();
+                *s = format!("{prefix}…");
+            }
+        }
+        serde_json::Value::Array(arr) => {
+            if arr.len() > arr_cap {
+                arr.truncate(arr_cap);
+            }
+            for item in arr.iter_mut() {
+                truncate_json_recursive(item, str_cap, arr_cap);
+            }
+        }
+        serde_json::Value::Object(map) => {
+            for v in map.values_mut() {
+                truncate_json_recursive(v, str_cap, arr_cap);
+            }
+        }
+        _ => {}
+    }
+}
 use bs_crawl::{CrawlFormat, MapConfig, Spider, SpiderConfig, map_site};
 use bs_extract::BeastExtractor;
 use bs_mcp::http::{HttpConfig, serve_http};
@@ -517,7 +590,7 @@ pub async fn run_mcp(
     auth_token: Option<String>,
     allowed_hosts: Vec<String>,
     no_auth: bool,
-    mode: McpModeArg,
+    mode: Option<McpModeArg>,
     tools: Vec<String>,
     extended_params: bool,
     no_fallbacks: bool,
@@ -533,7 +606,12 @@ pub async fn run_mcp(
     }
     let svc = build_services(true)?;
     let loaded_cfg = crate::config::BsConfig::load().unwrap_or_default();
-    let (mcp_mode, enabled_tools) = match mode {
+    let effective_mode = mode.unwrap_or(match loaded_cfg.mcp_mode {
+        crate::config::ConfigMcpMode::Lean => McpModeArg::Lean,
+        crate::config::ConfigMcpMode::Full => McpModeArg::Full,
+        crate::config::ConfigMcpMode::Custom => McpModeArg::Custom,
+    });
+    let (mcp_mode, enabled_tools) = match effective_mode {
         McpModeArg::Lean => (McpMode::Lean, Vec::new()),
         McpModeArg::Discover => (McpMode::Discover, Vec::new()),
         McpModeArg::Full => (McpMode::Full, Vec::new()),

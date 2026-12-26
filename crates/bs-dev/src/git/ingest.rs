@@ -53,6 +53,12 @@ pub fn estimate_tokens(text: &str) -> usize {
 }
 
 /// Fetches and ingests a remote GitHub repository or local directory.
+///
+/// Prefers `codeload.github.com` archive downloads (avoiding `api.github.com`
+/// unauthenticated 60 req/hr rate limits), falls back to `github.com/.../archive/`,
+/// honors optional `GITHUB_TOKEN`/`GH_TOKEN`, retries once on 429/503 with
+/// `Retry-After` backoff, checks a short-TTL local archive cache, and falls back
+/// to `git clone --depth 1` if HTTP archive downloads fail.
 pub async fn ingest_repo(fetcher: &dyn Fetcher, req: &RepoIngestRequest) -> Result<RepoDigest> {
     let local_path = Path::new(&req.target);
     if local_path.exists() && local_path.is_dir() {
@@ -64,34 +70,244 @@ pub async fn ingest_repo(fetcher: &dyn Fetcher, req: &RepoIngestRequest) -> Resu
 
     let slug = normalize_repo_slug(&req.target)?;
     let branch_ref = req.branch.as_deref().unwrap_or("HEAD");
-    let zip_url = format!("https://api.github.com/repos/{slug}/zipball/{branch_ref}");
 
-    let fetch_req = FetchRequest {
-        url: zip_url,
+    // 1. Short-TTL local archive cache.
+    if let Some(cached_bytes) = read_archive_cache(&slug, branch_ref) {
+        let req_owned = req.clone();
+        if let Ok(digest) =
+            tokio::task::spawn_blocking(move || ingest_zip_bytes(&req_owned, &cached_bytes))
+                .await
+                .unwrap_or_else(|e| {
+                    Err(BeastError::ExtractionFailed(format!(
+                        "zip ingest task panicked: {e}"
+                    )))
+                })
+        {
+            return Ok(digest);
+        }
+    }
+
+    // 2. Try codeload first, then github.com archive fallback.
+    let candidate_urls = github_archive_candidate_urls(&slug, branch_ref);
+    let github_token = read_github_token();
+    let mut last_err: Option<BeastError> = None;
+
+    for url in &candidate_urls {
+        match fetch_zip_with_retry(fetcher, url, github_token.as_deref()).await {
+            Ok(bytes) => {
+                write_archive_cache(&slug, branch_ref, &bytes);
+                let req_owned = req.clone();
+                return tokio::task::spawn_blocking(move || ingest_zip_bytes(&req_owned, &bytes))
+                    .await
+                    .map_err(|e| {
+                        BeastError::ExtractionFailed(format!("zip ingest task panicked: {e}"))
+                    })?;
+            }
+            Err(err) => {
+                last_err = Some(err);
+            }
+        }
+    }
+
+    // 3. Final fallback: shallow `git clone --depth 1`.
+    let req_owned = req.clone();
+    let slug_owned = slug.clone();
+    let branch_owned = req.branch.clone();
+    match tokio::task::spawn_blocking(move || {
+        clone_and_ingest_shallow(&slug_owned, branch_owned.as_deref(), &req_owned)
+    })
+    .await
+    {
+        Ok(Ok(digest)) => Ok(digest),
+        Ok(Err(clone_err)) => {
+            if let Some(http_err) = last_err {
+                Err(BeastError::ExtractionFailed(format!(
+                    "archive download failed ({http_err}); git clone fallback failed ({clone_err})"
+                )))
+            } else {
+                Err(clone_err)
+            }
+        }
+        Err(join_err) => {
+            if let Some(http_err) = last_err {
+                Err(http_err)
+            } else {
+                Err(BeastError::ExtractionFailed(format!(
+                    "git clone fallback task panicked: {join_err}"
+                )))
+            }
+        }
+    }
+}
+
+const ARCHIVE_CACHE_TTL_SECS: u64 = 300;
+const MAX_RETRY_AFTER_SECS: u64 = 5;
+
+fn github_archive_candidate_urls(slug: &str, branch_ref: &str) -> [String; 2] {
+    [
+        format!("https://codeload.github.com/{slug}/zip/{branch_ref}"),
+        format!("https://github.com/{slug}/archive/{branch_ref}.zip"),
+    ]
+}
+
+fn read_github_token() -> Option<String> {
+    std::env::var("GITHUB_TOKEN")
+        .ok()
+        .or_else(|| std::env::var("GH_TOKEN").ok())
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+}
+
+fn parse_retry_after_secs(headers: &[(String, String)]) -> Option<u64> {
+    headers
+        .iter()
+        .find(|(k, _)| k.eq_ignore_ascii_case("retry-after"))
+        .and_then(|(_, v)| v.trim().parse::<u64>().ok())
+}
+
+fn build_archive_fetch_request(url: &str, github_token: Option<&str>) -> FetchRequest {
+    let mut headers = vec![
+        (
+            "Accept".to_string(),
+            "application/zip, */*;q=0.8".to_string(),
+        ),
+        ("User-Agent".to_string(), "beast-search/0.4".to_string()),
+    ];
+    if let Some(token) = github_token {
+        headers.push(("Authorization".to_string(), format!("Bearer {token}")));
+    }
+    FetchRequest {
+        url: url.to_string(),
         method: HttpMethod::Get,
         allow_fallbacks: false,
         allow_binary: true,
         max_bytes: 64 * 1024 * 1024,
-        headers: vec![
-            (
-                "Accept".to_string(),
-                "application/vnd.github+json".to_string(),
-            ),
-            ("User-Agent".to_string(), "beast-search/0.1".to_string()),
-        ],
+        headers,
         ..Default::default()
-    };
+    }
+}
 
-    let resp = fetcher.fetch(fetch_req).await?;
-    if resp.status >= 400 {
-        return Err(BeastError::HttpStatus(resp.status));
+async fn fetch_zip_with_retry(
+    fetcher: &dyn Fetcher,
+    url: &str,
+    github_token: Option<&str>,
+) -> Result<Vec<u8>> {
+    let max_attempts = 2usize;
+    let mut last_status = None;
+    for attempt in 0..max_attempts {
+        let req = build_archive_fetch_request(url, github_token);
+        let resp = fetcher.fetch(req).await?;
+        if resp.status < 400 {
+            return Ok(resp.body.to_vec());
+        }
+        last_status = Some(resp.status);
+        let retryable = matches!(resp.status, 429 | 502 | 503 | 504);
+        if retryable && attempt + 1 < max_attempts {
+            let delay_ms = parse_retry_after_secs(&resp.headers)
+                .map(|s| s.min(MAX_RETRY_AFTER_SECS) * 1000)
+                .unwrap_or(500);
+            tokio::time::sleep(std::time::Duration::from_millis(delay_ms)).await;
+            continue;
+        }
+        break;
+    }
+    Err(BeastError::HttpStatus(last_status.unwrap_or(500)))
+}
+
+fn archive_cache_path(slug: &str, branch_ref: &str) -> std::path::PathBuf {
+    // Simple deterministic FNV-1a 64-bit hash for cache filename.
+    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
+    for b in slug.bytes().chain(*b":").chain(branch_ref.bytes()) {
+        hash ^= u64::from(b);
+        hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
+    }
+    std::env::temp_dir()
+        .join("beast-search-git-cache")
+        .join(format!("{hash:016x}.zip"))
+}
+
+fn read_archive_cache(slug: &str, branch_ref: &str) -> Option<Vec<u8>> {
+    if std::env::var_os("BS_DISABLE_GIT_CACHE").is_some() {
+        return None;
+    }
+    let path = archive_cache_path(slug, branch_ref);
+    let meta = std::fs::metadata(&path).ok()?;
+    let modified = meta.modified().ok()?;
+    let age = std::time::SystemTime::now().duration_since(modified).ok()?;
+    if age.as_secs() > ARCHIVE_CACHE_TTL_SECS {
+        return None;
+    }
+    let bytes = std::fs::read(&path).ok()?;
+    if bytes.starts_with(b"PK") {
+        Some(bytes)
+    } else {
+        None
+    }
+}
+
+fn write_archive_cache(slug: &str, branch_ref: &str, bytes: &[u8]) {
+    if std::env::var_os("BS_DISABLE_GIT_CACHE").is_some() || !bytes.starts_with(b"PK") {
+        return;
+    }
+    let path = archive_cache_path(slug, branch_ref);
+    if let Some(parent) = path.parent()
+        && std::fs::create_dir_all(parent).is_err()
+    {
+        return;
+    }
+    let _ = std::fs::write(path, bytes);
+}
+
+fn clone_and_ingest_shallow(
+    slug: &str,
+    branch: Option<&str>,
+    req: &RepoIngestRequest,
+) -> Result<RepoDigest> {
+    let unique = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or(0);
+    let tmp_dir = std::env::temp_dir().join(format!(
+        "beast-search-clone-{}-{unique}",
+        std::process::id()
+    ));
+
+    let clone_url = format!("https://github.com/{slug}.git");
+    let mut cmd = std::process::Command::new("git");
+    cmd.env("GIT_TERMINAL_PROMPT", "0")
+        .arg("clone")
+        .arg("--depth")
+        .arg("1");
+    if let Some(br) = branch
+        .map(str::trim)
+        .filter(|b| !b.is_empty() && *b != "HEAD")
+    {
+        cmd.arg("--branch").arg(br);
+    }
+    cmd.arg("--").arg(&clone_url).arg(&tmp_dir);
+
+    let output = cmd
+        .output()
+        .map_err(|e| BeastError::ExtractionFailed(format!("failed to spawn git: {e}")))?;
+    if !output.status.success() {
+        let _ = std::fs::remove_dir_all(&tmp_dir);
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        return Err(BeastError::ExtractionFailed(format!(
+            "git clone exited with {}: {}",
+            output.status,
+            stderr.trim()
+        )));
     }
 
-    let req_owned = req.clone();
-    let bytes = resp.body.to_vec();
-    tokio::task::spawn_blocking(move || ingest_zip_bytes(&req_owned, &bytes))
-        .await
-        .map_err(|e| BeastError::ExtractionFailed(format!("zip ingest task panicked: {e}")))?
+    let mut local_req = req.clone();
+    local_req.target = tmp_dir.to_string_lossy().into_owned();
+    let result = ingest_local_dir(&local_req);
+    let _ = std::fs::remove_dir_all(&tmp_dir);
+
+    result.map(|mut digest| {
+        digest.repository = req.target.clone();
+        digest
+    })
 }
 
 /// Ingests an in-memory ZIP archive (e.g., GitHub zipball) with bomb caps and `.gitignore` filters.
@@ -627,5 +843,31 @@ mod git_url_tests {
             github_commits_url("owner/repo", "main", Some("alice")).as_deref(),
             Some("https://github.com/owner/repo/commits/main?author=alice")
         );
+    }
+
+    #[test]
+    fn builds_codeload_and_archive_fallback_urls_and_parses_retry_after() {
+        let urls = github_archive_candidate_urls("octocat/hello-world", "main");
+        assert_eq!(
+            urls[0],
+            "https://codeload.github.com/octocat/hello-world/zip/main"
+        );
+        assert_eq!(
+            urls[1],
+            "https://github.com/octocat/hello-world/archive/main.zip"
+        );
+
+        let headers = vec![("Retry-After".to_string(), "3".to_string())];
+        assert_eq!(parse_retry_after_secs(&headers), Some(3));
+        assert_eq!(parse_retry_after_secs(&[]), None);
+
+        let req_with_tok = build_archive_fetch_request(&urls[0], Some("ghp_test"));
+        assert!(
+            req_with_tok
+                .headers
+                .iter()
+                .any(|(k, v)| k == "Authorization" && v == "Bearer ghp_test")
+        );
+        assert!(!req_with_tok.allow_fallbacks);
     }
 }

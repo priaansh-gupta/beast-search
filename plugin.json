@@ -1,7 +1,7 @@
 {
   "name": "beast-search",
   "displayName": "Beast Search",
-  "version": "0.4.1",
+  "version": "0.4.2",
   "description": "Zero-API-key Rust stealth web search, fetch, extraction, crawling, Hunter recon, news, books, UI/fonts/colors catalogs, and MCP plugin (bs).",
   "logo": "assets/bs-logo.png",
   "author": {

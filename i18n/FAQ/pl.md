@@ -79,8 +79,8 @@ Beast Search obsługuje **14 odpornych na błędy nakładek `sources/`**, które
 ### Jaka jest różnica między trybami MCP `lean`, `discover`, `full` i `custom`?
 
 - `--mode lean` *(domyślny)* udostępnia `search` i `fetch` dla minimalnego zużycia kontekstu.
-- `--mode discover` udostępnia `search_tools` i `call_tool` jako dynamiczny meta-router nad wszystkimi **45** narzędziami.
-- `--mode full` udostępnia bezpośrednio wszystkie **45** narzędzi (dodaj `--compact-schemas`, aby skrócić opisy).
+- `--mode discover` udostępnia `search_tools` i `call_tool` jako dynamiczny meta-router nad wszystkimi **47** narzędziami.
+- `--mode full` udostępnia bezpośrednio wszystkie **47** narzędzi (dodaj `--compact-schemas`, aby skrócić opisy).
 - `--mode custom --tools <lista>` udostępnia dokładnie wybraną listę narzędzi oddzielonych przecinkami (lub `enabled_tools` z `config.toml`).
 
 ### Ile narzędzi i znaków zużywa tryb `discover` w porównaniu z `full`?

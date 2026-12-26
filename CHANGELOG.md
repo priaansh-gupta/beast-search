@@ -4,6 +4,28 @@ All notable changes to Beast Search (`bs`) are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.4.2] - 2026-12-26
+
+### Fixed
+- **MCP `vuln` & `site_check` (no stubs):** Replaced placeholder handlers in `bs-mcp` with live NVD 2.0, CISA KEV, FIRST EPSS, GHSA, and OSV vulnerability queries plus passive security-header, Cloudflare DoH (`MX`/`TXT`/`_dmarc`), and URLHaus `site_check` scoring. Also enriched CLI `bs vuln CVE-*` with CISA KEV and FIRST EPSS.
+- **MCP Parity & Config (`47` default `full` tools + fail-closed `local` = `48` total):** Made bare `bs mcp` honor `config.toml`'s `mcp_mode` (explicit `--mode` still overrides), synced `AVAILABLE_TOOLS` and `TOOL_CATALOG` 1-to-1 with `bs-mcp`, wired `patents`, `legal`, and `facebook` (in `social`), raised `MAX_DISCOVER_LIMIT` to `50`, and added legacy tool-alias migration.
+- **`bs investors` SEC EDGAR HTTP 403:** Added a compliant contact email to `SEC_EDGAR_USER_AGENT` with optional `BEAST_SEC_USER_AGENT` override so Form D/C lookups return live results.
+- **`bs git` HTTP 429:** Switched GitHub archive downloads to `codeload.github.com` with `github.com/.../archive/` fallback, optional `GITHUB_TOKEN`/`GH_TOKEN`, `Retry-After` backoff, a 5-minute local cache, and `git clone --depth 1` fallback.
+- **`bs local search` latency:** Wired persistent incremental Tantivy indexing (`(mtime, size)` manifest), pre-open binary extension skipping, parallel `std::thread::scope` extraction, non-stored `body_field` with on-demand snippets, fallback skip dirs (`target`, `node_modules`, etc.), and removed dead Windows `fsutil` spawns.
+- **`bs legal` latency & endpoints:** Parallelized source queries via `JoinSet` (`8s` per-source timeout), replaced dead HUDOC RSS (`404`) with the live HUDOC JSON API (`/app/query/results`), and updated EUR-Lex SPARQL to Virtuoso `bif:contains` + date bounds with OJ RSS fallback.
+- **Discovery quality & UX:**
+  - `bs sponsors`: auto-probes OpenCollective and GitHub Sponsors on bare queries and adds ProPublica 990 token-similarity / grantmaker NTEE (`T*`) filtering.
+  - `bs books`: adds `7s` per-source timeouts, title/author/subject relevance scoring, field-scoped Internet Archive queries, and honest OpenLibrary `open_access_only` drop warnings.
+  - `bs safety`: adds `auto`/`all` fan-out across openFDA drug/food/device recalls, treats openFDA `404` (`No matches found!`) as empty `[]`, and safely quotes multi-word Lucene queries.
+  - `bs academia`: expands scholarship search across `field`/`funding_type`/`origin_country` (`"all"` eligible), adds `--field` and separated `--host-country`/`--origin-country`, and parallelizes IPEDS university enrichment (`Semaphore(6)`, capped at top 5, `FileCache`).
+  - `bs hunter`: auto-routes bare `@handle` and dot-less targets to `check_handle`, defaults `--ioc` limit to `50`, and routes JSON output through shared valid-JSON budget compaction (`print_json_or_pretty`).
+- **Latency tuning & `bs research` router:** Added path-prefix scoping + concurrent seed links in `bs map`; bounded timeouts, PullPush hedging, and `Semaphore(2)` in `bs reddit` and `bs intent`; 1-wave dorks/ATS (`MAX_CONCURRENT_ATS=8`) in `bs jobs`; and wired `route_query` → `sources`, `fetch_pages` default for `depth >= 2`, `crossref`/`biorxiv`/`medrxiv`, and vertical adapters (`vuln`, `legal`, `safety`, `patents`, `youtube`, `docs`, `git`, `pkg`) in `bs-research`.
+- **CI, Security & Hygiene:** Added root `deny.toml` (`AGPL-3.0-only` compatible allowlist, crates.io-only), switched `.github/dependabot.yml` to monthly grouped updates, added an npm CDN propagation poll loop to `.github/workflows/release.yml` (`mcp-registry`), and fixed the Linux flake in `bs-core::local_ai::mock_sidecar_enforces_output_size_limit`.
+
+### Changed
+- Renamed opt-in media sidecar flag to generic `--media-sidecar` and removed unused document-conversion optional feature alias in favor of pure-Rust extraction.
+- Added `[profile.dev]` bloat guards (`incremental = false`, `[profile.dev.package."*"] debug = false`) in `Cargo.toml`.
+
 ## [0.4.1] - 2026-12-25
 
 ### Fixed & Changed

@@ -51,6 +51,15 @@ pub const OPENALEX_API_KEY_ENV: &str = "OPENALEX_API_KEY";
 /// Cache namespace used by default for `bs academia`.
 pub const ACADEMIA_CACHE_NAMESPACE: &str = "academia";
 
+/// Per-source timeout for concurrent university metadata requests.
+const ACADEMIA_SOURCE_TIMEOUT: Duration = Duration::from_secs(7);
+
+/// Maximum US IPEDS directory rows enriched with admissions/finance detail requests.
+const MAX_IPEDS_ENRICH_ROWS: usize = 5;
+
+/// Concurrency cap for parallel IPEDS enrichment requests.
+const IPEDS_ENRICH_CONCURRENCY: usize = 6;
+
 /// Higher-education data source identifiers.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -221,13 +230,16 @@ pub async fn search_universities(
                     (
                         "openalex",
                         1.2,
-                        fetch_openalex_institutions(
-                            &*f,
-                            &q,
-                            country.as_deref(),
-                            per_source,
-                            oa_key.as_deref(),
-                            cache.as_ref(),
+                        with_academia_timeout(
+                            "openalex",
+                            fetch_openalex_institutions(
+                                &*f,
+                                &q,
+                                country.as_deref(),
+                                per_source,
+                                oa_key.as_deref(),
+                                cache.as_ref(),
+                            ),
                         )
                         .await,
                     )
@@ -238,12 +250,15 @@ pub async fn search_universities(
                     (
                         "ror",
                         1.15,
-                        fetch_ror_organizations(
-                            &*f,
-                            &q,
-                            country.as_deref(),
-                            per_source,
-                            cache.as_ref(),
+                        with_academia_timeout(
+                            "ror",
+                            fetch_ror_organizations(
+                                &*f,
+                                &q,
+                                country.as_deref(),
+                                per_source,
+                                cache.as_ref(),
+                            ),
                         )
                         .await,
                     )
@@ -258,8 +273,17 @@ pub async fn search_universities(
                         (
                             "urban_ipeds",
                             1.1,
-                            fetch_urban_ipeds(&*f, &q, ipeds_year, per_source, cache.as_ref())
-                                .await,
+                            with_academia_timeout(
+                                "urban_ipeds",
+                                fetch_urban_ipeds(
+                                    Arc::clone(&f),
+                                    &q,
+                                    ipeds_year,
+                                    per_source,
+                                    cache.as_ref(),
+                                ),
+                            )
+                            .await,
                         )
                     });
                 }
@@ -269,12 +293,15 @@ pub async fn search_universities(
                     (
                         "hipolabs_github",
                         0.85,
-                        fetch_hipolabs_github(
-                            &*f,
-                            &q,
-                            country.as_deref(),
-                            per_source,
-                            cache.as_ref(),
+                        with_academia_timeout(
+                            "hipolabs_github",
+                            fetch_hipolabs_github(
+                                &*f,
+                                &q,
+                                country.as_deref(),
+                                per_source,
+                                cache.as_ref(),
+                            ),
                         )
                         .await,
                     )
@@ -306,6 +333,19 @@ pub async fn search_universities(
     })
 }
 
+async fn with_academia_timeout<F>(source: &str, fut: F) -> SocialResult<Vec<UniversityItem>>
+where
+    F: std::future::Future<Output = SocialResult<Vec<UniversityItem>>>,
+{
+    match tokio::time::timeout(ACADEMIA_SOURCE_TIMEOUT, fut).await {
+        Ok(res) => res,
+        Err(_) => {
+            let _ = source;
+            Err(SocialError::Fetch(bs_core::BeastError::Timeout))
+        }
+    }
+}
+
 /// Fetches top matches for multiple university names and builds a side-by-side comparison.
 pub async fn compare_universities(
     fetcher: Arc<dyn Fetcher>,
@@ -316,6 +356,7 @@ pub async fn compare_universities(
     if names.is_empty() {
         return Err(SocialError::EmptyQuery);
     }
+    let effective_cache = cache.or_else(|| Some(FileCache::new(ACADEMIA_CACHE_NAMESPACE)));
     let mut universities = Vec::new();
     let mut warnings = Vec::new();
 
@@ -327,7 +368,7 @@ pub async fn compare_universities(
         let mut q = UniversityQuery::new(trimmed);
         q.country = country.map(str::to_string);
         q.limit = 5;
-        q.cache = cache.clone();
+        q.cache = effective_cache.clone();
         match search_universities(Arc::clone(&fetcher), q).await {
             Ok(resp) => {
                 warnings.extend(resp.warnings);
@@ -698,7 +739,7 @@ pub fn parse_ror_organizations(json: &Value) -> Vec<UniversityItem> {
 }
 
 async fn fetch_urban_ipeds(
-    fetcher: &dyn Fetcher,
+    fetcher: Arc<dyn Fetcher>,
     query: &str,
     year: u32,
     limit: usize,
@@ -715,27 +756,58 @@ async fn fetch_urban_ipeds(
         return Ok(hit.into_iter().take(limit).collect());
     }
 
-    let dir_json: Value = fetch_json(fetcher, api_get(dir_url), "urban_ipeds").await?;
+    let dir_json: Value = fetch_json(fetcher.as_ref(), api_get(dir_url), "urban_ipeds").await?;
     let mut items = parse_urban_ipeds_directory(&dir_json);
     items.truncate(limit);
 
-    // Enrich each matched US IPEDS institution with acceptance rate and net-price-by-income.
-    for item in &mut items {
+    // Parallelize admissions + finance enrichment for the top N matched institutions.
+    let enrich_count = items.len().min(MAX_IPEDS_ENRICH_ROWS);
+    let sem = Arc::new(tokio::sync::Semaphore::new(IPEDS_ENRICH_CONCURRENCY));
+    let mut join_set = JoinSet::new();
+    for (idx, item) in items.iter().take(enrich_count).enumerate() {
         let Some(unitid) = item.unitid else { continue };
-        let adm_url = format!(
-            "{URBAN_EDUCATION_API_BASE}/college-university/ipeds/admissions-enrollment/{year}/?unitid={unitid}"
-        );
-        if let Ok(adm_json) = fetch_json::<Value>(fetcher, api_get(adm_url), "urban_ipeds").await {
+        let f = Arc::clone(&fetcher);
+        let sem = Arc::clone(&sem);
+        join_set.spawn(async move {
+            let Ok(_permit) = sem.acquire_owned().await else {
+                return (idx, unitid, None, None);
+            };
+            let adm_url = format!(
+                "{URBAN_EDUCATION_API_BASE}/college-university/ipeds/admissions-enrollment/{year}/?unitid={unitid}"
+            );
+            let fin_url = format!(
+                "{URBAN_EDUCATION_API_BASE}/college-university/scorecard/student-characteristics/aid-application/{year}/?unitid={unitid}"
+            );
+            let (adm_res, fin_res) = tokio::join!(
+                tokio::time::timeout(
+                    ACADEMIA_SOURCE_TIMEOUT,
+                    fetch_json::<Value>(f.as_ref(), api_get(adm_url), "urban_ipeds"),
+                ),
+                tokio::time::timeout(
+                    ACADEMIA_SOURCE_TIMEOUT,
+                    fetch_json::<Value>(f.as_ref(), api_get(fin_url), "urban_ipeds"),
+                ),
+            );
+            let adm_json = adm_res.ok().and_then(Result::ok);
+            let fin_json = fin_res.ok().and_then(Result::ok);
+            (idx, unitid, adm_json, fin_json)
+        });
+    }
+
+    while let Some(joined) = join_set.join_next().await {
+        let Ok((idx, unitid, adm_json, fin_json)) = joined else {
+            continue;
+        };
+        let Some(item) = items.get_mut(idx) else {
+            continue;
+        };
+        if let Some(adm_json) = adm_json {
             let adm_map = parse_urban_ipeds_admissions(&adm_json);
             if let Some(rate) = adm_map.get(&unitid) {
                 item.acceptance_rate = Some(*rate);
             }
         }
-
-        let fin_url = format!(
-            "{URBAN_EDUCATION_API_BASE}/college-university/scorecard/student-characteristics/aid-application/{year}/?unitid={unitid}"
-        );
-        if let Ok(fin_json) = fetch_json::<Value>(fetcher, api_get(fin_url), "urban_ipeds").await {
+        if let Some(fin_json) = fin_json {
             let fin_map = parse_urban_ipeds_finance(&fin_json);
             if let Some(brackets) = fin_map.get(&unitid) {
                 if item.avg_net_price_usd.is_none() {
@@ -1270,48 +1342,78 @@ pub fn search_scholarships(
         .iter()
         .map(ScholarshipRecord::from)
         .filter(|rec| {
-            if let Some(ref q) = q_lower {
+            if let Some(ref q) = q_lower
+                && q != "all"
+            {
                 let hay = format!(
-                    "{} {} {} {} {}",
+                    "{} {} {} {} {} {} {} {} {}",
                     rec.id,
                     rec.name,
                     rec.provider,
                     rec.host_country,
-                    rec.level.join(" ")
+                    rec.origin_country.join(" "),
+                    rec.level.join(" "),
+                    rec.field.join(" "),
+                    rec.funding_type,
+                    rec.test_requirements.join(" ")
                 )
                 .to_ascii_lowercase();
                 if !hay.contains(q) {
                     return false;
                 }
             }
-            if let Some(ref host) = query.host_country
-                && !host.trim().is_empty()
-                && !rec.host_country.eq_ignore_ascii_case(host.trim())
-            {
-                return false;
-            }
-            if let Some(ref lvl) = query.level
-                && !lvl.trim().is_empty()
-                && !rec.level.iter().any(|l| l.eq_ignore_ascii_case(lvl.trim()))
-            {
-                return false;
-            }
-            if let Some(ref funding) = query.funding_type
-                && !funding.trim().is_empty()
-                && !rec.funding_type.eq_ignore_ascii_case(funding.trim())
-            {
-                return false;
-            }
-            if let Some(ref fld) = query.field
-                && !fld.trim().is_empty()
-            {
-                let fl = fld.trim().to_ascii_lowercase();
-                let ok = rec
-                    .field
-                    .iter()
-                    .any(|f| f.eq_ignore_ascii_case("all") || f.to_ascii_lowercase().contains(&fl));
-                if !ok {
+            if let Some(ref host) = query.host_country {
+                let h = host.trim();
+                if !h.is_empty()
+                    && !h.eq_ignore_ascii_case("all")
+                    && !rec.host_country.eq_ignore_ascii_case(h)
+                {
                     return false;
+                }
+            }
+            if let Some(ref origin) = query.origin_country {
+                let o = origin.trim();
+                if !o.is_empty() && !o.eq_ignore_ascii_case("all") {
+                    let ok = rec.origin_country.iter().any(|c| {
+                        c.eq_ignore_ascii_case("ANY")
+                            || c.eq_ignore_ascii_case("ALL")
+                            || c.eq_ignore_ascii_case(o)
+                            || (c.eq_ignore_ascii_case("NON_UK")
+                                && !o.eq_ignore_ascii_case("UK")
+                                && !o.eq_ignore_ascii_case("GB"))
+                    });
+                    if !ok {
+                        return false;
+                    }
+                }
+            }
+            if let Some(ref lvl) = query.level {
+                let l = lvl.trim();
+                if !l.is_empty()
+                    && !l.eq_ignore_ascii_case("all")
+                    && !rec.level.iter().any(|rl| rl.eq_ignore_ascii_case(l))
+                {
+                    return false;
+                }
+            }
+            if let Some(ref funding) = query.funding_type {
+                let f = funding.trim();
+                if !f.is_empty()
+                    && !f.eq_ignore_ascii_case("all")
+                    && !rec.funding_type.eq_ignore_ascii_case(f)
+                {
+                    return false;
+                }
+            }
+            if let Some(ref fld) = query.field {
+                let fl = fld.trim().to_ascii_lowercase();
+                if !fl.is_empty() && fl != "all" {
+                    let ok = rec.field.iter().any(|f| {
+                        f.eq_ignore_ascii_case("all") || f.to_ascii_lowercase().contains(&fl)
+                    });
+                    if !ok {
+                        return false;
+                    }
                 }
             }
             true
@@ -2527,5 +2629,69 @@ mod tests {
             summary.public_updated_at.as_deref(),
             Some("2026-01-15T10:00:00Z")
         );
+    }
+
+    #[test]
+    fn scholarship_search_matches_haystack_all_and_origin_country() {
+        let all = search_scholarships(ScholarshipQuery {
+            query: Some("all".to_string()),
+            ..Default::default()
+        })
+        .expect("all scholarships");
+        assert_eq!(all.items.len(), SCHOLARSHIP_PORTALS.len());
+
+        let full = search_scholarships(ScholarshipQuery {
+            query: Some("full".to_string()),
+            ..Default::default()
+        })
+        .expect("full funding haystack");
+        assert!(!full.items.is_empty());
+
+        let non_uk = search_scholarships(ScholarshipQuery {
+            host_country: Some("UK".to_string()),
+            origin_country: Some("IN".to_string()),
+            field: Some("computer science".to_string()),
+            ..Default::default()
+        })
+        .expect("separated host/origin filter");
+        assert!(!non_uk.items.is_empty());
+        assert!(
+            non_uk
+                .items
+                .iter()
+                .all(|s| s.scholarship.host_country.eq_ignore_ascii_case("UK"))
+        );
+    }
+
+    #[tokio::test]
+    async fn urban_ipeds_parallel_enrichment_caps_at_five() {
+        let rows: Vec<String> = (1..=7)
+            .map(|i| {
+                format!(
+                    r#"{{"unitid":{i},"inst_name":"State Univ {i}","city":"Town","state_abbr":"CA"}}"#
+                )
+            })
+            .collect();
+        let dir_body = format!(r#"{{"results":[{}]}}"#, rows.join(","));
+        let mock = Arc::new(
+            MockFetcher::new()
+                .with_json("ipeds/directory/", &dir_body)
+                .with_json(
+                    "ipeds/admissions-enrollment/",
+                    r#"{"results":[{"unitid":1,"admission_rate":0.25},{"unitid":6,"admission_rate":0.9}]}"#,
+                )
+                .with_json(
+                    "scorecard/student-characteristics/aid-application/",
+                    r#"{"results":[{"unitid":1,"net_price_0_30000":12000.0}]}"#,
+                ),
+        );
+        let items = fetch_urban_ipeds(mock, "State Univ", 2022, 10, None)
+            .await
+            .expect("ipeds");
+        assert_eq!(items.len(), 7);
+        assert_eq!(items[0].acceptance_rate, Some(0.25));
+        assert!(!items[0].net_price_by_income.is_empty());
+        // Row 6 (index 5) is beyond MAX_IPEDS_ENRICH_ROWS (5), so not enriched.
+        assert_eq!(items[5].acceptance_rate, None);
     }
 }

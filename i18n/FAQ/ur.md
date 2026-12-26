@@ -45,9 +45,9 @@ Google Antigravity، Claude Code، Claude Desktop، OpenAI Codex CLI، Cursor، 
 ## 3. MCP موڈز، کانٹیکسٹ بجٹ اور `ErrorEnvelope`
 
 - `--mode lean` *(ڈیفالٹ)*: `search` اور `fetch` (`2` ٹولز، `1,033` RPC کریکٹرز، `~247` ٹوکنز)۔
-- `--mode discover`: تمام **45** ٹولز پر میٹا راؤٹر (`search_tools` اور `call_tool`، `1,022` RPC کریکٹرز، `~235` ٹوکنز، `-96.3%`)۔
-- `--mode full --compact-schemas`: تمام **45** ٹولز کمپریسڈ (`12,952` RPC کریکٹرز، `~3,218` ٹوکنز، `-49.7%`)۔
-- `--mode full`: مکمل **45** ٹول کیٹلاگ (`25,680` RPC کریکٹرز)۔
+- `--mode discover`: تمام **47** ٹولز پر میٹا راؤٹر (`search_tools` اور `call_tool`، `1,022` RPC کریکٹرز، `~235` ٹوکنز، `-96.3%`)۔
+- `--mode full --compact-schemas`: تمام **47** ٹولز کمپریسڈ (`12,952` RPC کریکٹرز، `~3,218` ٹوکنز، `-49.7%`)۔
+- `--mode full`: مکمل **47** ٹول کیٹلاگ (`25,680` RPC کریکٹرز)۔
 - `--mode custom --tools <list>`: صرف منتخب ٹولز کی اجازت۔
 
 HTTP موڈ: `BEAST_MCP_AUTH_TOKEN=secret bs mcp --http --host 127.0.0.1 --port 8080 --allowed-host localhost:8080` (`1 MiB` باڈی حد، `120` درخواستیں/`60` سیکنڈ)۔ بڑے آؤٹ پٹ اسپل فائل (`MAX_SPILL_FILE_BYTES = 8 MiB`) میں محفوظ ہوتے ہیں۔ خرابی کی صورت میں `isError: true` کے ساتھ سیلف ہیلنگ `ErrorEnvelope` (`code`، `message`، `retryable`، `did_you_mean`، `retry_example`، `hint`) لوٹتا ہے۔ ٹوکن بچانے کے لیے `--text-only`، `--max-chars`، `--budget-tokens` اور `--wrap-untrusted` استعمال کریں۔

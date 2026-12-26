@@ -79,8 +79,8 @@ Beast Search, yeniden derleme gerektirmeden özel kayıt defterleri, RSS akışl
 ### `lean`, `discover`, `full` ve `custom` MCP modları arasındaki fark nedir?
 
 - `--mode lean` *(varsayılan)*: ultra düşük bağlam yükü için `search` ve `fetch` araçlarını sunar.
-- `--mode discover`: tüm **45** araç üzerinde dinamik meta-yönlendirici olarak `search_tools` ve `call_tool` araçlarını sunar.
-- `--mode full`: tüm **45** aracı doğrudan sunar (açıklamaları kısaltmak için `--compact-schemas` ekleyin).
+- `--mode discover`: tüm **47** araç üzerinde dinamik meta-yönlendirici olarak `search_tools` ve `call_tool` araçlarını sunar.
+- `--mode full`: tüm **47** aracı doğrudan sunar (açıklamaları kısaltmak için `--compact-schemas` ekleyin).
 - `--mode custom --tools <list>`: yalnızca ihtiyacınız olan virgülle ayrılmış izin listesini (veya `config.toml` içindeki `enabled_tools`) sunar.
 
 ### `discover` modu `full` moduna kıyasla kaç araç ve karakter kullanır?

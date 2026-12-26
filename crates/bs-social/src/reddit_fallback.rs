@@ -6,6 +6,7 @@
 //! 4. Final fallback -> domain-validated `site:reddit.com` dork via DuckDuckGo HTML
 
 use std::collections::HashMap;
+use std::time::Duration;
 
 use bs_core::traits::{FetchRequest, Fetcher};
 use bs_extract::Selector;
@@ -22,6 +23,51 @@ use crate::util::{
 const PULLPUSH_BASE: &str = "https://api.pullpush.io/reddit/search/submission/";
 const ARCTIC_POSTS_BASE: &str = "https://arctic-shift.photon-reddit.com/api/posts/search";
 const ARCTIC_COMMENTS_BASE: &str = "https://arctic-shift.photon-reddit.com/api/comments/search";
+const LEG_TIMEOUT_MS: u64 = 5_000;
+const PULLPUSH_HEDGE_GRACE: Duration = Duration::from_millis(1_800);
+
+fn timed_api_get(url: impl Into<String>) -> FetchRequest {
+    let mut req = api_get(url);
+    req.timeout_ms = LEG_TIMEOUT_MS;
+    req
+}
+
+fn timed_dork_get(url: impl Into<String>) -> FetchRequest {
+    let mut req = public_html_get(url);
+    req.timeout_ms = LEG_TIMEOUT_MS;
+    req
+}
+
+async fn fetch_archive_posts_leg(fetcher: &dyn Fetcher, url: String) -> Vec<RedditPost> {
+    let Ok(Ok(val)) = tokio::time::timeout(
+        Duration::from_millis(LEG_TIMEOUT_MS),
+        fetch_json::<Value>(fetcher, timed_api_get(url), "reddit"),
+    )
+    .await
+    else {
+        return Vec::new();
+    };
+    extract_archive_posts(&val)
+}
+
+async fn fetch_dork_posts_leg(
+    fetcher: &dyn Fetcher,
+    dork_url: &str,
+    limit: usize,
+) -> Vec<RedditPost> {
+    let Ok(Ok(resp)) = tokio::time::timeout(
+        Duration::from_millis(LEG_TIMEOUT_MS),
+        fetcher.fetch(timed_dork_get(dork_url)),
+    )
+    .await
+    else {
+        return Vec::new();
+    };
+    if resp.status >= 400 {
+        return Vec::new();
+    }
+    posts_from_dork(&resp.body, dork_url, resp.charset.as_deref(), limit)
+}
 
 /// Applies explicit auth and env-loaded [`SocialSessionConfig`] credentials to a Reddit request.
 pub fn apply_reddit_session(
@@ -200,10 +246,8 @@ pub async fn search_reddit_zero_key(
 
     if has_scope {
         let keyword = (!remaining_q.is_empty()).then_some(remaining_q.as_str());
-        if let Some(arctic_url) = build_arctic_posts_url(sub, author.as_deref(), keyword, limit)
-            && let Ok(val) = fetch_json::<Value>(fetcher, api_get(arctic_url), "reddit").await
-        {
-            let posts = extract_archive_posts(&val);
+        if let Some(arctic_url) = build_arctic_posts_url(sub, author.as_deref(), keyword, limit) {
+            let posts = fetch_archive_posts_leg(fetcher, arctic_url).await;
             if !posts.is_empty() {
                 warnings.push(PlatformDiagnostic::SourceError {
                     platform: "reddit".to_string(),
@@ -214,20 +258,8 @@ pub async fn search_reddit_zero_key(
         }
     }
 
-    // Zero-key global keyword search (and fallback when scoped Arctic Shift is empty/down).
+    // Zero-key global keyword search with hedged DDG HTML fallback after PullPush grace period.
     let pullpush_url = build_pullpush_url(query, trimmed, limit);
-    if let Ok(val) = fetch_json::<Value>(fetcher, api_get(pullpush_url), "reddit").await {
-        let posts = extract_archive_posts(&val);
-        if !posts.is_empty() {
-            warnings.push(PlatformDiagnostic::SourceError {
-                platform: "reddit".to_string(),
-                detail: "served via PullPush zero-key index".to_string(),
-            });
-            return Ok((posts, warnings));
-        }
-    }
-
-    // Final fallback: domain-validated `site:reddit.com` search dork.
     let dork_scope = match sub {
         Some(s) => format!("site:reddit.com/r/{s} {trimmed}"),
         None => format!("site:reddit.com {trimmed}"),
@@ -236,16 +268,71 @@ pub async fn search_reddit_zero_key(
         "https://html.duckduckgo.com/html/?q={}",
         encode_param(&dork_scope)
     );
-    if let Ok(resp) = fetcher.fetch(public_html_get(&dork_url)).await
-        && resp.status < 400
-    {
-        let posts = posts_from_dork(&resp.body, &dork_url, resp.charset.as_deref(), limit);
-        if !posts.is_empty() {
+
+    let pullpush_fut = fetch_archive_posts_leg(fetcher, pullpush_url);
+    tokio::pin!(pullpush_fut);
+
+    let hedged_to_dork = tokio::select! {
+        posts = &mut pullpush_fut => {
+            if !posts.is_empty() {
+                warnings.push(PlatformDiagnostic::SourceError {
+                    platform: "reddit".to_string(),
+                    detail: "served via PullPush zero-key index".to_string(),
+                });
+                return Ok((posts, warnings));
+            }
+            false
+        }
+        () = tokio::time::sleep(PULLPUSH_HEDGE_GRACE) => true,
+    };
+
+    if hedged_to_dork {
+        let dork_fut = fetch_dork_posts_leg(fetcher, &dork_url, limit);
+        tokio::pin!(dork_fut);
+        tokio::select! {
+            posts = &mut pullpush_fut => {
+                if !posts.is_empty() {
+                    warnings.push(PlatformDiagnostic::SourceError {
+                        platform: "reddit".to_string(),
+                        detail: "served via PullPush zero-key index".to_string(),
+                    });
+                    return Ok((posts, warnings));
+                }
+                let dork_posts = dork_fut.await;
+                if !dork_posts.is_empty() {
+                    warnings.push(PlatformDiagnostic::SourceError {
+                        platform: "reddit".to_string(),
+                        detail: format!("served via search dork fallback ({dork_scope})"),
+                    });
+                    return Ok((dork_posts, warnings));
+                }
+            }
+            dork_posts = &mut dork_fut => {
+                if !dork_posts.is_empty() {
+                    warnings.push(PlatformDiagnostic::SourceError {
+                        platform: "reddit".to_string(),
+                        detail: format!("served via hedged search dork fallback ({dork_scope})"),
+                    });
+                    return Ok((dork_posts, warnings));
+                }
+                let posts = pullpush_fut.await;
+                if !posts.is_empty() {
+                    warnings.push(PlatformDiagnostic::SourceError {
+                        platform: "reddit".to_string(),
+                        detail: "served via PullPush zero-key index".to_string(),
+                    });
+                    return Ok((posts, warnings));
+                }
+            }
+        }
+    } else {
+        let dork_posts = fetch_dork_posts_leg(fetcher, &dork_url, limit).await;
+        if !dork_posts.is_empty() {
             warnings.push(PlatformDiagnostic::SourceError {
                 platform: "reddit".to_string(),
                 detail: format!("served via search dork fallback ({dork_scope})"),
             });
-            return Ok((posts, warnings));
+            return Ok((dork_posts, warnings));
         }
     }
 
