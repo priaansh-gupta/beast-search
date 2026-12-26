@@ -540,6 +540,11 @@ pub async fn run_osint(
         let mut opts = HandleCheckOptions::default();
         if let Some(n) = limit {
             opts.limit = Some(n.clamp(1, 50));
+        } else {
+            // Align defaults with bs-osint wall-clock deadline (11_000 ms when limit omitted).
+            opts.concurrency = 24;
+            opts.timeout_ms = 4_500;
+            opts.limit = None;
         }
         let results = engine
             .check_handle(fetcher, handle_target, &opts)

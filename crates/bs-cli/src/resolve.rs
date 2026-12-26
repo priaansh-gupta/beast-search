@@ -51,9 +51,40 @@ pub fn is_bare_domain(input: &str) -> bool {
     }
 }
 
+/// Returns `true` when `input` specifies a non-`http(s)` URI scheme that must
+/// be rejected instead of forwarded to a web search provider (SSRF protection).
+fn is_disallowed_uri_scheme(input: &str) -> bool {
+    let lower = input.to_ascii_lowercase();
+    if let Some((scheme, _)) = lower.split_once("://") {
+        let mut chars = scheme.chars();
+        let valid_scheme = matches!(chars.next(), Some(c) if c.is_ascii_alphabetic())
+            && chars.all(|c| c.is_ascii_alphanumeric() || matches!(c, '+' | '-' | '.'));
+        if valid_scheme && !matches!(scheme, "http" | "https") {
+            return true;
+        }
+    }
+    const OPAQUE_DISALLOWED: &[&str] = &[
+        "file:",
+        "data:",
+        "javascript:",
+        "vbscript:",
+        "blob:",
+        "about:",
+        "chrome:",
+        "view-source:",
+    ];
+    OPAQUE_DISALLOWED.iter().any(|prefix| {
+        lower
+            .strip_prefix(prefix)
+            .is_some_and(|rest| !rest.is_empty() && !rest.starts_with(char::is_whitespace))
+    })
+}
+
 /// Resolves a CLI target input into an `http://` or `https://` URL.
 ///
 /// - Full `http://` / `https://` URLs are returned as-is with zero extra latency.
+/// - Explicit non-`http(s)` URI schemes (`file://`, `ftp://`, `gopher://`, `data:`,
+///   `javascript:`, etc.) are rejected with [`BeastError::InvalidUrl`].
 /// - Bare domains (e.g. `qobiq.com`, `docs.rs`) are normalized to `https://<input>`.
 /// - Plain keywords (e.g. `"qobiq"`, `"stripe"`) are resolved via `search_provider.search(input, 1)`,
 ///   logging `[resolved] "<input>" -> <url>` to `stderr`. Returns an explicit error if 0 hits come back.
@@ -69,8 +100,15 @@ pub async fn resolve_target_url(
         ));
     }
 
-    if trimmed.starts_with("http://") || trimmed.starts_with("https://") {
+    let lower = trimmed.to_ascii_lowercase();
+    if lower.starts_with("http://") || lower.starts_with("https://") {
         return Ok(trimmed.to_string());
+    }
+
+    if is_disallowed_uri_scheme(trimmed) {
+        return Err(BeastError::InvalidUrl(format!(
+            "only http:// and https:// URLs are allowed (SSRF protection): {trimmed}"
+        )));
     }
 
     if is_bare_domain(trimmed) {
@@ -362,6 +400,52 @@ mod tests {
         let msg = err.to_string();
         assert!(msg.contains("nonexistent-brand-xyz"), "err={msg}");
         assert!(msg.contains("0 search hits"), "err={msg}");
+        assert_eq!(mock.calls.load(Ordering::SeqCst), 1);
+    }
+
+    #[tokio::test]
+    async fn disallowed_uri_schemes_rejected_without_search() {
+        let mock = MockSearch::with_url("https://linuxize.com/post/etc-passwd-file");
+        for bad in [
+            "file:///etc/passwd",
+            "FILE:///etc/passwd",
+            "file:/etc/passwd",
+            "ftp://example.com/resource",
+            "gopher://127.0.0.1:70/",
+            "data:text/html,<script>alert(1)</script>",
+            "javascript:alert(1)",
+            "vbscript:msgbox(1)",
+            "blob:https://example.com/550e8400",
+            "about:blank",
+            "view-source:https://example.com",
+            "custom+scheme://host/path",
+        ] {
+            let err = resolve_target_url(bad, &mock).await.unwrap_err();
+            assert!(
+                matches!(err, BeastError::InvalidUrl(_)),
+                "expected InvalidUrl for {bad}, got: {err}"
+            );
+            assert!(
+                err.to_string().contains("not an http(s) URL"),
+                "unexpected error message for {bad}: {err}"
+            );
+        }
+        assert_eq!(mock.calls.load(Ordering::SeqCst), 0);
+    }
+
+    #[tokio::test]
+    async fn uppercase_http_passthrough_and_colon_keywords_allowed() {
+        let mock = MockSearch::with_url("https://example.com/search-hit");
+        let resolved = resolve_target_url("HTTP://example.com/a", &mock)
+            .await
+            .unwrap();
+        assert_eq!(resolved, "HTTP://example.com/a");
+        assert_eq!(mock.calls.load(Ordering::SeqCst), 0);
+
+        let kw = resolve_target_url("data: how to parse json", &mock)
+            .await
+            .unwrap();
+        assert_eq!(kw, "https://example.com/search-hit");
         assert_eq!(mock.calls.load(Ordering::SeqCst), 1);
     }
 

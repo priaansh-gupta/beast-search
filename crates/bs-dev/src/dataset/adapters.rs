@@ -65,11 +65,12 @@ pub async fn fetch_source(
                 ],
                 ..Default::default()
             };
-            let resp = fetcher.fetch(req).await?;
-            // OpenML returns HTTP 412 when no datasets match the filter.
-            if resp.status == 412 {
-                return Ok((Vec::new(), None));
-            }
+            let resp = match fetcher.fetch(req).await {
+                Ok(resp) => resp,
+                // OpenML returns HTTP 412 when no datasets match the filter.
+                Err(BeastError::HttpStatus(412)) => return Ok((Vec::new(), None)),
+                Err(err) => return Err(err),
+            };
             if resp.status >= 400 {
                 return Err(BeastError::HttpStatus(resp.status));
             }
@@ -111,14 +112,17 @@ pub async fn fetch_source(
                 ],
                 ..Default::default()
             };
-            let resp = fetcher.fetch(req).await?;
-            let rate = extract_rate_state(&resp, key == "DEMO_KEY");
-            if resp.status == 429 {
-                return Err(BeastError::ExtractionFailed(format!(
-                    "Data.gov rate limit exceeded (retry_after={:?}, demo_key={})",
-                    rate.retry_after_secs, rate.using_demo_key
-                )));
-            }
+            let using_demo_key = key == "DEMO_KEY";
+            let resp = match fetcher.fetch(req).await {
+                Ok(resp) => resp,
+                Err(BeastError::HttpStatus(429)) => {
+                    return Err(BeastError::ExtractionFailed(format!(
+                        "Data.gov rate limit exceeded (demo_key={using_demo_key})"
+                    )));
+                }
+                Err(err) => return Err(err),
+            };
+            let rate = extract_rate_state(&resp, using_demo_key);
             if resp.status >= 400 {
                 return Err(BeastError::HttpStatus(resp.status));
             }
@@ -166,4 +170,64 @@ async fn get_raw(fetcher: &dyn Fetcher, url: &str, accept: &str) -> Result<Fetch
 fn parse_json(resp: &FetchResponse) -> Result<Value> {
     serde_json::from_slice(&resp.body)
         .map_err(|e| BeastError::ExtractionFailed(format!("invalid dataset JSON: {e}")))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use async_trait::async_trait;
+
+    struct StatusErrFetcher(u16);
+
+    #[async_trait]
+    impl Fetcher for StatusErrFetcher {
+        async fn fetch(&self, _req: FetchRequest) -> Result<FetchResponse> {
+            Err(BeastError::HttpStatus(self.0))
+        }
+    }
+
+    #[tokio::test]
+    async fn openml_http_412_returns_empty_results() {
+        let (entries, rate) = fetch_source(
+            &StatusErrFetcher(412),
+            DatasetSource::OpenMl,
+            "nonexistent-dataset",
+            5,
+            None,
+        )
+        .await
+        .expect("412 from OpenML should map to empty list");
+        assert!(entries.is_empty());
+        assert!(rate.is_none());
+    }
+
+    #[tokio::test]
+    async fn openml_http_500_propagates_error() {
+        let err = fetch_source(
+            &StatusErrFetcher(500),
+            DatasetSource::OpenMl,
+            "query",
+            5,
+            None,
+        )
+        .await
+        .expect_err("500 should propagate");
+        assert!(matches!(err, BeastError::HttpStatus(500)));
+    }
+
+    #[tokio::test]
+    async fn datagov_http_429_returns_rate_limit_warning() {
+        let err = fetch_source(
+            &StatusErrFetcher(429),
+            DatasetSource::DataGov,
+            "climate",
+            5,
+            None,
+        )
+        .await
+        .expect_err("429 should return rate limit error");
+        let msg = err.to_string();
+        assert!(msg.contains("rate limit"), "unexpected error: {msg}");
+        assert!(msg.contains("demo_key=true"), "unexpected error: {msg}");
+    }
 }

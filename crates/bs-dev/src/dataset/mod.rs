@@ -206,10 +206,20 @@ pub struct DatasetSearchResult {
     pub data_gov_rate: Option<DataGovRateState>,
 }
 
+const PER_SOURCE_TIMEOUT_MS: u64 = 6_000;
+
 /// Searches one or all six zero-key dataset catalogs and returns aggregated results.
 pub async fn search_datasets(
     fetcher: &dyn Fetcher,
     req: &DatasetSearchRequest,
+) -> Result<DatasetSearchResult> {
+    search_datasets_with_timeout(fetcher, req, PER_SOURCE_TIMEOUT_MS).await
+}
+
+async fn search_datasets_with_timeout(
+    fetcher: &dyn Fetcher,
+    req: &DatasetSearchRequest,
+    per_source_timeout_ms: u64,
 ) -> Result<DatasetSearchResult> {
     let query = req.query.trim();
     if query.is_empty() {
@@ -226,27 +236,40 @@ pub async fn search_datasets(
         .filter(|s| !overlay.disabled_ids.iter().any(|d| d == s.as_str()))
         .collect();
 
+    let timeout_dur = std::time::Duration::from_millis(per_source_timeout_ms);
+    let futs: Vec<_> = targets
+        .into_iter()
+        .map(|source| async move {
+            let outcome = tokio::time::timeout(
+                timeout_dur,
+                adapters::fetch_source(
+                    fetcher,
+                    source,
+                    query,
+                    req.limit_per_source,
+                    req.data_gov_api_key.as_deref(),
+                ),
+            )
+            .await;
+            (source, outcome)
+        })
+        .collect();
+
+    let results = join_all_concurrent(futs).await;
+
     let mut entries = Vec::new();
     let mut errors = Vec::new();
     let mut data_gov_rate = None;
 
-    for source in targets {
-        match adapters::fetch_source(
-            fetcher,
-            source,
-            query,
-            req.limit_per_source,
-            req.data_gov_api_key.as_deref(),
-        )
-        .await
-        {
-            Ok((hits, rate)) => {
+    for (source, outcome) in results {
+        match outcome {
+            Ok(Ok((hits, rate))) => {
                 if let Some(r) = rate {
                     data_gov_rate = Some(r);
                 }
                 entries.extend(hits);
             }
-            Err(err) => {
+            Ok(Err(err)) => {
                 if source == DatasetSource::DataGov && err.to_string().contains("rate limit") {
                     data_gov_rate = Some(DataGovRateState {
                         using_demo_key: req
@@ -259,6 +282,12 @@ pub async fn search_datasets(
                 }
                 errors.push((source, err.to_string()));
             }
+            Err(_) => {
+                errors.push((
+                    source,
+                    format!("source request timed out after {per_source_timeout_ms}ms"),
+                ));
+            }
         }
     }
 
@@ -270,6 +299,41 @@ pub async fn search_datasets(
         errors,
         data_gov_rate,
     })
+}
+
+async fn join_all_concurrent<T, F>(futures: Vec<F>) -> Vec<T>
+where
+    F: std::future::Future<Output = T>,
+{
+    let total = futures.len();
+    let mut pending: Vec<Option<std::pin::Pin<Box<F>>>> =
+        futures.into_iter().map(|f| Some(Box::pin(f))).collect();
+    let mut results: Vec<Option<T>> = (0..total).map(|_| None).collect();
+
+    std::future::poll_fn(|cx| {
+        let mut all_done = true;
+        for (idx, slot) in pending.iter_mut().enumerate() {
+            if let Some(fut) = slot {
+                match fut.as_mut().poll(cx) {
+                    std::task::Poll::Ready(val) => {
+                        results[idx] = Some(val);
+                        *slot = None;
+                    }
+                    std::task::Poll::Pending => {
+                        all_done = false;
+                    }
+                }
+            }
+        }
+        if all_done {
+            std::task::Poll::Ready(())
+        } else {
+            std::task::Poll::Pending
+        }
+    })
+    .await;
+
+    results.into_iter().flatten().collect()
 }
 
 /// Deterministic cross-source reranker:
@@ -709,5 +773,46 @@ url = "http://127.0.0.1:9000/data"
             preview.paper_url.as_deref(),
             Some("https://arxiv.org/abs/2301.00001")
         );
+    }
+
+    #[tokio::test]
+    async fn search_datasets_times_out_slow_source_without_blocking_fast_source() {
+        struct MixedSpeedMock;
+
+        #[async_trait]
+        impl Fetcher for MixedSpeedMock {
+            async fn fetch(&self, req: FetchRequest) -> Result<FetchResponse> {
+                if req.url.contains("zenodo.org") {
+                    tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+                }
+                let body = if req.url.contains("huggingface.co") {
+                    r#"[{"id":"squad","description":"QA dataset","downloads":999,"tags":["nlp"]}]"#
+                } else {
+                    r#"{"hits":{"hits":[]}}"#
+                };
+                Ok(FetchResponse {
+                    url: req.url,
+                    status: 200,
+                    content_type: "application/json".to_string(),
+                    charset: Some("utf-8".to_string()),
+                    headers: vec![],
+                    body: Bytes::from(body.as_bytes().to_vec()),
+                    title: None,
+                    text: None,
+                    elapsed_ms: 1,
+                })
+            }
+        }
+
+        let mut req = DatasetSearchRequest::new("squad");
+        req.sources = vec![DatasetSource::HuggingFace, DatasetSource::Zenodo];
+        let res = search_datasets_with_timeout(&MixedSpeedMock, &req, 50)
+            .await
+            .expect("search should succeed with partial timeout");
+        assert_eq!(res.entries.len(), 1);
+        assert_eq!(res.entries[0].source, DatasetSource::HuggingFace);
+        assert_eq!(res.errors.len(), 1);
+        assert_eq!(res.errors[0].0, DatasetSource::Zenodo);
+        assert!(res.errors[0].1.contains("timed out"));
     }
 }

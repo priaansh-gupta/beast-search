@@ -1864,14 +1864,95 @@ pub async fn dispatch(cli: Cli) -> Result<()> {
         budget_tokens: cli.budget_tokens,
         keep_urls: true,
     };
+    let as_json = command_uses_json(&cli.command);
     let text_only = cli.text_only;
     let max_chars = cli.max_chars;
     let budget_tokens = cli.budget_tokens;
-    CLI_COMPACT
+    let res = CLI_COMPACT
         .scope(compact_opts, async move {
             dispatch_inner(cli.command, text_only, max_chars, budget_tokens).await
         })
-        .await
+        .await;
+    if let Err(ref err) = res
+        && as_json
+    {
+        println!("{}", format_cli_error(err, true));
+    }
+    res
+}
+
+fn command_uses_json(command: &Commands) -> bool {
+    match command {
+        Commands::Search { json, .. }
+        | Commands::SearchBatch { json, .. }
+        | Commands::Map { json, .. }
+        | Commands::Intent { json, .. }
+        | Commands::Patents { json, .. }
+        | Commands::X { json, .. }
+        | Commands::Linkedin { json, .. }
+        | Commands::Insta { json, .. }
+        | Commands::Tiktok { json, .. }
+        | Commands::Facebook { json, .. }
+        | Commands::Batch { json, .. }
+        | Commands::Communities { json, .. }
+        | Commands::Sponsors { json, .. }
+        | Commands::Investors { json, .. }
+        | Commands::Visas { json, .. }
+        | Commands::Prospects { json, .. }
+        | Commands::Legal { json, .. }
+        | Commands::Safety { json, .. } => *json,
+        Commands::Fetch(a) => a.json,
+        Commands::Crawl(a) => a.json,
+        Commands::Bench(a) => a.json,
+        Commands::News(a) => a.json,
+        Commands::Reddit(a) => a.json,
+        Commands::Youtube(a) => a.json,
+        Commands::Doomscroll(a) => a.json,
+        Commands::Media(a) => a.json,
+        Commands::Papers(a) => a.json,
+        Commands::Startups(a) => a.json,
+        Commands::Maps(a) => a.json,
+        Commands::Git(a) => a.json,
+        Commands::Design(a) => a.json,
+        Commands::Audit(a) => a.json,
+        Commands::Local(a) => a.json,
+        Commands::Jobs(a) => a.json,
+        Commands::Research(a) => a.json,
+        Commands::Docs(a) => a.json,
+        Commands::Dataset(a) => a.json,
+        Commands::Pkg(a) => a.json,
+        Commands::Osint(a) => a.json,
+        Commands::Vuln(a) => a.json,
+        Commands::Books(a) => a.json,
+        Commands::Music(a) => a.json,
+        Commands::Shop(a) => a.json,
+        Commands::Deals(a) => a.json,
+        Commands::Ui(a) => a.json,
+        Commands::Fonts(a) => a.json,
+        Commands::Colors(a) => a.json,
+        Commands::Apis(a) => a.json,
+        Commands::Free(a) => a.json,
+        Commands::SkillSearch(a) => a.json,
+        Commands::Academia(a) => match &a.action {
+            AcademiaAction::Uni { json, .. }
+            | AcademiaAction::Scholarships { json, .. }
+            | AcademiaAction::Tests { json, .. }
+            | AcademiaAction::Visa { json, .. }
+            | AcademiaAction::Exchanges { json, .. } => *json,
+        },
+        Commands::Watch { action } => match action {
+            WatchAction::Price { json, .. }
+            | WatchAction::Page { json, .. }
+            | WatchAction::Status { json, .. } => *json,
+        },
+        Commands::Extract(_)
+        | Commands::Mcp(_)
+        | Commands::InstallMcp { .. }
+        | Commands::Uninstall { .. }
+        | Commands::Config(_)
+        | Commands::Update { .. }
+        | Commands::Shell => false,
+    }
 }
 
 async fn dispatch_inner(
@@ -2595,11 +2676,7 @@ async fn dispatch_inner(
                 };
                 let report = bs_dev::git::build_repo_anatomy(&digest, 4_000);
                 if json {
-                    println!(
-                        "{}",
-                        serde_json::to_string_pretty(&report)
-                            .unwrap_or_else(|_| serde_json::json!({"target": target}).to_string())
-                    );
+                    crate::wire::print_json_or_pretty(&report, true, "");
                 } else {
                     println!(
                         "Anatomy for {}: {} files, {} edges (est. {} tokens saved)",
@@ -2759,12 +2836,7 @@ async fn dispatch_inner(
                 })?;
                 let analytics = bs_jobs::analyze_jobs(&resp.jobs);
                 if args.json {
-                    println!(
-                        "{}",
-                        serde_json::to_string_pretty(&analytics).unwrap_or_else(|_| {
-                            serde_json::json!({"total_jobs": analytics.total_jobs}).to_string()
-                        })
-                    );
+                    crate::wire::print_json_or_pretty(&analytics, true, "");
                 } else {
                     println!(
                         "Jobs analysis: {} jobs analyzed, {} top skills",
@@ -2852,11 +2924,7 @@ async fn dispatch_inner(
                     "previews": previews,
                 });
                 if args.json {
-                    println!(
-                        "{}",
-                        serde_json::to_string_pretty(&payload)
-                            .unwrap_or_else(|_| payload.to_string())
-                    );
+                    crate::wire::print_json_or_pretty(&payload, true, "");
                 } else {
                     println!(
                         "Dataset preview ({} entries for '{}'):",
@@ -2912,11 +2980,7 @@ async fn dispatch_inner(
                     "headers_report": report,
                 });
                 if args.json {
-                    println!(
-                        "{}",
-                        serde_json::to_string_pretty(&payload)
-                            .unwrap_or_else(|_| payload.to_string())
-                    );
+                    crate::wire::print_json_or_pretty(&payload, true, "");
                 } else {
                     println!(
                         "hunter --site {} (HTTP {}): grade={:?}, score={}",
@@ -3371,5 +3435,83 @@ fn parse_uninstall_client_args(raw_clients: &[String]) -> Result<Vec<McpClient>>
 /// Formats a [`BeastError`] as a structured human or `--json` error envelope.
 #[must_use]
 pub fn format_cli_error(err: &BeastError, json: bool) -> String {
-    ErrorEnvelope::from_beast_error(err).format(json)
+    if !json {
+        return ErrorEnvelope::from_beast_error(err).format(false);
+    }
+    if let BeastError::Config(msg) = err
+        && msg.trim_start().starts_with('{')
+        && let Ok(mut val) = serde_json::from_str::<serde_json::Value>(msg)
+        && let Some(obj) = val.as_object_mut()
+        && obj.contains_key("error")
+    {
+        if !obj.contains_key("hint")
+            && let Some(suggestion) = obj.get("suggestion").cloned()
+        {
+            obj.insert("hint".to_string(), suggestion);
+        }
+        return serde_json::to_string(&val).unwrap_or_else(|_| msg.clone());
+    }
+    let env = ErrorEnvelope::from_beast_error(err);
+    serde_json::json!({
+        "error": env.error,
+        "why": env.why,
+        "hint": env.suggestion,
+        "suggestion": env.suggestion,
+        "example": env.example,
+    })
+    .to_string()
+}
+
+#[cfg(test)]
+mod w0_error_envelope_tests {
+    use super::*;
+
+    #[test]
+    fn json_error_envelope_for_empty_query_has_error_and_hint() {
+        let err = BeastError::SearchEmptyQuery;
+        let out = format_cli_error(&err, true);
+        let parsed: serde_json::Value =
+            serde_json::from_str(&out).expect("must be valid JSON error envelope");
+        assert!(parsed.get("error").and_then(|v| v.as_str()).is_some());
+        assert!(parsed.get("hint").and_then(|v| v.as_str()).is_some());
+    }
+
+    #[test]
+    fn json_error_envelope_for_invalid_config_has_error_and_hint() {
+        let err = BeastError::Config("invalid --ecosystem 'bogus' for bs pkg".to_string());
+        let out = format_cli_error(&err, true);
+        let parsed: serde_json::Value =
+            serde_json::from_str(&out).expect("must be valid JSON error envelope");
+        assert!(parsed.get("error").and_then(|v| v.as_str()).is_some());
+        assert!(parsed.get("hint").and_then(|v| v.as_str()).is_some());
+    }
+
+    #[test]
+    fn json_error_envelope_preserves_embedded_json_and_adds_hint() {
+        let raw = r#"{"error":"invalid flag","suggestion":"use --kind product"}"#;
+        let err = BeastError::Config(raw.to_string());
+        let out = format_cli_error(&err, true);
+        let parsed: serde_json::Value =
+            serde_json::from_str(&out).expect("must be valid JSON error envelope");
+        assert_eq!(
+            parsed.get("error").and_then(|v| v.as_str()),
+            Some("invalid flag")
+        );
+        assert_eq!(
+            parsed.get("hint").and_then(|v| v.as_str()),
+            Some("use --kind product")
+        );
+    }
+
+    #[test]
+    fn command_uses_json_detects_json_flag_on_subcommands() {
+        let cli_search = Cli::try_parse_from(["bs", "search", "rust", "--json"]).unwrap();
+        assert!(command_uses_json(&cli_search.command));
+        let cli_search_plain = Cli::try_parse_from(["bs", "search", "rust"]).unwrap();
+        assert!(!command_uses_json(&cli_search_plain.command));
+        let cli_vuln = Cli::try_parse_from(["bs", "vuln", "CVE-2024-0001", "--json"]).unwrap();
+        assert!(command_uses_json(&cli_vuln.command));
+        let cli_local = Cli::try_parse_from(["bs", "local", "query", "--json"]).unwrap();
+        assert!(command_uses_json(&cli_local.command));
+    }
 }

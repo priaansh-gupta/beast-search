@@ -176,6 +176,15 @@ pub async fn fetch_feed_jobs(
                         tokio::time::sleep(Duration::from_millis(retry_429_delay_ms())).await;
                         fetcher.fetch(make_req()).await
                     }
+                    Err(
+                        bs_core::BeastError::HttpStatus(429)
+                        | bs_core::BeastError::Blocked {
+                            status: Some(429), ..
+                        },
+                    ) if matches!(kind, FeedKind::LinkedinGuest) => {
+                        tokio::time::sleep(Duration::from_millis(retry_429_delay_ms())).await;
+                        fetcher.fetch(make_req()).await
+                    }
                     other => other,
                 }
             };

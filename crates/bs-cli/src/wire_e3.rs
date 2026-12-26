@@ -387,11 +387,12 @@ fn print_wrapped_json_or_pretty<T: Serialize>(
     summary: &str,
 ) {
     if as_json {
-        let json_str = serde_json::to_string_pretty(value).unwrap_or_default();
         if wrap_untrusted {
+            let json_str =
+                crate::wire::render_json_with_budget(value, crate::wire::current_max_chars());
             println!("{}", delimit_untrusted(source_label, &json_str));
         } else {
-            println!("{json_str}");
+            print_json_or_pretty(value, true, "");
         }
     } else if wrap_untrusted {
         print_cli_text(&delimit_untrusted(source_label, summary));

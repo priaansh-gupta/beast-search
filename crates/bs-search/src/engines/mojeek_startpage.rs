@@ -45,11 +45,11 @@ pub fn parse_startpage_html(html: &str, base_url: &str) -> Vec<SearchHit> {
         let Some(url) = unwrap_tracking_url(raw_href, base_url) else {
             continue;
         };
-        let title = clean_snippet(&link.all_text());
+        let title = clean_snippet(&link.all_text_spaced());
         let snippet = item
-            .css("p.w-gl__description, .description, p")
+            .css("p.w-gl__description, .description, p:not(.b_attribution):not(.tpcn):not(cite)")
             .ok()
-            .and_then(|v| v.first().map(|el| clean_snippet(&el.all_text())))
+            .and_then(|v| v.first().map(|el| clean_snippet(&el.all_text_spaced())))
             .unwrap_or_default();
 
         hits.push(SearchHit {
@@ -87,11 +87,11 @@ pub fn parse_mojeek_html(html: &str, base_url: &str) -> Vec<SearchHit> {
         let Some(url) = unwrap_tracking_url(raw_href, base_url) else {
             continue;
         };
-        let title = clean_snippet(&link.all_text());
+        let title = clean_snippet(&link.all_text_spaced());
         let snippet = item
             .css("p.s, p")
             .ok()
-            .and_then(|v| v.first().map(|el| clean_snippet(&el.all_text())))
+            .and_then(|v| v.first().map(|el| clean_snippet(&el.all_text_spaced())))
             .unwrap_or_default();
 
         hits.push(SearchHit {
@@ -128,5 +128,19 @@ mod tests {
         let mj_hits = parse_mojeek_html(mj_html, "https://www.mojeek.com/search");
         assert_eq!(mj_hits.len(), 1);
         assert_eq!(mj_hits[0].url, "https://serde.rs/");
+    }
+
+    #[test]
+    fn separates_glued_breadcrumbs_and_excludes_startpage_attributions() {
+        let sp_html = r#"
+        <div class="w-gl__result">
+          <p class="tpcn"><cite>https://tokio.rs</cite></p>
+          <a class="w-gl__result-title" href="https://tokio.rs/"><span>Tokio</span><span>Runtime</span></a>
+          <p class="w-gl__description"><span>Async</span><span>runtime</span> for Rust.</p>
+        </div>"#;
+        let sp_hits = parse_startpage_html(sp_html, "https://www.startpage.com/sp/search");
+        assert_eq!(sp_hits.len(), 1);
+        assert_eq!(sp_hits[0].title, "Tokio Runtime");
+        assert_eq!(sp_hits[0].snippet, "Async runtime for Rust.");
     }
 }

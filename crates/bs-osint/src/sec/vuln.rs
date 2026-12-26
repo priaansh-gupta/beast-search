@@ -530,10 +530,21 @@ pub fn parse_ghsa_advisories(body: &str) -> Result<Vec<VulnReport>> {
         if let Some(vulns) = node.get("vulnerabilities").and_then(Value::as_array) {
             for item in vulns {
                 if let Some(pkg) = item.get("package") {
-                    let eco = pkg.get("ecosystem").and_then(Value::as_str).unwrap_or("");
-                    let name = pkg.get("name").and_then(Value::as_str).unwrap_or("");
+                    let eco = pkg
+                        .get("ecosystem")
+                        .and_then(Value::as_str)
+                        .unwrap_or("")
+                        .trim();
+                    let name = pkg.get("name").and_then(Value::as_str).unwrap_or("").trim();
                     if !name.is_empty() {
-                        report.affected_packages.push(format!("{eco}:{name}"));
+                        let entry = if eco.is_empty() {
+                            name.to_string()
+                        } else {
+                            format!("{eco}:{name}")
+                        };
+                        if !report.affected_packages.contains(&entry) {
+                            report.affected_packages.push(entry);
+                        }
                     }
                 }
             }
@@ -671,5 +682,26 @@ mod tests {
         assert_eq!(ghsa[0].severity, Severity::Medium);
         assert_eq!(ghsa[0].aliases, vec!["CVE-2024-2222"]);
         assert_eq!(ghsa[0].affected_packages, vec!["npm:demo"]);
+    }
+
+    #[test]
+    fn parse_ghsa_dedups_packages_and_omits_empty_ecosystem_colon() {
+        let ghsa_fixture = r#"{
+            "ghsa_id": "GHSA-1111-2222-3333",
+            "summary": "Dedup test",
+            "vulnerabilities": [
+                {"package": {"ecosystem": "npm", "name": "demo"}},
+                {"package": {"ecosystem": "npm", "name": "demo"}},
+                {"package": {"ecosystem": "", "name": "bare-pkg"}},
+                {"package": {"name": "bare-pkg"}},
+                {"package": {"ecosystem": "  ", "name": "  another  "}}
+            ]
+        }"#;
+        let ghsa = parse_ghsa_advisories(ghsa_fixture).unwrap();
+        assert_eq!(ghsa.len(), 1);
+        assert_eq!(
+            ghsa[0].affected_packages,
+            vec!["npm:demo", "bare-pkg", "another"]
+        );
     }
 }

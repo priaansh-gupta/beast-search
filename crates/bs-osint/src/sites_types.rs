@@ -213,8 +213,8 @@ pub struct HandleCheckOptions {
 impl Default for HandleCheckOptions {
     fn default() -> Self {
         Self {
-            concurrency: 8,
-            timeout_ms: 10_000,
+            concurrency: 24,
+            timeout_ms: 4_500,
             categories: Vec::new(),
             sites: Vec::new(),
             limit: None,

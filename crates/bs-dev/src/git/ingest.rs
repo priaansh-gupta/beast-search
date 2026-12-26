@@ -8,7 +8,7 @@ use std::{
 
 use bs_core::{
     BeastError, Result,
-    traits::{FetchRequest, Fetcher, HttpMethod},
+    traits::{FetchRequest, Fetcher, HttpMethod, ImpersonateProfile},
 };
 use zip::ZipArchive;
 
@@ -69,10 +69,32 @@ pub async fn ingest_repo(fetcher: &dyn Fetcher, req: &RepoIngestRequest) -> Resu
     }
 
     let slug = normalize_repo_slug(&req.target)?;
-    let branch_ref = req.branch.as_deref().unwrap_or("HEAD");
+    let github_token = read_github_token();
+    let explicit_branch = req
+        .branch
+        .as_deref()
+        .map(str::trim)
+        .filter(|b| !b.is_empty() && !b.eq_ignore_ascii_case("HEAD"));
 
-    // 1. Short-TTL local archive cache.
-    if let Some(cached_bytes) = read_archive_cache(&slug, branch_ref) {
+    // Resolve default branch cleanly instead of sending literal "HEAD" to codeload.github.com.
+    let candidate_branches: Vec<String> = if let Some(br) = explicit_branch {
+        vec![br.to_string()]
+    } else {
+        match resolve_default_branch(fetcher, &slug, github_token.as_deref()).await {
+            Ok(Some(default_br)) => vec![default_br],
+            Ok(None) => vec!["main".to_string(), "master".to_string()],
+            Err(BeastError::HttpStatus(404)) => return Err(BeastError::HttpStatus(404)),
+            Err(_) => vec!["main".to_string(), "master".to_string()],
+        }
+    };
+    let primary_branch = candidate_branches[0].as_str();
+    let digest_cache_key = digest_cache_branch_key(primary_branch, req);
+
+    // 1. Short-TTL local archive cache and shallow-clone digest cache.
+    if let Some(cached_digest) = read_digest_cache(&slug, &digest_cache_key) {
+        return Ok(cached_digest);
+    }
+    if let Some(cached_bytes) = read_archive_cache(&slug, primary_branch) {
         let req_owned = req.clone();
         if let Ok(digest) =
             tokio::task::spawn_blocking(move || ingest_zip_bytes(&req_owned, &cached_bytes))
@@ -87,38 +109,56 @@ pub async fn ingest_repo(fetcher: &dyn Fetcher, req: &RepoIngestRequest) -> Resu
         }
     }
 
-    // 2. Try codeload first, then github.com archive fallback.
-    let candidate_urls = github_archive_candidate_urls(&slug, branch_ref);
-    let github_token = read_github_token();
+    // 2. Try codeload first, then github.com archive fallback across candidate branches.
     let mut last_err: Option<BeastError> = None;
+    let mut all_404 = true;
+    let mut tried_any = false;
 
-    for url in &candidate_urls {
-        match fetch_zip_with_retry(fetcher, url, github_token.as_deref()).await {
-            Ok(bytes) => {
-                write_archive_cache(&slug, branch_ref, &bytes);
-                let req_owned = req.clone();
-                return tokio::task::spawn_blocking(move || ingest_zip_bytes(&req_owned, &bytes))
+    for branch_ref in &candidate_branches {
+        let candidate_urls = github_archive_candidate_urls(&slug, branch_ref);
+        for url in &candidate_urls {
+            tried_any = true;
+            match fetch_zip_with_retry(fetcher, url, github_token.as_deref()).await {
+                Ok(bytes) => {
+                    write_archive_cache(&slug, branch_ref, &bytes);
+                    let req_owned = req.clone();
+                    return tokio::task::spawn_blocking(move || {
+                        ingest_zip_bytes(&req_owned, &bytes)
+                    })
                     .await
                     .map_err(|e| {
                         BeastError::ExtractionFailed(format!("zip ingest task panicked: {e}"))
                     })?;
-            }
-            Err(err) => {
-                last_err = Some(err);
+                }
+                Err(err) => {
+                    if !matches!(err, BeastError::HttpStatus(404)) {
+                        all_404 = false;
+                    }
+                    last_err = Some(err);
+                }
             }
         }
     }
 
-    // 3. Final fallback: shallow `git clone --depth 1`.
+    // Short-circuit definitive HTTP 404 without falling back to git clone.
+    if tried_any && all_404 {
+        return Err(BeastError::HttpStatus(404));
+    }
+
+    // 3. Final fallback: shallow `git clone --depth 1` (digest cached on disk for 5m).
     let req_owned = req.clone();
     let slug_owned = slug.clone();
-    let branch_owned = req.branch.clone();
+    let branch_owned = explicit_branch.map(ToString::to_string);
+    let cache_branch_key = digest_cache_branch_key(primary_branch, req);
     match tokio::task::spawn_blocking(move || {
         clone_and_ingest_shallow(&slug_owned, branch_owned.as_deref(), &req_owned)
     })
     .await
     {
-        Ok(Ok(digest)) => Ok(digest),
+        Ok(Ok(digest)) => {
+            write_digest_cache(&slug, &cache_branch_key, &digest);
+            Ok(digest)
+        }
         Ok(Err(clone_err)) => {
             if let Some(http_err) = last_err {
                 Err(BeastError::ExtractionFailed(format!(
@@ -141,7 +181,55 @@ pub async fn ingest_repo(fetcher: &dyn Fetcher, req: &RepoIngestRequest) -> Resu
 }
 
 const ARCHIVE_CACHE_TTL_SECS: u64 = 300;
+const ARCHIVE_HTTP_TIMEOUT_MS: u64 = 10_000;
+const DEFAULT_BRANCH_TIMEOUT_MS: u64 = 5_000;
 const MAX_RETRY_AFTER_SECS: u64 = 5;
+
+async fn resolve_default_branch(
+    fetcher: &dyn Fetcher,
+    slug: &str,
+    github_token: Option<&str>,
+) -> Result<Option<String>> {
+    let mut headers = vec![
+        (
+            "Accept".to_string(),
+            "application/vnd.github+json".to_string(),
+        ),
+        ("User-Agent".to_string(), "beast-search/0.4".to_string()),
+    ];
+    if let Some(token) = github_token {
+        headers.push(("Authorization".to_string(), format!("Bearer {token}")));
+    }
+    let req = FetchRequest {
+        url: format!("https://api.github.com/repos/{slug}"),
+        method: HttpMethod::Get,
+        impersonate: ImpersonateProfile::None,
+        stealthy_headers: false,
+        allow_fallbacks: false,
+        solve_challenges: false,
+        max_bytes: 256 * 1024,
+        timeout_ms: DEFAULT_BRANCH_TIMEOUT_MS,
+        headers,
+        ..Default::default()
+    };
+    let resp = fetcher.fetch(req).await?;
+    if resp.status == 404 {
+        return Err(BeastError::HttpStatus(404));
+    }
+    if resp.status >= 400 {
+        return Err(BeastError::HttpStatus(resp.status));
+    }
+    let json: serde_json::Value = match serde_json::from_slice(&resp.body) {
+        Ok(v) => v,
+        Err(_) => return Ok(None),
+    };
+    Ok(json
+        .get("default_branch")
+        .and_then(|v| v.as_str())
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(ToString::to_string))
+}
 
 fn github_archive_candidate_urls(slug: &str, branch_ref: &str) -> [String; 2] {
     [
@@ -179,9 +267,13 @@ fn build_archive_fetch_request(url: &str, github_token: Option<&str>) -> FetchRe
     FetchRequest {
         url: url.to_string(),
         method: HttpMethod::Get,
+        impersonate: ImpersonateProfile::None,
+        stealthy_headers: false,
         allow_fallbacks: false,
+        solve_challenges: false,
         allow_binary: true,
         max_bytes: 64 * 1024 * 1024,
+        timeout_ms: ARCHIVE_HTTP_TIMEOUT_MS,
         headers,
         ..Default::default()
     }
@@ -196,14 +288,22 @@ async fn fetch_zip_with_retry(
     let mut last_status = None;
     for attempt in 0..max_attempts {
         let req = build_archive_fetch_request(url, github_token);
-        let resp = fetcher.fetch(req).await?;
-        if resp.status < 400 {
-            return Ok(resp.body.to_vec());
+        let (status, headers, body) = match fetcher.fetch(req).await {
+            Ok(resp) => (resp.status, resp.headers, resp.body),
+            Err(BeastError::HttpStatus(status))
+            | Err(BeastError::Blocked {
+                status: Some(status),
+                ..
+            }) => (status, Vec::new(), bytes::Bytes::new()),
+            Err(err) => return Err(err),
+        };
+        if status < 400 {
+            return Ok(body.to_vec());
         }
-        last_status = Some(resp.status);
-        let retryable = matches!(resp.status, 429 | 502 | 503 | 504);
+        last_status = Some(status);
+        let retryable = matches!(status, 429 | 502 | 503 | 504);
         if retryable && attempt + 1 < max_attempts {
-            let delay_ms = parse_retry_after_secs(&resp.headers)
+            let delay_ms = parse_retry_after_secs(&headers)
                 .map(|s| s.min(MAX_RETRY_AFTER_SECS) * 1000)
                 .unwrap_or(500);
             tokio::time::sleep(std::time::Duration::from_millis(delay_ms)).await;
@@ -214,16 +314,34 @@ async fn fetch_zip_with_retry(
     Err(BeastError::HttpStatus(last_status.unwrap_or(500)))
 }
 
-fn archive_cache_path(slug: &str, branch_ref: &str) -> std::path::PathBuf {
+fn cache_key_hash(slug: &str, branch_ref: &str) -> u64 {
     // Simple deterministic FNV-1a 64-bit hash for cache filename.
     let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
     for b in slug.bytes().chain(*b":").chain(branch_ref.bytes()) {
         hash ^= u64::from(b);
         hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
     }
+    hash
+}
+
+fn archive_cache_path(slug: &str, branch_ref: &str) -> std::path::PathBuf {
+    let hash = cache_key_hash(slug, branch_ref);
     std::env::temp_dir()
         .join("beast-search-git-cache")
         .join(format!("{hash:016x}.zip"))
+}
+
+fn digest_cache_branch_key(branch_ref: &str, req: &RepoIngestRequest) -> String {
+    let subpath = req.subpath.as_deref().unwrap_or("");
+    let compress = u8::from(req.compress);
+    format!("{branch_ref}|sub={subpath}|c={compress}")
+}
+
+fn digest_cache_path(slug: &str, branch_ref: &str) -> std::path::PathBuf {
+    let hash = cache_key_hash(slug, branch_ref);
+    std::env::temp_dir()
+        .join("beast-search-git-cache")
+        .join(format!("{hash:016x}.digest.json"))
 }
 
 fn read_archive_cache(slug: &str, branch_ref: &str) -> Option<Vec<u8>> {
@@ -256,6 +374,36 @@ fn write_archive_cache(slug: &str, branch_ref: &str, bytes: &[u8]) {
         return;
     }
     let _ = std::fs::write(path, bytes);
+}
+
+fn read_digest_cache(slug: &str, branch_ref: &str) -> Option<RepoDigest> {
+    if std::env::var_os("BS_DISABLE_GIT_CACHE").is_some() {
+        return None;
+    }
+    let path = digest_cache_path(slug, branch_ref);
+    let meta = std::fs::metadata(&path).ok()?;
+    let modified = meta.modified().ok()?;
+    let age = std::time::SystemTime::now().duration_since(modified).ok()?;
+    if age.as_secs() > ARCHIVE_CACHE_TTL_SECS {
+        return None;
+    }
+    let bytes = std::fs::read(&path).ok()?;
+    serde_json::from_slice(&bytes).ok()
+}
+
+fn write_digest_cache(slug: &str, branch_ref: &str, digest: &RepoDigest) {
+    if std::env::var_os("BS_DISABLE_GIT_CACHE").is_some() {
+        return;
+    }
+    let path = digest_cache_path(slug, branch_ref);
+    if let Some(parent) = path.parent()
+        && std::fs::create_dir_all(parent).is_err()
+    {
+        return;
+    }
+    if let Ok(bytes) = serde_json::to_vec(digest) {
+        let _ = std::fs::write(path, bytes);
+    }
 }
 
 fn clone_and_ingest_shallow(
@@ -869,5 +1017,135 @@ mod git_url_tests {
                 .any(|(k, v)| k == "Authorization" && v == "Bearer ghp_test")
         );
         assert!(!req_with_tok.allow_fallbacks);
+        assert!(!req_with_tok.stealthy_headers);
+        assert!(!req_with_tok.solve_challenges);
+        assert_eq!(req_with_tok.impersonate, ImpersonateProfile::None);
+        assert_eq!(req_with_tok.timeout_ms, ARCHIVE_HTTP_TIMEOUT_MS);
+    }
+
+    #[tokio::test]
+    async fn ingest_repo_resolves_default_branch_and_short_circuits_404() {
+        use async_trait::async_trait;
+        use bs_core::traits::FetchResponse;
+        use bytes::Bytes;
+        use std::sync::{Arc, Mutex};
+
+        struct RecordingMock {
+            urls: Arc<Mutex<Vec<String>>>,
+            default_branch_status: u16,
+            archive_status: u16,
+        }
+
+        #[async_trait]
+        impl Fetcher for RecordingMock {
+            async fn fetch(&self, req: FetchRequest) -> Result<FetchResponse> {
+                self.urls.lock().unwrap().push(req.url.clone());
+                if req.url.starts_with("https://api.github.com/repos/") {
+                    if self.default_branch_status == 404 {
+                        return Err(BeastError::HttpStatus(404));
+                    }
+                    return Ok(FetchResponse {
+                        url: req.url,
+                        status: self.default_branch_status,
+                        content_type: "application/json".to_string(),
+                        charset: Some("utf-8".to_string()),
+                        headers: vec![],
+                        body: Bytes::from_static(br#"{"default_branch":"trunk"}"#),
+                        title: None,
+                        text: None,
+                        elapsed_ms: 1,
+                    });
+                }
+                assert_eq!(req.timeout_ms, 10_000);
+                Err(BeastError::HttpStatus(self.archive_status))
+            }
+        }
+
+        // Case 1: resolves default_branch ("trunk") instead of sending literal "HEAD",
+        // and short-circuits definitive 404 without falling back to git clone.
+        let seen = Arc::new(Mutex::new(Vec::new()));
+        let fetcher = RecordingMock {
+            urls: seen.clone(),
+            default_branch_status: 200,
+            archive_status: 404,
+        };
+        let req = RepoIngestRequest::new("nonexistent-owner-w1/nonexistent-repo-w1");
+        let err = ingest_repo(&fetcher, &req)
+            .await
+            .expect_err("definitive 404 must short-circuit");
+        assert!(matches!(err, BeastError::HttpStatus(404)), "got: {err}");
+        let requested = seen.lock().unwrap().clone();
+        assert!(
+            requested.iter().any(|u| u.ends_with("/zip/trunk")),
+            "expected resolved branch 'trunk', got {requested:?}"
+        );
+        assert!(
+            !requested.iter().any(|u| u.contains("/HEAD")),
+            "must not send literal HEAD to codeload: {requested:?}"
+        );
+
+        // Case 2: API 404 short-circuits immediately without hitting codeload or git clone.
+        let seen2 = Arc::new(Mutex::new(Vec::new()));
+        let fetcher2 = RecordingMock {
+            urls: seen2.clone(),
+            default_branch_status: 404,
+            archive_status: 404,
+        };
+        let req2 = RepoIngestRequest::new("nonexistent-owner-w1/missing-repo-w1");
+        let err2 = ingest_repo(&fetcher2, &req2)
+            .await
+            .expect_err("API 404 must short-circuit");
+        assert!(matches!(err2, BeastError::HttpStatus(404)), "got: {err2}");
+        assert_eq!(seen2.lock().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn digest_cache_roundtrip() {
+        let slug = "test-cache-owner/test-cache-repo-w1";
+        let branch = "trunk";
+        let path = digest_cache_path(slug, branch);
+        let _ = std::fs::remove_file(&path);
+
+        let digest = RepoDigest {
+            repository: slug.to_string(),
+            branch: Some(branch.to_string()),
+            commit: None,
+            subpath: None,
+            files_analyzed: 1,
+            total_bytes: 5,
+            estimated_tokens: 2,
+            truncated: false,
+            summary: "summary".to_string(),
+            tree: "a.rs".to_string(),
+            content: "hello".to_string(),
+            files: vec![],
+        };
+        write_digest_cache(slug, branch, &digest);
+        let loaded = read_digest_cache(slug, branch).expect("cached digest should load");
+        assert_eq!(loaded.repository, slug);
+        assert_eq!(loaded.branch.as_deref(), Some(branch));
+        let _ = std::fs::remove_file(&path);
+
+        let base_req = RepoIngestRequest {
+            target: slug.to_string(),
+            branch: Some(branch.to_string()),
+            commit: None,
+            subpath: None,
+            compress: false,
+            exclude_patterns: vec![],
+            limits: IngestLimits::default(),
+        };
+        let mut sub_req = base_req.clone();
+        sub_req.subpath = Some("src".to_string());
+        let mut comp_req = base_req.clone();
+        comp_req.compress = true;
+        assert_ne!(
+            digest_cache_branch_key(branch, &base_req),
+            digest_cache_branch_key(branch, &sub_req)
+        );
+        assert_ne!(
+            digest_cache_branch_key(branch, &base_req),
+            digest_cache_branch_key(branch, &comp_req)
+        );
     }
 }

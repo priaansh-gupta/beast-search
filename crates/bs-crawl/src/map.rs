@@ -15,6 +15,8 @@ use crate::{links::has_ignored_extension, robots::RobotsRules};
 const MAP_USER_AGENT: &str = "BeastSearchBot/0.1";
 const MAX_SITEMAPS: usize = 64;
 const MAX_LOCS_PER_SITEMAP: usize = 5_000;
+const SITEMAP_CONCURRENCY: usize = 6;
+const MAP_DEADLINE_MS: u64 = 10_000;
 
 /// Configuration for [`map_site`] site structure discovery.
 #[derive(Debug, Clone)]
@@ -85,26 +87,33 @@ pub async fn map_site(fetcher: &dyn Fetcher, config: &MapConfig) -> Result<MapRe
     let robots_url = format!("{origin}/robots.txt");
     let default_sitemap_url = format!("{origin}/sitemap.xml");
 
-    let (llms_txt, llms_full_txt, robots_body, seed_links) = tokio::join!(
-        fetch_text_non_html(fetcher, &llms_url, config.timeout_ms),
-        fetch_text_non_html(fetcher, &llms_full_url, config.timeout_ms),
-        fetch_text_non_html(fetcher, &robots_url, config.timeout_ms),
-        async {
-            if config.include_links {
-                collect_seed_links(
-                    fetcher,
-                    &normalized_seed,
-                    &seed_host,
-                    config.timeout_ms,
-                    config.max_urls,
-                    path_prefix.as_deref(),
-                )
-                .await
-            } else {
-                Vec::new()
-            }
-        },
-    );
+    let deadline = tokio::time::Instant::now() + std::time::Duration::from_millis(MAP_DEADLINE_MS);
+
+    let (llms_txt, llms_full_txt, robots_body, seed_links) =
+        tokio::time::timeout_at(deadline, async {
+            tokio::join!(
+                fetch_text_non_html(fetcher, &llms_url, config.timeout_ms),
+                fetch_text_non_html(fetcher, &llms_full_url, config.timeout_ms),
+                fetch_text_non_html(fetcher, &robots_url, config.timeout_ms),
+                async {
+                    if config.include_links {
+                        collect_seed_links(
+                            fetcher,
+                            &normalized_seed,
+                            &seed_host,
+                            config.timeout_ms,
+                            config.max_urls,
+                            path_prefix.as_deref(),
+                        )
+                        .await
+                    } else {
+                        Vec::new()
+                    }
+                },
+            )
+        })
+        .await
+        .unwrap_or_default();
 
     let mut sitemap_queue: VecDeque<(String, usize)> = VecDeque::new();
     let mut visited_sitemaps: HashSet<String> = HashSet::new();
@@ -133,53 +142,80 @@ pub async fn map_site(fetcher: &dyn Fetcher, config: &MapConfig) -> Result<MapRe
     let mut urls = Vec::new();
     let mut seen_urls: HashSet<String> = HashSet::new();
 
-    while let Some((sm_url, depth)) = sitemap_queue.pop_front() {
-        if urls.len() >= config.max_urls {
-            break;
-        }
-        let Some(xml) = fetch_text_non_html(fetcher, &sm_url, config.timeout_ms).await else {
-            continue;
-        };
-        if !looks_like_sitemap_xml(&xml) {
-            continue;
-        }
-        sitemaps.push(sm_url);
-
-        let locs = extract_xml_locs(&xml);
-        if is_sitemap_index(&xml) {
-            if depth < config.max_sitemap_depth {
-                for loc in locs {
-                    if visited_sitemaps.len() >= MAX_SITEMAPS {
-                        break;
-                    }
-                    if let Some(child_sm) = validate_same_host(&loc, &seed_host)
-                        && visited_sitemaps.insert(child_sm.clone())
-                    {
-                        sitemap_queue.push_back((child_sm, depth + 1));
-                    }
-                }
-            }
-        } else {
-            for loc in locs {
-                if urls.len() >= config.max_urls {
-                    break;
-                }
-                if let Some(valid_url) = validate_same_host(&loc, &seed_host)
-                    && matches_path_prefix(&valid_url, path_prefix.as_deref())
-                    && seen_urls.insert(valid_url.clone())
-                {
-                    urls.push(valid_url);
-                }
-            }
-        }
-    }
-
+    // Merge seed_links into urls BEFORE fetching sitemaps.
     for valid_url in seed_links {
         if urls.len() >= config.max_urls {
             break;
         }
         if seen_urls.insert(valid_url.clone()) {
             urls.push(valid_url);
+        }
+    }
+    let seed_links_matched = !urls.is_empty();
+
+    let sem = tokio::sync::Semaphore::new(SITEMAP_CONCURRENCY);
+    while !sitemap_queue.is_empty()
+        && urls.len() < config.max_urls
+        && tokio::time::Instant::now() < deadline
+    {
+        let batch: Vec<(String, usize)> = sitemap_queue.drain(..).collect();
+        let sem_ref = &sem;
+        let futs: Vec<_> = batch
+            .into_iter()
+            .map(|(sm_url, depth)| async move {
+                let Ok(_permit) = sem_ref.acquire().await else {
+                    return None;
+                };
+                let xml = fetch_text_non_html(fetcher, &sm_url, config.timeout_ms).await?;
+                if !looks_like_sitemap_xml(&xml) {
+                    return None;
+                }
+                Some((sm_url, depth, xml))
+            })
+            .collect();
+
+        let Ok(fetched_wave) = tokio::time::timeout_at(deadline, join_all_concurrent(futs)).await
+        else {
+            break;
+        };
+
+        for (sm_url, depth, xml) in fetched_wave.into_iter().flatten() {
+            if urls.len() >= config.max_urls {
+                break;
+            }
+            sitemaps.push(sm_url);
+
+            let locs = extract_xml_locs(&xml);
+            if is_sitemap_index(&xml) {
+                // Skip deep global sitemap indexes when path_prefix is set and seed_links already matched.
+                if path_prefix.is_some() && seed_links_matched {
+                    continue;
+                }
+                if depth < config.max_sitemap_depth {
+                    for loc in locs {
+                        if visited_sitemaps.len() >= MAX_SITEMAPS {
+                            break;
+                        }
+                        if let Some(child_sm) = validate_same_host(&loc, &seed_host)
+                            && visited_sitemaps.insert(child_sm.clone())
+                        {
+                            sitemap_queue.push_back((child_sm, depth + 1));
+                        }
+                    }
+                }
+            } else {
+                for loc in locs {
+                    if urls.len() >= config.max_urls {
+                        break;
+                    }
+                    if let Some(valid_url) = validate_same_host(&loc, &seed_host)
+                        && matches_path_prefix(&valid_url, path_prefix.as_deref())
+                        && seen_urls.insert(valid_url.clone())
+                    {
+                        urls.push(valid_url);
+                    }
+                }
+            }
         }
     }
 
@@ -190,6 +226,41 @@ pub async fn map_site(fetcher: &dyn Fetcher, config: &MapConfig) -> Result<MapRe
         sitemaps,
         urls,
     })
+}
+
+async fn join_all_concurrent<T, F>(futures: Vec<F>) -> Vec<T>
+where
+    F: std::future::Future<Output = T>,
+{
+    let total = futures.len();
+    let mut pending: Vec<Option<std::pin::Pin<Box<F>>>> =
+        futures.into_iter().map(|f| Some(Box::pin(f))).collect();
+    let mut results: Vec<Option<T>> = (0..total).map(|_| None).collect();
+
+    std::future::poll_fn(|cx| {
+        let mut all_done = true;
+        for (idx, slot) in pending.iter_mut().enumerate() {
+            if let Some(fut) = slot {
+                match fut.as_mut().poll(cx) {
+                    std::task::Poll::Ready(val) => {
+                        results[idx] = Some(val);
+                        *slot = None;
+                    }
+                    std::task::Poll::Pending => {
+                        all_done = false;
+                    }
+                }
+            }
+        }
+        if all_done {
+            std::task::Poll::Ready(())
+        } else {
+            std::task::Poll::Pending
+        }
+    })
+    .await;
+
+    results.into_iter().flatten().collect()
 }
 
 async fn collect_seed_links(
@@ -493,8 +564,8 @@ mod tests {
             res.urls,
             vec![
                 "https://example.com/docs/intro",
-                "https://example.com/docs/api?v=1&lang=en",
                 "https://example.com/pricing",
+                "https://example.com/docs/api?v=1&lang=en",
             ]
         );
     }
@@ -600,5 +671,40 @@ mod tests {
                 .urls
                 .contains(&"https://example.com/blog/post".to_string())
         );
+    }
+
+    #[tokio::test]
+    async fn skips_deep_sitemap_index_when_path_prefix_and_seed_links_match() {
+        let fetcher = MockFetcher::new(vec![
+            (
+                "https://example.com/sitemap.xml",
+                200,
+                "application/xml",
+                br#"<sitemapindex>
+                    <sitemap><loc>https://example.com/sitemap-deep.xml</loc></sitemap>
+                </sitemapindex>"#,
+            ),
+            (
+                "https://example.com/sitemap-deep.xml",
+                200,
+                "application/xml",
+                br#"<urlset>
+                    <url><loc>https://example.com/docs/from-deep-sitemap</loc></url>
+                </urlset>"#,
+            ),
+            (
+                "https://example.com/docs",
+                200,
+                "text/html",
+                br#"<html><body>
+                    <a href="/docs/intro">Intro</a>
+                </body></html>"#,
+            ),
+        ]);
+
+        let cfg = MapConfig::for_url("https://example.com/docs");
+        let res = map_site(&fetcher, &cfg).await.expect("map_site succeeds");
+        assert_eq!(res.urls, vec!["https://example.com/docs/intro"]);
+        assert_eq!(res.sitemaps, vec!["https://example.com/sitemap.xml"]);
     }
 }

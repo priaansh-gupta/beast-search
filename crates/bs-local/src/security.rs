@@ -159,12 +159,13 @@ pub fn is_sensitive_path(path: &Path) -> bool {
 
 /// Resolves `path` strictly for security containment, rejecting symlink loops and
 /// canonicalizing the longest existing ancestor when the leaf does not yet exist.
+/// Strips Windows verbatim (`\\?\`, `\\?\UNC\`) prefixes from the returned path.
 fn resolve_path_checked(path: &Path) -> Result<PathBuf> {
     if path.as_os_str().is_empty() {
         return Err(LocalError::InvalidRoot(path.to_path_buf()));
     }
     match std::fs::canonicalize(path) {
-        Ok(c) => return Ok(c),
+        Ok(c) => return Ok(strip_windows_verbatim_prefix(&c)),
         Err(err) if is_symlink_loop_error(&err) => {
             return Err(LocalError::RootNotAllowed(path.to_path_buf()));
         }
@@ -222,7 +223,19 @@ fn resolve_path_checked(path: &Path) -> Result<PathBuf> {
             }
         }
     }
-    Ok(resolved)
+    Ok(strip_windows_verbatim_prefix(&resolved))
+}
+
+/// Strips Windows extended-length verbatim prefixes (`\\?\` and `\\?\UNC\`).
+fn strip_windows_verbatim_prefix(path: &Path) -> PathBuf {
+    let raw = path.to_string_lossy();
+    if let Some(rest) = raw.strip_prefix(r"\\?\UNC\") {
+        PathBuf::from(format!(r"\\{rest}"))
+    } else if let Some(rest) = raw.strip_prefix(r"\\?\") {
+        PathBuf::from(rest)
+    } else {
+        path.to_path_buf()
+    }
 }
 
 fn is_symlink_loop_error(err: &std::io::Error) -> bool {
@@ -408,5 +421,32 @@ mod tests {
             Path::new(r"\\?\c:\APP\sub\file.rs"),
             Path::new(r"C:\app")
         ));
+    }
+
+    #[test]
+    fn strip_windows_verbatim_prefix_normalizes_verbatim_and_unc_paths() {
+        assert_eq!(
+            strip_windows_verbatim_prefix(Path::new(r"\\?\C:\Users\dev\repo")),
+            PathBuf::from(r"C:\Users\dev\repo")
+        );
+        assert_eq!(
+            strip_windows_verbatim_prefix(Path::new(r"\\?\UNC\server\share\file.txt")),
+            PathBuf::from(r"\\server\share\file.txt")
+        );
+        assert_eq!(
+            strip_windows_verbatim_prefix(Path::new(r"C:\normal\path")),
+            PathBuf::from(r"C:\normal\path")
+        );
+        assert_eq!(
+            strip_windows_verbatim_prefix(Path::new("/unix/path")),
+            PathBuf::from("/unix/path")
+        );
+
+        let dir = tempdir().unwrap();
+        let sub = dir.path().join("sub");
+        std::fs::create_dir_all(&sub).unwrap();
+        let policy = SecurityPolicy::new(vec![dir.path().to_path_buf()]);
+        let validated = policy.validate_path(&sub).unwrap();
+        assert!(!validated.to_string_lossy().starts_with(r"\\?\"));
     }
 }

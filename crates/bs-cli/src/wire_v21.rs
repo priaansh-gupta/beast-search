@@ -13,21 +13,9 @@ use bs_social::{
     SafetyCategory, SafetyQuery, SafetyRegion, SocialService, list_legal_sources,
     list_safety_sources,
 };
-use serde::Serialize;
 
 use crate::normalize::normalize_query;
-use crate::wire::{build_services, print_cli_text};
-
-fn print_json_or_pretty<T: Serialize>(value: &T, as_json: bool, summary: &str) {
-    if as_json {
-        println!(
-            "{}",
-            serde_json::to_string_pretty(value).unwrap_or_default()
-        );
-    } else {
-        print_cli_text(summary);
-    }
-}
+use crate::wire::{build_services, print_json_or_pretty};
 
 fn social_err(err: impl std::fmt::Display) -> BeastError {
     BeastError::ExtractionFailed(err.to_string())

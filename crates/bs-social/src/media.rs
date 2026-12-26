@@ -13,7 +13,7 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use bs_core::overlay::{LoadedOverlay, OverlayEntry, load_overlay_dir, resolve_sources_dir};
-use bs_core::traits::Fetcher;
+use bs_core::traits::{Fetcher, ImpersonateProfile};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use tokio::task::JoinSet;
@@ -888,10 +888,11 @@ async fn fetch_met_museum(
     limit: usize,
 ) -> SocialResult<Vec<MediaItem>> {
     let url = format!(
-        "https://collectionapi.metmuseum.org/public/collection/v1/search?hasImages=true&isPublicDomain=true&q={}",
+        "https://collectionapi.metmuseum.org/public/collection/v1.1/search?hasImages=true&isPublicDomain=true&q={}&limit={limit}",
         encode_param(q)
     );
-    let val: Value = fetch_json(fetcher, api_get(url), "met_museum").await?;
+    let req = api_get(url);
+    let val: Value = fetch_json(fetcher, req, "met_museum").await?;
     let Some(ids) = val.get("objectIDs").and_then(Value::as_array) else {
         return Ok(Vec::new());
     };
@@ -927,7 +928,18 @@ async fn fetch_art_institute(
         "https://api.artic.edu/api/v1/artworks/search?q={}&query[term][is_public_domain]=true&fields=id,title,artist_title,image_id&limit={limit}",
         encode_param(q)
     );
-    let val: Value = fetch_json(fetcher, api_get(url), "art_institute").await?;
+    let mut req = api_get(url);
+    req.impersonate = ImpersonateProfile::Chrome;
+    req.headers.push((
+        "AIC-User-Agent".to_string(),
+        concat!(
+            "beast-search/",
+            env!("CARGO_PKG_VERSION"),
+            " (social-client)"
+        )
+        .to_string(),
+    ));
+    let val: Value = fetch_json(fetcher, req, "art_institute").await?;
     let iiif = val
         .pointer("/config/iiif_url")
         .and_then(Value::as_str)

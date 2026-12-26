@@ -35,23 +35,36 @@ pub fn print_cli_text(raw: &str) {
     println!("{}", format_cli_output(raw));
 }
 
-/// Prints structured JSON (applying budget-safe compaction when `CLI_COMPACT` specifies
-/// `max_chars` or `budget_tokens`) or compacted plain-text summary.
-pub(crate) fn print_json_or_pretty<T: serde::Serialize>(value: &T, as_json: bool, summary: &str) {
-    if !as_json {
-        print_cli_text(summary);
-        return;
-    }
+/// Returns the active global `--max-chars` or `--budget-tokens * 4` ceiling from `CLI_COMPACT`.
+pub(crate) fn current_max_chars() -> Option<usize> {
     let opts = CLI_COMPACT.try_with(|o| *o).unwrap_or_default();
-    let max_chars = opts
-        .max_chars
-        .or_else(|| opts.budget_tokens.map(|t| t.saturating_mul(4)));
-    let rendered = match max_chars {
-        Some(limit) if limit > 0 => {
+    opts.max_chars
+        .or_else(|| opts.budget_tokens.map(|t| t.saturating_mul(4)))
+}
+
+/// Renders a serializable value as JSON, applying progressive compaction when `max_chars` is set.
+///
+/// Always emits valid JSON — including a truncated envelope when `max_chars` is `Some(0)` or too
+/// small to fit compacted output.
+pub(crate) fn render_json_with_budget<T: serde::Serialize>(
+    value: &T,
+    max_chars: Option<usize>,
+) -> String {
+    match max_chars {
+        Some(limit) => {
             if let Ok(mut json_val) = serde_json::to_value(value) {
                 let compact = serde_json::to_string(&json_val).unwrap_or_default();
-                if compact.chars().count() <= limit {
+                let original_chars = compact.chars().count();
+                if original_chars <= limit {
                     compact
+                } else if limit == 0 {
+                    serde_json::json!({
+                        "truncated": true,
+                        "max_chars": limit,
+                        "original_chars": original_chars,
+                        "hint": "Use smaller --limit or narrower query to fit within budget."
+                    })
+                    .to_string()
                 } else {
                     compact_json_value(&mut json_val, limit);
                     let trimmed = serde_json::to_string(&json_val).unwrap_or_default();
@@ -61,7 +74,7 @@ pub(crate) fn print_json_or_pretty<T: serde::Serialize>(value: &T, as_json: bool
                         serde_json::json!({
                             "truncated": true,
                             "max_chars": limit,
-                            "original_chars": compact.chars().count(),
+                            "original_chars": original_chars,
                             "hint": "Use smaller --limit or narrower query to fit within budget."
                         })
                         .to_string()
@@ -71,8 +84,18 @@ pub(crate) fn print_json_or_pretty<T: serde::Serialize>(value: &T, as_json: bool
                 serde_json::to_string(value).unwrap_or_default()
             }
         }
-        _ => serde_json::to_string_pretty(value).unwrap_or_default(),
-    };
+        None => serde_json::to_string_pretty(value).unwrap_or_default(),
+    }
+}
+
+/// Prints structured JSON (applying budget-safe compaction when `CLI_COMPACT` specifies
+/// `max_chars` or `budget_tokens`) or compacted plain-text summary.
+pub(crate) fn print_json_or_pretty<T: serde::Serialize>(value: &T, as_json: bool, summary: &str) {
+    if !as_json {
+        print_cli_text(summary);
+        return;
+    }
+    let rendered = render_json_with_budget(value, current_max_chars());
     println!("{rendered}");
 }
 
@@ -198,14 +221,7 @@ pub async fn run_search(query: &str, limit: usize, as_json: bool) -> Result<()> 
         limit.min(MAX_LIMIT)
     };
     let result = svc.search.search(query, clamped).await?;
-    if as_json {
-        println!(
-            "{}",
-            serde_json::to_string_pretty(&result).unwrap_or_default()
-        );
-    } else {
-        print_cli_text(&format_search_result(&result, clamped));
-    }
+    print_json_or_pretty(&result, as_json, &format_search_result(&result, clamped));
     Ok(())
 }
 
@@ -246,10 +262,7 @@ pub async fn run_search_batch(queries: &[String], limit: usize, as_json: bool) -
     }
 
     if as_json {
-        println!(
-            "{}",
-            serde_json::to_string_pretty(&results).unwrap_or_default()
-        );
+        print_json_or_pretty(&results, true, "");
     } else {
         let sections: Vec<String> = results
             .iter()
@@ -312,7 +325,7 @@ pub async fn run_fetch(
             "preset": ep.as_str(),
             "data": val,
         });
-        println!("{}", serde_json::to_string_pretty(&out).unwrap_or_default());
+        print_json_or_pretty(&out, true, "");
         return Ok(());
     }
     let is_default_md = extract_fmt == ExtractFormat::Markdown
@@ -355,7 +368,7 @@ pub async fn run_fetch(
             "text": text,
             "elapsed_ms": resp.elapsed_ms,
         });
-        println!("{}", serde_json::to_string_pretty(&out).unwrap_or_default());
+        print_json_or_pretty(&out, true, "");
     } else {
         let mut rendered = String::new();
         if !title.is_empty() && extract_fmt == ExtractFormat::Markdown {
@@ -528,10 +541,7 @@ pub async fn run_crawl(
     let spider = Spider::new(cfg, svc.fetcher, svc.extractor);
     let stats = spider.run().await?;
     if as_json {
-        println!(
-            "{}",
-            serde_json::to_string_pretty(&stats).unwrap_or_default()
-        );
+        print_json_or_pretty(&stats, true, "");
     } else {
         println!(
             "Crawled {} pages ({} exported, {} failed, {} blocked) in {} ms",
@@ -555,10 +565,7 @@ pub async fn run_map(url: &str, max_urls: usize, no_links: bool, as_json: bool) 
 
     let result = map_site(svc.fetcher.as_ref(), &cfg).await?;
     if as_json {
-        println!(
-            "{}",
-            serde_json::to_string_pretty(&result).unwrap_or_default()
-        );
+        print_json_or_pretty(&result, true, "");
     } else {
         println!("Seed: {}", result.seed_url);
         println!("URLs ({}):", result.urls.len());
@@ -664,5 +671,114 @@ pub async fn run_mcp(
         .await
     } else {
         serve_stdio(server).await.map_err(BeastError::Io)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn sample_payload() -> serde_json::Value {
+        let items: Vec<serde_json::Value> = (0..10)
+            .map(|i| {
+                serde_json::json!({
+                    "id": i,
+                    "title": format!("Item {i} with a reasonably long description for testing JSON budget compaction"),
+                    "url": format!("https://example.com/item/{i}"),
+                    "snippet": "x".repeat(200),
+                })
+            })
+            .collect();
+        serde_json::json!({
+            "query": "rust async",
+            "items": items,
+        })
+    }
+
+    #[test]
+    fn json_budget_compacts_at_500_chars() {
+        let val = sample_payload();
+        let out = render_json_with_budget(&val, Some(500));
+        let parsed: serde_json::Value =
+            serde_json::from_str(&out).expect("must be valid JSON at max_chars=500");
+        assert!(
+            out.chars().count() <= 500,
+            "expected <= 500 chars, got {}",
+            out.chars().count()
+        );
+        assert!(
+            parsed.get("truncated").and_then(|v| v.as_bool()) == Some(true)
+                || parsed.get("items").is_some()
+        );
+    }
+
+    #[test]
+    fn json_budget_emits_valid_truncated_envelope_at_10_chars() {
+        let val = sample_payload();
+        let out = render_json_with_budget(&val, Some(10));
+        let parsed: serde_json::Value =
+            serde_json::from_str(&out).expect("must be valid JSON at max_chars=10");
+        assert_eq!(
+            parsed.get("truncated").and_then(|v| v.as_bool()),
+            Some(true)
+        );
+        assert_eq!(parsed.get("max_chars").and_then(|v| v.as_u64()), Some(10));
+        assert!(
+            parsed
+                .get("original_chars")
+                .and_then(|v| v.as_u64())
+                .unwrap_or(0)
+                > 10
+        );
+        assert!(parsed.get("hint").and_then(|v| v.as_str()).is_some());
+    }
+
+    #[test]
+    fn json_budget_emits_valid_truncated_envelope_at_0_chars() {
+        let val = sample_payload();
+        let out = render_json_with_budget(&val, Some(0));
+        let parsed: serde_json::Value =
+            serde_json::from_str(&out).expect("must be valid JSON at max_chars=0");
+        assert_eq!(
+            parsed.get("truncated").and_then(|v| v.as_bool()),
+            Some(true)
+        );
+        assert_eq!(parsed.get("max_chars").and_then(|v| v.as_u64()), Some(0));
+        assert!(
+            parsed
+                .get("original_chars")
+                .and_then(|v| v.as_u64())
+                .unwrap_or(0)
+                > 0
+        );
+        assert!(parsed.get("hint").and_then(|v| v.as_str()).is_some());
+    }
+
+    #[tokio::test]
+    async fn cli_compact_budget_tokens_150_applies_600_char_cap() {
+        let val = sample_payload();
+        let opts = CompactOptions {
+            text_only: false,
+            max_chars: None,
+            budget_tokens: Some(150),
+            keep_urls: true,
+        };
+        let out = CLI_COMPACT
+            .scope(opts, async move {
+                assert_eq!(current_max_chars(), Some(600));
+                render_json_with_budget(&val, current_max_chars())
+            })
+            .await;
+        let parsed: serde_json::Value =
+            serde_json::from_str(&out).expect("must be valid JSON at budget_tokens=150");
+        assert!(
+            out.chars().count() <= 600,
+            "expected <= 600 chars, got {}",
+            out.chars().count()
+        );
+        assert!(
+            parsed.get("truncated").and_then(|v| v.as_bool()) == Some(true)
+                || parsed.get("items").is_some()
+        );
     }
 }

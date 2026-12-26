@@ -14,8 +14,8 @@
 
     <g font-family="system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif" font-size="12.5">
       <text x="200" y="62" text-anchor="end" fill="#f5efe8" font-weight="700">Beast Search (bs)</text>
-      <rect x="210" y="49" width="225.6" height="17" rx="4" fill="#DE5D2B"/>
-      <text x="444" y="62" fill="#e87a53" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="11.5" font-weight="700">43/61 batch · 44/61 paced</text>
+      <rect x="210" y="49" width="230.8" height="17" rx="4" fill="#DE5D2B"/>
+      <text x="449" y="62" fill="#e87a53" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="12" font-weight="700">44/61 (72.1%)</text>
 
       <text x="200" y="88" text-anchor="end" fill="#dfd3cb">Exa (hosted)</text>
       <rect x="210" y="75" width="220.8" height="17" rx="4" fill="#5a4b46"/>
@@ -55,7 +55,7 @@
       <rect x="210" y="50" width="14.7" height="17" rx="4" fill="#839794"/>
       <text x="233" y="63" fill="#a3b8b5" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="12" font-weight="700">20.28 MiB</text>
 
-      <text x="200" y="90" text-anchor="end" fill="#f5efe8" font-weight="700">bs (Bots 43/61)</text>
+      <text x="200" y="90" text-anchor="end" fill="#f5efe8" font-weight="700">bs (Bots 44/61)</text>
       <rect x="210" y="77" width="26.4" height="17" rx="4" fill="#c74d33"/>
       <text x="244" y="90" fill="#e06d53" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="12" font-weight="700">36.47 MiB</text>
 

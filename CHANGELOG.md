@@ -4,6 +4,20 @@ All notable changes to Beast Search (`bs`) are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.4.3] - 2026-12-26
+
+### Fixed
+- **HTTP 4xx/5xx dead-branch sweep:** Audited and cleaned dead or non-viable HTTP status handling branches across providers so real upstream errors surface cleanly without masking failures.
+- **Unified `--json` budget enforcement & error envelopes:** Unified `--json --max-chars` and `--budget-tokens` enforcement with valid tiny-budget JSON envelopes, and emitted structured JSON error envelopes when CLI commands fail under `--json`.
+- **`bs git` reliability & latency:** Improved default-branch resolution, added bounded timeouts, short-circuited 404 responses, and applied a 5-minute cache.
+- **`bs hunter <handle>` speed & accuracy:** Raised probe concurrency to `24` with a `4.5s` per-probe timeout and `15s` overall deadline, and classified HTTP `404` responses as `missing`.
+- **`bs academia` fixes:** Moved `urban_ipeds` enrichment to run post-match with empty-result caching in `bs academia uni`, and fixed a bogus `--field` warning in `bs academia scholarships`.
+- **Concurrency & deadlines (`bs map`, `bs dataset`):** Parallelized sitemap fetches in `bs map` with a `10s` deadline and seed-first ordering, and switched `bs dataset` to concurrent source fan-out.
+- **`bs news` / `doomscroll`:** Handled nullable Lobsters response fields without deserialization failures.
+- **`bs media`:** Added Chrome impersonation, `AIC-User-Agent`, and package-versioned `User-Agent` headers.
+- **`bs-extract` quality:** Added space-aware `all_text_spaced()` extraction, tightened SERP selectors, and enabled full HTML entity decoding.
+- **CLI polish (`bs startups`, `bs vuln`, `bs local`):** Fixed `bs startups` output formatting, deduplicated GHSA records in `bs vuln`, and stripped Windows verbatim `\\?\` path prefixes in `bs local`.
+
 ## [0.4.2] - 2026-12-26
 
 ### Fixed

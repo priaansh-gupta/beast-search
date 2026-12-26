@@ -711,9 +711,12 @@ async fn fetch_hn(fetcher: &dyn Fetcher, q: &str, limit: usize) -> SocialResult<
 
 #[derive(Deserialize)]
 struct LobstersStory {
-    title: String,
-    url: String,
-    short_id_url: String,
+    #[serde(default)]
+    title: Option<String>,
+    #[serde(default)]
+    url: Option<String>,
+    #[serde(default)]
+    short_id_url: Option<String>,
     score: Option<i64>,
     comment_count: Option<i64>,
     submitter_user: Option<String>,
@@ -743,18 +746,19 @@ async fn fetch_lobsters(
             if terms.is_empty() {
                 return true;
             }
+            let title = s.title.as_deref().unwrap_or("");
             let hay =
-                format!("{} {}", s.title, s.description.as_deref().unwrap_or("")).to_lowercase();
+                format!("{} {}", title, s.description.as_deref().unwrap_or("")).to_lowercase();
             terms.iter().any(|t| hay.contains(t))
         })
         .take(limit)
         .map(|s| NewsItem {
-            title: s.title,
-            url: if s.url.is_empty() {
-                s.short_id_url
-            } else {
-                s.url
-            },
+            title: s.title.unwrap_or_default(),
+            url: s
+                .url
+                .filter(|u| !u.is_empty())
+                .or(s.short_id_url)
+                .unwrap_or_default(),
             source: "lobsters".to_string(),
             author: s.submitter_user,
             points: s.score,
@@ -1084,5 +1088,22 @@ mod tests {
         assert_eq!(res.items[0].source, "forex_factory:USD");
         assert!(res.items[0].snippet.contains("Impact: High"));
         assert!(res.items[0].snippet.contains("Forecast: 0.3%"));
+    }
+
+    #[tokio::test]
+    async fn lobsters_handles_null_url_title_and_short_id_url() {
+        let payload = r#"[
+            {"title":null,"url":null,"short_id_url":null,"description":"rust async note","score":3,"comment_count":1},
+            {"title":"Rust Fallback","url":null,"short_id_url":"https://lobste.rs/s/xyz","score":10,"comment_count":2}
+        ]"#;
+        let mock = Arc::new(MockFetcher::new().with_json("lobste.rs/newest.json", payload));
+        let items = fetch_lobsters(mock.as_ref(), "rust", 10)
+            .await
+            .expect("lobsters null fields");
+        assert_eq!(items.len(), 2);
+        assert_eq!(items[0].title, "");
+        assert_eq!(items[0].url, "");
+        assert_eq!(items[1].title, "Rust Fallback");
+        assert_eq!(items[1].url, "https://lobste.rs/s/xyz");
     }
 }

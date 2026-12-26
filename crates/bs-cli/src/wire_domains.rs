@@ -33,7 +33,7 @@ use crate::config::BsConfig;
 use crate::resolve::{
     normalize_x_target, resolve_git_target, resolve_reddit_target, resolve_target_url,
 };
-use crate::wire::{build_services, print_cli_text};
+use crate::wire::{build_services, print_cli_text, print_json_or_pretty};
 
 fn parse_cookie_file_contents(raw: &str) -> Vec<(String, String)> {
     let trimmed = raw.trim();
@@ -157,10 +157,7 @@ fn print_social_response<T: Serialize>(
     warnings: &[PlatformDiagnostic],
 ) {
     if as_json {
-        println!(
-            "{}",
-            serde_json::to_string_pretty(value).unwrap_or_default()
-        );
+        print_json_or_pretty(value, true, "");
         return;
     }
     for w in warnings {
@@ -168,17 +165,6 @@ fn print_social_response<T: Serialize>(
     }
     if !lines.is_empty() {
         print_cli_text(&lines.join("\n"));
-    }
-}
-
-fn print_json_or_pretty<T: Serialize>(value: &T, as_json: bool, summary: &str) {
-    if as_json {
-        println!(
-            "{}",
-            serde_json::to_string_pretty(value).unwrap_or_default()
-        );
-    } else {
-        print_cli_text(summary);
     }
 }
 
@@ -872,7 +858,7 @@ pub async fn run_startups_with_opts(
                 .items
                 .iter()
                 .enumerate()
-                .map(|(i, s)| format!("{}. [{:?}] {} ({})", i + 1, s.directory, s.name, s.url))
+                .map(|(i, s)| format!("{}. [{}] {} ({})", i + 1, s.directory, s.name, s.url))
                 .collect();
             print_social_response(&res, as_json, &lines, &res.warnings);
             Ok(())
@@ -1259,8 +1245,7 @@ pub async fn run_design(
         match fmt.trim().to_ascii_lowercase().as_str() {
             "dtcg" | "json" => {
                 let val = bs_dev::design::export_dtcg_json(&spec);
-                let text = serde_json::to_string_pretty(&val).unwrap_or_default();
-                print_cli_text(&text);
+                print_json_or_pretty(&val, true, "");
                 return Ok(());
             }
             "css" | "vars" => {
@@ -1668,10 +1653,7 @@ pub async fn run_batch_cli(
         .map_err(BeastError::Config)?;
 
     if as_json {
-        println!(
-            "{}",
-            serde_json::to_string_pretty(&outcome).unwrap_or_default()
-        );
+        print_json_or_pretty(&outcome, true, "");
     } else {
         println!(
             "Batch: {}/{} succeeded, {} failed, {} skipped ({}ms)",

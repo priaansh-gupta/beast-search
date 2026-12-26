@@ -70,7 +70,13 @@ impl ForgeRepo {
     #[must_use]
     pub fn archive_url(&self, git_ref: &str) -> String {
         let r = git_ref.trim();
-        let enc_ref: String = url::form_urlencoded::byte_serialize(r.as_bytes()).collect();
+        let resolved =
+            if self.forge == GitForge::Github && (r.is_empty() || r.eq_ignore_ascii_case("HEAD")) {
+                "main"
+            } else {
+                r
+            };
+        let enc_ref: String = url::form_urlencoded::byte_serialize(resolved.as_bytes()).collect();
         match self.forge {
             GitForge::Github => {
                 format!(
@@ -324,6 +330,14 @@ mod tests {
         let gh = parse_forge_repo("owner/repo").unwrap();
         assert_eq!(gh.forge, GitForge::Github);
         assert_eq!(gh.api_repo_url(), "https://api.github.com/repos/owner/repo");
+        assert_eq!(
+            gh.archive_url("HEAD"),
+            "https://codeload.github.com/owner/repo/zip/main"
+        );
+        assert_eq!(
+            gh.archive_url(""),
+            "https://codeload.github.com/owner/repo/zip/main"
+        );
         assert!(parse_forge_repo("../evil/repo").is_none());
         assert!(parse_forge_repo("https://codeberg.org/..").is_none());
     }

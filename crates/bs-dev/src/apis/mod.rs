@@ -385,6 +385,22 @@ pub async fn probe_api_endpoint(
             };
             tokio::time::timeout(bounded_timeout, fetcher.fetch(get_req)).await
         }
+        Ok(Err(
+            bs_core::BeastError::HttpStatus(405)
+            | bs_core::BeastError::Blocked {
+                status: Some(405), ..
+            },
+        )) => {
+            let get_req = FetchRequest {
+                url: trimmed.to_string(),
+                method: HttpMethod::Get,
+                allow_fallbacks: false,
+                solve_challenges: false,
+                max_bytes: 64 * 1024,
+                ..Default::default()
+            };
+            tokio::time::timeout(bounded_timeout, fetcher.fetch(get_req)).await
+        }
         other => other,
     };
 

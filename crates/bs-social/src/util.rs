@@ -26,7 +26,12 @@ pub fn api_get(url: impl Into<String>) -> FetchRequest {
     ));
     req.headers.push((
         "User-Agent".to_string(),
-        "beast-search/0.1.4 (social-client)".to_string(),
+        concat!(
+            "beast-search/",
+            env!("CARGO_PKG_VERSION"),
+            " (social-client)"
+        )
+        .to_string(),
     ));
     req
 }
@@ -58,13 +63,30 @@ pub fn encode_param(value: &str) -> String {
     utf8_percent_encode(value.trim(), NON_ALPHANUMERIC).to_string()
 }
 
+fn map_fetch_error(err: bs_core::BeastError, platform: &str) -> SocialError {
+    match err {
+        bs_core::BeastError::HttpStatus(status @ (401 | 403)) => SocialError::AuthRequired {
+            platform: platform.to_string(),
+            hint: format!("HTTP {status} returned; supply cookies or --cdp"),
+        },
+        bs_core::BeastError::HttpStatus(429) => SocialError::Fetch(bs_core::BeastError::Blocked {
+            status: Some(429),
+            reason: format!("{platform} rate limited (HTTP 429)"),
+        }),
+        other => SocialError::Fetch(other),
+    }
+}
+
 /// Fetches a URL and parses the body as JSON, returning a `SocialResult`.
 pub async fn fetch_json<T: serde::de::DeserializeOwned>(
     fetcher: &dyn Fetcher,
     req: FetchRequest,
     source_name: &str,
 ) -> SocialResult<T> {
-    let resp = fetcher.fetch(req).await?;
+    let resp = fetcher
+        .fetch(req)
+        .await
+        .map_err(|e| map_fetch_error(e, source_name))?;
     check_status(&resp, source_name)?;
     serde_json::from_slice(&resp.body).map_err(|e| SocialError::Parse {
         source_name: source_name.to_string(),
@@ -78,7 +100,10 @@ pub async fn fetch_text(
     req: FetchRequest,
     source_name: &str,
 ) -> SocialResult<String> {
-    let resp = fetcher.fetch(req).await?;
+    let resp = fetcher
+        .fetch(req)
+        .await
+        .map_err(|e| map_fetch_error(e, source_name))?;
     check_status(&resp, source_name)?;
     Ok(String::from_utf8_lossy(&resp.body).into_owned())
 }
@@ -131,10 +156,13 @@ pub fn error_to_diagnostic(platform: &str, err: SocialError) -> PlatformDiagnost
         }
         SocialError::Fetch(bs_core::BeastError::Blocked {
             status: Some(429), ..
-        }) => PlatformDiagnostic::RateLimited {
-            platform: platform.to_string(),
-            retry_after_secs: None,
-        },
+        })
+        | SocialError::Fetch(bs_core::BeastError::HttpStatus(429)) => {
+            PlatformDiagnostic::RateLimited {
+                platform: platform.to_string(),
+                retry_after_secs: None,
+            }
+        }
         other => PlatformDiagnostic::SourceError {
             platform: platform.to_string(),
             detail: other.to_string(),
@@ -327,12 +355,62 @@ fn strip_cdata(s: &str) -> &str {
 /// Decodes common XML/HTML entities.
 #[must_use]
 pub fn decode_xml_entities(s: &str) -> String {
-    s.replace("&amp;", "&")
-        .replace("&lt;", "<")
-        .replace("&gt;", ">")
-        .replace("&quot;", "\"")
-        .replace("&#39;", "'")
-        .replace("&apos;", "'")
+    decode_html_entities(s)
+}
+
+/// Decodes named XML/HTML entities (including typography/punctuation) and decimal/hex
+/// numeric character references (`&#NNNN;`, `&#xXXXX;`) in a single pass.
+#[must_use]
+pub fn decode_html_entities(s: &str) -> String {
+    if !s.contains('&') {
+        return s.to_string();
+    }
+    let mut out = String::with_capacity(s.len());
+    let mut rest = s;
+    while let Some(amp_idx) = rest.find('&') {
+        out.push_str(&rest[..amp_idx]);
+        let after_amp = &rest[amp_idx + 1..];
+        let Some(semi_idx) = after_amp.find(';').filter(|&i| i > 0 && i <= 16) else {
+            out.push('&');
+            rest = after_amp;
+            continue;
+        };
+        let entity = &after_amp[..semi_idx];
+        let decoded = match entity {
+            "amp" => Some('&'),
+            "lt" => Some('<'),
+            "gt" => Some('>'),
+            "quot" => Some('"'),
+            "apos" => Some('\''),
+            "nbsp" => Some(' '),
+            "hellip" => Some('\u{2026}'),
+            "ndash" => Some('\u{2013}'),
+            "mdash" => Some('\u{2014}'),
+            "lsquo" => Some('\u{2018}'),
+            "rsquo" => Some('\u{2019}'),
+            "ldquo" => Some('\u{201C}'),
+            "rdquo" => Some('\u{201D}'),
+            "copy" => Some('\u{00A9}'),
+            "reg" => Some('\u{00AE}'),
+            "trade" => Some('\u{2122}'),
+            num if num.starts_with("#x") || num.starts_with("#X") => {
+                u32::from_str_radix(&num[2..], 16)
+                    .ok()
+                    .and_then(char::from_u32)
+            }
+            num if num.starts_with('#') => num[1..].parse::<u32>().ok().and_then(char::from_u32),
+            _ => None,
+        };
+        if let Some(ch) = decoded {
+            out.push(ch);
+            rest = &after_amp[semi_idx + 1..];
+        } else {
+            out.push('&');
+            rest = after_amp;
+        }
+    }
+    out.push_str(rest);
+    out
 }
 
 /// Strips HTML tags and normalizes whitespace.
@@ -351,7 +429,7 @@ pub fn strip_html_tags(input: &str) -> String {
             _ => {}
         }
     }
-    decode_xml_entities(&out)
+    decode_html_entities(&out)
         .split_whitespace()
         .collect::<Vec<_>>()
         .join(" ")
@@ -391,4 +469,54 @@ pub fn url_matches_domain(raw_url: &str, allowed_domains: &[&str]) -> bool {
 #[must_use]
 pub fn elapsed_ms(started: Instant) -> u64 {
     u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn decode_html_entities_handles_named_curly_and_numeric_without_double_decode() {
+        let input = "Wait&hellip; &ldquo;A&nbsp;&ndash;&nbsp;B&rdquo; &mdash; &#39;ok&#39; &#x2019; &#8212; &amp;lt;";
+        assert_eq!(
+            decode_html_entities(input),
+            "Wait\u{2026} \u{201C}A \u{2013} B\u{201D} \u{2014} 'ok' \u{2019} \u{2014} &lt;"
+        );
+        assert_eq!(
+            decode_xml_entities("x&nbsp;&hellip;&#65;&#x42;"),
+            "x \u{2026}AB"
+        );
+    }
+
+    #[test]
+    fn api_get_uses_package_version_user_agent() {
+        let req = api_get("https://example.com/api");
+        let ua = req
+            .headers
+            .iter()
+            .find(|(k, _)| k.eq_ignore_ascii_case("user-agent"))
+            .map(|(_, v)| v.as_str())
+            .expect("user-agent header");
+        assert!(ua.contains(env!("CARGO_PKG_VERSION")));
+        assert!(!ua.contains("0.1.4"));
+    }
+
+    #[test]
+    fn map_fetch_error_translates_401_403_429() {
+        assert!(matches!(
+            map_fetch_error(bs_core::BeastError::HttpStatus(401), "demo"),
+            SocialError::AuthRequired { ref platform, .. } if platform == "demo"
+        ));
+        assert!(matches!(
+            map_fetch_error(bs_core::BeastError::HttpStatus(403), "demo"),
+            SocialError::AuthRequired { ref platform, .. } if platform == "demo"
+        ));
+        assert!(matches!(
+            map_fetch_error(bs_core::BeastError::HttpStatus(429), "demo"),
+            SocialError::Fetch(bs_core::BeastError::Blocked {
+                status: Some(429),
+                ..
+            })
+        ));
+    }
 }

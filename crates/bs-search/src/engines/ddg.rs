@@ -68,11 +68,11 @@ pub fn parse_ddg_html(html: &str, base_url: &str) -> Vec<SearchHit> {
         let Some(url) = unwrap_tracking_url(raw_href, base_url) else {
             continue;
         };
-        let title = clean_snippet(&link.all_text());
+        let title = clean_snippet(&link.all_text_spaced());
         let snippet = node
             .css(".result__snippet")
             .ok()
-            .and_then(|v| v.first().map(|el| clean_snippet(&el.all_text())))
+            .and_then(|v| v.first().map(|el| clean_snippet(&el.all_text_spaced())))
             .unwrap_or_default();
 
         hits.push(SearchHit {
@@ -104,10 +104,10 @@ pub fn parse_ddg_lite(html: &str, base_url: &str) -> Vec<SearchHit> {
         let Some(url) = unwrap_tracking_url(raw_href, base_url) else {
             continue;
         };
-        let title = clean_snippet(&link.all_text());
+        let title = clean_snippet(&link.all_text_spaced());
         let snippet = snippets
             .get(idx)
-            .map(|el| clean_snippet(&el.all_text()))
+            .map(|el| clean_snippet(&el.all_text_spaced()))
             .unwrap_or_default();
 
         hits.push(SearchHit {
@@ -211,5 +211,21 @@ mod tests {
         assert_eq!(out.infoboxes.len(), 1);
         assert_eq!(out.infoboxes[0].title, "Rust");
         assert_eq!(out.hits.len(), 1);
+    }
+
+    #[test]
+    fn separates_glued_breadcrumbs_in_ddg_html() {
+        let html = r#"
+        <html><body>
+          <div class="result results_links web-result">
+            <a class="result__a" href="https://rust-lang.org/"><span>Rust</span><span>Lang</span></a>
+            <a class="result__snippet"><span>Systems</span><span>programming</span> language.</a>
+          </div>
+        </body></html>"#;
+
+        let hits = parse_ddg_html(html, "https://html.duckduckgo.com/html/");
+        assert_eq!(hits.len(), 1);
+        assert_eq!(hits[0].title, "Rust Lang");
+        assert_eq!(hits[0].snippet, "Systems programming language.");
     }
 }

@@ -272,7 +272,11 @@ async fn integration_zipball_ingest_and_structured_apis_disable_fallbacks() {
 
     let mut responses = BTreeMap::new();
     responses.insert(
-        "https://codeload.github.com/octocat/demo/zip/HEAD".to_string(),
+        "https://api.github.com/repos/octocat/demo".to_string(),
+        (200, br#"{"default_branch":"main"}"#.to_vec()),
+    );
+    responses.insert(
+        "https://codeload.github.com/octocat/demo/zip/main".to_string(),
         (200, zip_buf),
     );
     responses.insert(

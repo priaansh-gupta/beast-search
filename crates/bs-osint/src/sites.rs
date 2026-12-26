@@ -2,8 +2,9 @@
 //! Declarative handle and site-signature checker with bounded concurrency.
 
 use std::sync::Arc;
+use std::time::Duration;
 
-use bs_core::{FetchRequest, Fetcher};
+use bs_core::{BeastError, FetchRequest, Fetcher};
 use tokio::sync::Semaphore;
 use tokio::task::JoinSet;
 
@@ -13,6 +14,7 @@ pub use crate::sites_types::{
 };
 
 const BUILTIN_SITES_JSON: &str = include_str!("../data/sites.json");
+const DEFAULT_OVERALL_DEADLINE_MS: u64 = 11_000;
 
 /// Registry of compiled declarative site signatures.
 #[derive(Debug, Clone)]
@@ -229,6 +231,41 @@ impl SiteRegistry {
                             reason,
                         )
                     }
+                    Err(e @ BeastError::HttpStatus(code)) => {
+                        if matches!(code, 404 | 410)
+                            || rule.signature.missing_status.contains(&code)
+                        {
+                            HandleCheckResult::from_rule(
+                                &rule,
+                                profile_url,
+                                HandleStatus::Missing,
+                                Some(code),
+                                None,
+                                format!("HTTP {code}"),
+                            )
+                        } else {
+                            HandleCheckResult::from_rule(
+                                &rule,
+                                profile_url,
+                                HandleStatus::Error,
+                                Some(code),
+                                None,
+                                e.to_string(),
+                            )
+                        }
+                    }
+                    Err(
+                        e @ BeastError::Blocked {
+                            status: Some(code), ..
+                        },
+                    ) => HandleCheckResult::from_rule(
+                        &rule,
+                        profile_url,
+                        HandleStatus::Error,
+                        Some(code),
+                        None,
+                        e.to_string(),
+                    ),
                     Err(e) => HandleCheckResult::from_rule(
                         &rule,
                         profile_url,
@@ -241,8 +278,24 @@ impl SiteRegistry {
             });
         }
 
+        let deadline = options.limit.is_none().then(|| {
+            tokio::time::Instant::now() + Duration::from_millis(DEFAULT_OVERALL_DEADLINE_MS)
+        });
         let mut results = Vec::new();
-        while let Some(joined) = set.join_next().await {
+        loop {
+            let next = match deadline {
+                Some(dl) => match tokio::time::timeout_at(dl, set.join_next()).await {
+                    Ok(item) => item,
+                    Err(_) => {
+                        set.abort_all();
+                        break;
+                    }
+                },
+                None => set.join_next().await,
+            };
+            let Some(joined) = next else {
+                break;
+            };
             if let Ok(item) = joined {
                 results.push(item);
             }
@@ -255,10 +308,111 @@ impl SiteRegistry {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use async_trait::async_trait;
+    use bs_core::FetchResponse;
+
+    struct StatusErrFetcher {
+        status: u16,
+    }
+
+    #[async_trait]
+    impl Fetcher for StatusErrFetcher {
+        async fn fetch(&self, _req: FetchRequest) -> bs_core::Result<FetchResponse> {
+            Err(BeastError::HttpStatus(self.status))
+        }
+    }
+
+    struct BlockedErrFetcher {
+        status: Option<u16>,
+        reason: String,
+    }
+
+    #[async_trait]
+    impl Fetcher for BlockedErrFetcher {
+        async fn fetch(&self, _req: FetchRequest) -> bs_core::Result<FetchResponse> {
+            Err(BeastError::Blocked {
+                status: self.status,
+                reason: self.reason.clone(),
+            })
+        }
+    }
+
+    #[tokio::test]
+    async fn blocked_error_with_status_preserves_http_status() {
+        let reg = SiteRegistry::from_json(
+            r#"[
+                {"name": "Example", "category": "social", "url": "https://example.com/{handle}"}
+            ]"#,
+        )
+        .unwrap();
+
+        let fetcher_403 = Arc::new(BlockedErrFetcher {
+            status: Some(403),
+            reason: "HTTP 403 challenge".to_owned(),
+        });
+        let out_403 = reg
+            .check_handle(fetcher_403, "octocat", &HandleCheckOptions::default())
+            .await
+            .unwrap();
+        assert_eq!(out_403.len(), 1);
+        assert_eq!(out_403[0].status, HandleStatus::Error);
+        assert_eq!(out_403[0].http_status, Some(403));
+        assert!(out_403[0].reason.contains("HTTP 403 challenge"));
+
+        let fetcher_none = Arc::new(BlockedErrFetcher {
+            status: None,
+            reason: "bot interstitial".to_owned(),
+        });
+        let out_none = reg
+            .check_handle(fetcher_none, "octocat", &HandleCheckOptions::default())
+            .await
+            .unwrap();
+        assert_eq!(out_none[0].status, HandleStatus::Error);
+        assert_eq!(out_none[0].http_status, None);
+    }
 
     #[test]
     fn builtin_sites_all_compile() {
         let reg = SiteRegistry::builtin().expect("all builtin site signatures must compile");
         assert!(reg.len() >= 450, "expected >= 450 sites, got {}", reg.len());
+    }
+
+    #[test]
+    fn default_options_use_tuned_concurrency_and_timeout() {
+        let opts = HandleCheckOptions::default();
+        assert_eq!(opts.concurrency, 24);
+        assert_eq!(opts.timeout_ms, 4_500);
+    }
+
+    #[tokio::test]
+    async fn http_status_404_and_410_errors_map_to_missing() {
+        let reg = SiteRegistry::from_json(
+            r#"[
+                {"name": "Example", "category": "social", "url": "https://example.com/{handle}"}
+            ]"#,
+        )
+        .unwrap();
+
+        for code in [404, 410] {
+            let fetcher = Arc::new(StatusErrFetcher { status: code });
+            let out = reg
+                .check_handle(fetcher, "octocat", &HandleCheckOptions::default())
+                .await
+                .unwrap();
+            assert_eq!(out.len(), 1);
+            assert_eq!(out[0].status, HandleStatus::Missing);
+            assert_eq!(out[0].http_status, Some(code));
+            assert_eq!(out[0].reason, format!("HTTP {code}"));
+        }
+
+        for code in [403, 500] {
+            let fetcher = Arc::new(StatusErrFetcher { status: code });
+            let out = reg
+                .check_handle(fetcher, "octocat", &HandleCheckOptions::default())
+                .await
+                .unwrap();
+            assert_eq!(out[0].status, HandleStatus::Error);
+            assert_eq!(out[0].http_status, Some(code));
+        }
     }
 }

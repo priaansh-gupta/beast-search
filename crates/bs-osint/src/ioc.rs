@@ -578,7 +578,13 @@ async fn fetch_raw_window<F: Fetcher>(
     window: IocWindow,
 ) -> Result<(String, bool, Vec<IocEntry>)> {
     let url = tweetfeed_url(window);
-    let mut resp = fetcher.fetch(build_request(url.clone())).await?;
+    let mut resp = match fetcher.fetch(build_request(url.clone())).await {
+        Ok(resp) => resp,
+        Err(bs_core::BeastError::HttpStatus(502..=504)) => {
+            fetcher.fetch(build_request(url.clone())).await?
+        }
+        Err(err) => return Err(err.into()),
+    };
     if matches!(resp.status, 502..=504) {
         resp = fetcher.fetch(build_request(url.clone())).await?;
     }

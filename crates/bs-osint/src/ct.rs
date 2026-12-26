@@ -292,9 +292,18 @@ fn build_request(url: String, accept: &str) -> FetchRequest {
 
 async fn fetch_crt_sh<F: Fetcher>(fetcher: &F, clean: &str) -> Result<CtReport> {
     let url = crt_sh_url(clean)?;
-    let mut resp = fetcher
+    let mut resp = match fetcher
         .fetch(build_request(url.clone(), "application/json"))
-        .await?;
+        .await
+    {
+        Ok(resp) => resp,
+        Err(bs_core::BeastError::HttpStatus(502..=504)) => {
+            fetcher
+                .fetch(build_request(url.clone(), "application/json"))
+                .await?
+        }
+        Err(err) => return Err(err.into()),
+    };
     if matches!(resp.status, 502..=504) {
         resp = fetcher
             .fetch(build_request(url.clone(), "application/json"))

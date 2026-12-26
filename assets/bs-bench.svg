@@ -31,8 +31,8 @@
     <!-- Bars -->
     <g font-family="system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif" font-size="12.5">
       <text x="175" y="75" text-anchor="end" fill="#f5efe8" font-weight="700">Beast Search (bs)</text>
-      <rect x="185" y="61" width="169.2" height="20" rx="4" fill="#DE5D2B"/>
-      <text x="362" y="75" fill="#e87a53" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="11.2" font-weight="700">43/61 batch · 44/61 paced</text>
+      <rect x="185" y="61" width="173.1" height="20" rx="4" fill="#DE5D2B"/>
+      <text x="366" y="75" fill="#e87a53" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="11.6" font-weight="700">44/61 (72.1%)</text>
 
       <text x="175" y="106" text-anchor="end" fill="#f5efe8">Exa (hosted)</text>
       <rect x="185" y="92" width="165.6" height="20" rx="4" fill="#5a4b46"/>
@@ -86,7 +86,7 @@
       <rect x="190" y="65" width="11.2" height="20" rx="4" fill="#839794"/>
       <text x="209" y="79" fill="#a3b8b5" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="11.6" font-weight="700">20.28 MiB</text>
 
-      <text x="180" y="114" text-anchor="end" fill="#f5efe8" font-weight="700">bs (Bots 43/61)</text>
+      <text x="180" y="114" text-anchor="end" fill="#f5efe8" font-weight="700">bs (Bots 44/61)</text>
       <rect x="190" y="100" width="20.1" height="20" rx="4" fill="#c74d33"/>
       <text x="218" y="114" fill="#e06d53" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="11.6" font-weight="700">36.47 MiB</text>
 
@@ -111,6 +111,6 @@
 
   <!-- Verified latency & binary summary strip -->
   <text x="550" y="418" text-anchor="middle" fill="#b8aba0" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="11.8">
-    Search: 30/30 (100.0%) · 0.6729s med · 0.9598s p95 · 20.28 MiB RSS   |   Bots: 43/61 (70.49%) batch · 44/61 (72.13%) paced · 36.47 MiB RSS
+    Search: 30/30 (100.0%) · 0.6729s med · 0.9598s p95 · 20.28 MiB RSS   |   Bots: 44/61 (72.13%) · 36.47 MiB RSS
   </text>
 </svg>

@@ -102,16 +102,16 @@ pub fn parse_bing_html(html: &str, base_url: &str) -> Vec<SearchHit> {
         let Some(url) = unwrap_tracking_url(raw_href, base_url) else {
             continue;
         };
-        let title = clean_snippet(&link.all_text());
+        let title = clean_snippet(&link.all_text_spaced());
         let snippet = item
-            .css(".b_caption p")
+            .css(".b_caption p:not(.b_attribution):not(.tpcn):not(cite)")
             .ok()
-            .and_then(|v| v.first().map(|el| clean_snippet(&el.all_text())))
+            .and_then(|v| v.first().map(|el| clean_snippet(&el.all_text_spaced())))
             .filter(|s| !s.is_empty())
             .or_else(|| {
-                item.css(".b_algoSlug, p")
+                item.css(".b_algoSlug, p:not(.b_attribution):not(.tpcn):not(cite)")
                     .ok()
-                    .and_then(|v| v.first().map(|el| clean_snippet(&el.all_text())))
+                    .and_then(|v| v.first().map(|el| clean_snippet(&el.all_text_spaced())))
             })
             .unwrap_or_default();
 
@@ -216,5 +216,26 @@ mod tests {
             score: 0.0,
         }];
         assert!(!looks_like_poisoned_serp("ietf json rfc 8259", &joined_rfc));
+    }
+
+    #[test]
+    fn separates_glued_breadcrumbs_and_excludes_bing_attributions() {
+        let html = r#"
+        <html><body><ol id="b_results">
+          <li class="b_algo">
+            <div class="tpcn"><cite>https://docs.rs › serde</cite></div>
+            <h2><a href="https://docs.rs/serde"><span>Serde</span><span>Docs.rs</span></a></h2>
+            <p class="b_attribution"><cite>docs.rs/serde</cite></p>
+            <div class="b_caption">
+              <p class="tpcn">Ignored tpcn text</p>
+              <p><span>Serialization</span><span>framework</span> for Rust.</p>
+            </div>
+          </li>
+        </ol></body></html>"#;
+
+        let hits = parse_bing_html(html, "https://www.bing.com/search");
+        assert_eq!(hits.len(), 1);
+        assert_eq!(hits[0].title, "Serde Docs.rs");
+        assert_eq!(hits[0].snippet, "Serialization framework for Rust.");
     }
 }

@@ -349,4 +349,31 @@ mod tests {
         assert_eq!(res.items[0].patent_id, "WO2025000001A1");
         assert_eq!(res.items[0].source, "google_patents_dork");
     }
+
+    #[test]
+    fn google_patents_xhr_decodes_html_entities_in_title_and_snippet() {
+        let xhr = serde_json::json!({
+            "results": {
+                "cluster": [{
+                    "result": [{
+                        "patent": {
+                            "publication_number": "US2026000001A1",
+                            "title": "Self&ndash;healing &ldquo;neural&rdquo; cache&hellip;",
+                            "snippet": "Handles&nbsp;zero&#39;s &mdash; fast &#x2019;lookup&#x2019;."
+                        }
+                    }]
+                }]
+            }
+        });
+        let items = parse_google_patents_xhr(&xhr, 5);
+        assert_eq!(items.len(), 1);
+        assert_eq!(
+            items[0].title,
+            "Self\u{2013}healing \u{201C}neural\u{201D} cache\u{2026}"
+        );
+        assert_eq!(
+            items[0].abstract_text,
+            "Handles zero's \u{2014} fast \u{2019}lookup\u{2019}."
+        );
+    }
 }

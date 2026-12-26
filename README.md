@@ -4,7 +4,7 @@
 
 <p align="center">
   <a href="https://github.com/priaansh-gupta/beast-search/actions/workflows/ci.yml"><img src="https://github.com/priaansh-gupta/beast-search/actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
-  <a href="https://github.com/priaansh-gupta/beast-search/releases"><img src="https://img.shields.io/github/v/release/priaansh-gupta/beast-search?label=release&color=c74d33" alt="Release v0.4.2" /></a>
+  <a href="https://github.com/priaansh-gupta/beast-search/releases"><img src="https://img.shields.io/github/v/release/priaansh-gupta/beast-search?label=release&color=c74d33" alt="Release v0.4.3" /></a>
   <img src="https://img.shields.io/badge/rust-1.98%2B-c74d33.svg" alt="Rust 1.98+" />
   <img src="https://img.shields.io/badge/binary-27.77%20MiB-1D1B1A.svg" alt="Binary 27.77 MiB" />
   <img src="https://img.shields.io/badge/unsafe-0%20blocks-c7964d.svg" alt="0 unsafe blocks" />
@@ -21,12 +21,10 @@
 No Python, Node.js, Deno, Docker, or Chromium required.
 
 ```bash
-npx @priaansh-gupta/beast-search                        # Run immediately & launch interactive `bs install`
-brew install priaansh-gupta/search/beast-search         # macOS / Linux (Homebrew)
-scoop bucket add search https://github.com/priaansh-gupta/search-scoop && scoop install beast-search  # Windows (Scoop)
-cargo binstall bs-cli                                   # Rust prebuilt binary (no BoringSSL compile)
-uvx --from beast-search-cli bs --version                # Python launcher (zero Rust/Node)
+npx @priaansh-gupta/beast-search
 ```
+
+*Runs immediately and launches the interactive `bs install` setup. See [all install options](#quick-install--connect-your-ai-agent) for Homebrew, Scoop, Cargo, Python (`uvx`), and Docker.*
 
 **[Quick Install](#quick-install--connect-your-ai-agent)** · **[Features](FEATURES.md)** · **[Docs (63 Guides)](docs/README.md)** · **[Benchmarks](BENCHMARKS.md)** · **[FAQ](FAQ.md)** · **[SDKs](#sdks--packages)** · **[Security & License](#security-privacy--licensing)**
 
@@ -74,7 +72,7 @@ All numbers below are from the verified **`v0.4.0`** release build. Full 61-site
 | **Binary size** | **`27.774 MiB`** (`29,123,072` B) | Stripped single executable (`bs 0.4.0`) |
 | **Warm startup** | **`93.57 ms`** median | 3 warm runs (`86.45`–`130.43 ms`) |
 | **Live search (30 queries)** | **`30 / 30` (`100.0%`)** | `0.6729 s` med, `0.9598 s` p95, `20.28 MiB` RSS |
-| **Bot-protected fetch (61 sites)** | **`43 / 61` (`70.49%`) batch · `44 / 61` (`72.13%`) paced** | `1.1136 s` med, `3.2257 s` p95, `36.47 MiB` RSS |
+| **Bot-protected fetch (61 sites)** | **`44 / 61` (`72.13%`)** | `1.1136 s` med, `3.2257 s` p95, `36.47 MiB` RSS |
 | **HTML parse (`bs_5000`)** | **`1.1084 ms`** avg | **`34.0×`** faster than `37.70 ms` Python BS4 + html5lib |
 | **Tests & safety** | **`918` passed / `0` failed / `0` ignored** | `0` `unsafe` blocks, `0` clippy warnings |
 
@@ -105,16 +103,41 @@ Factual positioning across common open-source and hosted workflows:
 
 ### 1. Install the CLI
 
+Pick **one** method below — each block copies cleanly on its own.
+
+**npm (Node.js ≥ 18):**
+
 ```bash
-# Run immediately via npx (Node.js >= 18) or install globally
-npm install -g @priaansh-gupta/beast-search
-bs install
+npm install -g @priaansh-gupta/beast-search && bs install
+```
 
-# Or install from crates.io (Rust 1.98+)
-cargo install bs-cli
-bs install
+**macOS / Linux (Homebrew):**
 
-# Or run the minimal read-only container
+```bash
+brew install priaansh-gupta/search/beast-search
+```
+
+**Windows (Scoop):**
+
+```bash
+scoop bucket add search https://github.com/priaansh-gupta/search-scoop && scoop install beast-search
+```
+
+**Rust prebuilt binary (Cargo Binstall):**
+
+```bash
+cargo binstall bs-cli
+```
+
+**Python launcher (zero Rust/Node):**
+
+```bash
+uvx --from beast-search-cli bs --version
+```
+
+**Docker (read-only container):**
+
+```bash
 docker run --rm -i --read-only --cap-drop ALL --memory 64m ghcr.io/priaansh-gupta/beast-search:latest mcp
 ```
 

@@ -970,6 +970,7 @@ async fn fetch_openfda_enforcement(
                 }),
             ),
         },
+        Err(bs_core::BeastError::HttpStatus(404)) => (Vec::new(), None),
         Err(e) => (
             Vec::new(),
             Some(PlatformDiagnostic::SourceError {
@@ -2726,5 +2727,30 @@ mod tests {
         assert_eq!(report.items.len(), 2);
         assert!(report.items.iter().any(|i| i.source == "openfda-drug"));
         assert!(report.items.iter().any(|i| i.source == "openfda-device"));
+    }
+
+    #[tokio::test]
+    async fn openfda_fetch_error_http_404_returns_empty_without_warning() {
+        use bs_core::traits::{FetchRequest, FetchResponse};
+
+        struct OpenFdaErr404Fetcher;
+
+        #[async_trait::async_trait]
+        impl Fetcher for OpenFdaErr404Fetcher {
+            async fn fetch(&self, _req: FetchRequest) -> bs_core::error::Result<FetchResponse> {
+                Err(bs_core::BeastError::HttpStatus(404))
+            }
+        }
+
+        let (items, warning) = fetch_openfda_enforcement(
+            &OpenFdaErr404Fetcher,
+            "food",
+            "nonexistent-item",
+            SafetyCategory::FoodRecall,
+            5,
+        )
+        .await;
+        assert!(items.is_empty());
+        assert!(warning.is_none());
     }
 }

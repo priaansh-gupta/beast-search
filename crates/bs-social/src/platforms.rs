@@ -281,7 +281,35 @@ pub async fn search_platform(
         } else {
             "cookie"
         };
-        let resp = fetcher.fetch(req).await?;
+        let resp = match fetcher.fetch(req).await {
+            Ok(resp) => resp,
+            Err(
+                bs_core::BeastError::HttpStatus(401 | 403)
+                | bs_core::BeastError::Blocked {
+                    status: Some(401 | 403),
+                    ..
+                },
+            ) => {
+                warnings.push(auth_hint(platform, &query.auth, &session));
+                let items = run_dork_search(
+                    &*fetcher,
+                    query.platform,
+                    trimmed,
+                    query.limit.clamp(1, 50),
+                    &query.auth,
+                    &session,
+                )
+                .await;
+                return Ok(finish_platform_response(
+                    trimmed,
+                    items,
+                    warnings,
+                    started,
+                    query.text_only,
+                ));
+            }
+            Err(err) => return Err(err.into()),
+        };
         let auth_blocked = resp.status == 401 || resp.status == 403 || {
             let body = String::from_utf8_lossy(&resp.body);
             is_auth_wall(platform, &body)
@@ -349,7 +377,26 @@ pub async fn search_platform(
     );
     let mut req = public_html_get(&dork_url);
     session.apply_to_request(&mut req, platform, &query.auth.cookies);
-    let resp = fetcher.fetch(req).await?;
+    let resp = match fetcher.fetch(req).await {
+        Ok(resp) => resp,
+        Err(
+            bs_core::BeastError::HttpStatus(401 | 403)
+            | bs_core::BeastError::Blocked {
+                status: Some(401 | 403),
+                ..
+            },
+        ) => {
+            warnings.push(auth_hint(platform, &query.auth, &session));
+            return Ok(finish_platform_response(
+                trimmed,
+                Vec::new(),
+                warnings,
+                started,
+                query.text_only,
+            ));
+        }
+        Err(err) => return Err(err.into()),
+    };
     if resp.status == 401 || resp.status == 403 {
         warnings.push(auth_hint(platform, &query.auth, &session));
         return Ok(finish_platform_response(

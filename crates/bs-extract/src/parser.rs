@@ -335,6 +335,46 @@ pub(crate) fn collect_descendant_text(root: NodeRef<'_, DomNode>, out: &mut Stri
     }
 }
 
+/// Iteratively collects all descendant text nodes under `root` in document order,
+/// inserting a single ASCII space between adjacent non-empty text chunks that lack
+/// separating whitespace (e.g. glued breadcrumbs across sibling/block elements).
+pub(crate) fn collect_descendant_text_spaced(root: NodeRef<'_, DomNode>, out: &mut String) {
+    let mut stack: Vec<NodeRef<'_, DomNode>> = root.children().collect();
+    stack.reverse();
+    while let Some(node) = stack.pop() {
+        match node.value() {
+            DomNode::Text(t) => {
+                if !t.trim().is_empty() {
+                    if !out.is_empty()
+                        && !out.ends_with(char::is_whitespace)
+                        && !t.starts_with(char::is_whitespace)
+                    {
+                        out.push(' ');
+                    }
+                    out.push_str(t);
+                }
+            }
+            DomNode::Element(_) => {
+                let start = stack.len();
+                stack.extend(node.children());
+                stack[start..].reverse();
+            }
+            _ => {}
+        }
+    }
+}
+
+impl crate::element::Element<'_> {
+    /// Returns all descendant text content recursively, inserting a single space
+    /// between adjacent sibling/block text nodes that lack separating whitespace.
+    #[must_use]
+    pub fn all_text_spaced(&self) -> String {
+        let mut out = String::new();
+        collect_descendant_text_spaced(self.node, &mut out);
+        out
+    }
+}
+
 /// Decodes raw HTML bytes into UTF-8 using `declared_charset`, BOM, UTF-8 check,
 /// `<meta charset>` sniffing, or Windows-1252 fallback.
 #[must_use]

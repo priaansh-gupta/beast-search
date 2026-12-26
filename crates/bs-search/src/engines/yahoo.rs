@@ -44,11 +44,11 @@ pub fn parse_yahoo_html(html: &str, base_url: &str) -> Vec<SearchHit> {
         if url.contains("search.yahoo.com") || url.contains("help.yahoo.com") {
             continue;
         }
-        let title = clean_snippet(&link.all_text());
+        let title = clean_snippet(&link.all_text_spaced());
         let snippet = item
-            .css(".compText p, .compText, p")
+            .css(".compText p:not(.b_attribution):not(.tpcn):not(cite), .compText:not(.b_attribution):not(.tpcn):not(cite), p:not(.b_attribution):not(.tpcn):not(cite)")
             .ok()
-            .and_then(|v| v.first().map(|el| clean_snippet(&el.all_text())))
+            .and_then(|v| v.first().map(|el| clean_snippet(&el.all_text_spaced())))
             .unwrap_or_default();
 
         hits.push(SearchHit {
@@ -85,5 +85,22 @@ mod tests {
             hits[0].snippet,
             "The official home of the Python Programming Language."
         );
+    }
+
+    #[test]
+    fn separates_glued_breadcrumbs_and_excludes_yahoo_attributions() {
+        let html = r#"
+        <html><body><div id="web"><ol class="searchCenterMiddle">
+          <li><div class="dd algo algo-sr">
+            <div class="compTitle"><h3 class="title"><a href="https://www.python.org/"><span>Python</span><span>Docs</span></a></h3></div>
+            <p class="b_attribution"><cite>https://www.python.org</cite></p>
+            <div class="compText"><p><span>Official</span><span>home</span> of Python.</p></div>
+          </div></li>
+        </ol></div></body></html>"#;
+
+        let hits = parse_yahoo_html(html, "https://search.yahoo.com/search");
+        assert_eq!(hits.len(), 1);
+        assert_eq!(hits[0].title, "Python Docs");
+        assert_eq!(hits[0].snippet, "Official home of Python.");
     }
 }

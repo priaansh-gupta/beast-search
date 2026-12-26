@@ -491,6 +491,7 @@ async fn probe_single(fetcher: &dyn Fetcher, url: &str) -> GeoEndpointStatus {
             GeoEndpointStatus::Present
         }
         Ok(resp) if resp.status == 404 || resp.status == 410 => GeoEndpointStatus::Missing,
+        Err(bs_core::BeastError::HttpStatus(404 | 410)) => GeoEndpointStatus::Missing,
         Ok(_) | Err(_) => GeoEndpointStatus::Error,
     }
 }

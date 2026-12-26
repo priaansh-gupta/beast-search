@@ -945,6 +945,14 @@ impl ErrorEnvelope {
         let msg = err.to_string();
         let lower = msg.to_ascii_lowercase();
 
+        if matches!(err, BeastError::InvalidUrl(_)) {
+            return Self::new(
+                "invalid URL scheme",
+                msg,
+                "Use an http:// or https:// URL, a bare domain (example.com), or a plain search keyword.",
+                "bs fetch https://example.com",
+            );
+        }
         if lower.contains("must not be empty") {
             return Self::new(
                 "missing target or query",
