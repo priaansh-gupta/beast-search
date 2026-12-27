@@ -426,15 +426,18 @@ mod tests {
             .expect("GitHub rule exists");
 
         let overview = r#"<meta property="og:title" content="torvalds - Overview">"#;
-        let (st, _) = SiteRegistry::evaluate_response(gh, 200, "https://github.com/torvalds", overview);
+        let (st, _) =
+            SiteRegistry::evaluate_response(gh, 200, "https://github.com/torvalds", overview);
         assert_eq!(st, HandleStatus::Found);
 
         let fullname = r#"<meta property="og:title" content="torvalds (Linus Torvalds) · GitHub">"#;
-        let (st, _) = SiteRegistry::evaluate_response(gh, 200, "https://github.com/torvalds", fullname);
+        let (st, _) =
+            SiteRegistry::evaluate_response(gh, 200, "https://github.com/torvalds", fullname);
         assert_eq!(st, HandleStatus::Found);
 
         let generic = r#"<meta property="og:title" content="GitHub">"#;
-        let (st, _) = SiteRegistry::evaluate_response(gh, 200, "https://github.com/no-such-user", generic);
+        let (st, _) =
+            SiteRegistry::evaluate_response(gh, 200, "https://github.com/no-such-user", generic);
         assert_eq!(st, HandleStatus::Missing);
     }
 }

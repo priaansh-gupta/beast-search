@@ -350,12 +350,20 @@ async fn startups_and_media_truncate_globally_to_limit() {
     let mut sq = StartupQuery::new("a");
     sq.limit = 1;
     let sres = svc.startups(sq).await.unwrap();
-    assert_eq!(sres.items.len(), 1, "startups must truncate globally to limit=1");
+    assert_eq!(
+        sres.items.len(),
+        1,
+        "startups must truncate globally to limit=1"
+    );
 
     let mut mq = MediaQuery::new("rust");
     mq.kind = MediaKind::All;
     mq.sources = vec![bs_social::MediaSource::Openverse];
     mq.limit = 1;
     let mres = svc.media(mq).await.unwrap();
-    assert_eq!(mres.items.len(), 1, "media must truncate globally to limit=1");
+    assert_eq!(
+        mres.items.len(),
+        1,
+        "media must truncate globally to limit=1"
+    );
 }

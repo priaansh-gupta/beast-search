@@ -1079,8 +1079,8 @@ fn academia_sources_for_region(
     norm_region: Option<&str>,
 ) -> Vec<bs_social::academia::UniversitySource> {
     use bs_social::academia::UniversitySource;
-    let skip_us_only = norm_region
-        .is_some_and(|r| !matches!(r, "global" | "na" | "americas" | "us" | "usa"));
+    let skip_us_only =
+        norm_region.is_some_and(|r| !matches!(r, "global" | "na" | "americas" | "us" | "usa"));
     let mut sources = UniversitySource::defaults();
     if skip_us_only {
         sources.retain(|s| *s != UniversitySource::UrbanIpeds);

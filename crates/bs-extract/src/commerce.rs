@@ -519,8 +519,7 @@ pub fn extract_shopify_products_json(json_str: &str, store_base_url: &str) -> Ve
                 .and_then(|s| parse_money(&s, Some(&price.currency)))
                 .filter(|cp| cp.cmp_same_currency(&price) == Some(Ordering::Greater));
 
-            let variant_title = json_str_field(variant, "title")
-                .map(|s| decode_basic_entities(&s));
+            let variant_title = json_str_field(variant, "title").map(|s| decode_basic_entities(&s));
             let title = match variant_title.as_deref() {
                 Some(vt) if !vt.is_empty() && !vt.eq_ignore_ascii_case("Default Title") => {
                     format!("{base_title} - {vt}")

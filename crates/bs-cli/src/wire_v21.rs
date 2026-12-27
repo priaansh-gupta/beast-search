@@ -202,9 +202,7 @@ pub async fn run_safety(
         BeastError::Config("bs safety requires <query> or --list-sources".to_string())
     })?;
     let parsed_cat = category.parse::<SafetyCategory>().map_err(|e| {
-        BeastError::Config(format!(
-            "{e} (run 'bs safety --help' for valid categories)"
-        ))
+        BeastError::Config(format!("{e} (run 'bs safety --help' for valid categories)"))
     })?;
     let norm = normalize_query(&q);
     let svc = build_services(false)?;
