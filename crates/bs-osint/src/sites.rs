@@ -415,4 +415,26 @@ mod tests {
             assert_eq!(out[0].http_status, Some(code));
         }
     }
+
+    #[test]
+    fn github_profile_regex_matches_overview_and_fullname_titles() {
+        let reg = SiteRegistry::builtin().expect("builtin sites compile");
+        let gh = reg
+            .rules()
+            .iter()
+            .find(|r| r.signature.name == "GitHub")
+            .expect("GitHub rule exists");
+
+        let overview = r#"<meta property="og:title" content="torvalds - Overview">"#;
+        let (st, _) = SiteRegistry::evaluate_response(gh, 200, "https://github.com/torvalds", overview);
+        assert_eq!(st, HandleStatus::Found);
+
+        let fullname = r#"<meta property="og:title" content="torvalds (Linus Torvalds) · GitHub">"#;
+        let (st, _) = SiteRegistry::evaluate_response(gh, 200, "https://github.com/torvalds", fullname);
+        assert_eq!(st, HandleStatus::Found);
+
+        let generic = r#"<meta property="og:title" content="GitHub">"#;
+        let (st, _) = SiteRegistry::evaluate_response(gh, 200, "https://github.com/no-such-user", generic);
+        assert_eq!(st, HandleStatus::Missing);
+    }
 }

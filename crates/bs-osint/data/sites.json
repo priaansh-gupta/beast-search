@@ -14,7 +14,7 @@
       "This is not the web page you are looking for",
       "Page not found"
     ],
-    "exists_body_regex": "property=\"og:title\"\\s+content=\"[^\"]*\\("
+    "exists_body_regex": "property=\"og:title\"\\s+content=\"[^\"]*(?:\\(| - Overview)"
   },
   {
     "name": "GitLab",

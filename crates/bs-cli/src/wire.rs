@@ -353,7 +353,7 @@ pub async fn run_fetch(
     as_json: bool,
 ) -> Result<()> {
     let svc = build_services(!no_challenges)?;
-    let resolved_url = resolve_target_url(url, svc.search.as_ref()).await?;
+    let resolved_url = resolve_fetch_url(url)?;
     let extract_fmt = parse_extract_format(format)?;
     let parsed_preset = match preset.as_deref() {
         Some(p) => Some(bs_extract::presets::ExtractionPreset::parse(p).ok_or_else(|| {
@@ -440,6 +440,25 @@ pub async fn run_fetch(
         print_cli_text(&rendered);
     }
     Ok(())
+}
+
+fn resolve_fetch_url(input: &str) -> Result<String> {
+    let trimmed = input.trim();
+    if trimmed.is_empty() {
+        return Err(BeastError::InvalidUrl(
+            "fetch URL must not be empty".to_string(),
+        ));
+    }
+    let lower = trimmed.to_ascii_lowercase();
+    if lower.starts_with("http://") || lower.starts_with("https://") {
+        return Ok(trimmed.to_string());
+    }
+    if crate::resolve::is_bare_domain(trimmed) {
+        return Ok(format!("https://{trimmed}"));
+    }
+    Err(BeastError::InvalidUrl(format!(
+        "invalid fetch URL '{trimmed}': expected http(s):// URL or bare domain"
+    )))
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -551,6 +570,17 @@ pub async fn run_extract(
         false,
     )?;
 
+    if to_stdout && as_json {
+        let payload = json!({
+            "url": resp.url,
+            "status": resp.status,
+            "title": title,
+            "text": content,
+        });
+        print_json_or_pretty(&payload, true, "");
+        return Ok(());
+    }
+
     let serialized = if ext == "json" {
         serde_json::to_string_pretty(&json!({
             "url": resp.url,
@@ -564,17 +594,7 @@ pub async fn run_extract(
     };
 
     if to_stdout {
-        if as_json {
-            let payload = json!({
-                "url": resp.url,
-                "status": resp.status,
-                "title": title,
-                "text": serialized,
-            });
-            print_json_or_pretty(&payload, true, "");
-        } else {
-            print_cli_text(&serialized);
-        }
+        print_cli_text(&serialized);
         return Ok(());
     }
 
@@ -926,5 +946,29 @@ mod tests {
         assert!(!is_crawl_total_failure(1, 0, 1, 0));
         assert!(!is_crawl_total_failure(0, 1, 0, 1));
         assert!(!is_crawl_total_failure(0, 0, 0, 0));
+    }
+
+    #[test]
+    fn resolve_fetch_url_accepts_urls_and_domains_and_rejects_keywords() {
+        assert_eq!(
+            resolve_fetch_url("https://example.com").unwrap(),
+            "https://example.com"
+        );
+        assert_eq!(
+            resolve_fetch_url("example.com/path").unwrap(),
+            "https://example.com/path"
+        );
+        assert!(matches!(
+            resolve_fetch_url("not-a-url"),
+            Err(BeastError::InvalidUrl(_))
+        ));
+        assert!(matches!(
+            resolve_fetch_url(""),
+            Err(BeastError::InvalidUrl(_))
+        ));
+        assert!(matches!(
+            resolve_fetch_url("file:///etc/passwd"),
+            Err(BeastError::InvalidUrl(_))
+        ));
     }
 }
