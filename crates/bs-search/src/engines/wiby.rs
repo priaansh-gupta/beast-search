@@ -30,14 +30,52 @@ fn decode_basic_entities(input: &str) -> String {
     if !input.contains('&') {
         return input.to_string();
     }
-    input
-        .replace("&#39;", "'")
-        .replace("&#34;", "\"")
-        .replace("&quot;", "\"")
-        .replace("&apos;", "'")
-        .replace("&lt;", "<")
-        .replace("&gt;", ">")
-        .replace("&amp;", "&")
+    let mut out = String::with_capacity(input.len());
+    let mut rest = input;
+    while let Some(amp_idx) = rest.find('&') {
+        out.push_str(&rest[..amp_idx]);
+        let after_amp = &rest[amp_idx + 1..];
+        let Some(semi_idx) = after_amp.find(';') else {
+            out.push('&');
+            rest = after_amp;
+            continue;
+        };
+        let entity = &after_amp[..semi_idx];
+        let decoded_char = if let Some(hex) = entity
+            .strip_prefix("#x")
+            .or_else(|| entity.strip_prefix("#X"))
+        {
+            u32::from_str_radix(hex, 16).ok().and_then(char::from_u32)
+        } else if let Some(dec) = entity.strip_prefix('#') {
+            dec.parse::<u32>().ok().and_then(char::from_u32)
+        } else {
+            match entity {
+                "amp" => Some('&'),
+                "lt" => Some('<'),
+                "gt" => Some('>'),
+                "quot" => Some('"'),
+                "apos" => Some('\''),
+                "nbsp" => Some(' '),
+                "mdash" => Some('\u{2014}'),
+                "ndash" => Some('\u{2013}'),
+                "hellip" => Some('\u{2026}'),
+                "rsquo" => Some('\u{2019}'),
+                "lsquo" => Some('\u{2018}'),
+                "rdquo" => Some('\u{201D}'),
+                "ldquo" => Some('\u{201C}'),
+                _ => None,
+            }
+        };
+        if let Some(ch) = decoded_char {
+            out.push(ch);
+            rest = &after_amp[semi_idx + 1..];
+        } else {
+            out.push('&');
+            rest = after_amp;
+        }
+    }
+    out.push_str(rest);
+    out
 }
 
 /// Parses a Wiby JSON array response into [`EngineOutput`].
@@ -92,5 +130,14 @@ mod tests {
         assert_eq!(out.hits[0].engine, "wiby");
         assert_eq!(out.hits[0].url, "https://www.kernel.org/");
         assert_eq!(out.hits[0].snippet, "It's \"Linux\" & friends.");
+    }
+
+    #[test]
+    fn decodes_extended_named_and_numeric_entities() {
+        let input = "A&nbsp;B &mdash; C &ndash; D&hellip; &lsquo;hi&rsquo; &ldquo;yo&rdquo; &#65; &#x42; &#X43; &amp;lt; &unknown; &unterminated";
+        assert_eq!(
+            decode_basic_entities(input),
+            "A B \u{2014} C \u{2013} D\u{2026} \u{2018}hi\u{2019} \u{201C}yo\u{201D} A B C &lt; &unknown; &unterminated"
+        );
     }
 }

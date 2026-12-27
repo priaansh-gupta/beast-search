@@ -540,8 +540,12 @@ pub fn parse_sec_efts_response(
         return Vec::new();
     };
 
+    if limit == 0 {
+        return Vec::new();
+    }
+
     let mut out = Vec::new();
-    for entry in hits.iter().take(limit.max(1)) {
+    for entry in hits.iter().take(limit) {
         let Some(src) = entry.get("_source") else {
             continue;
         };

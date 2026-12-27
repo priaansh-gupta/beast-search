@@ -109,6 +109,15 @@ pub async fn discover_intent(
         return Err(SocialError::EmptyQuery);
     }
     let started = Instant::now();
+    if query.limit == 0 {
+        return Ok(SocialSearchResponse {
+            query: trimmed.to_string(),
+            items: Vec::new(),
+            warnings: Vec::new(),
+            elapsed_ms: elapsed_ms(started),
+            demand: None,
+        });
+    }
     let probes = build_intent_probes(trimmed, query.kind);
     let mut set: JoinSet<(
         String,
@@ -264,9 +273,7 @@ pub async fn discover_intent(
         let key = canonicalize_url(&i.url).unwrap_or_else(|| i.url.clone());
         seen.insert(key)
     });
-    if items.len() > query.limit.max(1) {
-        items.truncate(query.limit.max(1));
-    }
+    items.truncate(query.limit);
     if query.text_only {
         for item in &mut items {
             item.url.clear();
