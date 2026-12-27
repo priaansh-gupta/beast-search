@@ -100,10 +100,47 @@ pub(crate) fn print_json_or_pretty<T: serde::Serialize>(value: &T, as_json: bool
 }
 
 fn compact_json_value(val: &mut serde_json::Value, budget: usize) {
-    // First pass: shrink long string fields and large arrays progressively.
-    let string_cap = (budget / 8).clamp(80, 1000);
-    let array_cap = (budget / 250).clamp(3, 25);
-    truncate_json_recursive(val, string_cap, array_cap);
+    let serialized_len = |v: &serde_json::Value| {
+        serde_json::to_string(v)
+            .map(|s| s.chars().count())
+            .unwrap_or(usize::MAX)
+    };
+    let bulky_keys = ["content", "files", "snippet", "markdown", "html"];
+    let array_steps = [25, 10, 5, 3, 2, 1];
+    let string_steps = [1000, 400, 200, 120, 80, 48, 32, 24, 16];
+
+    for &arr_cap in &array_steps {
+        for &str_cap in &string_steps {
+            truncate_json_recursive(val, str_cap, arr_cap);
+            if serialized_len(val) <= budget {
+                return;
+            }
+        }
+    }
+    // Still over budget: progressively drop bulky secondary keys before stubbing.
+    for key in bulky_keys {
+        drop_json_key_recursive(val, key);
+        if serialized_len(val) <= budget {
+            return;
+        }
+    }
+}
+
+fn drop_json_key_recursive(val: &mut serde_json::Value, key: &str) {
+    match val {
+        serde_json::Value::Object(map) => {
+            map.remove(key);
+            for v in map.values_mut() {
+                drop_json_key_recursive(v, key);
+            }
+        }
+        serde_json::Value::Array(arr) => {
+            for item in arr.iter_mut() {
+                drop_json_key_recursive(item, key);
+            }
+        }
+        _ => {}
+    }
 }
 
 fn truncate_json_recursive(val: &mut serde_json::Value, str_cap: usize, arr_cap: usize) {
@@ -136,7 +173,7 @@ use bs_mcp::http::{HttpConfig, serve_http};
 use bs_mcp::stdio::serve_stdio;
 use bs_mcp::tools::{McpMode, McpServices, validate_cdp_url};
 use bs_mcp::{McpConfig, McpServer};
-use bs_search::{DEFAULT_LIMIT, MAX_LIMIT, MetaSearchEngine, format_search_result};
+use bs_search::{MAX_LIMIT, MetaSearchEngine, format_search_result};
 use serde_json::json;
 
 use crate::cli::{ExtractMethod, McpModeArg};
@@ -214,12 +251,20 @@ pub fn parse_extract_format(raw: &str) -> Result<ExtractFormat> {
 
 /// Executes `bs search`.
 pub async fn run_search(query: &str, limit: usize, as_json: bool) -> Result<()> {
+    if limit == 0 {
+        let result = bs_core::SearchResult {
+            query: query.trim().to_string(),
+            hits: Vec::new(),
+            elapsed_ms: 0,
+            answers: Vec::new(),
+            infoboxes: Vec::new(),
+            unresponsive_engines: Vec::new(),
+        };
+        print_json_or_pretty(&result, as_json, &format_search_result(&result, 0));
+        return Ok(());
+    }
     let svc = build_services(false)?;
-    let clamped = if limit == 0 {
-        DEFAULT_LIMIT
-    } else {
-        limit.min(MAX_LIMIT)
-    };
+    let clamped = limit.min(MAX_LIMIT);
     let result = svc.search.search(query, clamped).await?;
     print_json_or_pretty(&result, as_json, &format_search_result(&result, clamped));
     Ok(())
@@ -246,12 +291,29 @@ pub async fn run_search_batch(queries: &[String], limit: usize, as_json: bool) -
         }
     }
 
+    if limit == 0 {
+        let results: Vec<bs_core::SearchResult> = cleaned
+            .iter()
+            .map(|q| bs_core::SearchResult {
+                query: q.clone(),
+                hits: Vec::new(),
+                elapsed_ms: 0,
+                answers: Vec::new(),
+                infoboxes: Vec::new(),
+                unresponsive_engines: Vec::new(),
+            })
+            .collect();
+        let payload = json!({
+            "queries": cleaned,
+            "limit": 0,
+            "results": results,
+        });
+        print_json_or_pretty(&payload, as_json, "");
+        return Ok(());
+    }
+
     let svc = build_services(false)?;
-    let clamped = if limit == 0 {
-        DEFAULT_LIMIT
-    } else {
-        limit.min(MAX_LIMIT)
-    };
+    let clamped = limit.min(MAX_LIMIT);
 
     let mut results = Vec::with_capacity(cleaned.len());
     for query in &cleaned {
@@ -412,7 +474,7 @@ fn extract_body(
 pub async fn run_extract(
     method: ExtractMethod,
     url: &str,
-    out_path: &Path,
+    out_path: Option<&Path>,
     css_selector: Option<String>,
     main_only: bool,
     headers: &[String],
@@ -421,6 +483,7 @@ pub async fn run_extract(
     cookies: Option<String>,
     impersonate: &str,
     timeout_secs: u64,
+    as_json: bool,
 ) -> Result<()> {
     let svc = build_services(true)?;
     let mut req = FetchRequest::get(url);
@@ -459,11 +522,16 @@ pub async fn run_extract(
     }
 
     let resp = svc.fetcher.fetch(req).await?;
-    let ext = out_path
-        .extension()
-        .and_then(|s| s.to_str())
-        .unwrap_or("md")
-        .to_ascii_lowercase();
+    let to_stdout = is_extract_stdout(out_path, as_json);
+    let ext = if as_json {
+        "json".to_string()
+    } else {
+        out_path
+            .and_then(|p| p.extension())
+            .and_then(|s| s.to_str())
+            .unwrap_or("md")
+            .to_ascii_lowercase()
+    };
     let format = match ext.as_str() {
         "html" | "htm" => ExtractFormat::Html,
         "txt" => ExtractFormat::Text,
@@ -495,12 +563,41 @@ pub async fn run_extract(
         content
     };
 
-    if let Some(parent) = out_path.parent().filter(|p| !p.as_os_str().is_empty()) {
+    if to_stdout {
+        if as_json {
+            let payload = json!({
+                "url": resp.url,
+                "status": resp.status,
+                "title": title,
+                "text": serialized,
+            });
+            print_json_or_pretty(&payload, true, "");
+        } else {
+            print_cli_text(&serialized);
+        }
+        return Ok(());
+    }
+
+    let path = out_path.expect("checked !to_stdout");
+    if let Some(parent) = path.parent().filter(|p| !p.as_os_str().is_empty()) {
         tokio::fs::create_dir_all(parent).await?;
     }
-    tokio::fs::write(out_path, serialized.as_bytes()).await?;
-    eprintln!("Saved extracted content to {}", out_path.display());
+    tokio::fs::write(path, serialized.as_bytes()).await?;
+    eprintln!("Saved extracted content to {}", path.display());
     Ok(())
+}
+
+pub(crate) fn is_extract_stdout(out_path: Option<&Path>, as_json: bool) -> bool {
+    as_json || out_path.is_none() || out_path == Some(Path::new("-"))
+}
+
+pub(crate) fn is_crawl_total_failure(
+    pages_crawled: u64,
+    items_exported: u64,
+    blocked_requests: u64,
+    failed_requests: u64,
+) -> bool {
+    pages_crawled == 0 && items_exported == 0 && (blocked_requests > 0 || failed_requests > 0)
 }
 
 /// Executes `bs crawl`.
@@ -551,6 +648,17 @@ pub async fn run_crawl(
             stats.blocked_requests,
             stats.elapsed_ms
         );
+    }
+    if is_crawl_total_failure(
+        stats.pages_crawled,
+        stats.items_exported,
+        stats.blocked_requests,
+        stats.failed_requests,
+    ) {
+        return Err(BeastError::ExtractionFailed(format!(
+            "crawl failed: 0 pages crawled ({} blocked, {} failed)",
+            stats.blocked_requests, stats.failed_requests
+        )));
     }
     Ok(())
 }
@@ -780,5 +888,43 @@ mod tests {
             parsed.get("truncated").and_then(|v| v.as_bool()) == Some(true)
                 || parsed.get("items").is_some()
         );
+    }
+
+    #[test]
+    fn max_chars_500_keeps_real_items_instead_of_stub() {
+        let val = sample_payload();
+        let out = render_json_with_budget(&val, Some(500));
+        assert!(
+            out.chars().count() <= 500,
+            "expected <= 500 chars, got {}",
+            out.chars().count()
+        );
+        let parsed: serde_json::Value = serde_json::from_str(&out).expect("must be valid JSON");
+        assert!(
+            parsed.get("truncated").is_none(),
+            "expected compacted items rather than truncated stub: {out}"
+        );
+        let items = parsed
+            .get("items")
+            .and_then(|v| v.as_array())
+            .expect("expected items array");
+        assert!(!items.is_empty(), "expected at least one retained item");
+    }
+
+    #[test]
+    fn extract_stdout_routing_handles_none_dash_and_json() {
+        assert!(is_extract_stdout(None, false));
+        assert!(is_extract_stdout(Some(Path::new("-")), false));
+        assert!(is_extract_stdout(Some(Path::new("out.md")), true));
+        assert!(!is_extract_stdout(Some(Path::new("out.md")), false));
+    }
+
+    #[test]
+    fn crawl_total_failure_detects_zero_pages_with_errors() {
+        assert!(is_crawl_total_failure(0, 0, 1, 0));
+        assert!(is_crawl_total_failure(0, 0, 0, 2));
+        assert!(!is_crawl_total_failure(1, 0, 1, 0));
+        assert!(!is_crawl_total_failure(0, 1, 0, 1));
+        assert!(!is_crawl_total_failure(0, 0, 0, 0));
     }
 }

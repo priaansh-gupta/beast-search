@@ -4,7 +4,7 @@
 use std::sync::Arc;
 use std::time::Instant;
 
-use bs_core::traits::Fetcher;
+use bs_core::traits::{Fetcher, ImpersonateProfile};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use tokio::task::JoinSet;
@@ -898,12 +898,18 @@ async fn fetch_hashnode(
         "variables": { "first": limit.min(20) }
     });
     let body = serde_json::to_vec(&gql).unwrap_or_default();
-    let raw = fetch_text(
-        fetcher,
-        api_post_json("https://gql.hashnode.com", body),
-        "hashnode",
-    )
-    .await?;
+    let mut req = api_post_json("https://gql.hashnode.com", body);
+    req.impersonate = ImpersonateProfile::Chrome;
+    req.stealthy_headers = true;
+    req.headers.push((
+        "Accept".to_string(),
+        "application/json, */*;q=0.8".to_string(),
+    ));
+    req.headers
+        .push(("Origin".to_string(), "https://hashnode.com".to_string()));
+    req.headers
+        .push(("Referer".to_string(), "https://hashnode.com/".to_string()));
+    let raw = fetch_text(fetcher, req, "hashnode").await?;
     let trimmed_raw = raw.trim_start();
     if trimmed_raw.is_empty() || trimmed_raw.starts_with('<') {
         return Err(SocialError::Parse {

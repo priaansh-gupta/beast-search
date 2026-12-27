@@ -4,6 +4,14 @@ All notable changes to Beast Search (`bs`) are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.4.6] - 2026-12-27
+
+### Fixed
+- **Core, CLI & budget:** Added `extract --json` and `-` stdout support, optional values on `design --patterns` / `--lint`, `config show --json`, `update --check --json`, and `osint` alias for `hunter`; tightened core error handling, exit codes, and budget truncation behavior across CLI surfaces.
+- **Git, npm, Crawl & Map:** Resolved edge cases in `git` metadata/history queries, `npm` package lookups, bounded `crawl` link/SSRF accounting, and `map` URL discovery.
+- **Social, Media, News & Research:** Improved fallback handling, diagnostics, and output cleanliness across social, media, news, and deep research commands.
+- **Jobs, Maps, Legal, Safety, Shop, Academia & MCP:** Added `maps --city`/`--lat`/`--lon` flags and fixed query routing, filtering, pagination, and schema parity across `jobs`, `maps`, `legal`, `safety`, `shop`, `academia`, and MCP tools.
+
 ## [0.4.5] - 2026-12-27
 
 ### Fixed

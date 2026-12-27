@@ -67,7 +67,7 @@ fn map_fetch_error(err: bs_core::BeastError, platform: &str) -> SocialError {
     match err {
         bs_core::BeastError::HttpStatus(status @ (401 | 403)) => SocialError::AuthRequired {
             platform: platform.to_string(),
-            hint: format!("HTTP {status} returned; supply cookies or --cdp"),
+            hint: format!("HTTP {status} returned (authentication or bot protection required)"),
         },
         bs_core::BeastError::HttpStatus(429) => SocialError::Fetch(bs_core::BeastError::Blocked {
             status: Some(429),
@@ -124,7 +124,10 @@ pub fn check_status(resp: &FetchResponse, platform: &str) -> SocialResult<()> {
     if resp.status == 401 || resp.status == 403 {
         return Err(SocialError::AuthRequired {
             platform: platform.to_string(),
-            hint: format!("HTTP {} returned; supply cookies or --cdp", resp.status),
+            hint: format!(
+                "HTTP {} returned (authentication or bot protection required)",
+                resp.status
+            ),
         });
     }
     if resp.status == 429 {

@@ -188,7 +188,7 @@ pub(crate) fn ext_domain_tool_definitions() -> Vec<Value> {
         }),
         json!({
             "name": "osint",
-            "description": "Check handles across 50 sites, pivot domains via RDAP/crt.sh/tech fingerprinting, or query TweetFeed IOC feed.",
+            "description": "Check handles across 50 sites, pivot domains via RDAP/crt.sh/tech fingerprinting, or query TweetFeed IOC feed (alias: hunter).",
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -1101,17 +1101,22 @@ pub(crate) async fn run_academia(
             to_json(&res)
         }
         "scholarships" | "scholarship" => {
+            let norm_level = level.map(|l| match l.to_ascii_lowercase().as_str() {
+                "undergraduate" => "ug".to_string(),
+                "master" => "masters".to_string(),
+                _ => l,
+            });
             let mut sq = ScholarshipQuery {
                 query: opt_str(args, "query").map(str::to_string),
                 host_country: country.clone(),
-                level: level.clone(),
+                level: norm_level.clone(),
                 limit,
                 ..Default::default()
             };
-            if country.is_some() || level.is_some() {
+            if country.is_some() || norm_level.is_some() {
                 sq.profile = Some(ScholarshipProfile {
                     origin_country: country,
-                    target_level: level,
+                    target_level: norm_level,
                     ..Default::default()
                 });
             }
@@ -1147,9 +1152,20 @@ pub(crate) async fn run_academia(
         }
         "exchanges" | "exchange" => {
             let query = opt_str(args, "query");
-            let region = opt_str(args, "region");
+            let norm_region =
+                opt_str(args, "region").map(|r| match r.to_ascii_lowercase().as_str() {
+                    "europe" => "eu",
+                    _ => r,
+                });
+            let norm_level = level
+                .as_deref()
+                .map(|l| match l.to_ascii_lowercase().as_str() {
+                    "undergraduate" => "ug",
+                    "master" => "masters",
+                    _ => l,
+                });
             let items =
-                bs_social::academia::search_exchange_programs(query, region, level.as_deref());
+                bs_social::academia::search_exchange_programs(query, norm_region, norm_level);
             to_json(&items)
         }
         other => Err(format!(

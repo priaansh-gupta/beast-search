@@ -141,6 +141,8 @@ pub async fn fetch_cached(
     if !refresh
         && let Some(ref entry) = existing
         && (cache_only || now.saturating_sub(entry.fetched_at) <= ttl.as_secs())
+        && (!url.contains("registry.npmjs.org")
+            || serde_json::from_str::<serde_json::Value>(&entry.body).is_ok())
     {
         return Ok(CachedFetchResult {
             body: entry.body.as_bytes().to_vec(),
@@ -164,11 +166,17 @@ pub async fn fetch_cached(
         headers.push(("If-None-Match".to_string(), etag.clone()));
     }
 
+    let max_bytes = if url.contains("registry.npmjs.org") {
+        16 * 1024 * 1024
+    } else {
+        FetchRequest::default().max_bytes
+    };
     let req = FetchRequest {
         url: url.to_string(),
         method: HttpMethod::Get,
         allow_fallbacks: false,
         solve_challenges: false,
+        max_bytes,
         headers,
         ..Default::default()
     };

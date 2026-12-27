@@ -86,6 +86,20 @@ pub fn ingest_document(bytes: &[u8], base_url: &str, content_type: &str) -> (Doc
             {
                 return (DocFormat::Markdown, readme.to_string());
             }
+            if let Some(latest) = val
+                .get("dist-tags")
+                .and_then(|dt| dt.get("latest"))
+                .and_then(serde_json::Value::as_str)
+                && let Some(readme) = val
+                    .get("versions")
+                    .and_then(|v| v.get(latest))
+                    .and_then(|v| v.get("readme"))
+                    .and_then(serde_json::Value::as_str)
+                && !readme.trim().is_empty()
+                && readme.trim() != "ERROR: No README data found!"
+            {
+                return (DocFormat::Markdown, readme.to_string());
+            }
             if let Some(desc) = val.get("description").and_then(serde_json::Value::as_str)
                 && !desc.trim().is_empty()
             {
@@ -634,5 +648,27 @@ See :func:`connect` for details.
         rank_chunks_bm25(&mut chunks, "caching_client");
         assert_eq!(chunks[0].source_url, "b");
         assert!(chunks[0].score > chunks[1].score);
+    }
+
+    #[test]
+    fn ingest_document_extracts_npm_readme_and_falls_back_to_description() {
+        let with_readme = br##"{"name":"zod","description":"TypeScript schema validation","readme":"# Zod\n\nSchema validation."}"##;
+        let (fmt, md) = ingest_document(
+            with_readme,
+            "https://registry.npmjs.org/zod",
+            "application/json",
+        );
+        assert_eq!(fmt, DocFormat::Markdown);
+        assert!(md.contains("# Zod"));
+
+        let without_readme = br#"{"name":"react","description":"React is a JavaScript library for building user interfaces.","readme":""}"#;
+        let (fmt2, md2) = ingest_document(
+            without_readme,
+            "https://registry.npmjs.org/react",
+            "application/json",
+        );
+        assert_eq!(fmt2, DocFormat::Markdown);
+        assert!(md2.contains("# react"));
+        assert!(md2.contains("JavaScript library"));
     }
 }

@@ -5,15 +5,19 @@ use serde_json::Value;
 
 use crate::ats::parsers_b::{extract_xml_tag, split_xml_blocks};
 use crate::normalize::{
-    decode_html_entities, detect_remote, infer_country, parse_salary, strip_html_snippet,
+    decode_html_entities_fixed_point, detect_remote, infer_country, parse_salary,
+    strip_html_snippet,
 };
 use crate::types::{JobError, JobRecord, JobResult, JobTier};
+
+const MAX_HN_COMPANY_CHARS: usize = 80;
 
 /// Parses WeWorkRemotely RSS XML (`https://weworkremotely.com/remote-jobs.rss`).
 pub fn parse_weworkremotely_rss(xml: &str) -> JobResult<Vec<JobRecord>> {
     let mut out = Vec::new();
     for block in split_xml_blocks(xml, "item") {
-        let Some(raw_title) = extract_xml_tag(block, "title").map(|t| decode_html_entities(&t))
+        let Some(raw_title) =
+            extract_xml_tag(block, "title").map(|t| decode_html_entities_fixed_point(&t))
         else {
             continue;
         };
@@ -26,7 +30,7 @@ pub fn parse_weworkremotely_rss(xml: &str) -> JobResult<Vec<JobRecord>> {
             None => ("Unknown".to_string(), raw_title),
         };
         let location = extract_xml_tag(block, "region")
-            .map(|r| decode_html_entities(&r))
+            .map(|r| decode_html_entities_fixed_point(&r))
             .unwrap_or_else(|| "Remote".to_string());
         let posted = extract_xml_tag(block, "pubDate");
         let desc = extract_xml_tag(block, "description").unwrap_or_default();
@@ -90,18 +94,17 @@ pub fn parse_hn_whos_hiring(body: &str) -> JobResult<Vec<JobRecord>> {
         let first_line = raw_text.split("<p>").next().unwrap_or(raw_text);
         let first_clean = strip_html_snippet(first_line, 240).unwrap_or_default();
         let parts: Vec<&str> = first_clean.split('|').map(str::trim).collect();
-        let company = parts
-            .first()
-            .filter(|s| !s.is_empty())
-            .copied()
-            .unwrap_or("HN Poster")
-            .to_string();
-        let title = parts
-            .get(1)
-            .filter(|s| !s.is_empty())
-            .copied()
-            .unwrap_or("Software Engineer")
-            .to_string();
+        if parts.len() < 2 {
+            continue;
+        }
+        let company = parts[0];
+        let title = parts[1];
+        if company.is_empty() || title.is_empty() || company.chars().count() > MAX_HN_COMPANY_CHARS
+        {
+            continue;
+        }
+        let company = company.to_string();
+        let title = title.to_string();
         let location = parts
             .get(2)
             .filter(|s| !s.is_empty())
@@ -135,4 +138,41 @@ pub fn parse_hn_whos_hiring(body: &str) -> JobResult<Vec<JobRecord>> {
         });
     }
     Ok(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{parse_hn_whos_hiring, parse_weworkremotely_rss};
+
+    #[test]
+    fn parse_hn_whos_hiring_rejects_prose_and_oversized_company() {
+        let body = r#"{"hits":[
+            {"objectID":"1","created_at":"2026-01-01T00:00:00Z","comment_text":"I think hiring is hard right now in this market and everyone should know."},
+            {"objectID":"2","created_at":"2026-01-01T00:00:00Z","comment_text":"This is a very long prose sentence pretending to be a company name that definitely exceeds eighty characters in length | Engineer | Remote"},
+            {"objectID":"3","created_at":"2026-01-01T00:00:00Z","comment_text":"Acme Labs | Senior Rust Engineer | Remote (US) | $180k<p>Building fast search."}
+        ]}"#;
+        let jobs = parse_hn_whos_hiring(body).expect("parse hn");
+        assert_eq!(jobs.len(), 1);
+        assert_eq!(jobs[0].company, "Acme Labs");
+        assert_eq!(jobs[0].title, "Senior Rust Engineer");
+        assert_eq!(jobs[0].location, "Remote (US)");
+    }
+
+    #[test]
+    fn parse_weworkremotely_rss_decodes_double_encoded_entities() {
+        let xml = r#"<rss><channel><item>
+            <title>Acme &amp;amp; Co: Backend&amp;nbsp;Engineer</title>
+            <link>https://weworkremotely.com/jobs/1</link>
+            <region>USA&amp;nbsp;Only</region>
+            <description><![CDATA[&amp;lt;p&amp;gt;Great&amp;nbsp;role&amp;amp;team&amp;lt;/p&amp;gt;]]></description>
+        </item></channel></rss>"#;
+        let jobs = parse_weworkremotely_rss(xml).expect("parse wwr");
+        assert_eq!(jobs.len(), 1);
+        assert_eq!(jobs[0].company, "Acme & Co");
+        assert_eq!(jobs[0].title, "Backend Engineer");
+        assert_eq!(jobs[0].location, "USA Only");
+        let snip = jobs[0].snippet.as_deref().unwrap_or("");
+        assert!(!snip.contains("&amp;"), "leaked &amp;: {snip}");
+        assert!(!snip.contains("&nbsp;"), "leaked &nbsp;: {snip}");
+    }
 }

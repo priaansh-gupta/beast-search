@@ -31,14 +31,14 @@ struct GitHubRelease {
 }
 
 /// Executes `bs update` / `bs upgrade`.
-pub async fn run_update(check_only: bool, target_tag: Option<String>) -> Result<()> {
+pub async fn run_update(check_only: bool, target_tag: Option<String>, as_json: bool) -> Result<()> {
     let current = env!("CARGO_PKG_VERSION");
     let fetcher = BeastFetcher::new()?;
 
     let latest_tag = match target_tag {
         Some(tag) => normalize_and_validate_tag(&tag)?,
         None => {
-            status_line(false, "update", "checking GitHub Releases...");
+            status_line(as_json, "update", "checking GitHub Releases...");
             let raw = fetch_latest_tag(&fetcher).await?;
             normalize_and_validate_tag(&raw)?
         }
@@ -46,12 +46,38 @@ pub async fn run_update(check_only: bool, target_tag: Option<String>) -> Result<
     let latest_ver = latest_tag.strip_prefix('v').unwrap_or(&latest_tag);
 
     if !is_newer_version(current, latest_ver) {
-        println!("Beast Search is already up to date (v{current}).");
+        if as_json {
+            let payload = serde_json::json!({
+                "current": current,
+                "latest": latest_ver,
+                "latest_tag": latest_tag,
+                "update_available": false,
+            });
+            println!(
+                "{}",
+                serde_json::to_string_pretty(&payload).unwrap_or_default()
+            );
+        } else {
+            println!("Beast Search is already up to date (v{current}).");
+        }
         return Ok(());
     }
 
     if check_only {
-        println!("Update available: v{current} -> {latest_tag}");
+        if as_json {
+            let payload = serde_json::json!({
+                "current": current,
+                "latest": latest_ver,
+                "latest_tag": latest_tag,
+                "update_available": true,
+            });
+            println!(
+                "{}",
+                serde_json::to_string_pretty(&payload).unwrap_or_default()
+            );
+        } else {
+            println!("Update available: v{current} -> {latest_tag}");
+        }
         return Ok(());
     }
 

@@ -16,6 +16,36 @@ use crate::normalize::matches_query_tokens;
 use crate::types::{JobQuery, JobRecord, JobResult, JobTier, SourceDiagnostic};
 
 const FEED_TIER_DEADLINE: Duration = Duration::from_secs(7);
+const HN_WHOS_HIRING_STORIES_URL: &str = "https://hn.algolia.com/api/v1/search_by_date?tags=ask_hn&query=%22Who+is+hiring%22&hitsPerPage=5";
+
+/// Extracts recent `"Ask HN: Who is hiring?"` story IDs from an Algolia `ask_hn` response.
+#[must_use]
+pub fn extract_whos_hiring_story_ids(body: &str, max_ids: usize) -> Vec<String> {
+    let Ok(val) = serde_json::from_str::<serde_json::Value>(body) else {
+        return Vec::new();
+    };
+    let Some(hits) = val.get("hits").and_then(serde_json::Value::as_array) else {
+        return Vec::new();
+    };
+    hits.iter()
+        .filter(|h| {
+            let title = h
+                .get("title")
+                .and_then(serde_json::Value::as_str)
+                .unwrap_or("")
+                .to_ascii_lowercase();
+            title.contains("who is hiring") && !title.contains("wants to be hired")
+        })
+        .filter_map(|h| {
+            h.get("objectID")
+                .and_then(serde_json::Value::as_str)
+                .map(str::trim)
+                .filter(|s| !s.is_empty() && s.chars().all(|c| c.is_ascii_digit()))
+                .map(ToOwned::to_owned)
+        })
+        .take(max_ids)
+        .collect()
+}
 
 #[derive(Debug, Clone, Copy)]
 enum FeedKind {
@@ -74,9 +104,7 @@ impl FeedKind {
             }
             Self::Himalayas => "https://himalayas.app/jobs/api?limit=30".to_string(),
             Self::WeWorkRemotely => "https://weworkremotely.com/remote-jobs.rss".to_string(),
-            Self::HnHiring => format!(
-                "https://hn.algolia.com/api/v1/search_by_date?tags=comment&query=hiring+{encoded_query}&hitsPerPage=25"
-            ),
+            Self::HnHiring => HN_WHOS_HIRING_STORIES_URL.to_string(),
             Self::LinkedinGuest => format!(
                 "https://www.linkedin.com/jobs-guest/jobs/api/seeMoreJobPostings/search?keywords={encoded_query}&location={encoded_location}&start=0"
             ),
@@ -147,9 +175,128 @@ pub async fn fetch_feed_jobs(
     }) {
         let fetcher = Arc::clone(&fetcher);
         let url = kind.url(&encoded_query, &encoded_location);
+        let encoded_query = encoded_query.clone();
         let q_text = q_text.clone();
         set.spawn(async move {
             let timeout = Duration::from_millis(kind.timeout_ms());
+            if matches!(kind, FeedKind::HnHiring) {
+                let story_res = tokio::time::timeout(timeout, async {
+                    let mut req = FetchRequest::get(HN_WHOS_HIRING_STORIES_URL.to_string());
+                    req.allow_fallbacks = false;
+                    req.solve_challenges = false;
+                    req.timeout_ms = kind.timeout_ms();
+                    req.max_bytes = 2 * 1024 * 1024;
+                    match fetcher.fetch(req.clone()).await {
+                        Err(e) if is_transient_connect_error(&e.to_string()) => {
+                            fetcher.fetch(req).await
+                        }
+                        other => other,
+                    }
+                })
+                .await;
+                let story_ids = match story_res {
+                    Ok(Ok(resp)) if resp.status < 400 => {
+                        let body = String::from_utf8_lossy(&resp.body);
+                        extract_whos_hiring_story_ids(&body, 2)
+                    }
+                    Ok(Ok(resp)) => {
+                        return (
+                            Vec::new(),
+                            SourceDiagnostic {
+                                source: kind.as_str().to_string(),
+                                tier: JobTier::Feed,
+                                count: 0,
+                                warning: Some(format!("HTTP {} fetching HN hiring threads", resp.status)),
+                            },
+                        );
+                    }
+                    Ok(Err(e)) => {
+                        return (
+                            Vec::new(),
+                            SourceDiagnostic {
+                                source: kind.as_str().to_string(),
+                                tier: JobTier::Feed,
+                                count: 0,
+                                warning: Some(e.to_string()),
+                            },
+                        );
+                    }
+                    Err(_) => {
+                        return (
+                            Vec::new(),
+                            SourceDiagnostic {
+                                source: kind.as_str().to_string(),
+                                tier: JobTier::Feed,
+                                count: 0,
+                                warning: Some(format!("timed out after {}ms", timeout.as_millis())),
+                            },
+                        );
+                    }
+                };
+                if story_ids.is_empty() {
+                    return (
+                        Vec::new(),
+                        SourceDiagnostic {
+                            source: kind.as_str().to_string(),
+                            tier: JobTier::Feed,
+                            count: 0,
+                            warning: Some("no recent Ask HN: Who is hiring? thread found".to_string()),
+                        },
+                    );
+                }
+                let mut matched = Vec::new();
+                let mut last_warning = None;
+                for story_id in story_ids {
+                    let comment_url = if encoded_query.is_empty() {
+                        format!(
+                            "https://hn.algolia.com/api/v1/search_by_date?tags=comment,story_{story_id}&hitsPerPage=25"
+                        )
+                    } else {
+                        format!(
+                            "https://hn.algolia.com/api/v1/search_by_date?tags=comment,story_{story_id}&query={encoded_query}&hitsPerPage=25"
+                        )
+                    };
+                    let mut req = FetchRequest::get(comment_url);
+                    req.allow_fallbacks = false;
+                    req.solve_challenges = false;
+                    req.timeout_ms = kind.timeout_ms();
+                    req.max_bytes = 8 * 1024 * 1024;
+                    match tokio::time::timeout(timeout, fetcher.fetch(req)).await {
+                        Ok(Ok(resp)) if resp.status < 400 => {
+                            let body = String::from_utf8_lossy(&resp.body);
+                            match xml_hn_feeds::parse_hn_whos_hiring(&body) {
+                                Ok(all) => {
+                                    matched.extend(all.into_iter().filter(|j| {
+                                        matches_query_tokens(
+                                            &q_text,
+                                            &j.title,
+                                            &j.company,
+                                            j.snippet.as_deref(),
+                                        )
+                                    }));
+                                }
+                                Err(e) => last_warning = Some(e.to_string()),
+                            }
+                        }
+                        Ok(Ok(resp)) => last_warning = Some(format!("HTTP {}", resp.status)),
+                        Ok(Err(e)) => last_warning = Some(e.to_string()),
+                        Err(_) => {
+                            last_warning =
+                                Some(format!("timed out after {}ms", timeout.as_millis()));
+                        }
+                    }
+                }
+                let count = matched.len();
+                return (
+                    matched,
+                    SourceDiagnostic {
+                        source: kind.as_str().to_string(),
+                        tier: JobTier::Feed,
+                        count,
+                        warning: if count == 0 { last_warning } else { None },
+                    },
+                );
+            }
             let make_req = || {
                 let mut req = FetchRequest::get(url.clone());
                 req.allow_fallbacks = false;
@@ -290,4 +437,23 @@ pub async fn fetch_feed_jobs(
         }
     }
     (jobs, diagnostics)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::extract_whos_hiring_story_ids;
+
+    #[test]
+    fn extract_whos_hiring_story_ids_filters_to_hiring_threads() {
+        let body = r#"{"hits":[
+            {"objectID":"101","title":"Ask HN: Who wants to be hired? (January 2026)"},
+            {"objectID":"202","title":"Ask HN: Who is hiring? (January 2026)"},
+            {"objectID":"303","title":"Ask HN: Who is hiring? (December 2025)"},
+            {"objectID":"bad","title":"Ask HN: Who is hiring? (Invalid ID)"}
+        ]}"#;
+        assert_eq!(
+            extract_whos_hiring_story_ids(body, 2),
+            vec!["202".to_string(), "303".to_string()]
+        );
+    }
 }

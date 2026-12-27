@@ -1369,12 +1369,23 @@ pub fn run_config(
     allow_local_roots: Option<Vec<PathBuf>>,
     show: bool,
     reset: bool,
+    as_json: bool,
 ) -> Result<()> {
     let path = default_config_path()?;
 
     if reset {
         let cfg = BsConfig::reset_at(&path)?;
-        if colors_enabled() {
+        if as_json {
+            let payload = serde_json::json!({
+                "reset": true,
+                "path": path,
+                "config": cfg,
+            });
+            println!(
+                "{}",
+                serde_json::to_string_pretty(&payload).unwrap_or_default()
+            );
+        } else if colors_enabled() {
             println!(
                 "{RUST_PRIMARY}reset{RESET} {} {RUST_SAGE}(mode={}){RESET}",
                 path.display(),
@@ -1408,7 +1419,30 @@ pub fn run_config(
             cfg.allow_local_roots = roots;
         }
         cfg.save_to(&path)?;
-        print_config(&path, &cfg);
+        if as_json {
+            let payload = serde_json::json!({
+                "path": path,
+                "config": cfg,
+            });
+            println!(
+                "{}",
+                serde_json::to_string_pretty(&payload).unwrap_or_default()
+            );
+        } else {
+            print_config(&path, &cfg);
+        }
+        return Ok(());
+    }
+
+    if as_json {
+        let payload = serde_json::json!({
+            "path": path,
+            "config": cfg,
+        });
+        println!(
+            "{}",
+            serde_json::to_string_pretty(&payload).unwrap_or_default()
+        );
         return Ok(());
     }
 

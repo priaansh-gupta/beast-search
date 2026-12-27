@@ -67,10 +67,16 @@ pub(crate) fn is_ddg_bot_wall(html: &str) -> bool {
         || (lower.contains("captcha") && lower.contains("duckduckgo"))
 }
 
-async fn fetch_archive_posts_leg(fetcher: &dyn Fetcher, url: String) -> Vec<RedditPost> {
+async fn fetch_archive_posts_leg_with_timeout(
+    fetcher: &dyn Fetcher,
+    url: String,
+    timeout_ms: u64,
+) -> Vec<RedditPost> {
+    let mut req = api_get(url);
+    req.timeout_ms = timeout_ms;
     let Ok(Ok(val)) = tokio::time::timeout(
-        Duration::from_millis(LEG_TIMEOUT_MS),
-        fetch_json::<Value>(fetcher, timed_api_get(url), "reddit"),
+        Duration::from_millis(timeout_ms),
+        fetch_json::<Value>(fetcher, req, "reddit"),
     )
     .await
     else {
@@ -79,7 +85,110 @@ async fn fetch_archive_posts_leg(fetcher: &dyn Fetcher, url: String) -> Vec<Redd
     extract_archive_posts(&val)
 }
 
-async fn fetch_dork_posts_leg(fetcher: &dyn Fetcher, dork_url: &str, limit: usize) -> DorkOutcome {
+async fn fetch_archive_posts_leg(fetcher: &dyn Fetcher, url: String) -> Vec<RedditPost> {
+    fetch_archive_posts_leg_with_timeout(fetcher, url, LEG_TIMEOUT_MS).await
+}
+
+async fn fetch_ddg_lite_posts(
+    fetcher: &dyn Fetcher,
+    dork_scope: &str,
+    limit: usize,
+) -> DorkOutcome {
+    const LITE_URL: &str = "https://lite.duckduckgo.com/lite/";
+    let mut req = FetchRequest::get(LITE_URL);
+    req.method = bs_core::traits::HttpMethod::Post;
+    req.allow_fallbacks = false;
+    req.solve_challenges = false;
+    req.impersonate = bs_core::traits::ImpersonateProfile::Chrome;
+    req.stealthy_headers = true;
+    req.timeout_ms = DORK_TIMEOUT_MS;
+    req.content_type = Some("application/x-www-form-urlencoded".to_string());
+    req.body = Some(format!("q={}", encode_param(dork_scope)).into_bytes());
+    let Ok(result) =
+        tokio::time::timeout(Duration::from_millis(DORK_TIMEOUT_MS), fetcher.fetch(req)).await
+    else {
+        return DorkOutcome::Empty;
+    };
+    let resp = match result {
+        Ok(resp) => resp,
+        Err(
+            bs_core::BeastError::HttpStatus(status @ (401 | 403 | 429))
+            | bs_core::BeastError::Blocked {
+                status: Some(status @ (401 | 403 | 429)),
+                ..
+            },
+        ) => {
+            return DorkOutcome::Blocked(format!("HTTP {status} (lite)"));
+        }
+        Err(_) => return DorkOutcome::Empty,
+    };
+    if matches!(resp.status, 202 | 401 | 403 | 429) {
+        return DorkOutcome::Blocked(format!("HTTP {} (lite)", resp.status));
+    }
+    if resp.status >= 400 {
+        return DorkOutcome::Empty;
+    }
+    let body_text = String::from_utf8_lossy(&resp.body);
+    if is_ddg_bot_wall(&body_text) {
+        return DorkOutcome::Blocked("bot-wall/captcha (lite)".to_string());
+    }
+    let sel = Selector::parse_bytes(&resp.body, LITE_URL, resp.charset.as_deref());
+    let Ok(links) = sel.css("a.result-link") else {
+        return DorkOutcome::Empty;
+    };
+    let snippets: Vec<String> = sel
+        .css("td.result-snippet, .result-snippet")
+        .map(|els| els.into_iter().map(|e| e.text()).collect())
+        .unwrap_or_default();
+    let mut posts = Vec::new();
+    for (idx, el) in links.into_iter().enumerate() {
+        let Some(raw_href) = el.attr("href") else {
+            continue;
+        };
+        let href = unwrap_ddg_redirect(raw_href);
+        if !url_matches_domain(&href, &["reddit.com"]) {
+            continue;
+        }
+        let title = el.text();
+        if title.is_empty() || href.is_empty() {
+            continue;
+        }
+        let selftext = snippets
+            .get(idx)
+            .map(|s| truncate_chars(s, 300))
+            .unwrap_or_default();
+        let subreddit = extract_subreddit_from_url(&href).unwrap_or_default();
+        let id = extract_post_id_from_url(&href).unwrap_or_default();
+        posts.push(RedditPost {
+            id,
+            title,
+            subreddit,
+            author: "unknown".to_string(),
+            score: 0,
+            upvote_ratio: None,
+            num_comments: 0,
+            permalink: href.clone(),
+            url: href,
+            selftext,
+            created_utc: 0.0,
+        });
+        if posts.len() >= limit {
+            break;
+        }
+    }
+    if posts.is_empty() {
+        DorkOutcome::Empty
+    } else {
+        DorkOutcome::Hits(posts)
+    }
+}
+
+async fn fetch_dork_posts_leg(
+    fetcher: &dyn Fetcher,
+    dork_url: &str,
+    dork_scope: &str,
+    limit: usize,
+) -> DorkOutcome {
     let Ok(result) = tokio::time::timeout(
         Duration::from_millis(DORK_TIMEOUT_MS),
         fetcher.fetch(timed_dork_get(dork_url)),
@@ -97,11 +206,23 @@ async fn fetch_dork_posts_leg(fetcher: &dyn Fetcher, dork_url: &str, limit: usiz
                 ..
             },
         ) => {
+            if matches!(status, 403) {
+                return match fetch_ddg_lite_posts(fetcher, dork_scope, limit).await {
+                    DorkOutcome::Empty => DorkOutcome::Blocked(format!("HTTP {status}")),
+                    other => other,
+                };
+            }
             return DorkOutcome::Blocked(format!("HTTP {status}"));
         }
         Err(_) => return DorkOutcome::Empty,
     };
-    if matches!(resp.status, 202 | 401 | 403 | 429) {
+    if matches!(resp.status, 202 | 403) {
+        return match fetch_ddg_lite_posts(fetcher, dork_scope, limit).await {
+            DorkOutcome::Empty => DorkOutcome::Blocked(format!("HTTP {}", resp.status)),
+            other => other,
+        };
+    }
+    if matches!(resp.status, 401 | 429) {
         return DorkOutcome::Blocked(format!("HTTP {}", resp.status));
     }
     if resp.status >= 400 {
@@ -109,7 +230,10 @@ async fn fetch_dork_posts_leg(fetcher: &dyn Fetcher, dork_url: &str, limit: usiz
     }
     let body_text = String::from_utf8_lossy(&resp.body);
     if is_ddg_bot_wall(&body_text) {
-        return DorkOutcome::Blocked("bot-wall/captcha".to_string());
+        return match fetch_ddg_lite_posts(fetcher, dork_scope, limit).await {
+            DorkOutcome::Empty => DorkOutcome::Blocked("bot-wall/captcha".to_string()),
+            other => other,
+        };
     }
     let posts = posts_from_dork(&resp.body, dork_url, resp.charset.as_deref(), limit);
     if posts.is_empty() {
@@ -409,7 +533,8 @@ pub async fn search_reddit_zero_key(
         encode_param(&dork_scope)
     );
 
-    let pullpush_fut = fetch_archive_posts_leg(fetcher, pullpush_url);
+    let pullpush_fut =
+        fetch_archive_posts_leg_with_timeout(fetcher, pullpush_url, PULLPUSH_FALLBACK_TIMEOUT_MS);
     tokio::pin!(pullpush_fut);
 
     let hedged_to_dork = tokio::select! {
@@ -429,7 +554,7 @@ pub async fn search_reddit_zero_key(
     let mut dork_blocked_reason: Option<String> = None;
 
     if hedged_to_dork {
-        let dork_fut = fetch_dork_posts_leg(fetcher, &dork_url, limit);
+        let dork_fut = fetch_dork_posts_leg(fetcher, &dork_url, &dork_scope, limit);
         tokio::pin!(dork_fut);
         tokio::select! {
             posts = &mut pullpush_fut => {
@@ -479,7 +604,7 @@ pub async fn search_reddit_zero_key(
             }
         }
     } else {
-        match fetch_dork_posts_leg(fetcher, &dork_url, limit).await {
+        match fetch_dork_posts_leg(fetcher, &dork_url, &dork_scope, limit).await {
             DorkOutcome::Hits(dork_posts) => {
                 warnings.push(PlatformDiagnostic::SourceError {
                     platform: "reddit".to_string(),

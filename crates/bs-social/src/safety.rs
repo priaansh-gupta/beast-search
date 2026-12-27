@@ -835,6 +835,13 @@ impl SafetyReport {
                 out.push_str(&format!("   {}\n", rec.summary));
             }
         }
+        if !self.warnings.is_empty() {
+            out.push_str("## Warnings\n\n");
+            for warn in &self.warnings {
+                out.push_str(&format!("- {warn:?}\n"));
+            }
+            out.push('\n');
+        }
         out
     }
 }
@@ -984,11 +991,12 @@ async fn fetch_openfda_enforcement(
 /// Normalizes common UTF-8/Latin-1 mojibake sequences in upstream safety text fields.
 #[must_use]
 pub fn normalize_mojibake(input: &str) -> String {
-    if !input.contains(['\u{00C2}', '\u{00E2}']) {
+    if !input.contains(['\u{00C2}', '\u{00E2}', '\u{00BF}']) {
         return input.to_string();
     }
     input
-        .replace("\u{00C2}\u{00BF}", "¿")
+        .replace("\u{00C2}\u{00BF}", "")
+        .replace('\u{00BF}', "")
         .replace("\u{00C2}\u{00A9}", "©")
         .replace("\u{00C2}\u{00AE}", "®")
         .replace("\u{00C2}\u{00B0}", "°")
@@ -1500,6 +1508,37 @@ pub fn build_open_food_facts_product_url(barcode: &str) -> String {
         .filter(char::is_ascii_alphanumeric)
         .collect();
     format!("{OPEN_FOOD_FACTS_PRODUCT_URL}/{clean}.json")
+}
+
+/// Builds the official Open Food Facts text search JSON URL for a product name.
+#[must_use]
+pub fn build_open_food_facts_search_url(query: &str) -> String {
+    let encoded = encode_param(query.trim());
+    format!(
+        "https://world.openfoodfacts.org/cgi/search.pl?search_terms={encoded}&json=1&page_size=1"
+    )
+}
+
+/// Extracts the top product from an Open Food Facts search response as a v2-like JSON payload.
+pub fn extract_open_food_facts_top_product_score(json: &str) -> SocialResult<FoodSafetyScore> {
+    let val: Value = serde_json::from_str(json).map_err(|e| SocialError::Parse {
+        source_name: "open-food-facts".to_string(),
+        detail: e.to_string(),
+    })?;
+    let first = val
+        .get("products")
+        .and_then(Value::as_array)
+        .and_then(|arr| arr.first())
+        .ok_or_else(|| SocialError::Parse {
+            source_name: "open-food-facts".to_string(),
+            detail: "no matching products found in Open Food Facts search".to_string(),
+        })?;
+    let wrapped = serde_json::json!({
+        "status": 1,
+        "code": first.get("code").and_then(Value::as_str).unwrap_or(""),
+        "product": first,
+    });
+    parse_open_food_facts_score(&wrapped.to_string())
 }
 
 /// Parses an Open Food Facts v2 product JSON payload and computes its Yuka-style score.
@@ -2201,19 +2240,37 @@ pub async fn search_safety(
                 }
             }
             SafetyCategory::FoodScore => {
-                let url = build_open_food_facts_product_url(trimmed);
-                match fetch_text(fetcher.as_ref(), api_get(url), "open-food-facts").await {
-                    Ok(body) => match parse_open_food_facts_score(&body) {
-                        Ok(score) => food_score = Some(score),
-                        Err(e) => warnings.push(PlatformDiagnostic::SchemaChanged {
+                let is_barcode = !trimmed.is_empty() && trimmed.chars().all(|c| c.is_ascii_digit());
+                if is_barcode {
+                    let url = build_open_food_facts_product_url(trimmed);
+                    match fetch_text(fetcher.as_ref(), api_get(url), "open-food-facts").await {
+                        Ok(body) => match parse_open_food_facts_score(&body) {
+                            Ok(score) => food_score = Some(score),
+                            Err(e) => warnings.push(PlatformDiagnostic::SchemaChanged {
+                                platform: "open-food-facts".to_string(),
+                                detail: e.to_string(),
+                            }),
+                        },
+                        Err(e) => warnings.push(PlatformDiagnostic::SourceError {
                             platform: "open-food-facts".to_string(),
                             detail: e.to_string(),
                         }),
-                    },
-                    Err(e) => warnings.push(PlatformDiagnostic::SourceError {
-                        platform: "open-food-facts".to_string(),
-                        detail: e.to_string(),
-                    }),
+                    }
+                } else {
+                    let url = build_open_food_facts_search_url(trimmed);
+                    match fetch_text(fetcher.as_ref(), api_get(url), "open-food-facts").await {
+                        Ok(body) => match extract_open_food_facts_top_product_score(&body) {
+                            Ok(score) => food_score = Some(score),
+                            Err(e) => warnings.push(PlatformDiagnostic::SchemaChanged {
+                                platform: "open-food-facts".to_string(),
+                                detail: e.to_string(),
+                            }),
+                        },
+                        Err(e) => warnings.push(PlatformDiagnostic::SourceError {
+                            platform: "open-food-facts".to_string(),
+                            detail: e.to_string(),
+                        }),
+                    }
                 }
             }
         }

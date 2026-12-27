@@ -1009,6 +1009,19 @@ impl ErrorEnvelope {
                 "bs fetch https://example.com --timeout 60000",
             );
         }
+        if lower.contains("reddit")
+            && (lower.contains("403")
+                || lower.contains("401")
+                || lower.contains("auth")
+                || lower.contains("blocked"))
+        {
+            return Self::new(
+                "reddit access blocked or requires auth",
+                msg,
+                "Reddit returned HTTP 403/auth required. Supply --oauth-token / BS_REDDIT_OAUTH or --cookie-file for live API access, or retry later.",
+                "bs reddit rust --limit 5",
+            );
+        }
 
         Self::new(
             "command failed",

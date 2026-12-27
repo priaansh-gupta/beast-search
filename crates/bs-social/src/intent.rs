@@ -47,6 +47,9 @@ pub struct IntentQuery {
     /// Preferred recency window in days (default: `90`; `None` disables time filtering).
     #[serde(default = "default_days")]
     pub days: Option<u64>,
+    /// When true, strip URLs from returned items to keep output text-only.
+    #[serde(default)]
+    pub text_only: bool,
 }
 
 const fn default_limit() -> usize {
@@ -66,6 +69,7 @@ impl IntentQuery {
             kind: None,
             limit: 20,
             days: default_days(),
+            text_only: false,
         }
     }
 }
@@ -263,6 +267,12 @@ pub async fn discover_intent(
     if items.len() > query.limit.max(1) {
         items.truncate(query.limit.max(1));
     }
+    if query.text_only {
+        for item in &mut items {
+            item.url.clear();
+        }
+    }
+    let warnings = dedup_warnings_with_counts(warnings);
 
     let engagements: Vec<u64> = items.iter().map(|i| i.engagement.max(0) as u64).collect();
     let comments: Vec<u64> = items.iter().map(|i| i.comments.max(0) as u64).collect();
@@ -275,6 +285,41 @@ pub async fn discover_intent(
         elapsed_ms: elapsed_ms(started),
         demand,
     })
+}
+
+fn dedup_warnings_with_counts(warnings: Vec<PlatformDiagnostic>) -> Vec<PlatformDiagnostic> {
+    let mut order: Vec<(String, PlatformDiagnostic, usize)> = Vec::new();
+    let mut index_by_key: std::collections::HashMap<String, usize> =
+        std::collections::HashMap::new();
+    for w in warnings {
+        let key = serde_json::to_string(&w).unwrap_or_else(|_| format!("{w:?}"));
+        if let Some(&idx) = index_by_key.get(&key) {
+            order[idx].2 += 1;
+        } else {
+            let idx = order.len();
+            index_by_key.insert(key, idx);
+            order.push((String::new(), w, 1));
+        }
+    }
+    order
+        .into_iter()
+        .map(|(_, mut w, count)| {
+            if count > 1 {
+                match &mut w {
+                    PlatformDiagnostic::SourceError { detail, .. }
+                    | PlatformDiagnostic::SchemaChanged { detail, .. } => {
+                        *detail = format!("{detail} (x{count})");
+                    }
+                    PlatformDiagnostic::AuthRequired { hint, .. }
+                    | PlatformDiagnostic::CdpRequired { hint, .. } => {
+                        *hint = format!("{hint} (x{count})");
+                    }
+                    PlatformDiagnostic::RateLimited { .. } => {}
+                }
+            }
+            w
+        })
+        .collect()
 }
 
 fn build_intent_probes(topic: &str, filter: Option<IntentKind>) -> Vec<(IntentKind, String)> {

@@ -38,6 +38,15 @@ pub struct MapsQuery {
     /// Maximum results to return.
     #[serde(default = "default_limit")]
     pub limit: usize,
+    /// Optional city context for bare amenity keywords or presets.
+    #[serde(default)]
+    pub city: Option<String>,
+    /// Optional latitude for coordinate-scoped POI searches.
+    #[serde(default)]
+    pub lat: Option<f64>,
+    /// Optional longitude for coordinate-scoped POI searches.
+    #[serde(default)]
+    pub lon: Option<f64>,
     /// Optional auth/CDP config for Google Maps fallback.
     #[serde(default)]
     pub auth: AuthFallbackConfig,
@@ -56,6 +65,9 @@ impl MapsQuery {
             backend: MapBackend::Osm,
             overpass_ql: None,
             limit: 10,
+            city: None,
+            lat: None,
+            lon: None,
             auth: AuthFallbackConfig::default(),
         }
     }
@@ -134,6 +146,9 @@ pub fn maps_query_for_preset(
         backend: MapBackend::Osm,
         overpass_ql: Some(build_preset_overpass_ql(preset, lat, lon, radius_m)),
         limit: limit.clamp(1, 50),
+        city: None,
+        lat: Some(lat),
+        lon: Some(lon),
         auth: AuthFallbackConfig::default(),
     }
 }
@@ -276,9 +291,26 @@ pub fn split_amenity_city_query(raw: &str) -> Option<(&'static str, String)> {
     None
 }
 
-fn is_bare_amenity_keyword(raw: &str) -> bool {
+fn amenity_tag_filter_for_bare_keyword(raw: &str) -> Option<&'static str> {
     let lower = raw.trim().to_ascii_lowercase();
-    AMENITY_PREFIXES.iter().any(|(prefix, _)| *prefix == lower)
+    AMENITY_PREFIXES
+        .iter()
+        .find(|(prefix, _)| *prefix == lower)
+        .map(|(_, tag_filter)| *tag_filter)
+}
+
+fn build_amenity_around_overpass_ql(
+    tag_filter: &str,
+    lat: f64,
+    lon: f64,
+    radius_m: u32,
+    limit: usize,
+) -> String {
+    let r = radius_m.clamp(50, 50_000);
+    let lim = limit.clamp(1, 50);
+    format!(
+        "[out:json][timeout:25];nwr{tag_filter}(around:{r},{lat:.6},{lon:.6});out center tags {lim};"
+    )
 }
 
 fn build_amenity_bbox_overpass_ql(
@@ -371,20 +403,81 @@ pub async fn search_maps(
                         Vec::new()
                     }
                 }
+            } else if let Some(tag_filter) = amenity_tag_filter_for_bare_keyword(trimmed) {
+                if let Some(city) = query
+                    .city
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                {
+                    match lookup_nominatim_bbox(&*fetcher, city).await {
+                        Ok(Some(bbox)) => {
+                            let ql = build_amenity_bbox_overpass_ql(tag_filter, bbox, limit);
+                            match query_overpass(&*fetcher, &ql, limit).await {
+                                Ok(places) => places,
+                                Err(err) => {
+                                    warnings.push(crate::util::error_to_diagnostic(
+                                        "osm_overpass",
+                                        err,
+                                    ));
+                                    Vec::new()
+                                }
+                            }
+                        }
+                        Ok(None) => {
+                            warnings.push(PlatformDiagnostic::SourceError {
+                                platform: "osm_nominatim".to_string(),
+                                detail: format!(
+                                    "Nominatim returned 0 results for city '{city}'; try a more specific place name"
+                                ),
+                            });
+                            Vec::new()
+                        }
+                        Err(err) => {
+                            warnings.push(crate::util::error_to_diagnostic("osm_nominatim", err));
+                            Vec::new()
+                        }
+                    }
+                } else if let Some((lat, lon)) = query.lat.zip(query.lon) {
+                    let ql = build_amenity_around_overpass_ql(tag_filter, lat, lon, 5_000, limit);
+                    match query_overpass(&*fetcher, &ql, limit).await {
+                        Ok(places) => places,
+                        Err(err) => {
+                            warnings.push(crate::util::error_to_diagnostic("osm_overpass", err));
+                            Vec::new()
+                        }
+                    }
+                } else {
+                    warnings.push(PlatformDiagnostic::SourceError {
+                        platform: "osm_nominatim".to_string(),
+                        detail: format!(
+                            "Query '{trimmed}' is a bare amenity keyword without a location (ambiguous). Pass --city <city>, --lat <lat> --lon <lon>, or add a city name like '{trimmed} Seattle'."
+                        ),
+                    });
+                    Vec::new()
+                }
             } else {
-                let places = query_nominatim(&*fetcher, trimmed, limit).await?;
+                let effective_q = match query
+                    .city
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                {
+                    Some(city)
+                        if !trimmed
+                            .to_ascii_lowercase()
+                            .contains(&city.to_ascii_lowercase()) =>
+                    {
+                        format!("{trimmed}, {city}")
+                    }
+                    _ => trimmed.to_string(),
+                };
+                let places = query_nominatim(&*fetcher, &effective_q, limit).await?;
                 if places.is_empty() {
                     warnings.push(PlatformDiagnostic::SourceError {
                         platform: "osm_nominatim".to_string(),
                         detail: format!(
-                            "Nominatim returned 0 hits for '{trimmed}'; try adding a city name or using --overpass"
-                        ),
-                    });
-                } else if is_bare_amenity_keyword(trimmed) {
-                    warnings.push(PlatformDiagnostic::SourceError {
-                        platform: "osm_nominatim".to_string(),
-                        detail: format!(
-                            "Query '{trimmed}' has no city; Nominatim may return an ambiguous geographic place (e.g. a county). Add a city name like '{trimmed} Seattle'."
+                            "Nominatim returned 0 hits for '{effective_q}'; try adding a city name or using --overpass"
                         ),
                     });
                 }
@@ -487,8 +580,7 @@ async fn query_overpass(
         .unwrap_or_default();
     Ok(elements
         .into_iter()
-        .take(limit)
-        .map(|el| {
+        .filter_map(|el| {
             let id = el.get("id").and_then(Value::as_u64).unwrap_or(0);
             let osm_type = el.get("type").and_then(Value::as_str).unwrap_or("node");
             let lat = el
@@ -499,44 +591,68 @@ async fn query_overpass(
                 .get("lon")
                 .and_then(Value::as_f64)
                 .or_else(|| el.pointer("/center/lon").and_then(Value::as_f64));
-            let tags = el.get("tags");
+            let tags = el.get("tags")?;
             let name = tags
-                .and_then(|t| t.get("name"))
+                .get("name")
                 .and_then(Value::as_str)
-                .unwrap_or("Unnamed POI")
+                .map(str::trim)
+                .filter(|s| !s.is_empty())?
                 .to_string();
             let non_empty_tag = |primary: &str, fallback: &str| -> Option<String> {
-                tags.and_then(|t| t.get(primary).or_else(|| t.get(fallback)))
+                tags.get(primary)
+                    .or_else(|| tags.get(fallback))
                     .and_then(Value::as_str)
                     .map(str::trim)
                     .filter(|s| !s.is_empty())
                     .map(str::to_string)
             };
+            let tag_str = |key: &str| -> Option<&str> {
+                tags.get(key)
+                    .and_then(Value::as_str)
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+            };
+            let address = tag_str("addr:full").map(str::to_string).or_else(|| {
+                let street_line = match (tag_str("addr:housenumber"), tag_str("addr:street")) {
+                    (Some(num), Some(st)) => Some(format!("{num} {st}")),
+                    (None, Some(st)) => Some(st.to_string()),
+                    (Some(num), None) => Some(num.to_string()),
+                    (None, None) => None,
+                };
+                let mut parts = Vec::new();
+                if let Some(s) = street_line {
+                    parts.push(s);
+                }
+                if let Some(city) = tag_str("addr:city") {
+                    parts.push(city.to_string());
+                }
+                if parts.is_empty() {
+                    None
+                } else {
+                    Some(parts.join(", "))
+                }
+            });
             let category = tags
-                .and_then(|t| {
-                    t.get("amenity")
-                        .or_else(|| t.get("shop"))
-                        .or_else(|| t.get("craft"))
-                        .or_else(|| t.get("public_transport"))
-                        .or_else(|| t.get("railway"))
-                })
+                .get("amenity")
+                .or_else(|| tags.get("shop"))
+                .or_else(|| tags.get("craft"))
+                .or_else(|| tags.get("public_transport"))
+                .or_else(|| tags.get("railway"))
                 .and_then(Value::as_str)
                 .map(str::to_string);
-            MapPlace {
+            Some(MapPlace {
                 name,
                 lat,
                 lon,
                 category,
-                address: tags
-                    .and_then(|t| t.get("addr:street"))
-                    .and_then(Value::as_str)
-                    .map(str::to_string),
+                address,
                 website: non_empty_tag("website", "contact:website"),
                 phone: non_empty_tag("phone", "contact:phone"),
                 source: "osm_overpass".to_string(),
                 url: format!("https://www.openstreetmap.org/{osm_type}/{id}"),
-            }
+            })
         })
+        .take(limit)
         .collect())
 }
 
@@ -1119,13 +1235,57 @@ mod tests {
             .await
             .expect("bare amenity");
         assert!(
+            bare.items.is_empty(),
+            "bare 'coffee' must not return Coffee County regions: {:?}",
+            bare.items
+        );
+        assert!(
             bare.warnings
                 .iter()
                 .any(|w| format!("{w:?}").contains("ambiguous")),
             "expected ambiguity warning for bare 'coffee', got: {:?}",
             bare.warnings
         );
+
+        let mut with_city = MapsQuery::new("coffee");
+        with_city.city = Some("Seattle".to_string());
+        let city_res = search_maps(mock.clone(), with_city)
+            .await
+            .expect("bare amenity with city");
+        assert_eq!(city_res.items.len(), 1);
+        assert_eq!(city_res.items[0].name, "Victrola Coffee");
+
+        let mut with_coords = MapsQuery::new("coffee");
+        with_coords.lat = Some(47.61);
+        with_coords.lon = Some(-122.33);
+        let coord_res = search_maps(mock.clone(), with_coords)
+            .await
+            .expect("bare amenity with coords");
+        assert_eq!(coord_res.items.len(), 1);
         mock.assert_no_fallbacks();
+    }
+
+    #[tokio::test]
+    async fn overpass_filters_unnamed_pois_and_formats_address() {
+        let mock = Arc::new(MockFetcher::new().with_json(
+            "overpass-api.de",
+            r#"{"elements":[
+                {"type":"node","id":10,"lat":37.77,"lon":-122.41,"tags":{"amenity":"cafe"}},
+                {"type":"node","id":11,"lat":37.78,"lon":-122.42,"tags":{"name":"Named Cafe","amenity":"cafe","addr:housenumber":"123","addr:street":"Main St","addr:city":"Austin"}},
+                {"type":"node","id":12,"lat":37.79,"lon":-122.43,"tags":{"name":"Full Addr Cafe","amenity":"cafe","addr:full":"456 Congress Ave, Austin, TX"}}
+            ]}"#,
+        ));
+        let mut q = MapsQuery::new("cafe");
+        q.overpass_ql = Some("[out:json];node[amenity=cafe];out;".to_string());
+        let res = search_maps(mock, q).await.expect("overpass");
+        assert_eq!(res.items.len(), 2);
+        assert_eq!(res.items[0].name, "Named Cafe");
+        assert_eq!(res.items[0].address.as_deref(), Some("123 Main St, Austin"));
+        assert_eq!(res.items[1].name, "Full Addr Cafe");
+        assert_eq!(
+            res.items[1].address.as_deref(),
+            Some("456 Congress Ave, Austin, TX")
+        );
     }
 
     #[tokio::test]

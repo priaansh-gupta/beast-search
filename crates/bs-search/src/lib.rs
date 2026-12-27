@@ -116,6 +116,16 @@ impl SearchProvider for MetaSearchEngine {
 
     async fn search(&self, query: &str, limit: usize) -> Result<SearchResult> {
         let normalized = validate_query(query)?;
+        if limit == 0 {
+            return Ok(SearchResult {
+                query: normalized,
+                hits: Vec::new(),
+                elapsed_ms: 0,
+                answers: Vec::new(),
+                infoboxes: Vec::new(),
+                unresponsive_engines: Vec::new(),
+            });
+        }
         let clamped_limit = limit.clamp(1, MAX_LIMIT);
         self.coalescer
             .run(&normalized, clamped_limit, || {

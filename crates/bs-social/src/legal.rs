@@ -821,9 +821,34 @@ pub fn parse_egov_jp_json(json: &str, limit: usize) -> SocialResult<Vec<LegalDoc
     Ok(out)
 }
 
+/// Filters parsed legal documents so at least one query token appears literally in
+/// title, summary, or citation (preventing unrelated upstream fuzzy hits).
+fn filter_legal_docs_by_query(docs: Vec<LegalDocument>, query: &str) -> Vec<LegalDocument> {
+    let tokens: Vec<String> = query
+        .split_whitespace()
+        .map(|t| t.trim_matches('"').to_ascii_lowercase())
+        .filter(|t| t.chars().count() >= 2)
+        .collect();
+    if tokens.is_empty() {
+        return docs;
+    }
+    docs.into_iter()
+        .filter(|doc| {
+            let hay = format!(
+                "{} {} {}",
+                doc.title.to_ascii_lowercase(),
+                doc.summary.to_ascii_lowercase(),
+                doc.citation.as_deref().unwrap_or("").to_ascii_lowercase()
+            );
+            tokens.iter().all(|tok| hay.contains(tok))
+        })
+        .collect()
+}
+
 /// Builds a read-only Virtuoso-optimized SPARQL query for the EU EUR-Lex CELLAR endpoint.
 ///
-/// Uses `bif:contains` full-text indexing and a date bound to avoid full-graph scans.
+/// Uses `bif:contains` full-text indexing, English language filtering, and a date bound
+/// to avoid full-graph scans and duplicate multilingual expressions.
 #[must_use]
 pub fn build_eurlex_sparql_query(keyword: &str, limit: usize) -> String {
     let clamped = limit.clamp(1, MAX_LEGAL_LIMIT);
@@ -849,7 +874,9 @@ pub fn build_eurlex_sparql_query(keyword: &str, limit: usize) -> String {
            ?work cdm:work_date_document ?date .\n\
            FILTER(?date >= \"2020-01-01\"^^xsd:date)\n\
            ?exp cdm:expression_belongs_to_work ?work .\n\
+           ?exp cdm:expression_uses_language <http://publications.europa.eu/resource/authority/language/ENG> .\n\
            ?exp cdm:expression_title ?title .\n\
+           FILTER(LANG(?title) = \"en\")\n\
            ?title bif:contains \"{bif_expr}\" .\n\
          }} ORDER BY DESC(?date) LIMIT {clamped}"
     )
@@ -859,7 +886,8 @@ pub fn build_eurlex_sparql_query(keyword: &str, limit: usize) -> String {
 #[must_use]
 pub fn build_echr_hudoc_url(query: &str, limit: usize) -> String {
     let clamped = limit.clamp(1, MAX_LEGAL_LIMIT);
-    let expr = format!("contentsitename:ECHR AND ({})", query.trim());
+    let sanitized = sanitize_legal_query(query);
+    let expr = format!("contentsitename:ECHR AND ({sanitized})");
     format!(
         "{ECHR_HUDOC_JSON_URL}?query={}&select=sharepointid,itemid,docname,appno,conclusion,importance,kpdate,respondent&sort=&start=0&length={clamped}",
         encode_param(&expr)
@@ -949,7 +977,12 @@ pub fn parse_eurlex_sparql_json(json: &str, limit: usize) -> SocialResult<Vec<Le
         .map(Vec::as_slice)
         .unwrap_or(&[]);
     let mut out = Vec::new();
-    for row in bindings.iter().take(limit.clamp(1, MAX_LEGAL_LIMIT)) {
+    let mut seen_celex = std::collections::HashSet::new();
+    let max_items = limit.clamp(1, MAX_LEGAL_LIMIT);
+    for row in bindings {
+        if out.len() >= max_items {
+            break;
+        }
         let field = |name: &str| {
             row.get(name)
                 .and_then(|o| o.get("value"))
@@ -962,6 +995,11 @@ pub fn parse_eurlex_sparql_json(json: &str, limit: usize) -> SocialResult<Vec<Le
             continue;
         };
         let celex = field("celex");
+        if let Some(ref c) = celex
+            && !seen_celex.insert(c.to_ascii_uppercase())
+        {
+            continue;
+        }
         let url = celex
             .as_deref()
             .map(|c| format!("https://eur-lex.europa.eu/legal-content/EN/TXT/?uri=CELEX:{c}"))
@@ -1071,6 +1109,7 @@ pub async fn search_legal(
                     next_order += 1;
                     sources_consulted.push("us-federal-register".to_string());
                     let f = Arc::clone(&fetcher);
+                    let kw = trimmed.to_string();
                     let url = build_federal_register_url(trimmed, limit);
                     set.spawn(async move {
                         let mut docs = Vec::new();
@@ -1083,7 +1122,7 @@ pub async fn search_legal(
                         .await
                         {
                             Ok(body) => match parse_federal_register_json(&body, limit) {
-                                Ok(parsed) => docs = parsed,
+                                Ok(parsed) => docs = filter_legal_docs_by_query(parsed, &kw),
                                 Err(e) => warns.push(PlatformDiagnostic::SchemaChanged {
                                     platform: "us-federal-register".to_string(),
                                     detail: e.to_string(),
@@ -1268,6 +1307,7 @@ pub async fn search_legal(
                     next_order += 1;
                     sources_consulted.push("eu-echr-hudoc".to_string());
                     let f = Arc::clone(&fetcher);
+                    let kw = trimmed.to_string();
                     let url = build_echr_hudoc_url(trimmed, limit);
                     set.spawn(async move {
                         let mut docs = Vec::new();
@@ -1276,7 +1316,7 @@ pub async fn search_legal(
                             .await
                         {
                             Ok(body) => match parse_echr_hudoc_json(&body, limit) {
-                                Ok(parsed) => docs = parsed,
+                                Ok(parsed) => docs = filter_legal_docs_by_query(parsed, &kw),
                                 Err(e) => warns.push(PlatformDiagnostic::SchemaChanged {
                                     platform: "eu-echr-hudoc".to_string(),
                                     detail: e.to_string(),
@@ -1727,5 +1767,61 @@ mod tests {
         assert_eq!(docs[0].url, "https://hudoc.echr.coe.int/eng?i=001-234567");
         assert_eq!(docs[0].citation.as_deref(), Some("12345/20"));
         assert_eq!(docs[0].summary, "Violation of Article 8");
+    }
+
+    #[test]
+    fn eurlex_sparql_filters_english_and_deduplicates_celex() {
+        let sparql = build_eurlex_sparql_query("GDPR", 5);
+        assert!(sparql.contains("expression_uses_language"));
+        assert!(sparql.contains("authority/language/ENG"));
+        assert!(sparql.contains("FILTER(LANG(?title) = \"en\")"));
+
+        let fixture = r#"{
+            "results": {
+                "bindings": [
+                    {"celex":{"value":"32024R1689"},"title":{"value":"AI Act"},"date":{"value":"2024-06-13"}},
+                    {"celex":{"value":"32024R1689"},"title":{"value":"Loi IA"},"date":{"value":"2024-06-13"}},
+                    {"celex":{"value":"32016R0679"},"title":{"value":"GDPR"},"date":{"value":"2016-04-27"}}
+                ]
+            }
+        }"#;
+        let docs = parse_eurlex_sparql_json(fixture, 5).expect("parse eurlex");
+        assert_eq!(docs.len(), 2);
+        assert_eq!(docs[0].citation.as_deref(), Some("32024R1689"));
+        assert_eq!(docs[1].citation.as_deref(), Some("32016R0679"));
+    }
+
+    #[test]
+    fn hudoc_sanitizes_query_and_post_filter_drops_unrelated_docs() {
+        let url = build_echr_hudoc_url("GPL-3.0", 5);
+        assert!(url.contains(&encode_param("\"GPL-3.0\"")));
+
+        let docs = vec![
+            LegalDocument {
+                source: "us-federal-register".to_string(),
+                jurisdiction: LegalJurisdiction::Us,
+                kind: LegalSourceKind::Regulation,
+                title: "Open Source Licensing Under GPL-3.0".to_string(),
+                url: "https://example.com/1".to_string(),
+                citation: None,
+                published: None,
+                summary: String::new(),
+                agency_or_court: None,
+            },
+            LegalDocument {
+                source: "us-federal-register".to_string(),
+                jurisdiction: LegalJurisdiction::Us,
+                kind: LegalSourceKind::Regulation,
+                title: "Unrelated Fisheries Quota Notice".to_string(),
+                url: "https://example.com/2".to_string(),
+                citation: None,
+                published: None,
+                summary: "Annual catch limits".to_string(),
+                agency_or_court: None,
+            },
+        ];
+        let filtered = filter_legal_docs_by_query(docs, "GPL-3.0");
+        assert_eq!(filtered.len(), 1);
+        assert!(filtered[0].title.contains("GPL-3.0"));
     }
 }

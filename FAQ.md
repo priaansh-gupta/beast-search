@@ -1,6 +1,6 @@
 # Beast Search (`bs`) Frequently Asked Questions
 
-Direct, answer-first reference for developers, teams, and AI agents using Beast Search (`bs`) `v0.4.5`.
+Direct, answer-first reference for developers, teams, and AI agents using Beast Search (`bs`) `v0.4.6`.
 
 Back to [README.md](README.md) · [Docs Index](docs/README.md) · [Features](FEATURES.md) · [Benchmarks](BENCHMARKS.md) · [Installation](INSTALLATION.md)
 

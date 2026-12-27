@@ -1483,7 +1483,10 @@ pub async fn search_openverse_audio_filtered(
     kind: MusicKind,
     limit: usize,
 ) -> SocialResult<(Vec<MusicItem>, Option<OpenverseRateLimit>)> {
-    let url = build_openverse_audio_url_filtered(query, license, license_type, source, limit);
+    let mut url = build_openverse_audio_url_filtered(query, license, license_type, source, limit);
+    if kind == MusicKind::Sfx && !url.contains("category=") {
+        url.push_str("&category=sound_effect");
+    }
     let resp = fetcher.fetch(music_api_get(&url)).await?;
     check_status(&resp, "openverse_audio")?;
     let rate_limit = parse_openverse_rate_limit(&resp.headers);
@@ -1972,6 +1975,25 @@ pub fn score_music_candidate(item: &MusicItem, query: &str) -> f64 {
         .is_some_and(|l| l.to_ascii_lowercase().contains("cc0"))
     {
         score += 4.0;
+    }
+    if item.kind == MusicKind::Sfx {
+        let src_lower = item.source.to_ascii_lowercase();
+        let is_freesound = src_lower.contains("freesound");
+        let is_jamendo = src_lower.contains("jamendo");
+        if is_freesound {
+            score += 15.0;
+        }
+        if let Some(dur_ms) = item.duration_ms {
+            if dur_ms <= 30_000 {
+                score += 10.0;
+            } else if dur_ms <= 60_000 {
+                score += 4.0;
+            } else if is_jamendo {
+                score -= 25.0;
+            } else if dur_ms > 120_000 {
+                score -= 10.0;
+            }
+        }
     }
     score
 }

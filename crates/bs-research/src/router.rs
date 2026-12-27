@@ -1004,6 +1004,9 @@ pub fn domain_authority_prior(domain: &str) -> f64 {
     if d.contains("medium.com") || d.contains("pinterest.") || d.contains("quora.com") {
         return 0.90;
     }
+    if d.contains("indeed.") || d.contains("glassdoor.") {
+        return 0.50;
+    }
     1.0
 }
 

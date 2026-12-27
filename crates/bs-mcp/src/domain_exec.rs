@@ -93,7 +93,7 @@ pub(crate) async fn run_reddit(
     let action = opt_str(args, "action").unwrap_or("").to_ascii_lowercase();
     if action == "user_posts" {
         let user = req_str(args, "query")?;
-        let limit = parse_number(args.get("limit"), DEFAULT_LIMIT).clamp(1, 50);
+        let limit = parse_number(args.get("limit"), DEFAULT_LIMIT).min(50);
         let res = svc
             .reddit_user_posts(user, limit, text_only)
             .await
@@ -102,7 +102,7 @@ pub(crate) async fn run_reddit(
     }
     if action == "user_comments" {
         let user = req_str(args, "query")?;
-        let limit = parse_number(args.get("limit"), DEFAULT_LIMIT).clamp(1, 50);
+        let limit = parse_number(args.get("limit"), DEFAULT_LIMIT).min(50);
         let res = svc
             .reddit_user_comments(user, limit, text_only)
             .await
@@ -150,14 +150,19 @@ pub(crate) async fn run_reddit(
         return to_json(&thread);
     }
 
-    let query = req_str(args, "query")?;
-    let mut q = RedditSearchQuery::new(query);
-    q.subreddit = opt_str(args, "subreddit").map(|s| {
+    let subreddit = opt_str(args, "subreddit").map(|s| {
         let trimmed = s.trim_start_matches('/');
         trimmed.strip_prefix("r/").unwrap_or(trimmed).to_string()
     });
+    let query = match opt_str(args, "query") {
+        Some(q) => q,
+        None if subreddit.is_some() => "",
+        None => return Err("query must be a non-empty string".to_string()),
+    };
+    let mut q = RedditSearchQuery::new(query);
+    q.subreddit = subreddit;
     q.text_only = text_only;
-    q.limit = parse_number(args.get("limit"), DEFAULT_LIMIT).clamp(1, 50);
+    q.limit = parse_number(args.get("limit"), DEFAULT_LIMIT).min(50);
     let res = svc.reddit(q).await.map_err(|e| e.to_string())?;
     to_json(&res)
 }
@@ -192,12 +197,24 @@ pub(crate) async fn run_youtube(
     }
     let svc = SocialService::new(Arc::clone(&services.fetcher));
     if let Some(video) = opt_str(args, "video").or_else(|| opt_str(args, "url")) {
+        if bs_social::youtube::extract_post_id(video).is_some() {
+            let res =
+                bs_social::youtube::fetch_community_post(Arc::clone(&services.fetcher), video)
+                    .await
+                    .map_err(|e| e.to_string())?;
+            return to_json(&res);
+        }
         let lang = opt_str(args, "lang");
         let quote = opt_str(args, "quote");
-        let transcript = svc
+        let mut transcript = svc
             .youtube_transcript(video, lang, quote)
             .await
             .map_err(|e| e.to_string())?;
+        if media_sidecar {
+            transcript
+                .warnings
+                .retain(|w| !w.contains("--media-sidecar"));
+        }
         return to_json(&transcript);
     }
     if let Some(channel_id) = opt_str(args, "channel_id") {
@@ -248,6 +265,10 @@ pub(crate) async fn run_doomscroll(
         .ok_or_else(|| "topic or query must be a non-empty string".to_string())?;
     let mut q = DoomscrollQuery::new(topic);
     q.limit = parse_number(args.get("limit"), 20).clamp(1, 100);
+    q.text_only = args
+        .get("text_only")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
     let svc = SocialService::new(Arc::clone(&services.fetcher));
     let res = svc.doomscroll(q).await.map_err(|e| e.to_string())?;
     to_json(&res)
@@ -262,6 +283,10 @@ pub(crate) async fn run_intent(
         .ok_or_else(|| "topic or query must be a non-empty string".to_string())?;
     let mut q = IntentQuery::new(topic);
     q.limit = parse_number(args.get("limit"), DEFAULT_LIMIT).clamp(1, 50);
+    q.text_only = args
+        .get("text_only")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
     let svc = SocialService::new(Arc::clone(&services.fetcher));
     let res = svc.intent(q).await.map_err(|e| e.to_string())?;
     to_json(&res)
@@ -304,6 +329,10 @@ pub(crate) async fn run_media(
             .collect();
     }
     q.limit = parse_number(args.get("limit"), DEFAULT_LIMIT).clamp(1, 50);
+    q.text_only = args
+        .get("text_only")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
     let svc = SocialService::new(Arc::clone(&services.fetcher));
     let res = svc.media(q).await.map_err(|e| e.to_string())?;
     to_json(&res)
@@ -337,8 +366,19 @@ pub(crate) async fn run_maps(
     args: &Map<String, Value>,
     services: &McpServices,
 ) -> Result<String, String> {
-    let query = req_str(args, "query")?;
-    let mut q = MapsQuery::new(query);
+    let city = opt_str(args, "city");
+    let preset = opt_str(args, "preset");
+    let lat = args.get("lat").and_then(Value::as_f64);
+    let lon = args.get("lon").and_then(Value::as_f64);
+    let fallback_query = match (opt_str(args, "query"), preset, city, lat, lon) {
+        (Some(q), _, _, _, _) => q.to_string(),
+        (None, Some(p), Some(c), _, _) => format!("{p} in {c}"),
+        (None, Some(p), None, Some(la), Some(lo)) => format!("{p} near {la},{lo}"),
+        (None, None, Some(c), _, _) => c.to_string(),
+        (None, None, None, Some(la), Some(lo)) => format!("{la},{lo}"),
+        _ => return Err("query, city, preset, or lat/lon must be provided".to_string()),
+    };
+    let mut q = MapsQuery::new(fallback_query);
     q.limit = parse_number(args.get("limit"), DEFAULT_LIMIT).clamp(1, 50);
     let svc = SocialService::new(Arc::clone(&services.fetcher));
     let res = svc.maps(q).await.map_err(|e| e.to_string())?;
@@ -371,7 +411,7 @@ pub(crate) async fn run_social(
             && !handle.is_empty()
             && !handle.chars().any(char::is_whitespace)
         {
-            format!("from:{handle}")
+            format!("https://x.com/{handle}")
         } else if query.starts_with("x.com/") || query.starts_with("twitter.com/") {
             format!("https://{query}")
         } else {

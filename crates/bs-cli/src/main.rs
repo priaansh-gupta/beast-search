@@ -56,6 +56,7 @@ fn run_main() -> ExitCode {
         }
     };
 
+    let wants_json = !interactive_repl && std::env::args().any(|a| a == "--json");
     let res = if let Some(cmd) = cli {
         runtime.block_on(dispatch(cmd))
     } else {
@@ -65,10 +66,12 @@ fn run_main() -> ExitCode {
     match res {
         Ok(()) => ExitCode::SUCCESS,
         Err(err) => {
-            if std::io::stderr().is_terminal() {
-                eprintln!("{RUST_PRIMARY}bs:{RESET} {err}");
-            } else {
-                eprintln!("bs: {err}");
+            if !wants_json {
+                if std::io::stderr().is_terminal() {
+                    eprintln!("{RUST_PRIMARY}bs:{RESET} {err}");
+                } else {
+                    eprintln!("bs: {err}");
+                }
             }
             ExitCode::FAILURE
         }

@@ -393,13 +393,28 @@ pub fn decode_html_entities(s: &str) -> String {
     out
 }
 
+/// Repeatedly decodes HTML/XML entities (up to 3 passes) until reaching a fixed point,
+/// handling double-encoded feed payloads such as `&amp;nbsp;`.
+#[must_use]
+pub fn decode_html_entities_fixed_point(raw: &str) -> String {
+    let mut cur = raw.to_string();
+    for _ in 0..3 {
+        let next = decode_html_entities(&cur);
+        if next == cur {
+            break;
+        }
+        cur = next;
+    }
+    cur
+}
+
 /// Strips basic HTML tags and collapses whitespace for clean snippets.
 #[must_use]
 pub fn strip_html_snippet(raw: &str, max_chars: usize) -> Option<String> {
     if raw.trim().is_empty() {
         return None;
     }
-    let unescaped = decode_html_entities(raw);
+    let unescaped = decode_html_entities_fixed_point(raw);
     let no_tags = RE_HTML_TAGS.replace_all(&unescaped, " ");
     let collapsed = RE_WHITESPACE.replace_all(&no_tags, " ");
     let trimmed = collapsed.trim();
@@ -425,6 +440,8 @@ pub fn contains_token_word_boundary(haystack: &str, token: &str) -> bool {
     }
     let starts_alnum = token.chars().next().is_some_and(char::is_alphanumeric);
     let ends_alnum = token.chars().last().is_some_and(char::is_alphanumeric);
+    let token_has_hyphen = token.contains('-');
+    let is_word_char = |c: char| c.is_alphanumeric() || (!token_has_hyphen && c == '-');
     let mut offset = 0;
     while let Some(rel) = haystack[offset..].find(token) {
         let start = offset + rel;
@@ -433,12 +450,12 @@ pub fn contains_token_word_boundary(haystack: &str, token: &str) -> bool {
             || haystack[..start]
                 .chars()
                 .next_back()
-                .is_none_or(|c| !c.is_alphanumeric());
+                .is_none_or(|c| !is_word_char(c));
         let right_ok = !ends_alnum
             || haystack[end..]
                 .chars()
                 .next()
-                .is_none_or(|c| !c.is_alphanumeric());
+                .is_none_or(|c| !is_word_char(c));
         if left_ok && right_ok {
             return true;
         }
@@ -470,9 +487,26 @@ pub fn matches_query_tokens(
         company.to_lowercase(),
         snippet.unwrap_or("").to_lowercase()
     );
+    let filter_go_phrases =
+        tokens.iter().any(|t| t == "go") && !tokens.iter().any(|t| t == "market" || t == "live");
+    let go_haystack = if filter_go_phrases {
+        haystack
+            .replace("go-to-market", " ")
+            .replace("go to market", " ")
+            .replace("go live", " ")
+    } else {
+        String::new()
+    };
     let matched = tokens
         .iter()
-        .filter(|t| contains_token_word_boundary(&haystack, t.as_str()))
+        .filter(|t| {
+            let target = if filter_go_phrases && t.as_str() == "go" {
+                go_haystack.as_str()
+            } else {
+                haystack.as_str()
+            };
+            contains_token_word_boundary(target, t.as_str())
+        })
         .count();
     // Require all tokens for 1-2 word queries; at least half for longer queries.
     if tokens.len() <= 2 {
@@ -533,6 +567,49 @@ mod tests {
             "Staff Engineer",
             "Acme",
             Some("Distributed systems")
+        ));
+    }
+
+    #[test]
+    fn strip_html_snippet_decodes_double_encoded_entities() {
+        let raw = "&amp;lt;p&amp;gt;Senior&amp;nbsp;Engineer &amp;amp; Lead&amp;lt;/p&amp;gt;";
+        let out = strip_html_snippet(raw, 200).expect("snippet");
+        assert!(!out.contains("&amp;"), "leaked &amp;: {out}");
+        assert!(!out.contains("&nbsp;"), "leaked &nbsp;: {out}");
+        assert!(out.contains("Senior Engineer & Lead"), "got: {out}");
+    }
+
+    #[test]
+    fn matches_query_tokens_rejects_hyphenated_and_non_tech_go_phrases() {
+        assert!(!matches_query_tokens(
+            "go",
+            "Go-to-Market Lead",
+            "Acme",
+            Some("Own go to market strategy and go live launches")
+        ));
+        assert!(!matches_query_tokens(
+            "go",
+            "Product Manager",
+            "Acme",
+            Some("Prepare go-live checklist")
+        ));
+        assert!(matches_query_tokens(
+            "go",
+            "Backend Go Developer",
+            "Acme",
+            Some("Microservices in Go and PostgreSQL")
+        ));
+        assert!(matches_query_tokens(
+            "go to market",
+            "Go to Market Manager",
+            "Acme",
+            None
+        ));
+        assert!(matches_query_tokens(
+            "go-to-market",
+            "Go-to-Market Manager",
+            "Acme",
+            None
         ));
     }
 }

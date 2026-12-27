@@ -144,7 +144,8 @@ pub struct RepoDigest {
     pub tree: String,
     /// Rendered `content` section text.
     pub content: String,
-    /// Structured file records.
+    /// Structured file records (omitted from default JSON serialization to avoid duplicating `content`).
+    #[serde(skip_serializing, default)]
     pub files: Vec<IngestedFile>,
 }
 

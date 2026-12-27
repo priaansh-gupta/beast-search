@@ -581,7 +581,7 @@ pub async fn run_doomscroll(
     as_json: bool,
 ) -> Result<()> {
     let auth = build_auth_fallback(None, None)?;
-    run_doomscroll_with_auth(topic, platforms, limit, auth, as_json).await
+    run_doomscroll_with_auth(topic, platforms, limit, auth, false, as_json).await
 }
 
 /// Executes `bs doomscroll` with explicit [`AuthFallbackConfig`].
@@ -590,6 +590,7 @@ pub async fn run_doomscroll_with_auth(
     platforms: Vec<String>,
     limit: usize,
     auth: AuthFallbackConfig,
+    text_only: bool,
     as_json: bool,
 ) -> Result<()> {
     let svc = build_services(false)?;
@@ -611,6 +612,7 @@ pub async fn run_doomscroll_with_auth(
             platforms: parsed,
             limit,
             auth,
+            text_only,
         })
         .await
         .map_err(social_err)?;
@@ -619,14 +621,24 @@ pub async fn run_doomscroll_with_auth(
         .iter()
         .enumerate()
         .map(|(i, t)| {
-            format!(
-                "{}. [{}] {} (velocity: {:.1}) {}",
-                i + 1,
-                t.platform,
-                t.title,
-                t.velocity_score,
-                t.url
-            )
+            if t.url.is_empty() {
+                format!(
+                    "{}. [{}] {} (velocity: {:.1})",
+                    i + 1,
+                    t.platform,
+                    t.title,
+                    t.velocity_score
+                )
+            } else {
+                format!(
+                    "{}. [{}] {} (velocity: {:.1}) {}",
+                    i + 1,
+                    t.platform,
+                    t.title,
+                    t.velocity_score,
+                    t.url
+                )
+            }
         })
         .collect();
     print_social_response(&res, as_json, &lines, &res.warnings);
@@ -639,6 +651,7 @@ pub async fn run_intent(
     kind: Option<String>,
     days: Option<u64>,
     limit: usize,
+    text_only: bool,
     as_json: bool,
 ) -> Result<()> {
     let svc = build_services(false)?;
@@ -658,6 +671,7 @@ pub async fn run_intent(
             kind: parsed_kind,
             limit,
             days,
+            text_only,
         })
         .await
         .map_err(social_err)?;
@@ -665,13 +679,20 @@ pub async fn run_intent(
         .items
         .iter()
         .enumerate()
-        .map(|(i, it)| format!("{}. [{:?}] {} ({})", i + 1, it.kind, it.title, it.url))
+        .map(|(i, it)| {
+            if it.url.is_empty() {
+                format!("{}. [{:?}] {}", i + 1, it.kind, it.title)
+            } else {
+                format!("{}. [{:?}] {} ({})", i + 1, it.kind, it.title, it.url)
+            }
+        })
         .collect();
     print_social_response(&res, as_json, &lines, &res.warnings);
     Ok(())
 }
 
 /// Executes `bs media`.
+#[allow(clippy::too_many_arguments)]
 pub async fn run_media(
     query: String,
     kind: String,
@@ -679,6 +700,7 @@ pub async fn run_media(
     license: Option<String>,
     category: Option<String>,
     limit: usize,
+    text_only: bool,
     as_json: bool,
 ) -> Result<()> {
     let svc = build_services(false)?;
@@ -714,6 +736,7 @@ pub async fn run_media(
             license,
             category,
             limit,
+            text_only,
         })
         .await
         .map_err(social_err)?;
@@ -721,7 +744,13 @@ pub async fn run_media(
         .items
         .iter()
         .enumerate()
-        .map(|(i, m)| format!("{}. [{}] {} ({})", i + 1, m.media_type, m.title, m.url))
+        .map(|(i, m)| {
+            if m.url.is_empty() {
+                format!("{}. [{}] {}", i + 1, m.media_type, m.title)
+            } else {
+                format!("{}. [{}] {} ({})", i + 1, m.media_type, m.title, m.url)
+            }
+        })
         .collect();
     print_social_response(&res, as_json, &lines, &res.warnings);
     Ok(())
@@ -1013,16 +1042,32 @@ pub async fn run_maps(
     as_json: bool,
 ) -> Result<()> {
     let auth = build_auth_fallback(None, None)?;
-    run_maps_with_auth(query, osm, google, overpass_ql, limit, auth, as_json).await
+    run_maps_with_auth(
+        query,
+        osm,
+        google,
+        overpass_ql,
+        limit,
+        None,
+        None,
+        None,
+        auth,
+        as_json,
+    )
+    .await
 }
 
 /// Executes `bs maps` with explicit [`AuthFallbackConfig`].
+#[allow(clippy::too_many_arguments)]
 pub async fn run_maps_with_auth(
     query: String,
     osm: bool,
     google: bool,
     overpass_ql: Option<String>,
     limit: usize,
+    city: Option<String>,
+    lat: Option<f64>,
+    lon: Option<f64>,
     auth: AuthFallbackConfig,
     as_json: bool,
 ) -> Result<()> {
@@ -1033,38 +1078,59 @@ pub async fn run_maps_with_auth(
     } else {
         MapBackend::Osm
     };
+    let effective_query = if query.trim().is_empty() {
+        city.clone().unwrap_or_default()
+    } else {
+        query
+    };
     let effective_overpass = if let Some(preset_name) = overpass_ql
         .as_deref()
         .and_then(|s| s.strip_prefix("preset:"))
         && let Some(preset) = bs_social::MapPreset::parse(preset_name)
     {
-        let geo = social
-            .maps(MapsQuery {
-                query: query.clone(),
-                backend: MapBackend::Osm,
-                overpass_ql: None,
-                limit: 1,
-                auth: auth.clone(),
-            })
-            .await
-            .map_err(social_err)?;
-        if let Some((lat, lon)) = geo.items.first().and_then(|p| p.lat.zip(p.lon)) {
-            Some(bs_social::build_preset_overpass_ql(preset, lat, lon, 5_000))
+        if let Some((la, lo)) = lat.zip(lon) {
+            Some(bs_social::build_preset_overpass_ql(preset, la, lo, 5_000))
         } else {
-            return Err(BeastError::Config(format!(
-                "could not geocode '{query}' for maps --preset {}",
-                preset.as_str()
-            )));
+            let geo_query = city
+                .as_deref()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .unwrap_or(effective_query.trim())
+                .to_string();
+            let geo = social
+                .maps(MapsQuery {
+                    query: geo_query.clone(),
+                    backend: MapBackend::Osm,
+                    overpass_ql: None,
+                    limit: 1,
+                    city: None,
+                    lat: None,
+                    lon: None,
+                    auth: auth.clone(),
+                })
+                .await
+                .map_err(social_err)?;
+            if let Some((la, lo)) = geo.items.first().and_then(|p| p.lat.zip(p.lon)) {
+                Some(bs_social::build_preset_overpass_ql(preset, la, lo, 5_000))
+            } else {
+                return Err(BeastError::Config(format!(
+                    "could not geocode '{geo_query}' for maps --preset {}",
+                    preset.as_str()
+                )));
+            }
         }
     } else {
         overpass_ql
     };
     let res = social
         .maps(MapsQuery {
-            query,
+            query: effective_query,
             backend,
             overpass_ql: effective_overpass,
             limit,
+            city,
+            lat,
+            lon,
             auth,
         })
         .await
@@ -1128,7 +1194,13 @@ pub async fn run_platform_with_auth(
         .items
         .iter()
         .enumerate()
-        .map(|(i, p)| format!("{}. {} — {} ({})", i + 1, p.title, p.snippet, p.url))
+        .map(|(i, p)| {
+            if p.url.is_empty() {
+                format!("{}. {} — {}", i + 1, p.title, p.snippet)
+            } else {
+                format!("{}. {} — {} ({})", i + 1, p.title, p.snippet, p.url)
+            }
+        })
         .collect();
     print_social_response(&res, as_json, &lines, &res.warnings);
     Ok(())

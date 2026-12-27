@@ -1305,20 +1305,25 @@ pub fn score_scholarship(
 
     // 4. Field match (15 points)
     let allows_all_fields = record.field.iter().any(|f| f.eq_ignore_ascii_case("all"));
-    if allows_all_fields || profile.fields.is_empty() {
+    let specific_match = !profile.fields.is_empty()
+        && profile.fields.iter().any(|pf| {
+            let p = pf.to_ascii_lowercase();
+            record.field.iter().any(|rf| {
+                let r = rf.to_ascii_lowercase();
+                r != "all" && (r.contains(&p) || p.contains(&r))
+            })
+        });
+    if profile.fields.is_empty() {
         score += 15;
         if allows_all_fields {
             matched.push("field:all".to_string());
         }
-    } else if profile.fields.iter().any(|pf| {
-        let p = pf.to_ascii_lowercase();
-        record
-            .field
-            .iter()
-            .any(|rf| rf.to_ascii_lowercase().contains(&p) || p.contains(&rf.to_ascii_lowercase()))
-    }) {
+    } else if specific_match {
         score += 15;
         matched.push("field:matched".to_string());
+    } else if allows_all_fields {
+        score += 10;
+        matched.push("field:all".to_string());
     } else {
         missing.push("field_mismatch".to_string());
     }
@@ -2066,14 +2071,19 @@ pub fn search_exchange_programs(
         .map(str::trim)
         .filter(|s| !s.is_empty())
         .map(str::to_ascii_lowercase);
-    let r_lower = region
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .map(str::to_ascii_lowercase);
-    let l_lower = level
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .map(str::to_ascii_lowercase);
+    let r_lower = region.map(str::trim).filter(|s| !s.is_empty()).map(|s| {
+        match s.to_ascii_lowercase().as_str() {
+            "europe" => "eu".to_string(),
+            other => other.to_string(),
+        }
+    });
+    let l_lower = level.map(str::trim).filter(|s| !s.is_empty()).map(|s| {
+        match s.to_ascii_lowercase().as_str() {
+            "undergraduate" => "ug".to_string(),
+            "master" => "masters".to_string(),
+            other => other.to_string(),
+        }
+    });
 
     EXCHANGE_PROGRAMS
         .iter()

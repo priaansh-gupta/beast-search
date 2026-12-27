@@ -362,7 +362,7 @@ async fn fetch_ph_launches(
         .take(limit)
         .map(|e| StartupItem {
             name: e.title,
-            tagline: e.summary,
+            tagline: strip_ph_tagline_suffix(&e.summary),
             url: e.url,
             directory: "product_hunt".to_string(),
             batch: None,
@@ -372,6 +372,16 @@ async fn fetch_ph_launches(
             launched_at: e.published,
         })
         .collect())
+}
+
+fn strip_ph_tagline_suffix(raw: &str) -> String {
+    let trimmed = raw.trim();
+    for suffix in ["Discussion | Link", "| Link"] {
+        if let Some(prefix) = trimmed.strip_suffix(suffix) {
+            return prefix.trim_end().to_string();
+        }
+    }
+    trimmed.to_string()
 }
 
 #[cfg(test)]

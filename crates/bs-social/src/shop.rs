@@ -616,11 +616,13 @@ pub fn parse_open_prices_response(
                 .unwrap_or_else(|| "EUR".to_string());
             let loc = item.get("location");
             let product = item.get("product");
+            let product_name = opt_str(item, "product_name")
+                .or_else(|| product.and_then(|p| opt_str(p, "product_name")))
+                .filter(|s| !s.trim().is_empty())?;
             Some(OpenPriceRecord {
                 product_code: opt_str(item, "product_code")
                     .or_else(|| product.and_then(|p| opt_str(p, "code"))),
-                product_name: opt_str(item, "product_name")
-                    .or_else(|| product.and_then(|p| opt_str(p, "product_name"))),
+                product_name: Some(product_name),
                 price,
                 currency,
                 converted_price: None,
@@ -974,7 +976,21 @@ pub async fn search_shop(fetcher: Arc<dyn Fetcher>, query: ShopQuery) -> SocialR
             let prices_url = build_open_prices_url(trimmed, query.currency.as_deref(), limit);
             match fetch_text(fetcher.as_ref(), shop_api_get(&prices_url), "open-prices").await {
                 Ok(body) => {
-                    report.prices = parse_open_prices_response(&body, &prices_url, limit);
+                    let q_tokens: Vec<String> = trimmed
+                        .split(|c: char| !c.is_alphanumeric())
+                        .filter(|t| t.len() >= 2)
+                        .map(str::to_ascii_lowercase)
+                        .collect();
+                    report.prices = parse_open_prices_response(&body, &prices_url, limit)
+                        .into_iter()
+                        .filter(|p| {
+                            let Some(name) = p.product_name.as_deref() else {
+                                return false;
+                            };
+                            let name_lc = name.to_ascii_lowercase();
+                            q_tokens.is_empty() || q_tokens.iter().any(|t| name_lc.contains(t))
+                        })
+                        .collect();
                 }
                 Err(e) => report.warnings.push(format!("open-prices: {e}")),
             }

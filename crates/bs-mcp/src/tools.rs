@@ -610,7 +610,6 @@ pub(crate) const LEAF_TOOL_NAMES: &[&str] = &[
     "dataset",
     "pkg",
     "osint",
-    "hunter",
     "books",
     "ui",
     "fonts",
@@ -775,6 +774,7 @@ fn domain_tool_definitions(allow_local_roots: &[PathBuf]) -> Vec<Value> {
                 "type": "object",
                 "properties": {
                     "topic": {"type": "string", "description": "Topic to monitor"},
+                    "text_only": {"type": "boolean", "description": "Trim redundant URL/mode fields to save tokens"},
                     "limit": {"type": "number", "description": "Maximum trend items (default 20, max 100)"}
                 },
                 "required": ["topic"]
@@ -788,6 +788,7 @@ fn domain_tool_definitions(allow_local_roots: &[PathBuf]) -> Vec<Value> {
                 "type": "object",
                 "properties": {
                     "topic": {"type": "string", "description": "Product or problem topic"},
+                    "text_only": {"type": "boolean", "description": "Trim redundant URL/mode fields to save tokens"},
                     "limit": {"type": "number", "description": "Maximum results (default 8, max 50)"}
                 },
                 "required": ["topic"]
@@ -803,6 +804,7 @@ fn domain_tool_definitions(allow_local_roots: &[PathBuf]) -> Vec<Value> {
                     "query": {"type": "string", "description": "Media search query"},
                     "kind": {"type": "string", "description": "all (default), image, audio, video, icon, gif, or 3d"},
                     "sources": {"type": "array", "items": {"type": "string"}, "description": "Optional sources (openverse, wikimedia, archive, iconify, nasa, met, artinstitute, polyhaven)"},
+                    "text_only": {"type": "boolean", "description": "Trim redundant URL/mode fields to save tokens"},
                     "limit": {"type": "number", "description": "Maximum results (default 8, max 50)"}
                 },
                 "required": ["query"]
@@ -842,9 +844,12 @@ fn domain_tool_definitions(allow_local_roots: &[PathBuf]) -> Vec<Value> {
                 "type": "object",
                 "properties": {
                     "query": {"type": "string", "description": "Place or address query"},
+                    "preset": {"type": "string", "description": "Optional Overpass preset (events-venues, events-vendors, transit)"},
+                    "city": {"type": "string", "description": "Optional city name for preset/place search"},
+                    "lat": {"type": "number", "description": "Optional latitude"},
+                    "lon": {"type": "number", "description": "Optional longitude"},
                     "limit": {"type": "number", "description": "Maximum results (default 8, max 50)"}
-                },
-                "required": ["query"]
+                }
             },
             "annotations": {"readOnlyHint": true, "openWorldHint": true}
         }),

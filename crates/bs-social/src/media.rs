@@ -271,6 +271,9 @@ pub struct MediaQuery {
     /// Maximum items per source/modality.
     #[serde(default = "default_limit")]
     pub limit: usize,
+    /// When `true`, strips URL and thumbnail fields from returned media items.
+    #[serde(default)]
+    pub text_only: bool,
 }
 
 const fn default_limit() -> usize {
@@ -288,6 +291,7 @@ impl MediaQuery {
             license: None,
             category: None,
             limit: 20,
+            text_only: false,
         }
     }
 }
@@ -302,8 +306,10 @@ pub struct MediaItem {
     /// Asset title.
     pub title: String,
     /// Direct asset URL.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
     pub url: String,
     /// Thumbnail or waveform preview URL.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub thumbnail: Option<String>,
     /// Creator name.
     pub creator: Option<String>,
@@ -493,6 +499,13 @@ pub async fn search_media(
                 platform: "media".to_string(),
                 detail: err.to_string(),
             }),
+        }
+    }
+
+    if query.text_only {
+        for item in &mut items {
+            item.url.clear();
+            item.thumbnail = None;
         }
     }
 

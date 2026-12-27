@@ -184,6 +184,9 @@ pub enum Commands {
         /// Install a specific release tag (e.g. `v0.1.2`).
         #[arg(long)]
         version: Option<String>,
+        /// Emit structured JSON.
+        #[arg(long)]
+        json: bool,
     },
     /// Start interactive Beast Search shell (`bs>`).
     Shell,
@@ -839,13 +842,13 @@ pub struct DesignArgs {
     #[arg(long, default_value_t = 1080)]
     pub height: u32,
     /// Lint a local `DESIGN.md` file.
-    #[arg(long)]
+    #[arg(long, num_args = 0..=1, default_missing_value = "DESIGN.md")]
     pub lint: Option<PathBuf>,
     /// Export extracted tokens (`dtcg`, `css`, or `tailwind`).
     #[arg(long)]
     pub export: Option<String>,
     /// Look up UX flow and interaction patterns by keyword.
-    #[arg(long)]
+    #[arg(long, num_args = 0..=1, default_missing_value = "")]
     pub patterns: Option<String>,
     /// Print mobile-first responsive breakpoint reference table.
     #[arg(long)]
@@ -1064,8 +1067,9 @@ pub struct ExtractArgs {
     pub method: ExtractMethod,
     /// Target `http://` or `https://` URL.
     pub url: String,
-    /// Output file path (extension `.md`/`.txt`/`.html`/`.json` sets format).
-    pub out: PathBuf,
+    /// Output file path (extension `.md`/`.txt`/`.html`/`.json` sets format), or `-` for stdout.
+    #[arg(required_unless_present = "json")]
+    pub out: Option<PathBuf>,
     /// Optional CSS selector filter.
     #[arg(short = 's', long = "css-selector")]
     pub css_selector: Option<String>,
@@ -1200,6 +1204,9 @@ pub struct ConfigArgs {
     /// Reset configuration to defaults.
     #[arg(long)]
     pub reset: bool,
+    /// Emit structured JSON.
+    #[arg(long)]
+    pub json: bool,
 }
 
 /// Arguments for `bs news`.
@@ -1307,8 +1314,18 @@ pub struct MediaArgs {
 /// Arguments for `bs maps`.
 #[derive(Debug, clap::Args)]
 pub struct MapsArgs {
-    /// Place name, address, or amenity keyword.
+    /// Place name, address, or amenity keyword (optional when `--preset` and `--city` or `--lat`/`--lon` are set).
+    #[arg(default_value = "")]
     pub query: String,
+    /// Optional city context for bare amenity keywords or presets.
+    #[arg(long)]
+    pub city: Option<String>,
+    /// Optional latitude for coordinate-scoped POI search.
+    #[arg(long, allow_hyphen_values = true)]
+    pub lat: Option<f64>,
+    /// Optional longitude for coordinate-scoped POI search.
+    #[arg(long, allow_hyphen_values = true)]
+    pub lon: Option<f64>,
     /// Use OpenStreetMap Nominatim/Overpass (default).
     #[arg(long, default_value_t = true)]
     pub osm: bool,
@@ -1948,12 +1965,12 @@ fn command_uses_json(command: &Commands) -> bool {
             | WatchAction::Page { json, .. }
             | WatchAction::Status { json, .. } => *json,
         },
-        Commands::Extract(_)
-        | Commands::Mcp(_)
+        Commands::Extract(a) => a.json,
+        Commands::Config(a) => a.json,
+        Commands::Update { json, .. } => *json,
+        Commands::Mcp(_)
         | Commands::InstallMcp { .. }
         | Commands::Uninstall { .. }
-        | Commands::Config(_)
-        | Commands::Update { .. }
         | Commands::Shell => false,
     }
 }
@@ -2007,7 +2024,7 @@ async fn dispatch_inner(
             Box::pin(run_extract(
                 args.method,
                 &args.url,
-                &args.out,
+                args.out.as_deref(),
                 args.css_selector,
                 args.main_only,
                 &args.headers,
@@ -2016,6 +2033,7 @@ async fn dispatch_inner(
                 args.cookies,
                 &args.impersonate,
                 args.timeout,
+                args.json,
             ))
             .await
         }
@@ -2214,6 +2232,7 @@ async fn dispatch_inner(
                 allow_local_roots,
                 show,
                 reset,
+                json,
             } = *args;
             let mut eff_show = show;
             let eff_mode = mode.map(Into::into);
@@ -2308,7 +2327,7 @@ async fn dispatch_inner(
                     }
                 }
             }
-            run_config(eff_mode, eff_tools, eff_roots, eff_show, reset)
+            run_config(eff_mode, eff_tools, eff_roots, eff_show, reset, json)
         }
         Commands::Bench(args) => {
             let BenchArgs {
@@ -2359,7 +2378,11 @@ async fn dispatch_inner(
             })
             .await
         }
-        Commands::Update { check, version } => run_update(check, version).await,
+        Commands::Update {
+            check,
+            version,
+            json,
+        } => run_update(check, version, json).await,
         Commands::Shell => Box::pin(run_repl()).await,
         Commands::News(args) => {
             Box::pin(run_news_with_options(
@@ -2460,7 +2483,12 @@ async fn dispatch_inner(
             } = *args;
             let auth = build_auth_fallback(cookie_file.as_deref(), cdp_url)?;
             Box::pin(run_doomscroll_with_auth(
-                topic, platforms, limit, auth, json,
+                topic,
+                platforms,
+                limit,
+                auth,
+                global_text_only,
+                json,
             ))
             .await
         }
@@ -2470,7 +2498,17 @@ async fn dispatch_inner(
             days,
             limit,
             json,
-        } => Box::pin(run_intent(topic, kind, Some(days), limit, json)).await,
+        } => {
+            Box::pin(run_intent(
+                topic,
+                kind,
+                Some(days),
+                limit,
+                global_text_only,
+                json,
+            ))
+            .await
+        }
         Commands::Media(args) => {
             Box::pin(run_media(
                 args.query,
@@ -2479,6 +2517,7 @@ async fn dispatch_inner(
                 args.license,
                 args.category,
                 args.limit,
+                global_text_only,
                 args.json,
             ))
             .await
@@ -2545,6 +2584,9 @@ async fn dispatch_inner(
                 args.google,
                 overpass_ql,
                 args.limit,
+                args.city,
+                args.lat,
+                args.lon,
                 auth,
                 args.json,
             ))
@@ -2902,7 +2944,7 @@ async fn dispatch_inner(
                 let previews: Vec<serde_json::Value> = res
                     .entries
                     .iter()
-                    .take(args.limit.clamp(1, 10))
+                    .take(args.limit.min(10))
                     .map(|e| {
                         let sample = if e.description.trim().is_empty() {
                             e.title.as_str()
@@ -3024,6 +3066,9 @@ async fn dispatch_inner(
         Commands::Vuln(args) => {
             let svc = crate::wire::build_services(false)?;
             let q = args.query.trim();
+            if q.is_empty() {
+                return Err(bs_core::error::BeastError::SearchEmptyQuery);
+            }
             let upper = q.to_ascii_uppercase();
             let mut warnings: Vec<String> = Vec::new();
             let mut reports = if upper.starts_with("CVE-") {

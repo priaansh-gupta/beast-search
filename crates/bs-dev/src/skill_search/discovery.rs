@@ -352,7 +352,7 @@ pub async fn discover_skills(
                 }
             }
             rank_candidates(&mut candidates, &query);
-            candidates.truncate(opts.limit.max(1));
+            candidates.truncate(opts.limit);
             return DiscoveryResult {
                 query,
                 target,
@@ -430,7 +430,7 @@ pub async fn discover_skills(
             {
                 let mut pairs = parsed.query_pairs_mut();
                 pairs.append_pair("search", query.trim());
-                pairs.append_pair("limit", &opts.limit.max(1).to_string());
+                pairs.append_pair("limit", &opts.limit.to_string());
             }
             match fetch_json(f, parsed.as_str(), opts.timeout_ms).await {
                 Ok(val) => {
@@ -444,7 +444,7 @@ pub async fn discover_skills(
 
     dedup_candidates(&mut candidates);
     rank_candidates(&mut candidates, &query);
-    candidates.truncate(opts.limit.max(1));
+    candidates.truncate(opts.limit);
 
     DiscoveryResult {
         query,

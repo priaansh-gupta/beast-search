@@ -753,6 +753,11 @@ pub fn parse_awesome_list_entries(
         if is_blocked_community_host(&raw_url) {
             continue;
         }
+        let name = strip_markdown_and_html(&name);
+        let desc = strip_markdown_and_html(&desc);
+        if name.is_empty() {
+            continue;
+        }
         let haystack = format!("{name} {desc} {raw_url}").to_ascii_lowercase();
         if !tokens.iter().any(|t| haystack.contains(t)) {
             continue;
@@ -782,6 +787,59 @@ pub fn parse_awesome_list_entries(
         });
     }
     hits
+}
+
+fn strip_markdown_and_html(input: &str) -> String {
+    // Strip Markdown images: ![alt](url)
+    let mut no_md = String::with_capacity(input.len());
+    let mut rest = input;
+    while let Some(img_start) = rest.find("![") {
+        no_md.push_str(&rest[..img_start]);
+        let after_bang = &rest[img_start + 2..];
+        if let Some(mid) = after_bang.find("](") {
+            let after_paren = &after_bang[mid + 2..];
+            if let Some(end) = after_paren.find(')') {
+                rest = &after_paren[end + 1..];
+                continue;
+            }
+        }
+        no_md.push_str("![");
+        rest = after_bang;
+    }
+    no_md.push_str(rest);
+
+    // Strip HTML tags: <...>
+    let mut no_html = String::with_capacity(no_md.len());
+    let mut in_tag = false;
+    for ch in no_md.chars() {
+        match ch {
+            '<' => in_tag = true,
+            '>' => in_tag = false,
+            _ if !in_tag => no_html.push(ch),
+            _ => {}
+        }
+    }
+
+    // Strip empty markdown link wrappers (including those left behind by stripped <img> tags): [](url)
+    let mut out = String::with_capacity(no_html.len());
+    let mut rest_links = no_html.as_str();
+    while let Some(start) = rest_links.find("[](") {
+        out.push_str(&rest_links[..start]);
+        let after = &rest_links[start + 3..];
+        if let Some(end) = after.find(')') {
+            rest_links = &after[end + 1..];
+            continue;
+        }
+        out.push_str("[](");
+        rest_links = after;
+    }
+    out.push_str(rest_links);
+    out.split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+        .trim_end_matches('\\')
+        .trim()
+        .to_string()
 }
 
 fn parse_markdown_link_line(line: &str) -> Option<(String, String, String)> {
@@ -1666,6 +1724,81 @@ pub async fn discover_communities(
                 Err(_) => {
                     warnings.push(format!("search_extract({platform}): timed out"));
                     break;
+                }
+            }
+        }
+        // Zero-key Reddit subreddit directory fallback when DDG HTML returns empty/202/timeout.
+        if platform == CommunityPlatform::Reddit
+            && !all_hits
+                .iter()
+                .any(|h| h.platform == CommunityPlatform::Reddit)
+            && let Some(budget) = remaining_budget(deadline, PER_FETCH_TIMEOUT)
+        {
+            let reddit_url = format!(
+                "https://www.reddit.com/subreddits/search.json?q={}&limit=10",
+                encode_param(trimmed)
+            );
+            let mut req = api_get(&reddit_url);
+            req.timeout_ms = budget.as_millis() as u64;
+            match tokio::time::timeout(
+                budget,
+                fetch_json::<Value>(&*fetcher, req, "reddit_subreddits"),
+            )
+            .await
+            {
+                Ok(Ok(val)) => {
+                    if let Some(children) = val
+                        .get("data")
+                        .and_then(|d| d.get("children"))
+                        .and_then(Value::as_array)
+                    {
+                        for child in children {
+                            let Some(data) = child.get("data") else {
+                                continue;
+                            };
+                            let Some(display_name) =
+                                data.get("display_name").and_then(Value::as_str)
+                            else {
+                                continue;
+                            };
+                            let url = format!("https://www.reddit.com/r/{display_name}/");
+                            let topic = data
+                                .get("public_description")
+                                .or_else(|| data.get("title"))
+                                .and_then(Value::as_str)
+                                .unwrap_or("")
+                                .trim()
+                                .to_string();
+                            let member_count = data.get("subscribers").and_then(Value::as_u64);
+                            let (confidence, activity_hint) = score_persona_lens(
+                                persona_ref,
+                                CommunityPlatform::Reddit,
+                                display_name,
+                                &topic,
+                                member_count,
+                                None,
+                            );
+                            all_hits.push(CommunityHit {
+                                community: format!("r/{display_name}"),
+                                platform: CommunityPlatform::Reddit,
+                                url,
+                                topic: truncate_chars(&topic, 260),
+                                member_count,
+                                online_count: None,
+                                activity_hint,
+                                persona: persona_ref.map(str::to_string),
+                                confidence,
+                                source: "reddit_subreddits".to_string(),
+                                last_checked: now.clone(),
+                            });
+                        }
+                    }
+                }
+                Ok(Err(err)) => {
+                    warnings.push(format!("reddit_subreddits: {err}"));
+                }
+                Err(_) => {
+                    warnings.push("reddit_subreddits: timed out".to_string());
                 }
             }
         }

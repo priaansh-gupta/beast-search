@@ -317,6 +317,16 @@ pub async fn run_dataset(
             .filter_map(|s| parse_dataset_source(s))
             .collect();
     }
+    if limit == 0 {
+        let res = bs_dev::dataset::DatasetSearchResult {
+            query: req.query,
+            entries: Vec::new(),
+            errors: Vec::new(),
+            data_gov_rate: None,
+        };
+        print_json_or_pretty(&res, as_json, "");
+        return Ok(());
+    }
     req.limit_per_source = limit.clamp(1, 25);
     let res = search_datasets(svc.fetcher.as_ref(), &req).await?;
     let mut lines: Vec<String> = res
@@ -694,6 +704,17 @@ pub async fn run_skill_search(
             Ok(())
         }
         SkillTarget::Keywords(ref q) => {
+            if limit == 0 {
+                let res = bs_dev::skill_search::DiscoveryResult {
+                    query: q.clone(),
+                    target: SkillTarget::Keywords(q.clone()),
+                    candidates: Vec::new(),
+                    sources_queried: Vec::new(),
+                    warnings: Vec::new(),
+                };
+                print_json_or_pretty(&res, as_json, "");
+                return Ok(());
+            }
             let svc = build_services(false)?;
             let opts = DiscoveryOptions {
                 limit: limit.clamp(1, 50),
@@ -720,6 +741,17 @@ pub async fn run_skill_search(
             Ok(())
         }
         SkillTarget::OwnerRepo { owner, repo } => {
+            if limit == 0 {
+                let res = bs_dev::skill_search::DiscoveryResult {
+                    query: format!("{owner}/{repo}"),
+                    target: SkillTarget::OwnerRepo { owner, repo },
+                    candidates: Vec::new(),
+                    sources_queried: Vec::new(),
+                    warnings: Vec::new(),
+                };
+                print_json_or_pretty(&res, as_json, "");
+                return Ok(());
+            }
             let svc = build_services(false)?;
             let query = format!("{owner}/{repo}");
             let opts = DiscoveryOptions {
@@ -735,6 +767,17 @@ pub async fn run_skill_search(
             Ok(())
         }
         SkillTarget::Url(u) => {
+            if limit == 0 {
+                let res = bs_dev::skill_search::DiscoveryResult {
+                    query: u.clone(),
+                    target: SkillTarget::Url(u),
+                    candidates: Vec::new(),
+                    sources_queried: Vec::new(),
+                    warnings: Vec::new(),
+                };
+                print_json_or_pretty(&res, as_json, "");
+                return Ok(());
+            }
             let svc = build_services(false)?;
             let opts = DiscoveryOptions {
                 limit: limit.clamp(1, 50),

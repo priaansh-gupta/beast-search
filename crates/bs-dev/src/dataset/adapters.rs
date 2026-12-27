@@ -27,6 +27,9 @@ pub async fn fetch_source(
     limit: usize,
     data_gov_key: Option<&str>,
 ) -> Result<(Vec<DatasetEntry>, Option<DataGovRateState>)> {
+    if limit == 0 {
+        return Ok((Vec::new(), None));
+    }
     let encoded = url::form_urlencoded::byte_serialize(query.as_bytes()).collect::<String>();
     let clamped = limit.clamp(1, 50);
 

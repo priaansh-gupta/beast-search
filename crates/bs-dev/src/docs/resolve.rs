@@ -169,7 +169,7 @@ pub fn resolve_doc_targets(
             let slug = if let Some(v) = ver {
                 format!("{lib}/{v}")
             } else {
-                lib.to_string()
+                format!("{lib}/latest")
             };
             vec![DocSource {
                 ecosystem,
@@ -256,6 +256,9 @@ mod tests {
 
         let npm = resolve_doc_targets("zod", Some("3.23.8"), DocEcosystem::Npm);
         assert_eq!(npm[0].url, "https://registry.npmjs.org/zod/3.23.8");
+
+        let npm_latest = resolve_doc_targets("zod", None, DocEcosystem::Npm);
+        assert_eq!(npm_latest[0].url, "https://registry.npmjs.org/zod/latest");
 
         let mdn = resolve_doc_targets("AbortController", None, DocEcosystem::Mdn);
         assert!(mdn[0].url.contains("developer.mozilla.org"));

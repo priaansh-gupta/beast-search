@@ -232,6 +232,7 @@ impl ResearchEngine {
             self.config.stale_after_years,
             time_filter_active,
         );
+        warnings = dedup_warnings_preserving_order(warnings);
         let (passages, tokens_used) = compress_passages_bm25_with_mode(
             &normalized,
             &selected,
@@ -458,4 +459,28 @@ fn filter_batches_by_date_range(batches: &mut [RankedBatch], range: &DateRange) 
             )
         });
     }
+}
+
+fn dedup_warnings_preserving_order(warnings: Vec<String>) -> Vec<String> {
+    let mut order: Vec<(String, usize)> = Vec::new();
+    let mut idx_map: std::collections::HashMap<String, usize> = std::collections::HashMap::new();
+    for w in warnings {
+        if let Some(&idx) = idx_map.get(&w) {
+            order[idx].1 += 1;
+        } else {
+            let idx = order.len();
+            idx_map.insert(w.clone(), idx);
+            order.push((w, 1));
+        }
+    }
+    order
+        .into_iter()
+        .map(|(w, count)| {
+            if count > 1 {
+                format!("{w} (x{count})")
+            } else {
+                w
+            }
+        })
+        .collect()
 }

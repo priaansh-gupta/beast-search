@@ -159,7 +159,23 @@ pub async fn fetch_community_post(
     })?;
     let started = Instant::now();
     let url = format!("https://www.youtube.com/post/{post_id}");
-    let html = fetch_text(&*fetcher, public_html_get(url), "youtube_post").await?;
+    let html = match fetch_text(&*fetcher, public_html_get(url), "youtube_post").await {
+        Ok(html) => html,
+        Err(SocialError::Fetch(bs_core::BeastError::HttpStatus(404))) => {
+            return Ok(SocialSearchResponse {
+                query: post_id,
+                items: Vec::new(),
+                warnings: vec![PlatformDiagnostic::SourceError {
+                    platform: "youtube_post".to_string(),
+                    detail: "YouTube community post returned HTTP 404 (not found or deleted)"
+                        .to_string(),
+                }],
+                elapsed_ms: elapsed_ms(started),
+                demand: None,
+            });
+        }
+        Err(err) => return Err(err),
+    };
     let json = extract_embedded_json(&html, "ytInitialData").ok_or_else(|| {
         SocialError::SchemaChanged {
             platform: "youtube_post".to_string(),
@@ -199,6 +215,15 @@ pub async fn search_youtube(
     if trimmed.is_empty() {
         return Err(SocialError::EmptyQuery);
     }
+    if limit == 0 {
+        return Ok(SocialSearchResponse {
+            query: trimmed.to_string(),
+            items: Vec::new(),
+            warnings: Vec::new(),
+            elapsed_ms: 0,
+            demand: None,
+        });
+    }
     let started = Instant::now();
     let url = format!(
         "https://www.youtube.com/results?search_query={}",
@@ -213,7 +238,7 @@ pub async fn search_youtube(
     })?;
 
     let mut videos = Vec::new();
-    collect_video_renderers(&json, &mut videos, limit.max(1));
+    collect_video_renderers(&json, &mut videos, limit);
 
     let mut warnings = Vec::new();
     if videos.is_empty() {
@@ -242,6 +267,9 @@ pub async fn watch_channel_rss(
     if clean_id.is_empty() {
         return Err(SocialError::InvalidInput("empty channel_id".to_string()));
     }
+    if limit == 0 {
+        return Ok(Vec::new());
+    }
     let url = format!(
         "https://www.youtube.com/feeds/videos.xml?channel_id={}",
         encode_param(clean_id)
@@ -250,7 +278,7 @@ pub async fn watch_channel_rss(
     let entries = parse_feed_entries(&xml, "youtube_rss");
     Ok(entries
         .into_iter()
-        .take(limit.max(1))
+        .take(limit)
         .map(|e| {
             let video_id = extract_video_id(&e.url).unwrap_or_default();
             YouTubeVideo {
@@ -704,8 +732,25 @@ pub async fn fetch_transcript(
         })?;
 
     let actual_lang = chosen.language_code.clone();
-    let body = fetch_text(&*fetcher, api_get(&chosen.base_url), "youtube_captions").await?;
+    let mut body = fetch_text(&*fetcher, api_get(&chosen.base_url), "youtube_captions").await?;
     let mut warnings = Vec::new();
+    if body.trim().is_empty() {
+        let json3_url = if chosen.base_url.contains("fmt=") {
+            chosen.base_url.clone()
+        } else if chosen.base_url.contains('?') {
+            format!("{}&fmt=json3", chosen.base_url)
+        } else {
+            format!("{}?fmt=json3", chosen.base_url)
+        };
+        let mut fallback_req = api_get(json3_url);
+        fallback_req.impersonate = bs_core::traits::ImpersonateProfile::Chrome;
+        fallback_req.stealthy_headers = true;
+        if let Ok(fb_body) = fetch_text(&*fetcher, fallback_req, "youtube_captions").await
+            && !fb_body.trim().is_empty()
+        {
+            body = fb_body;
+        }
+    }
     let segments = if body.trim().is_empty() {
         warnings.push(
             "YouTube timedtext returned an empty 200 OK response (track may be PO-token-gated or unavailable); retry with optional --stt-sidecar or --media-sidecar"
@@ -1169,7 +1214,15 @@ pub fn extract_post_id(input: &str) -> Option<String> {
         .chars()
         .take_while(|&c| c != '?' && c != '#' && c != '&' && c != '/')
         .collect();
-    if id.is_empty() { None } else { Some(id) }
+    if id.len() < 6
+        || !id
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+    {
+        None
+    } else {
+        Some(id)
+    }
 }
 
 /// Extracts an 11-character YouTube video ID from a URL or bare ID.
@@ -1298,6 +1351,7 @@ mod tests {
             extract_post_id("https://www.youtube.com/watch?v=dQw4w9WgXcQ"),
             None
         );
+        assert_eq!(extract_post_id("https://www.youtube.com/post/Ugkx"), None);
         assert_eq!(
             extract_video_id("https://www.youtube.com/watch?v=dQw4w9WgXcQ"),
             Some("dQw4w9WgXcQ".to_string())

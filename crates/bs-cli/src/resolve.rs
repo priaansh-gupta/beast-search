@@ -290,7 +290,7 @@ pub fn normalize_x_target(input: &str) -> String {
         && !handle.is_empty()
         && !handle.chars().any(char::is_whitespace)
     {
-        return format!("from:{handle}");
+        return format!("https://x.com/{handle}");
     }
     trimmed.to_string()
 }
@@ -459,5 +459,15 @@ mod tests {
         assert!(!is_bare_domain(".example.com"));
         assert!(!is_bare_domain("https://example.com"));
         assert!(!is_bare_domain(""));
+    }
+
+    #[test]
+    fn normalize_x_target_maps_at_handle_to_profile_url() {
+        assert_eq!(normalize_x_target("@rustlang"), "https://x.com/rustlang");
+        assert_eq!(
+            normalize_x_target("https://x.com/rustlang"),
+            "https://x.com/rustlang"
+        );
+        assert_eq!(normalize_x_target("rust async"), "rust async");
     }
 }

@@ -1148,4 +1148,31 @@ mod git_url_tests {
             digest_cache_branch_key(branch, &comp_req)
         );
     }
+
+    #[test]
+    fn repo_digest_json_omits_duplicate_files_payload() {
+        let digest = RepoDigest {
+            repository: "owner/repo".to_string(),
+            branch: Some("main".to_string()),
+            commit: None,
+            subpath: None,
+            files_analyzed: 1,
+            total_bytes: 12,
+            estimated_tokens: 3,
+            truncated: false,
+            summary: "summary".to_string(),
+            tree: "src/main.rs".to_string(),
+            content: "fn main() {}".to_string(),
+            files: vec![IngestedFile {
+                path: "src/main.rs".to_string(),
+                content: "fn main() {}".to_string(),
+                lines: 1,
+                bytes: 12,
+                estimated_tokens: 3,
+            }],
+        };
+        let json = serde_json::to_value(&digest).expect("serialize RepoDigest");
+        assert!(json.get("content").is_some());
+        assert!(json.get("files").is_none());
+    }
 }

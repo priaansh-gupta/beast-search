@@ -65,6 +65,9 @@ pub struct DoomscrollQuery {
     /// Optional auth/CDP config for gated platforms (e.g. X).
     #[serde(default)]
     pub auth: AuthFallbackConfig,
+    /// When `true`, strips URL fields from returned trend items.
+    #[serde(default)]
+    pub text_only: bool,
 }
 
 const fn default_limit() -> usize {
@@ -80,6 +83,7 @@ impl DoomscrollQuery {
             platforms: DoomscrollPlatform::all(),
             limit: 25,
             auth: AuthFallbackConfig::default(),
+            text_only: false,
         }
     }
 }
@@ -92,6 +96,7 @@ pub struct TrendItem {
     /// Post, video, or repository title.
     pub title: String,
     /// Canonical URL.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
     pub url: String,
     /// Author, channel, or repo owner.
     pub author: Option<String>,
@@ -324,6 +329,12 @@ pub async fn doomscroll(
         .map(|i| i.secondary_engagement.unwrap_or(0))
         .collect();
     let demand = Some(DemandSummary::from_metrics(&engagements, &comments));
+
+    if query.text_only {
+        for item in &mut all_items {
+            item.url.clear();
+        }
+    }
 
     Ok(SocialSearchResponse {
         query: trimmed.to_string(),
