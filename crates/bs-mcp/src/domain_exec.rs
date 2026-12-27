@@ -40,6 +40,16 @@ fn to_json<T: Serialize>(value: &T) -> Result<String, String> {
     serde_json::to_string_pretty(value).map_err(|e| format!("failed to serialize result: {e}"))
 }
 
+fn empty_social_response<T>(query: impl Into<String>) -> SocialSearchResponse<T> {
+    SocialSearchResponse {
+        query: query.into(),
+        items: Vec::new(),
+        warnings: Vec::new(),
+        elapsed_ms: 0,
+        demand: None,
+    }
+}
+
 pub(crate) async fn run_news(
     args: &Map<String, Value>,
     services: &McpServices,
@@ -75,7 +85,11 @@ pub(crate) async fn run_news(
     q.topic = topic;
     q.currency = opt_str(args, "currency").map(|s| s.to_ascii_uppercase());
     q.impact = opt_str(args, "impact").map(str::to_string);
-    q.limit = parse_number(args.get("limit"), DEFAULT_LIMIT).clamp(1, 50);
+    let limit = parse_number(args.get("limit"), DEFAULT_LIMIT).min(50);
+    if limit == 0 {
+        return to_json(&empty_social_response::<bs_social::NewsItem>(query));
+    }
+    q.limit = limit;
     let svc = SocialService::new(Arc::clone(&services.fetcher));
     let res = svc.news(q).await.map_err(|e| e.to_string())?;
     to_json(&res)
@@ -323,10 +337,22 @@ pub(crate) async fn run_youtube(
     args: &Map<String, Value>,
     services: &McpServices,
 ) -> Result<String, String> {
-    let media_sidecar = args
-        .get("media_sidecar")
-        .and_then(Value::as_bool)
-        .unwrap_or(false);
+    let action = opt_str(args, "action").map(str::to_ascii_lowercase);
+    if let Some(ref act) = action
+        && !matches!(
+            act.as_str(),
+            "search" | "transcript" | "rss" | "channel_rss" | "post" | "media_sidecar"
+        )
+    {
+        return Err(format!(
+            "unsupported youtube action '{act}': expected search, transcript, rss, post, or media_sidecar"
+        ));
+    }
+    let media_sidecar = action.as_deref() == Some("media_sidecar")
+        || args
+            .get("media_sidecar")
+            .and_then(Value::as_bool)
+            .unwrap_or(false);
     if media_sidecar {
         let target = opt_str(args, "video")
             .or_else(|| opt_str(args, "url"))
@@ -344,6 +370,14 @@ pub(crate) async fn run_youtube(
                 "version": ver,
                 "query": target,
                 "bundled": false,
+            }));
+        }
+        if action.as_deref() == Some("media_sidecar") {
+            return to_json(&serde_json::json!({
+                "media_sidecar": "unavailable",
+                "query": target,
+                "bundled": false,
+                "hint": "Install the optional media-sidecar binary to enable local media/STT sidecar processing.",
             }));
         }
     }
@@ -370,7 +404,10 @@ pub(crate) async fn run_youtube(
         return to_json(&transcript);
     }
     if let Some(channel_id) = opt_str(args, "channel_id") {
-        let limit = parse_number(args.get("limit"), DEFAULT_LIMIT).clamp(1, 50);
+        let limit = parse_number(args.get("limit"), DEFAULT_LIMIT).min(50);
+        if limit == 0 {
+            return to_json(&Vec::<bs_social::YouTubeVideo>::new());
+        }
         let videos = svc
             .youtube_channel_rss(channel_id, limit)
             .await
@@ -403,7 +440,10 @@ pub(crate) async fn run_youtube(
             "warnings": [],
         }));
     }
-    let limit = parse_number(args.get("limit"), DEFAULT_LIMIT).clamp(1, 50);
+    let limit = parse_number(args.get("limit"), DEFAULT_LIMIT).min(50);
+    if limit == 0 {
+        return to_json(&empty_social_response::<bs_social::YouTubeVideo>(query));
+    }
     let res = svc.youtube(query, limit).await.map_err(|e| e.to_string())?;
     to_json(&res)
 }
@@ -416,7 +456,11 @@ pub(crate) async fn run_doomscroll(
         .or_else(|| opt_str(args, "query"))
         .ok_or_else(|| "topic or query must be a non-empty string".to_string())?;
     let mut q = DoomscrollQuery::new(topic);
-    q.limit = parse_number(args.get("limit"), 20).clamp(1, 100);
+    let limit = parse_number(args.get("limit"), 20).min(100);
+    if limit == 0 {
+        return to_json(&empty_social_response::<bs_social::TrendItem>(topic));
+    }
+    q.limit = limit;
     q.text_only = args
         .get("text_only")
         .and_then(Value::as_bool)
@@ -434,7 +478,11 @@ pub(crate) async fn run_intent(
         .or_else(|| opt_str(args, "query"))
         .ok_or_else(|| "topic or query must be a non-empty string".to_string())?;
     let mut q = IntentQuery::new(topic);
-    q.limit = parse_number(args.get("limit"), DEFAULT_LIMIT).clamp(1, 50);
+    let limit = parse_number(args.get("limit"), DEFAULT_LIMIT).min(50);
+    if limit == 0 {
+        return to_json(&empty_social_response::<bs_social::IntentItem>(topic));
+    }
+    q.limit = limit;
     let text_only = args
         .get("text_only")
         .and_then(Value::as_bool)
@@ -501,13 +549,18 @@ pub(crate) async fn run_media(
             })
             .collect();
     }
-    q.limit = parse_number(args.get("limit"), DEFAULT_LIMIT).clamp(1, 50);
+    let limit = parse_number(args.get("limit"), DEFAULT_LIMIT).min(50);
+    if limit == 0 {
+        return to_json(&empty_social_response::<bs_social::MediaItem>(query));
+    }
+    q.limit = limit;
     q.text_only = args
         .get("text_only")
         .and_then(Value::as_bool)
         .unwrap_or(false);
     let svc = SocialService::new(Arc::clone(&services.fetcher));
-    let res = svc.media(q).await.map_err(|e| e.to_string())?;
+    let mut res = svc.media(q).await.map_err(|e| e.to_string())?;
+    res.items.truncate(limit);
     to_json(&res)
 }
 
@@ -517,7 +570,11 @@ pub(crate) async fn run_papers(
 ) -> Result<String, String> {
     let query = req_str(args, "query")?;
     let mut q = PaperQuery::new(query);
-    q.limit = parse_number(args.get("limit"), DEFAULT_LIMIT).clamp(1, 50);
+    let limit = parse_number(args.get("limit"), DEFAULT_LIMIT).min(50);
+    if limit == 0 {
+        return to_json(&empty_social_response::<bs_social::PaperItem>(query));
+    }
+    q.limit = limit;
     let svc = SocialService::new(Arc::clone(&services.fetcher));
     let res = svc.papers(q).await.map_err(|e| e.to_string())?;
     to_json(&res)
@@ -529,9 +586,14 @@ pub(crate) async fn run_startups(
 ) -> Result<String, String> {
     let query = req_str(args, "query")?;
     let mut q = StartupQuery::new(query);
-    q.limit = parse_number(args.get("limit"), DEFAULT_LIMIT).clamp(1, 50);
+    let limit = parse_number(args.get("limit"), DEFAULT_LIMIT).min(50);
+    if limit == 0 {
+        return to_json(&empty_social_response::<bs_social::StartupItem>(query));
+    }
+    q.limit = limit;
     let svc = SocialService::new(Arc::clone(&services.fetcher));
-    let res = svc.startups(q).await.map_err(|e| e.to_string())?;
+    let mut res = svc.startups(q).await.map_err(|e| e.to_string())?;
+    res.items.truncate(limit);
     to_json(&res)
 }
 
@@ -552,7 +614,11 @@ pub(crate) async fn run_maps(
         _ => return Err("query, city, preset, or lat/lon must be provided".to_string()),
     };
     let mut q = MapsQuery::new(fallback_query);
-    q.limit = parse_number(args.get("limit"), DEFAULT_LIMIT).clamp(1, 50);
+    let limit = parse_number(args.get("limit"), DEFAULT_LIMIT).min(50);
+    if limit == 0 {
+        return to_json(&empty_social_response::<bs_social::MapPlace>(q.query));
+    }
+    q.limit = limit;
     let svc = SocialService::new(Arc::clone(&services.fetcher));
     let res = svc.maps(q).await.map_err(|e| e.to_string())?;
     to_json(&res)
@@ -598,7 +664,11 @@ pub(crate) async fn run_social(
         .get("text_only")
         .and_then(Value::as_bool)
         .unwrap_or(false);
-    q.limit = parse_number(args.get("limit"), DEFAULT_LIMIT).clamp(1, 50);
+    let limit = parse_number(args.get("limit"), DEFAULT_LIMIT).min(50);
+    if limit == 0 {
+        return to_json(&empty_social_response::<bs_social::PlatformPost>(q.query));
+    }
+    q.limit = limit;
     let svc = SocialService::new(Arc::clone(&services.fetcher));
     let res = svc.platform(q).await.map_err(|e| e.to_string())?;
     to_json(&res)
@@ -715,8 +785,16 @@ pub(crate) async fn run_git(
                     ));
                 }
             };
+            let limit = parse_number(args.get("limit"), DEFAULT_LIMIT).min(50);
+            if limit == 0 {
+                return to_json(&bs_dev::EcosystemSearchResult {
+                    ecosystem,
+                    query: query.to_string(),
+                    items: Vec::new(),
+                });
+            }
             let mut req = EcosystemSearchRequest::new(ecosystem, query);
-            req.limit = parse_number(args.get("limit"), DEFAULT_LIMIT).clamp(1, 50);
+            req.limit = limit;
             let res = svc
                 .search_ecosystem(&req)
                 .await
@@ -1067,5 +1145,179 @@ mod tests {
             Some(&json!("https://news.ycombinator.com/item?id=1"))
         );
         assert_eq!(second.get("snippet"), Some(&json!("Try Obsidian")));
+    }
+
+    #[tokio::test]
+    async fn domain_tools_limit_zero_short_circuits_without_fetching() {
+        let urls = Arc::new(Mutex::new(Vec::new()));
+        let fetcher = Arc::new(RecordingFetcher {
+            urls: Arc::clone(&urls),
+            responder: |_| (500, String::new()),
+        });
+        let services = make_services(fetcher);
+
+        let r = run_news(
+            json!({"query": "rust", "limit": 0}).as_object().unwrap(),
+            &services,
+        )
+        .await
+        .expect("news limit 0");
+        assert_eq!(
+            serde_json::from_str::<Value>(&r).unwrap()["items"],
+            json!([])
+        );
+
+        let r = run_youtube(
+            json!({"query": "rust", "limit": 0}).as_object().unwrap(),
+            &services,
+        )
+        .await
+        .expect("youtube limit 0");
+        assert_eq!(
+            serde_json::from_str::<Value>(&r).unwrap()["items"],
+            json!([])
+        );
+
+        let r = run_youtube(
+            json!({"channel_id": "UC123", "limit": 0})
+                .as_object()
+                .unwrap(),
+            &services,
+        )
+        .await
+        .expect("youtube channel_id limit 0");
+        assert_eq!(serde_json::from_str::<Value>(&r).unwrap(), json!([]));
+
+        let r = run_doomscroll(
+            json!({"topic": "rust", "limit": 0}).as_object().unwrap(),
+            &services,
+        )
+        .await
+        .expect("doomscroll limit 0");
+        assert_eq!(
+            serde_json::from_str::<Value>(&r).unwrap()["items"],
+            json!([])
+        );
+
+        let r = run_intent(
+            json!({"topic": "rust", "limit": 0}).as_object().unwrap(),
+            &services,
+        )
+        .await
+        .expect("intent limit 0");
+        assert_eq!(
+            serde_json::from_str::<Value>(&r).unwrap()["items"],
+            json!([])
+        );
+
+        let r = run_media(
+            json!({"query": "rust", "limit": 0}).as_object().unwrap(),
+            &services,
+        )
+        .await
+        .expect("media limit 0");
+        assert_eq!(
+            serde_json::from_str::<Value>(&r).unwrap()["items"],
+            json!([])
+        );
+
+        let r = run_papers(
+            json!({"query": "rust", "limit": 0}).as_object().unwrap(),
+            &services,
+        )
+        .await
+        .expect("papers limit 0");
+        assert_eq!(
+            serde_json::from_str::<Value>(&r).unwrap()["items"],
+            json!([])
+        );
+
+        let r = run_startups(
+            json!({"query": "rust", "limit": 0}).as_object().unwrap(),
+            &services,
+        )
+        .await
+        .expect("startups limit 0");
+        assert_eq!(
+            serde_json::from_str::<Value>(&r).unwrap()["items"],
+            json!([])
+        );
+
+        let r = run_maps(
+            json!({"query": "coffee", "limit": 0}).as_object().unwrap(),
+            &services,
+        )
+        .await
+        .expect("maps limit 0");
+        assert_eq!(
+            serde_json::from_str::<Value>(&r).unwrap()["items"],
+            json!([])
+        );
+
+        let r = run_social(
+            json!({"platform": "x", "query": "rust", "limit": 0})
+                .as_object()
+                .unwrap(),
+            &services,
+        )
+        .await
+        .expect("social limit 0");
+        assert_eq!(
+            serde_json::from_str::<Value>(&r).unwrap()["items"],
+            json!([])
+        );
+
+        let r = run_git(
+            json!({"action": "search", "query": "rust", "limit": 0})
+                .as_object()
+                .unwrap(),
+            &services,
+        )
+        .await
+        .expect("git search limit 0");
+        assert_eq!(
+            serde_json::from_str::<Value>(&r).unwrap()["items"],
+            json!([])
+        );
+
+        assert!(
+            urls.lock().expect("lock").is_empty(),
+            "limit == 0 must not hit upstream endpoints"
+        );
+    }
+
+    #[tokio::test]
+    async fn youtube_unknown_action_errors_and_media_sidecar_returns_status() {
+        let urls = Arc::new(Mutex::new(Vec::new()));
+        let fetcher = Arc::new(RecordingFetcher {
+            urls: Arc::clone(&urls),
+            responder: |_| (500, String::new()),
+        });
+        let services = make_services(fetcher);
+
+        let err = run_youtube(
+            json!({"action": "bogus", "query": "rust"})
+                .as_object()
+                .unwrap(),
+            &services,
+        )
+        .await
+        .expect_err("unknown action should error");
+        assert!(err.contains("unsupported youtube action"));
+
+        let out = run_youtube(
+            json!({"action": "media_sidecar", "query": "https://youtu.be/dQw4w9WgXcQ"})
+                .as_object()
+                .unwrap(),
+            &services,
+        )
+        .await
+        .expect("media_sidecar action should return status payload");
+        let parsed: Value = serde_json::from_str(&out).expect("valid json");
+        assert!(matches!(
+            parsed["media_sidecar"].as_str(),
+            Some("available" | "unavailable")
+        ));
+        assert!(urls.lock().expect("lock").is_empty());
     }
 }

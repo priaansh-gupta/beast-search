@@ -1015,7 +1015,7 @@ pub fn dedup_and_rank_investors(
                     .cmp(&b.name.to_ascii_lowercase())
             })
     });
-    ranked.truncate(limit.clamp(1, MAX_INVESTORS_LIMIT));
+    ranked.truncate(limit.min(MAX_INVESTORS_LIMIT));
     ranked
 }
 
@@ -1035,16 +1035,31 @@ pub async fn discover_investors(
     }
 
     let started = Instant::now();
-    let limit = query.limit.clamp(1, MAX_INVESTORS_LIMIT);
-    let checked = if query.last_checked.trim().is_empty() {
-        default_last_checked()
-    } else {
-        query.last_checked.clone()
-    };
+    let limit = query.limit.min(MAX_INVESTORS_LIMIT);
     let sources = if query.sources.is_empty() {
         InvestorSignalSource::defaults()
     } else {
         query.sources.clone()
+    };
+    if limit == 0 {
+        let directory_links = if query.include_directory_links {
+            build_directory_links(&query, &sources)
+        } else {
+            Vec::new()
+        };
+        return Ok(InvestorsReport {
+            query: trimmed.to_string(),
+            hits: Vec::new(),
+            directory_links,
+            iard_fallback_url: build_iard_form_adv_url(trimmed),
+            warnings: Vec::new(),
+            elapsed_ms: elapsed_ms(started),
+        });
+    }
+    let checked = if query.last_checked.trim().is_empty() {
+        default_last_checked()
+    } else {
+        query.last_checked.clone()
     };
 
     let governor = SecRateGovernor::for_sec_edgar();
@@ -1420,5 +1435,38 @@ url = "http://127.0.0.1/internal"
         assert!(bad_adsh.starts_with(
             "https://www.sec.gov/cgi-bin/browse-edgar?action=getcompany&CIK=0001234567"
         ));
+    }
+
+    #[tokio::test]
+    async fn zero_limit_returns_empty_without_network_calls() {
+        let mock = Arc::new(MockFetcher::new());
+        let mut query = InvestorQuery::new("solar");
+        query.limit = 0;
+        query.include_overlay = false;
+        let fetcher: Arc<dyn Fetcher> = mock.clone();
+        let report = discover_investors(fetcher, query).await.expect("report");
+
+        assert!(report.hits.is_empty());
+        assert!(report.warnings.is_empty());
+
+        let ranked = dedup_and_rank_investors(
+            vec![InvestorHit {
+                name: "Test Fund".to_string(),
+                firm_or_fund: "Test Fund".to_string(),
+                stage: "seed".to_string(),
+                sectors: vec![],
+                geo: String::new(),
+                check_size_hint: None,
+                lead_or_follow: None,
+                recent_filing_date: None,
+                evidence_url: "https://example.com/fund".to_string(),
+                source: InvestorSignalSource::SecFormD,
+                confidence: 0.9,
+                last_checked: "2026-12-27".to_string(),
+            }],
+            &InvestorQuery::new("solar"),
+            0,
+        );
+        assert!(ranked.is_empty());
     }
 }

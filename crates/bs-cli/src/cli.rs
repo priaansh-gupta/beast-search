@@ -2865,6 +2865,15 @@ async fn dispatch_inner(
         } => Box::pin(run_batch_cli(spec, compact, no_fallbacks, json)).await,
         Commands::Jobs(args) => {
             if args.analyze {
+                if args.limit == 0 {
+                    let analytics = bs_jobs::analyze_jobs(&[]);
+                    if args.json {
+                        crate::wire::print_json_or_pretty(&analytics, true, "");
+                    } else {
+                        println!("Jobs analysis: 0 jobs analyzed, 0 top skills");
+                    }
+                    return Ok(());
+                }
                 let svc = crate::wire::build_services(false)?;
                 let jobs = bs_jobs::JobService::with_search_provider(svc.fetcher, svc.search);
                 let q_text = args.query.clone().unwrap_or_default();
@@ -2949,6 +2958,20 @@ async fn dispatch_inner(
         }
         Commands::Dataset(args) => {
             if args.preview {
+                if args.limit == 0 {
+                    let payload = serde_json::json!({
+                        "mode": "preview",
+                        "query": args.query,
+                        "count": 0,
+                        "previews": [],
+                    });
+                    if args.json {
+                        crate::wire::print_json_or_pretty(&payload, true, "");
+                    } else {
+                        println!("Dataset preview (0 entries for '{}'):", args.query);
+                    }
+                    return Ok(());
+                }
                 let svc = crate::wire::build_services(false)?;
                 let mut req = bs_dev::dataset::DatasetSearchRequest::new(&args.query);
                 req.limit_per_source = args.limit.clamp(1, 25);
@@ -3025,16 +3048,7 @@ async fn dispatch_inner(
             };
             use std::collections::BTreeMap;
 
-            let raw_url = url.trim();
-            let checked_url = if raw_url.starts_with("http://") || raw_url.starts_with("https://") {
-                raw_url.to_string()
-            } else {
-                format!("https://{raw_url}")
-            };
-            let parsed_url =
-                bs_core::ssrf::validate_public_http_url(&checked_url).map_err(|e| {
-                    bs_core::BeastError::Config(format!("invalid url '{raw_url}': {e}"))
-                })?;
+            let (checked_url, parsed_url) = normalize_and_validate_public_site_url(&url, "url")?;
             let domain = parsed_url.host.to_ascii_lowercase();
 
             let checks: Vec<String> = checks
@@ -3255,18 +3269,7 @@ async fn dispatch_inner(
         }
         Commands::Osint(args) => {
             if let Some(site) = args.site {
-                let trimmed = site.trim();
-                let url = if trimmed.starts_with("http://") || trimmed.starts_with("https://") {
-                    trimmed.to_string()
-                } else {
-                    let host = trimmed.split('/').next().unwrap_or(trimmed);
-                    if !host.contains('.') && host != "localhost" && !host.contains(':') {
-                        return Err(bs_core::BeastError::Config(format!(
-                            "invalid --site '{trimmed}': expected a domain or URL (e.g. '{host}.com' or 'https://{host}.com')"
-                        )));
-                    }
-                    format!("https://{trimmed}")
-                };
+                let (url, _parsed) = normalize_and_validate_public_site_url(&site, "--site")?;
                 let svc = crate::wire::build_services(false)?;
                 use bs_core::Fetcher as _;
                 let resp = svc.fetcher.fetch(bs_core::FetchRequest::get(&url)).await?;
@@ -3315,11 +3318,29 @@ async fn dispatch_inner(
             .await
         }
         Commands::Vuln(args) => {
-            let svc = crate::wire::build_services(false)?;
             let q = args.query.trim();
             if q.is_empty() {
                 return Err(bs_core::error::BeastError::SearchEmptyQuery);
             }
+            if args.limit == 0 {
+                let payload = serde_json::json!({
+                    "mode": "vuln",
+                    "query": args.query,
+                    "count": 0,
+                    "reports": [],
+                    "warnings": [],
+                });
+                if args.json {
+                    crate::wire::print_json_or_pretty(&payload, true, "");
+                } else {
+                    crate::wire::print_cli_text(&format!(
+                        "Vulnerability results for '{}' (0):",
+                        args.query
+                    ));
+                }
+                return Ok(());
+            }
+            let svc = crate::wire::build_services(false)?;
             let upper = q.to_ascii_uppercase();
             let mut warnings: Vec<String> = Vec::new();
             let mut reports = if upper.starts_with("CVE-") {
@@ -3416,7 +3437,7 @@ async fn dispatch_inner(
                     }
                 }
             };
-            reports.truncate(args.limit.max(1));
+            reports.truncate(args.limit);
             let payload = serde_json::json!({
                 "mode": "vuln",
                 "query": args.query,
@@ -3767,6 +3788,47 @@ fn parse_uninstall_client_args(raw_clients: &[String]) -> Result<Vec<McpClient>>
     Ok(out)
 }
 
+fn normalize_and_validate_public_site_url(
+    raw: &str,
+    flag_label: &str,
+) -> bs_core::Result<(String, bs_core::ssrf::ValidatedUrl)> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return Err(bs_core::BeastError::Config(format!(
+            "invalid {flag_label} '': expected a public http/https URL or domain"
+        )));
+    }
+    let lower = trimmed.to_ascii_lowercase();
+    let candidate = if lower.starts_with("http://") || lower.starts_with("https://") {
+        trimmed.to_string()
+    } else if trimmed.contains("://") {
+        return Err(bs_core::BeastError::Config(format!(
+            "invalid {flag_label} '{trimmed}': only http:// and https:// schemes are allowed"
+        )));
+    } else {
+        let host = trimmed.split(['/', '?', '#']).next().unwrap_or(trimmed);
+        let is_ipv6_literal = host.starts_with('[');
+        if host.is_empty()
+            || host.chars().any(char::is_whitespace)
+            || (!host.contains('.') && !is_ipv6_literal)
+        {
+            return Err(bs_core::BeastError::Config(format!(
+                "invalid {flag_label} '{trimmed}': expected a public domain or URL (e.g. 'example.com' or 'https://example.com')"
+            )));
+        }
+        format!("https://{trimmed}")
+    };
+    let parsed = bs_core::ssrf::validate_public_http_url(&candidate).map_err(|e| {
+        bs_core::BeastError::Config(format!("invalid {flag_label} '{trimmed}': {e}"))
+    })?;
+    if !parsed.host.contains('.') && parsed.literal_ip.is_none() {
+        return Err(bs_core::BeastError::Config(format!(
+            "invalid {flag_label} '{trimmed}': expected a public domain or URL (e.g. 'example.com' or 'https://example.com')"
+        )));
+    }
+    Ok((parsed.as_str().to_string(), parsed))
+}
+
 /// Formats a [`BeastError`] as a structured human or `--json` error envelope.
 #[must_use]
 pub fn format_cli_error(err: &BeastError, json: bool) -> String {
@@ -3848,5 +3910,34 @@ mod w0_error_envelope_tests {
         assert!(command_uses_json(&cli_vuln.command));
         let cli_local = Cli::try_parse_from(["bs", "local", "query", "--json"]).unwrap();
         assert!(command_uses_json(&cli_local.command));
+    }
+
+    #[test]
+    fn site_url_validation_rejects_invalid_and_ssrf_targets() {
+        for bad in [
+            "",
+            "not-a-url",
+            "http://not-a-url",
+            "localhost",
+            "http://localhost",
+            "HTTP://localhost",
+            "HTTPS://127.0.0.1",
+            "http://169.254.169.254/latest/meta-data",
+            "ftp://example.com",
+        ] {
+            assert!(
+                normalize_and_validate_public_site_url(bad, "url").is_err(),
+                "expected '{bad}' to be rejected"
+            );
+        }
+        let (normalized, parsed) =
+            normalize_and_validate_public_site_url("example.com", "url").expect("valid domain");
+        assert!(normalized.starts_with("https://example.com"));
+        assert_eq!(parsed.host, "example.com");
+
+        let (upper, _) =
+            normalize_and_validate_public_site_url("HTTPS://Example.COM/path", "--site")
+                .expect("case-insensitive scheme should work");
+        assert_eq!(upper, "https://example.com/path");
     }
 }

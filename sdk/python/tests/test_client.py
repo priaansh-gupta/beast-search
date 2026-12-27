@@ -39,8 +39,8 @@ def _completed(
 
 
 class TestBinaryResolution(unittest.TestCase):
-    def test_version_is_0_4_8(self) -> None:
-        self.assertEqual(__version__, "0.4.8")
+    def test_version_is_0_4_9(self) -> None:
+        self.assertEqual(__version__, "0.4.9")
 
     def test_explicit_binary_takes_precedence(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -99,6 +99,83 @@ class TestBinaryResolution(unittest.TestCase):
         with self.assertRaises(BeastBinaryNotFoundError) as ctx:
             resolve_binary(env={}, platform="linux", which=lambda _: None, candidates=[])
         self.assertIsNotNone(ctx.exception.suggestion)
+
+    def test_windows_rejects_cmd_shim_without_js_and_ignores_which_cmd(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            shim = Path(tmp) / "bs.CMD"
+            shim.write_text("@echo off\n", encoding="utf-8")
+
+            with self.assertRaises(BeastBinaryNotFoundError) as ctx:
+                resolve_binary(shim, env={}, platform="win32")
+            self.assertIn("refusing to execute Windows batch shim", str(ctx.exception))
+
+            with self.assertRaises(BeastBinaryNotFoundError):
+                resolve_binary(
+                    env={"PATH": tmp},
+                    platform="win32",
+                    which=lambda _: str(shim),
+                    candidates=[],
+                )
+
+    def test_windows_unwraps_npm_js_shim_and_uses_bs_binary_path(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            shim = root / "bs.CMD"
+            shim.write_text("@echo off\n", encoding="utf-8")
+            js_shim = root / "node_modules" / "@priaansh-gupta" / "beast-search" / "bin" / "bs.js"
+            js_shim.parent.mkdir(parents=True)
+            js_shim.write_text("// shim\n", encoding="utf-8")
+
+            resolved = resolve_binary(
+                env={"PATH": str(root)},
+                platform="win32",
+                which=lambda _: str(shim),
+                candidates=[],
+            )
+            self.assertEqual(resolved, str(js_shim))
+
+            native_exe = root / "native" / "bs.exe"
+            native_exe.parent.mkdir(parents=True)
+            native_exe.write_text("", encoding="utf-8")
+            bp_resolved = resolve_binary(
+                env={"BS_BINARY_PATH": str(native_exe), "PATH": str(root)},
+                platform="win32",
+                which=lambda _: str(shim),
+                candidates=[],
+            )
+            self.assertEqual(bp_resolved, str(native_exe))
+
+    def test_windows_cache_picks_newest_version(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            home = Path(tmp)
+            for ver in ("v0.4.7", "v0.4.8", "v0.10.0"):
+                exe = home / ".cache" / "beast-search" / ver / "bs.exe"
+                exe.parent.mkdir(parents=True)
+                exe.write_text("", encoding="utf-8")
+
+            resolved = resolve_binary(
+                env={"USERPROFILE": str(home), "PATH": ""},
+                platform="win32",
+                which=lambda _: None,
+            )
+            self.assertEqual(resolved, str(home / ".cache" / "beast-search" / "v0.10.0" / "bs.exe"))
+
+    def test_shell_metacharacters_passed_verbatim_without_shell(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            fake_bin = Path(tmp) / "bs.exe"
+            fake_bin.write_text("", encoding="utf-8")
+            calls: list[tuple[list[str], dict[str, Any]]] = []
+
+            def fake_runner(argv: list[str], **kwargs: Any) -> subprocess.CompletedProcess[str]:
+                calls.append((list(argv), kwargs))
+                return _completed(argv, stdout='{"ok": true}')
+
+            client = BeastClient(binary=fake_bin, runner=fake_runner)
+            nasty = "a & b | c ^ d %PATH%"
+            client.search(nasty, limit=0)
+            argv, kwargs = calls[-1]
+            self.assertFalse(kwargs["shell"])
+            self.assertEqual(argv, [str(fake_bin), "search", nasty, "--limit", "0", "--json"])
 
 
 class TestArgBuildingAndNoShell(unittest.TestCase):

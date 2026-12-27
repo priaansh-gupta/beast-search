@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -31,6 +32,75 @@ def _is_windows(platform: str | None = None) -> bool:
     return target.startswith("win")
 
 
+def _is_windows_batch_script(path: str | os.PathLike[str]) -> bool:
+    return Path(path).suffix.lower() in {".cmd", ".bat"}
+
+
+def _is_js_script(path: str | os.PathLike[str]) -> bool:
+    return Path(path).suffix.lower() == ".js"
+
+
+_VERSION_RE = re.compile(r"^v(\d+)\.(\d+)\.(\d+)", re.IGNORECASE)
+
+
+def _version_sort_key(name: str) -> tuple[int, tuple[int, ...], str]:
+    match = _VERSION_RE.match(name)
+    if match:
+        return (1, tuple(int(part) for part in match.groups()), name)
+    return (0, (0, 0, 0), name)
+
+
+def _find_cached_binaries(home_dir: Path, exe_name: str) -> list[Path]:
+    cache_root = home_dir / ".cache" / "beast-search"
+    if not cache_root.is_dir():
+        return []
+    try:
+        entries = [p for p in cache_root.iterdir() if p.is_dir() and p.name.lower().startswith("v")]
+    except OSError:
+        return []
+    entries.sort(key=lambda p: _version_sort_key(p.name), reverse=True)
+    return [entry / exe_name for entry in entries]
+
+
+def _find_npm_js_shim(shim_path: Path) -> Path | None:
+    shim_dir = shim_path.parent
+    candidates = (
+        shim_dir / "node_modules" / "@priaansh-gupta" / "beast-search" / "bin" / "bs.js",
+        shim_dir.parent / "node_modules" / "@priaansh-gupta" / "beast-search" / "bin" / "bs.js",
+        shim_dir / "bin" / "bs.js",
+    )
+    for candidate in candidates:
+        if candidate.is_file():
+            return candidate
+    return None
+
+
+def _find_node_executable(
+    *,
+    env: Mapping[str, str] | None = None,
+    platform: str | None = None,
+    which: Callable[[str], str | None] = shutil.which,
+) -> str | None:
+    is_win = _is_windows(platform)
+    names = ("node.exe", "node") if is_win else ("node",)
+    for name in names:
+        found = which(name)
+        if found and (not is_win or not _is_windows_batch_script(found)):
+            return found
+    environ = env if env is not None else os.environ
+    path_var = environ.get("PATH", "") or environ.get("Path", "")
+    sep = ";" if is_win else ":"
+    node_name = "node.exe" if is_win else "node"
+    for raw_dir in path_var.split(sep):
+        trimmed = raw_dir.strip()
+        if not trimmed:
+            continue
+        candidate = Path(trimmed) / node_name
+        if candidate.is_file():
+            return str(candidate)
+    return None
+
+
 def _default_local_bin_candidates(
     *,
     platform: str | None = None,
@@ -44,7 +114,9 @@ def _default_local_bin_candidates(
     if _is_windows(platform):
         local_app_data = environ.get("LOCALAPPDATA")
         user_profile = Path(environ["USERPROFILE"]) if environ.get("USERPROFILE") else home_dir
-        candidates: list[Path] = []
+        candidates: list[Path] = _find_cached_binaries(user_profile, "bs.exe")
+        if home_dir != user_profile:
+            candidates.extend(_find_cached_binaries(home_dir, "bs.exe"))
         if local_app_data:
             candidates.append(Path(local_app_data) / "Programs" / "beast-search" / "bs.exe")
             candidates.append(Path(local_app_data) / "beast-search" / "bs.exe")
@@ -58,6 +130,7 @@ def _default_local_bin_candidates(
         return candidates
 
     return [
+        *_find_cached_binaries(home_dir, "bs"),
         home_dir / ".local" / "bin" / "bs",
         home_dir / ".cargo" / "bin" / "bs",
         Path("/usr/local/bin/bs"),
@@ -74,20 +147,42 @@ def resolve_binary(
     which: Callable[[str], str | None] = shutil.which,
     candidates: Sequence[Path] | None = None,
 ) -> str:
-    """Resolve the ``bs`` (Linux/macOS) or ``bs.exe`` (Windows) binary path.
+    """Resolve the ``bs`` (Linux/macOS) or native ``bs.exe`` / npm ``bin/bs.js`` (Windows) path.
 
     Resolution order:
       1. Explicit ``binary`` argument
       2. ``BS_BIN`` environment variable
-      3. ``PATH`` lookup via ``shutil.which``
-      4. Standard OS-specific local bin directories
+      3. ``BS_BINARY_PATH`` environment variable (when valid)
+      4. ``PATH`` lookup (``.exe`` only on Windows; never returns ``.cmd``/``.bat``)
+      5. ``~/.cache/beast-search/v*/bs.exe`` sorted newest-first + standard local bin dirs
+      6. On Windows, npm ``bin/bs.js`` discovered next to a ``bs.cmd``/``.bat`` shim on ``PATH``
     """
     environ = env if env is not None else os.environ
+    is_win = _is_windows(platform)
+
+    def _reject_or_unwrap_batch(path: Path, source_label: str) -> str:
+        if is_win and _is_windows_batch_script(path):
+            js_shim = _find_npm_js_shim(path)
+            if js_shim is not None:
+                return str(js_shim)
+            raise BeastBinaryNotFoundError(
+                f"refusing to execute Windows batch shim from {source_label}: {path}",
+                why=(
+                    "Spawning .cmd/.bat shims via subprocess on Windows invokes cmd.exe, "
+                    "which splits &, |, ^, and % characters (injection risk)."
+                ),
+                suggestion=(
+                    "Point BS_BIN or BS_BINARY_PATH directly to the native bs.exe binary "
+                    "(e.g. ~/.cache/beast-search/v*/bs.exe)."
+                ),
+                example='set BS_BINARY_PATH="%USERPROFILE%\\.cache\\beast-search\\v0.4.9\\bs.exe"',
+            )
+        return str(path)
 
     if binary is not None:
         explicit = Path(binary)
         if explicit.is_file():
-            return str(explicit)
+            return _reject_or_unwrap_batch(explicit, "binary")
         raise BeastBinaryNotFoundError(
             f"configured binary not found: {explicit}",
             why="The explicit 'binary' path passed to BeastClient does not exist or is not a file.",
@@ -99,7 +194,7 @@ def resolve_binary(
     if env_bin:
         env_path = Path(env_bin)
         if env_path.is_file():
-            return str(env_path)
+            return _reject_or_unwrap_batch(env_path, "BS_BIN")
         raise BeastBinaryNotFoundError(
             f"BS_BIN binary not found: {env_path}",
             why="The BS_BIN environment variable points to a missing file.",
@@ -107,9 +202,42 @@ def resolve_binary(
             example='export BS_BIN="/path/to/bs"',
         )
 
-    names = ("bs.exe", "bs") if _is_windows(platform) else ("bs",)
-    for name in names:
-        found = which(name)
+    env_binary_path = environ.get("BS_BINARY_PATH", "").strip()
+    if env_binary_path:
+        bp = Path(env_binary_path)
+        if bp.is_file():
+            if not is_win or not _is_windows_batch_script(bp):
+                return str(bp)
+            js_shim = _find_npm_js_shim(bp)
+            if js_shim is not None:
+                return str(js_shim)
+
+    batch_shims: list[Path] = []
+    if is_win:
+        for name in ("bs.exe", "bs"):
+            found = which(name)
+            if found:
+                found_path = Path(found)
+                if _is_windows_batch_script(found_path):
+                    batch_shims.append(found_path)
+                elif found_path.suffix.lower() == ".exe":
+                    return found
+        # Scan PATH explicitly for bs.exe in case a .cmd shim shadowed it in shutil.which.
+        path_var = environ.get("PATH", "") or environ.get("Path", "")
+        for raw_dir in path_var.split(";"):
+            trimmed = raw_dir.strip()
+            if not trimmed:
+                continue
+            dir_path = Path(trimmed)
+            exe_candidate = dir_path / "bs.exe"
+            if exe_candidate.is_file():
+                return str(exe_candidate)
+            for shim_name in ("bs.cmd", "bs.CMD", "bs.bat"):
+                shim_candidate = dir_path / shim_name
+                if shim_candidate.is_file():
+                    batch_shims.append(shim_candidate)
+    else:
+        found = which("bs")
         if found:
             return found
 
@@ -119,14 +247,26 @@ def resolve_binary(
         else _default_local_bin_candidates(platform=platform, env=environ)
     )
     for candidate in search_paths:
-        if candidate.is_file():
+        if candidate.is_file() and (not is_win or not _is_windows_batch_script(candidate)):
             return str(candidate)
 
-    expected = "bs.exe" if _is_windows(platform) else "bs"
+    if is_win:
+        for shim in batch_shims:
+            js_shim = _find_npm_js_shim(shim)
+            if js_shim is not None:
+                return str(js_shim)
+
+    expected = "bs.exe" if is_win else "bs"
     raise BeastBinaryNotFoundError(
         f"could not locate '{expected}' binary",
-        why="Neither BS_BIN, PATH, nor standard local bin directories contain the Beast Search CLI.",
-        suggestion="Install Beast Search, add it to PATH, or pass binary=... / set BS_BIN.",
+        why=(
+            "Neither BS_BIN, BS_BINARY_PATH, PATH (.exe), ~/.cache/beast-search/v*/, "
+            "standard local bin directories, nor an npm bin/bs.js shim contain Beast Search."
+        ),
+        suggestion=(
+            "Install Beast Search, add bs.exe to PATH, or set BS_BIN / BS_BINARY_PATH "
+            "to the native bs.exe binary (never a .cmd/.bat shim)."
+        ),
         example='BeastClient(binary="/usr/local/bin/bs")',
     )
 
@@ -153,6 +293,18 @@ class BeastClient:
         runner: ProcessRunner | None = None,
     ) -> None:
         self.binary = resolve_binary(binary, env=env)
+        self._exec_binary: str = self.binary
+        self._prefix_args: tuple[str, ...] = ()
+        if _is_windows() and _is_js_script(self.binary):
+            node_exe = _find_node_executable(env=env)
+            if not node_exe:
+                raise BeastBinaryNotFoundError(
+                    f"node executable not found to run npm shim: {self.binary}",
+                    why="Resolved Beast Search via npm bin/bs.js, but node.exe is not on PATH.",
+                    suggestion="Install Node.js or set BS_BIN / BS_BINARY_PATH to the native bs.exe binary.",
+                )
+            self._exec_binary = node_exe
+            self._prefix_args = (self.binary,)
         self.timeout = timeout
         self.max_output_bytes = max_output_bytes
         self.env = dict(env) if env is not None else None
@@ -184,9 +336,17 @@ class BeastClient:
         *,
         timeout: float | None = None,
     ) -> str:
-        argv = [self.binary, *self._global_flags(), *args]
+        argv = [self._exec_binary, *self._prefix_args, *self._global_flags(), *args]
         effective_timeout = self.timeout if timeout is None else timeout
         arg_tuple = tuple(argv)
+
+        if _is_windows() and _is_windows_batch_script(self._exec_binary):
+            raise BeastSearchError(
+                f"refusing to execute Windows batch shim '{self._exec_binary}' directly",
+                why="Running .cmd/.bat via subprocess on Windows invokes cmd.exe and risks argument injection.",
+                suggestion="Set BS_BIN or BS_BINARY_PATH to the native bs.exe binary.",
+                command=arg_tuple,
+            )
 
         self._hooks.emit_before(
             HookEvent(command=command_name, args=arg_tuple)

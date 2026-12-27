@@ -556,7 +556,23 @@ pub(crate) async fn run_jobs(
     };
     q.region = opt_str(args, "region").map(str::to_string);
     q.remote_only = args.get("remote").and_then(Value::as_bool).unwrap_or(false);
-    q.limit = parse_number(args.get("limit"), 15).clamp(1, 50);
+    q.limit = parse_number(args.get("limit"), 15).min(50);
+    if q.limit == 0 {
+        if args
+            .get("analyze")
+            .and_then(Value::as_bool)
+            .unwrap_or(false)
+        {
+            return to_json(&bs_jobs::analyze_jobs(&[]));
+        }
+        return to_json(&json!({
+            "query": query_text,
+            "jobs": [],
+            "count": 0,
+            "sources": [],
+            "warnings": [],
+        }));
+    }
     q.sort = JobSort::Relevance;
     let res = svc.search(q).await.map_err(|e| e.to_string())?;
     if args
@@ -717,7 +733,27 @@ pub(crate) async fn run_dataset(
             .ok_or_else(|| format!("unsupported dataset source '{src}'"))?;
         req.sources = vec![parsed];
     }
-    req.limit_per_source = parse_number(args.get("limit"), DEFAULT_LIMIT).clamp(1, 25);
+    req.limit_per_source = parse_number(args.get("limit"), DEFAULT_LIMIT).min(25);
+    if req.limit_per_source == 0 {
+        if args
+            .get("preview")
+            .and_then(Value::as_bool)
+            .unwrap_or(false)
+        {
+            return to_json(&json!({
+                "mode": "preview",
+                "query": query,
+                "count": 0,
+                "previews": [],
+            }));
+        }
+        return to_json(&json!({
+            "query": query,
+            "entries": [],
+            "errors": [],
+            "data_gov_rate": Value::Null,
+        }));
+    }
     let res = search_datasets(services.fetcher.as_ref(), &req)
         .await
         .map_err(|e| e.to_string())?;
@@ -813,7 +849,15 @@ pub(crate) async fn run_osint(
             .map_err(|e| e.to_string())?;
         let limit = args
             .get("limit")
-            .map(|_| parse_number(args.get("limit"), 50).clamp(1, 500));
+            .map(|_| parse_number(args.get("limit"), 50).min(500));
+        if limit == Some(0) {
+            return to_json(&json!({
+                "window": window.to_string(),
+                "ioc_type": ioc_type.map(|t| t.to_string()),
+                "entries": [],
+                "count": 0,
+            }));
+        }
         let res = fetch_iocs(fetcher.as_ref(), window, ioc_type, limit)
             .await
             .map_err(|e| e.to_string())?;
@@ -843,7 +887,11 @@ pub(crate) async fn run_osint(
             let clean_target = target.trim().trim_start_matches('@');
             let mut opts = HandleCheckOptions::default();
             if args.get("limit").is_some() {
-                opts.limit = Some(parse_number(args.get("limit"), 50).clamp(1, 50));
+                let lim = parse_number(args.get("limit"), 50).min(50);
+                if lim == 0 {
+                    return to_json(&Vec::<bs_osint::HandleCheckResult>::new());
+                }
+                opts.limit = Some(lim);
             }
             let res = engine
                 .check_handle(fetcher, clean_target, &opts)
@@ -941,7 +989,14 @@ pub(crate) async fn run_books(
             })
             .collect();
     }
-    bq.limit = parse_number(args.get("limit"), 15).clamp(1, 50);
+    bq.limit = parse_number(args.get("limit"), 15).min(50);
+    if bq.limit == 0 {
+        return to_json(&json!({
+            "query": query,
+            "items": [],
+            "warnings": [],
+        }));
+    }
     let svc = SocialService::new(Arc::clone(&services.fetcher));
     let res = svc.books(bq).await.map_err(|e| e.to_string())?;
     to_json(&res)
@@ -1077,12 +1132,17 @@ fn normalize_academia_region(raw: &str) -> String {
 
 fn academia_sources_for_region(
     norm_region: Option<&str>,
+    country: Option<&str>,
 ) -> Vec<bs_social::academia::UniversitySource> {
     use bs_social::academia::UniversitySource;
-    let skip_us_only =
+    let region_non_us =
         norm_region.is_some_and(|r| !matches!(r, "global" | "na" | "americas" | "us" | "usa"));
+    let country_non_us = country.is_some_and(|c| {
+        let cc = c.trim().to_ascii_lowercase();
+        !cc.is_empty() && !matches!(cc.as_str(), "us" | "usa" | "united states")
+    });
     let mut sources = UniversitySource::defaults();
-    if skip_us_only {
+    if region_non_us || country_non_us {
         sources.retain(|s| *s != UniversitySource::UrbanIpeds);
     }
     sources
@@ -1154,11 +1214,18 @@ pub(crate) async fn run_academia(
     let country = opt_str(args, "country").map(str::to_string);
     let norm_region = opt_str(args, "region").map(normalize_academia_region);
     let level = opt_str(args, "level").map(str::to_string);
-    let limit = parse_number(args.get("limit"), 12).clamp(1, 50);
+    let limit = parse_number(args.get("limit"), 12).min(50);
 
     match action.as_str() {
         "uni" | "university" | "universities" => {
             let query = req_str(args, "query")?;
+            if limit == 0 {
+                return to_json(&json!({
+                    "query": query,
+                    "items": [],
+                    "warnings": [],
+                }));
+            }
             let compare = args
                 .get("compare")
                 .and_then(Value::as_bool)
@@ -1186,7 +1253,7 @@ pub(crate) async fn run_academia(
             }
             let mut uq = UniversityQuery::new(query);
             uq.country = country.clone();
-            uq.sources = academia_sources_for_region(norm_region.as_deref());
+            uq.sources = academia_sources_for_region(norm_region.as_deref(), country.as_deref());
             uq.limit = if norm_region.is_some() && country.is_none() {
                 limit.saturating_mul(3).clamp(limit, 50)
             } else {
@@ -1296,7 +1363,16 @@ pub(crate) async fn run_communities(
         }
         cq.platforms = platforms;
     }
-    cq.limit = parse_number(args.get("limit"), 25).clamp(1, 100);
+    cq.limit = parse_number(args.get("limit"), 25).min(100);
+    if cq.limit == 0 {
+        return to_json(&json!({
+            "query": query,
+            "normalized_query": query.to_ascii_lowercase(),
+            "hits": [],
+            "platforms_checked": [],
+            "warnings": [],
+        }));
+    }
     let report = discover_communities(Arc::clone(&services.fetcher), cq)
         .await
         .map_err(|e| e.to_string())?;
@@ -1318,7 +1394,18 @@ pub(crate) async fn run_music(
     mq.artist = opt_str(args, "artist").map(str::to_string);
     mq.license_type = opt_str(args, "license_type").map(str::to_string);
     mq.audio_source = opt_str(args, "audio_source").map(str::to_string);
-    mq.limit = parse_number(args.get("limit"), 10).clamp(1, 50);
+    mq.limit = parse_number(args.get("limit"), 10).min(50);
+    if mq.limit == 0 {
+        return to_json(&json!({
+            "query": query,
+            "kind": mq.kind,
+            "items": [],
+            "lyrics": [],
+            "stations": [],
+            "sfx": [],
+            "warnings": [],
+        }));
+    }
     let report = search_music(Arc::clone(&services.fetcher), mq)
         .await
         .map_err(|e| e.to_string())?;
@@ -1341,7 +1428,15 @@ pub(crate) async fn run_sponsors(
     if let Some(url) = opt_str(args, "url") {
         sq.event_urls.push(url.to_string());
     }
-    sq.limit = parse_number(args.get("limit"), 25).clamp(1, 100);
+    sq.limit = parse_number(args.get("limit"), 25).min(100);
+    if sq.limit == 0 {
+        return to_json(&json!({
+            "query": query,
+            "hits": [],
+            "press_queries": [],
+            "warnings": [],
+        }));
+    }
     let report = discover_sponsors(Arc::clone(&services.fetcher), sq)
         .await
         .map_err(|e| e.to_string())?;
@@ -1359,7 +1454,16 @@ pub(crate) async fn run_investors(
     iq.stage = opt_str(args, "stage").map(str::to_string);
     iq.sector = opt_str(args, "sector").map(str::to_string);
     iq.geo = opt_str(args, "geo").map(str::to_string);
-    iq.limit = parse_number(args.get("limit"), 25).clamp(1, 100);
+    iq.limit = parse_number(args.get("limit"), 25).min(100);
+    if iq.limit == 0 {
+        return to_json(&json!({
+            "query": query,
+            "hits": [],
+            "directory_links": [],
+            "iard_fallback_url": "https://adviserinfo.sec.gov/",
+            "warnings": [],
+        }));
+    }
     let report = discover_investors(Arc::clone(&services.fetcher), iq)
         .await
         .map_err(|e| e.to_string())?;
@@ -1599,7 +1703,18 @@ pub(crate) async fn run_vuln(
     let source = opt_str(args, "source")
         .unwrap_or("all")
         .to_ascii_lowercase();
-    let limit = parse_number(args.get("limit"), 15).clamp(1, 50);
+    let limit = parse_number(args.get("limit"), 15).min(50);
+    if limit == 0 {
+        return to_json(&json!({
+            "tool": "vuln",
+            "query": query,
+            "ecosystem": ecosystem,
+            "source": source,
+            "count": 0,
+            "reports": [],
+            "warnings": [],
+        }));
+    }
     let upper = query.to_ascii_uppercase();
     let fetcher = ArcFetcher(Arc::clone(&services.fetcher));
     let mut warnings: Vec<String> = Vec::new();
@@ -1773,22 +1888,36 @@ pub(crate) async fn run_site_check(
     use bs_core::traits::HttpMethod;
     use bs_osint::sec::site_check::{
         DnsPosture, SiteCheckReport, build_doh_url, build_site_check_advisories,
-        evaluate_security_headers, parse_doh_response, parse_urlhaus_response, urlhaus_lookup_url,
+        evaluate_security_headers, is_dnssec_validated, is_valid_site_host, parse_doh_response,
+        parse_urlhaus_response, urlhaus_lookup_url,
     };
     use std::collections::BTreeMap;
 
     let raw_url = req_str(args, "url")?;
-    let checked_url = if raw_url.starts_with("http://") || raw_url.starts_with("https://") {
+    let checked_url = if raw_url
+        .get(..7)
+        .is_some_and(|s| s.eq_ignore_ascii_case("http://"))
+        || raw_url
+            .get(..8)
+            .is_some_and(|s| s.eq_ignore_ascii_case("https://"))
+    {
         raw_url.to_string()
+    } else if raw_url.contains("://") {
+        return Err(format!(
+            "invalid url '{raw_url}': only http:// and https:// schemes are allowed"
+        ));
     } else {
         format!("https://{raw_url}")
     };
-    let parsed_url =
-        url::Url::parse(&checked_url).map_err(|e| format!("invalid url '{raw_url}': {e}"))?;
-    let domain = parsed_url
-        .host_str()
-        .ok_or_else(|| format!("url '{raw_url}' is missing a host"))?
-        .to_ascii_lowercase();
+    let parsed_url = bs_core::ssrf::validate_public_http_url(&checked_url)
+        .map_err(|e| format!("invalid url '{raw_url}': {e}"))?;
+    let domain = parsed_url.host.to_ascii_lowercase();
+    if !is_valid_site_host(&domain) {
+        return Err(format!(
+            "invalid url '{raw_url}': host '{domain}' must be a valid public domain with a TLD or public IP address"
+        ));
+    }
+    let checked_url = parsed_url.as_str().to_string();
 
     let checks: Vec<String> = args
         .get("checks")
@@ -1903,23 +2032,29 @@ pub(crate) async fn run_site_check(
         let mut txt_records = Vec::new();
         let mut dmarc_records = Vec::new();
         if let Ok(r) = mx_r {
-            if let Ok(parsed) = parse_doh_response(&String::from_utf8_lossy(&r.body)) {
-                dnssec = dnssec || parsed.ad;
+            if let Ok(parsed) = parse_doh_response(&String::from_utf8_lossy(&r.body))
+                && parsed.status == 0
+            {
+                dnssec = dnssec || is_dnssec_validated(&parsed);
                 mx_records = parsed.answer.into_iter().map(|a| a.data).collect();
             }
         } else if let Err(e) = mx_r {
             warnings.push(format!("dns.mx: {e}"));
         }
         if let Ok(r) = txt_r {
-            if let Ok(parsed) = parse_doh_response(&String::from_utf8_lossy(&r.body)) {
-                dnssec = dnssec || parsed.ad;
+            if let Ok(parsed) = parse_doh_response(&String::from_utf8_lossy(&r.body))
+                && parsed.status == 0
+            {
+                dnssec = dnssec || is_dnssec_validated(&parsed);
                 txt_records = parsed.answer.into_iter().map(|a| a.data).collect();
             }
         } else if let Err(e) = txt_r {
             warnings.push(format!("dns.txt: {e}"));
         }
         if let Ok(r) = dmarc_r {
-            if let Ok(parsed) = parse_doh_response(&String::from_utf8_lossy(&r.body)) {
+            if let Ok(parsed) = parse_doh_response(&String::from_utf8_lossy(&r.body))
+                && parsed.status == 0
+            {
                 dmarc_records = parsed.answer.into_iter().map(|a| a.data).collect();
             }
         } else if let Err(e) = dmarc_r {
@@ -1990,7 +2125,14 @@ pub(crate) async fn run_patents(
 
     let query = req_str(args, "query")?;
     let mut pq = PatentQuery::new(query);
-    pq.limit = parse_number(args.get("limit"), 10).clamp(1, 50);
+    pq.limit = parse_number(args.get("limit"), 10).min(50);
+    if pq.limit == 0 {
+        return to_json(&json!({
+            "query": query,
+            "items": [],
+            "warnings": [],
+        }));
+    }
     let res = search_patents(Arc::clone(&services.fetcher), pq)
         .await
         .map_err(|e| e.to_string())?;
@@ -2032,7 +2174,16 @@ pub(crate) async fn run_legal(
             .map_err(|e: bs_social::SocialError| e.to_string())?;
         lq.kind = Some(parsed);
     }
-    lq.limit = parse_number(args.get("limit"), 15).clamp(1, 50);
+    lq.limit = parse_number(args.get("limit"), 15).min(50);
+    if lq.limit == 0 {
+        return to_json(&json!({
+            "query": query,
+            "jurisdictions": [],
+            "items": [],
+            "sources_consulted": [],
+            "warnings": [],
+        }));
+    }
     let report = search_legal(Arc::clone(&services.fetcher), lq)
         .await
         .map_err(|e| e.to_string())?;
@@ -2284,6 +2435,240 @@ mod tests {
         assert!(
             err.contains("bogus-registry") && err.contains("ecosystem"),
             "unexpected error message: {err}"
+        );
+    }
+
+    #[tokio::test]
+    async fn run_academia_europe_does_not_query_urban_ipeds() {
+        let urls = Arc::new(Mutex::new(Vec::new()));
+        let fetcher = Arc::new(RecordingFetcher {
+            urls: Arc::clone(&urls),
+            responder: |_| (200, json!({"results": [], "items": []}).to_string()),
+        });
+        let services = make_services(fetcher);
+
+        let mut args = Map::new();
+        args.insert("action".to_string(), json!("uni"));
+        args.insert("query".to_string(), json!("University"));
+        args.insert("region".to_string(), json!("europe"));
+        args.insert("limit".to_string(), json!(5));
+
+        let _ = run_academia(&args, &services)
+            .await
+            .expect("academia should succeed");
+        let requested = urls.lock().expect("lock").clone();
+        assert!(
+            !requested.iter().any(|u| u.contains("urban.org")),
+            "urban_ipeds must not be queried for region='europe': {requested:?}"
+        );
+    }
+
+    #[tokio::test]
+    async fn run_site_check_rejects_ssrf_and_bare_hosts_before_fetching() {
+        let urls = Arc::new(Mutex::new(Vec::new()));
+        let fetcher = Arc::new(RecordingFetcher {
+            urls: Arc::clone(&urls),
+            responder: |_| (200, "{}".to_string()),
+        });
+        let services = make_services(fetcher);
+
+        for bad in [
+            "http://127.0.0.1",
+            "HTTP://169.254.169.254/latest/meta-data/",
+            "http://localhost/admin",
+            "http://service.internal/",
+            "ftp://example.com/",
+            "notadomain",
+            "missing.invalid",
+        ] {
+            let mut args = Map::new();
+            args.insert("url".to_string(), json!(bad));
+            let res = run_site_check(&args, &services).await;
+            assert!(res.is_err(), "expected site_check error for {bad}");
+        }
+        assert!(
+            urls.lock().expect("lock").is_empty(),
+            "no HTTP/DoH/URLhaus fetch should occur for invalid/SSRF URLs"
+        );
+    }
+
+    #[tokio::test]
+    async fn run_site_check_does_not_report_dnssec_on_nxdomain() {
+        let urls = Arc::new(Mutex::new(Vec::new()));
+        let fetcher = Arc::new(RecordingFetcher {
+            urls: Arc::clone(&urls),
+            responder: |url| {
+                if url.contains("cloudflare-dns.com") {
+                    (
+                        200,
+                        json!({"Status": 3, "AD": true, "Answer": []}).to_string(),
+                    )
+                } else {
+                    (200, "{}".to_string())
+                }
+            },
+        });
+        let services = make_services(fetcher);
+
+        let mut args = Map::new();
+        args.insert("url".to_string(), json!("https://example.com"));
+        args.insert("checks".to_string(), json!(["dns"]));
+
+        let out = run_site_check(&args, &services)
+            .await
+            .expect("site_check should succeed");
+        let parsed: Value = serde_json::from_str(&out).expect("valid json");
+        assert_eq!(
+            parsed["report"]["dns"]["dnssec_enabled"].as_bool(),
+            Some(false),
+            "NXDOMAIN with AD=true must not falsely set dnssec_enabled=true"
+        );
+    }
+
+    #[tokio::test]
+    async fn run_osint_handle_matches_github_og_title_overview() {
+        let urls = Arc::new(Mutex::new(Vec::new()));
+        let fetcher = Arc::new(RecordingFetcher {
+            urls,
+            responder: |url| {
+                if url.contains("github.com") {
+                    (
+                        200,
+                        r#"<html><head><meta property="og:title" content="torvalds - Overview" /></head></html>"#
+                            .to_string(),
+                    )
+                } else {
+                    (200, "<html></html>".to_string())
+                }
+            },
+        });
+        let services = make_services(fetcher);
+
+        let mut args = Map::new();
+        args.insert("action".to_string(), json!("handle"));
+        args.insert("target".to_string(), json!("torvalds"));
+        args.insert("limit".to_string(), json!(2));
+
+        let out = run_osint(&args, &services)
+            .await
+            .expect("osint handle should succeed");
+        let parsed: Value = serde_json::from_str(&out).expect("valid json");
+        let arr = parsed.as_array().expect("array result");
+        let gh = arr
+            .iter()
+            .find(|item| item["site"].as_str() == Some("GitHub"))
+            .expect("GitHub entry");
+        assert_eq!(gh["status"].as_str(), Some("found"));
+    }
+
+    #[tokio::test]
+    async fn domain_ext_tools_short_circuit_limit_zero_without_fetching() {
+        let urls = Arc::new(Mutex::new(Vec::new()));
+        let fetcher = Arc::new(RecordingFetcher {
+            urls: Arc::clone(&urls),
+            responder: |_| (200, "{}".to_string()),
+        });
+        let services = make_services(fetcher);
+
+        let make_args = |pairs: &[(&str, Value)]| -> Map<String, Value> {
+            let mut m = Map::new();
+            for (k, v) in pairs {
+                m.insert((*k).to_string(), v.clone());
+            }
+            m
+        };
+
+        let _ = run_jobs(
+            &make_args(&[("query", json!("rust")), ("limit", json!(0))]),
+            &services,
+        )
+        .await
+        .expect("jobs limit=0");
+        let _ = run_dataset(
+            &make_args(&[("query", json!("climate")), ("limit", json!(0))]),
+            &services,
+        )
+        .await
+        .expect("dataset limit=0");
+        let _ = run_osint(
+            &make_args(&[("action", json!("ioc")), ("limit", json!(0))]),
+            &services,
+        )
+        .await
+        .expect("osint ioc limit=0");
+        let _ = run_osint(
+            &make_args(&[
+                ("action", json!("handle")),
+                ("target", json!("torvalds")),
+                ("limit", json!(0)),
+            ]),
+            &services,
+        )
+        .await
+        .expect("osint handle limit=0");
+        let _ = run_books(
+            &make_args(&[("query", json!("rust")), ("limit", json!(0))]),
+            &services,
+        )
+        .await
+        .expect("books limit=0");
+        let _ = run_academia(
+            &make_args(&[
+                ("action", json!("uni")),
+                ("query", json!("MIT")),
+                ("limit", json!(0)),
+            ]),
+            &services,
+        )
+        .await
+        .expect("academia limit=0");
+        let _ = run_communities(
+            &make_args(&[("query", json!("rust")), ("limit", json!(0))]),
+            &services,
+        )
+        .await
+        .expect("communities limit=0");
+        let _ = run_music(
+            &make_args(&[("query", json!("bach")), ("limit", json!(0))]),
+            &services,
+        )
+        .await
+        .expect("music limit=0");
+        let _ = run_sponsors(
+            &make_args(&[("query", json!("rust")), ("limit", json!(0))]),
+            &services,
+        )
+        .await
+        .expect("sponsors limit=0");
+        let _ = run_investors(
+            &make_args(&[("query", json!("ai")), ("limit", json!(0))]),
+            &services,
+        )
+        .await
+        .expect("investors limit=0");
+        let _ = run_vuln(
+            &make_args(&[("query", json!("CVE-2024-3094")), ("limit", json!(0))]),
+            &services,
+        )
+        .await
+        .expect("vuln limit=0");
+        let _ = run_patents(
+            &make_args(&[("query", json!("lidar")), ("limit", json!(0))]),
+            &services,
+        )
+        .await
+        .expect("patents limit=0");
+        let _ = run_legal(
+            &make_args(&[("query", json!("privacy")), ("limit", json!(0))]),
+            &services,
+        )
+        .await
+        .expect("legal limit=0");
+
+        assert!(
+            urls.lock().expect("lock").is_empty(),
+            "limit=0 must short-circuit without dispatching HTTP fetches: {:?}",
+            *urls.lock().expect("lock")
         );
     }
 }

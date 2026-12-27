@@ -932,6 +932,17 @@ pub async fn run_startups_with_opts(
     if mode_norm == "investors" {
         return crate::wire_e3::run_investors(query, None, None, country, limit, as_json).await;
     }
+    if limit == 0 && matches!(mode_norm.as_str(), "launches" | "funding" | "funded") {
+        let res = bs_social::SocialSearchResponse::<bs_social::StartupItem> {
+            query,
+            items: Vec::new(),
+            warnings: Vec::new(),
+            elapsed_ms: 0,
+            demand: None,
+        };
+        print_social_response(&res, as_json, &[], &res.warnings);
+        return Ok(());
+    }
     let svc = build_services(false)?;
     match mode_norm.as_str() {
         "launches" => {
@@ -1270,6 +1281,15 @@ pub async fn run_git(
         };
         let mut req = EcosystemSearchRequest::new(kind, &target);
         req.limit = limit;
+        if limit == 0 {
+            let empty = bs_dev::EcosystemSearchResult {
+                ecosystem: kind,
+                query: target,
+                items: Vec::new(),
+            };
+            print_json_or_pretty(&empty, as_json, "");
+            return Ok(());
+        }
         let res = dev.search_ecosystem(&req).await?;
         let summary = res
             .items
@@ -1313,18 +1333,40 @@ pub async fn run_git(
     req.branch = branch;
     req.subpath = subpath;
     req.compress = compress;
-    let digest = dev.ingest_repo(&req).await?;
+    let mut digest = dev.ingest_repo(&req).await?;
     if arch {
         let report = bs_dev::git::build_arch_map(&digest, budget_tokens.unwrap_or(2_000));
         print_json_or_pretty(&report, as_json, &report.rendered_markdown);
         return Ok(());
     }
+    cap_git_digest_output(&mut digest, limit);
     let summary = format!(
         "{}\n\n{}\n\n{}",
         digest.summary, digest.tree, digest.content
     );
     print_json_or_pretty(&digest, as_json, &summary);
     Ok(())
+}
+
+fn cap_git_digest_output(digest: &mut bs_dev::git::RepoDigest, limit: usize) {
+    let max_bytes = if limit == 0 {
+        0
+    } else {
+        limit.saturating_mul(8_000).clamp(8_000, 64_000)
+    };
+    if digest.content.len() > max_bytes {
+        let mut end = max_bytes;
+        while end > 0 && !digest.content.is_char_boundary(end) {
+            end -= 1;
+        }
+        digest.content.truncate(end);
+        if max_bytes > 0 {
+            digest
+                .content
+                .push_str("\n... [truncated; pass a higher --limit or --arch/--compress]");
+        }
+        digest.truncated = true;
+    }
 }
 
 /// Executes `bs design <url>`.
@@ -1793,7 +1835,10 @@ pub async fn run_batch_cli(
         .map_err(BeastError::Config)?;
 
     if as_json {
-        print_json_or_pretty(&outcome, true, "");
+        let mut val = serde_json::to_value(&outcome)
+            .map_err(|e| BeastError::ExtractionFailed(format!("serialize batch outcome: {e}")))?;
+        parse_batch_step_outputs_json(&mut val);
+        print_json_or_pretty(&val, true, "");
     } else {
         println!(
             "Batch: {}/{} succeeded, {} failed, {} skipped ({}ms)",
@@ -1813,9 +1858,80 @@ pub async fn run_batch_cli(
     Ok(())
 }
 
+fn parse_batch_step_outputs_json(outcome: &mut serde_json::Value) {
+    if let Some(steps) = outcome
+        .get_mut("steps")
+        .and_then(serde_json::Value::as_array_mut)
+    {
+        for step in steps {
+            if let Some(raw) = step.get("output").and_then(serde_json::Value::as_str) {
+                let trimmed = raw.trim();
+                if (trimmed.starts_with('{') || trimmed.starts_with('['))
+                    && let Ok(parsed) = serde_json::from_str::<serde_json::Value>(trimmed)
+                {
+                    step["output"] = parsed;
+                }
+            }
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn cap_git_digest_output_truncates_and_marks_truncated() {
+        let mut digest = bs_dev::git::RepoDigest {
+            repository: "owner/repo".to_string(),
+            branch: None,
+            commit: None,
+            subpath: None,
+            files_analyzed: 10,
+            total_bytes: 100_000,
+            estimated_tokens: 25_000,
+            truncated: false,
+            summary: "summary".to_string(),
+            tree: "tree".to_string(),
+            content: "a".repeat(100_000),
+            files: Vec::new(),
+        };
+        cap_git_digest_output(&mut digest, 2);
+        assert!(digest.truncated);
+        assert!(digest.content.len() < 17_000);
+        assert!(digest.content.contains("[truncated;"));
+
+        digest.truncated = false;
+        cap_git_digest_output(&mut digest, 0);
+        assert!(digest.truncated);
+        assert!(digest.content.is_empty());
+    }
+
+    #[test]
+    fn parse_batch_step_outputs_json_unnests_valid_json_and_keeps_plain_text() {
+        let mut val = serde_json::json!({
+            "steps": [
+                {"id": "s1", "output": "{\"hits\":[1,2]}"},
+                {"id": "s2", "output": "[{\"a\":true}]"},
+                {"id": "s3", "output": "plain text output"},
+                {"id": "s4", "output": "{not valid json"}
+            ]
+        });
+        parse_batch_step_outputs_json(&mut val);
+        assert_eq!(
+            val["steps"][0]["output"],
+            serde_json::json!({"hits": [1, 2]})
+        );
+        assert_eq!(val["steps"][1]["output"], serde_json::json!([{"a": true}]));
+        assert_eq!(
+            val["steps"][2]["output"],
+            serde_json::json!("plain text output")
+        );
+        assert_eq!(
+            val["steps"][3]["output"],
+            serde_json::json!("{not valid json")
+        );
+    }
 
     #[tokio::test]
     async fn reddit_limit_zero_short_circuits_without_network() {

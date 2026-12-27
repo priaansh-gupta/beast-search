@@ -742,4 +742,14 @@ mod tests {
             page.text
         );
     }
+
+    #[test]
+    fn css_selector_extracts_h1_from_minimal_html() {
+        let html = br#"<!doctype html><html><head><title>Example Domain</title></head><body><div><h1>Example Domain</h1><p>More text.</p></div></body></html>"#;
+        let mut opts = ExtractOptions::markdown("https://example.com/");
+        opts.css_selector = Some("h1".to_string());
+        let page = BeastExtractor::new().extract(html, &opts).unwrap();
+        assert_eq!(page.text, "# Example Domain");
+        assert_eq!(page.title, "Example Domain");
+    }
 }

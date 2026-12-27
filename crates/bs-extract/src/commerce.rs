@@ -1332,15 +1332,58 @@ fn json_value_as_i64(val: &Value) -> Option<i64> {
     }
 }
 
-fn decode_basic_entities(s: &str) -> String {
-    s.replace("&amp;", "&")
-        .replace("&lt;", "<")
-        .replace("&gt;", ">")
-        .replace("&quot;", "\"")
-        .replace("&#039;", "'")
-        .replace("&#39;", "'")
-        .replace("&#8211;", "–")
-        .replace("&#8212;", "—")
+/// Decodes common HTML named and numeric entities in a single pass without double-decoding.
+#[must_use]
+pub fn decode_basic_entities(input: &str) -> String {
+    if !input.contains('&') {
+        return input.to_string();
+    }
+    let mut out = String::with_capacity(input.len());
+    let mut rest = input;
+    while let Some(amp_idx) = rest.find('&') {
+        out.push_str(&rest[..amp_idx]);
+        let after_amp = &rest[amp_idx + 1..];
+        let Some(semi_idx) = after_amp.find(';') else {
+            out.push('&');
+            rest = after_amp;
+            continue;
+        };
+        let entity = &after_amp[..semi_idx];
+        let decoded_char = if let Some(hex) = entity
+            .strip_prefix("#x")
+            .or_else(|| entity.strip_prefix("#X"))
+        {
+            u32::from_str_radix(hex, 16).ok().and_then(char::from_u32)
+        } else if let Some(dec) = entity.strip_prefix('#') {
+            dec.parse::<u32>().ok().and_then(char::from_u32)
+        } else {
+            match entity {
+                "amp" => Some('&'),
+                "lt" => Some('<'),
+                "gt" => Some('>'),
+                "quot" => Some('"'),
+                "apos" => Some('\''),
+                "nbsp" => Some(' '),
+                "mdash" => Some('\u{2014}'),
+                "ndash" => Some('\u{2013}'),
+                "hellip" => Some('\u{2026}'),
+                "rsquo" => Some('\u{2019}'),
+                "lsquo" => Some('\u{2018}'),
+                "rdquo" => Some('\u{201D}'),
+                "ldquo" => Some('\u{201C}'),
+                _ => None,
+            }
+        };
+        if let Some(ch) = decoded_char {
+            out.push(ch);
+            rest = &after_amp[semi_idx + 1..];
+        } else {
+            out.push('&');
+            rest = after_amp;
+        }
+    }
+    out.push_str(rest);
+    out
 }
 
 #[cfg(test)]
@@ -1353,6 +1396,17 @@ mod tests {
             decode_basic_entities("MacBook Pro 13&quot; &amp; Air&#39;s"),
             "MacBook Pro 13\" & Air's"
         );
+        // Single-pass decoding must NOT double-decode escaped entities.
+        assert_eq!(decode_basic_entities("&amp;lt;"), "&lt;");
+        assert_eq!(decode_basic_entities("&amp;quot;"), "&quot;");
+        assert_eq!(decode_basic_entities("&amp;amp;"), "&amp;");
+        // Numeric hex/dec and common typographic entities.
+        assert_eq!(
+            decode_basic_entities("A &#8211; B &#8212; C &#x27;D&#x27; &unknown;"),
+            "A \u{2013} B \u{2014} C 'D' &unknown;"
+        );
+        // Unterminated ampersand left intact.
+        assert_eq!(decode_basic_entities("Tom & Jerry"), "Tom & Jerry");
     }
 
     #[test]

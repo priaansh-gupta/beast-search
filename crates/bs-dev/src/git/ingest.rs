@@ -590,7 +590,10 @@ fn ingest_raw_bytes(
             continue;
         }
         if let Some(sub) = subpath_prefix
-            && !norm_path.starts_with(sub)
+            && !(norm_path == sub
+                || norm_path
+                    .strip_prefix(sub)
+                    .is_some_and(|rest| rest.starts_with('/')))
         {
             continue;
         }
@@ -1175,5 +1178,27 @@ mod git_url_tests {
         let json = serde_json::to_value(&digest).expect("serialize RepoDigest");
         assert!(json.get("content").is_some());
         assert!(json.get("files").is_none());
+    }
+
+    #[test]
+    fn ingest_subpath_respects_directory_boundary() {
+        let req = RepoIngestRequest {
+            target: "owner/repo".to_string(),
+            branch: Some("main".to_string()),
+            commit: None,
+            subpath: Some("src".to_string()),
+            compress: false,
+            exclude_patterns: vec![],
+            limits: IngestLimits::default(),
+        };
+        let entries = vec![
+            ("src/main.rs".to_string(), b"fn main() {}".to_vec()),
+            ("src/nested/mod.rs".to_string(), b"pub fn hi() {}".to_vec()),
+            ("src2/other.rs".to_string(), b"fn other() {}".to_vec()),
+            ("src.md".to_string(), b"# notes".to_vec()),
+        ];
+        let digest = ingest_raw_bytes(&req, entries, &[]).expect("digest");
+        let paths: Vec<&str> = digest.files.iter().map(|f| f.path.as_str()).collect();
+        assert_eq!(paths, vec!["src/main.rs", "src/nested/mod.rs"]);
     }
 }

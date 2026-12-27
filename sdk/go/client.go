@@ -9,7 +9,9 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"runtime"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -70,6 +72,8 @@ func WithRunner(runner Runner) ClientOption {
 type Client struct {
 	explicitBinary string
 	binary         string
+	prefixArgs     []string
+	resolveErr     error
 	timeout        time.Duration
 	workDir        string
 	env            []string
@@ -88,7 +92,19 @@ func New(opts ...ClientOption) *Client {
 			opt(c)
 		}
 	}
-	c.binary = ResolveBinary(c.explicitBinary, os.Getenv("BS_BIN"), runtime.GOOS, exec.LookPath, fileExists)
+	bin, prefixArgs, err := resolveInvocation(
+		c.explicitBinary,
+		os.Getenv("BS_BIN"),
+		os.Getenv("BS_BINARY_PATH"),
+		runtime.GOOS,
+		os.Getenv("PATH"),
+		exec.LookPath,
+		fileExists,
+		listDirNames,
+	)
+	c.binary = bin
+	c.prefixArgs = prefixArgs
+	c.resolveErr = err
 	return c
 }
 
@@ -105,7 +121,133 @@ func BinaryNameForOS(goos string) string {
 	return "bs"
 }
 
-// ResolveBinary resolves the `bs` binary via explicit override, BS_BIN, LookPath, and local bin dirs.
+var cacheVersionRe = regexp.MustCompile(`(?i)^v(\d+)\.(\d+)\.(\d+)`)
+
+func isWindowsBatchScript(path string) bool {
+	ext := strings.ToLower(filepath.Ext(path))
+	return ext == ".cmd" || ext == ".bat"
+}
+
+func isJSScript(path string) bool {
+	return strings.ToLower(filepath.Ext(path)) == ".js"
+}
+
+func listDirNames(dir string) []string {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return nil
+	}
+	names := make([]string, 0, len(entries))
+	for _, entry := range entries {
+		names = append(names, entry.Name())
+	}
+	return names
+}
+
+func parseCacheVersion(name string) ([3]int, bool) {
+	m := cacheVersionRe.FindStringSubmatch(name)
+	if m == nil {
+		return [3]int{}, false
+	}
+	var v [3]int
+	for i := 0; i < 3; i++ {
+		n, err := strconv.Atoi(m[i+1])
+		if err != nil {
+			return [3]int{}, false
+		}
+		v[i] = n
+	}
+	return v, true
+}
+
+func findCachedBinary(home, exeName string, exists func(string) bool, readDir func(string) []string) string {
+	if home == "" || exists == nil || readDir == nil {
+		return ""
+	}
+	cacheRoot := filepath.Join(home, ".cache", "beast-search")
+	entries := readDir(cacheRoot)
+	if len(entries) == 0 {
+		return ""
+	}
+	var versionDirs []string
+	for _, name := range entries {
+		if strings.HasPrefix(strings.ToLower(name), "v") {
+			versionDirs = append(versionDirs, name)
+		}
+	}
+	sort.Slice(versionDirs, func(i, j int) bool {
+		va, oka := parseCacheVersion(versionDirs[i])
+		vb, okb := parseCacheVersion(versionDirs[j])
+		if oka && okb {
+			for k := 0; k < 3; k++ {
+				if va[k] != vb[k] {
+					return va[k] > vb[k]
+				}
+			}
+		} else if oka != okb {
+			return oka
+		}
+		return versionDirs[i] > versionDirs[j]
+	})
+	for _, dir := range versionDirs {
+		cand := filepath.Join(cacheRoot, dir, exeName)
+		if exists(cand) {
+			return cand
+		}
+	}
+	return ""
+}
+
+func findNPMJSShim(shimPath string, exists func(string) bool) string {
+	if exists == nil {
+		return ""
+	}
+	shimDir := filepath.Dir(shimPath)
+	candidates := []string{
+		filepath.Join(shimDir, "node_modules", "@priaansh-gupta", "beast-search", "bin", "bs.js"),
+		filepath.Join(shimDir, "..", "node_modules", "@priaansh-gupta", "beast-search", "bin", "bs.js"),
+		filepath.Join(shimDir, "bin", "bs.js"),
+	}
+	for _, cand := range candidates {
+		if exists(cand) {
+			return cand
+		}
+	}
+	return ""
+}
+
+func findNodeExecutable(goos, pathEnv string, lookPath func(string) (string, error), exists func(string) bool) string {
+	nodeName := "node"
+	sep := ":"
+	if goos == "windows" {
+		nodeName = "node.exe"
+		sep = ";"
+	}
+	if lookPath != nil {
+		if found, err := lookPath(nodeName); err == nil && found != "" {
+			if goos != "windows" || !isWindowsBatchScript(found) {
+				return found
+			}
+		}
+	}
+	if exists != nil && pathEnv != "" {
+		for _, rawDir := range strings.Split(pathEnv, sep) {
+			dir := strings.TrimSpace(rawDir)
+			if dir == "" {
+				continue
+			}
+			cand := filepath.Join(dir, nodeName)
+			if exists(cand) {
+				return cand
+			}
+		}
+	}
+	return nodeName
+}
+
+// ResolveBinary resolves the `bs` binary via explicit override, BS_BIN, BS_BINARY_PATH,
+// PATH (`.exe` only on Windows; never `.cmd`/`.bat`), `~/.cache/beast-search/v*/bs.exe`,
+// local bin dirs, and (on Windows) npm's `bin/bs.js`.
 func ResolveBinary(
 	explicit string,
 	envBin string,
@@ -113,32 +255,125 @@ func ResolveBinary(
 	lookPath func(string) (string, error),
 	exists func(string) bool,
 ) string {
+	bin, _, _ := resolveInvocation(
+		explicit,
+		envBin,
+		os.Getenv("BS_BINARY_PATH"),
+		goos,
+		os.Getenv("PATH"),
+		lookPath,
+		exists,
+		listDirNames,
+	)
+	return bin
+}
+
+// resolveInvocation resolves a safe executable + prefix args so Windows never spawns `.cmd`/`.bat` directly.
+func resolveInvocation(
+	explicit string,
+	envBin string,
+	envBinaryPath string,
+	goos string,
+	pathEnv string,
+	lookPath func(string) (string, error),
+	exists func(string) bool,
+	readDir func(string) []string,
+) (string, []string, error) {
+	isWin := goos == "windows"
+	exeName := BinaryNameForOS(goos)
+
+	handleExplicit := func(candidate, label string) (string, []string, error) {
+		if isWin && isWindowsBatchScript(candidate) {
+			if jsShim := findNPMJSShim(candidate, exists); jsShim != "" {
+				return findNodeExecutable(goos, pathEnv, lookPath, exists), []string{jsShim}, nil
+			}
+			return candidate, nil, &BeastSearchError{
+				Envelope: ErrorEnvelope{
+					Error:      "unsafe windows batch shim",
+					Code:       "unsafe windows batch shim",
+					Why:        fmt.Sprintf("refusing to spawn %s batch shim %q directly via cmd.exe (injection risk)", label, candidate),
+					Suggestion: "Set BS_BIN or BS_BINARY_PATH to the native bs.exe binary (e.g. ~/.cache/beast-search/v*/bs.exe).",
+					Example:    `set BS_BINARY_PATH=%USERPROFILE%\.cache\beast-search\v0.4.9\bs.exe`,
+				},
+			}
+		}
+		if isWin && isJSScript(candidate) {
+			return findNodeExecutable(goos, pathEnv, lookPath, exists), []string{candidate}, nil
+		}
+		return candidate, nil, nil
+	}
+
 	if trimmed := strings.TrimSpace(explicit); trimmed != "" {
-		return trimmed
+		return handleExplicit(trimmed, "explicit")
 	}
 	if trimmed := strings.TrimSpace(envBin); trimmed != "" {
-		return trimmed
+		return handleExplicit(trimmed, "BS_BIN")
 	}
-	exeName := BinaryNameForOS(goos)
-	if lookPath != nil {
-		if found, err := lookPath(exeName); err == nil && found != "" {
-			return found
+	if trimmed := strings.TrimSpace(envBinaryPath); trimmed != "" && (exists == nil || exists(trimmed)) {
+		if !isWin || !isWindowsBatchScript(trimmed) {
+			return trimmed, nil, nil
+		}
+		if jsShim := findNPMJSShim(trimmed, exists); jsShim != "" {
+			return findNodeExecutable(goos, pathEnv, lookPath, exists), []string{jsShim}, nil
 		}
 	}
-	if exists != nil {
-		if home, err := os.UserHomeDir(); err == nil && home != "" {
+
+	var batchShims []string
+	if lookPath != nil {
+		if found, err := lookPath(exeName); err == nil && found != "" {
+			if isWin && isWindowsBatchScript(found) {
+				batchShims = append(batchShims, found)
+			} else if !isWin || strings.EqualFold(filepath.Ext(found), ".exe") {
+				return found, nil, nil
+			}
+		}
+	}
+
+	if isWin && exists != nil && pathEnv != "" {
+		for _, rawDir := range strings.Split(pathEnv, ";") {
+			dir := strings.TrimSpace(rawDir)
+			if dir == "" {
+				continue
+			}
+			cand := filepath.Join(dir, exeName)
+			if exists(cand) {
+				return cand, nil, nil
+			}
+			for _, shimName := range []string{"bs.cmd", "bs.CMD", "bs.bat"} {
+				shim := filepath.Join(dir, shimName)
+				if exists(shim) {
+					batchShims = append(batchShims, shim)
+				}
+			}
+		}
+	}
+
+	if home, err := os.UserHomeDir(); err == nil && home != "" {
+		if cached := findCachedBinary(home, exeName, exists, readDir); cached != "" {
+			return cached, nil, nil
+		}
+		if exists != nil {
 			candidates := []string{
 				filepath.Join(home, ".local", "bin", exeName),
 				filepath.Join(home, ".cargo", "bin", exeName),
 			}
 			for _, cand := range candidates {
 				if exists(cand) {
-					return cand
+					return cand, nil, nil
 				}
 			}
 		}
 	}
-	return exeName
+
+	if isWin {
+		for _, shim := range batchShims {
+			if jsShim := findNPMJSShim(shim, exists); jsShim != "" {
+				return findNodeExecutable(goos, pathEnv, lookPath, exists), []string{jsShim}, nil
+			}
+		}
+	}
+
+	return exeName, nil, nil
 }
 
 func fileExists(path string) bool {
@@ -147,6 +382,9 @@ func fileExists(path string) bool {
 }
 
 func defaultExecRunner(ctx context.Context, binary string, args []string, workDir string, env []string) (RunResult, error) {
+	if runtime.GOOS == "windows" && isWindowsBatchScript(binary) {
+		return RunResult{}, fmt.Errorf("refusing to execute Windows batch shim %q directly (cmd.exe injection risk); set BS_BIN or BS_BINARY_PATH to bs.exe", binary)
+	}
 	cmd := exec.CommandContext(ctx, binary, args...)
 	if workDir != "" {
 		cmd.Dir = workDir
@@ -215,6 +453,9 @@ func ParseErrorEnvelope(stderr, stdout string, exitCode int) ErrorEnvelope {
 		}
 		var env ErrorEnvelope
 		if err := json.Unmarshal([]byte(trimmed), &env); err == nil && env.Error != "" {
+			if env.Code == "" {
+				env.Code = env.Error
+			}
 			return env
 		}
 	}
@@ -251,6 +492,15 @@ func (c *Client) RunRaw(ctx context.Context, command string, args []string) (Run
 
 	start := time.Now()
 	argsCopy := append([]string(nil), args...)
+	if c.resolveErr != nil {
+		return RunResult{}, c.resolveErr
+	}
+	runArgs := argsCopy
+	if len(c.prefixArgs) > 0 {
+		runArgs = make([]string, 0, len(c.prefixArgs)+len(argsCopy))
+		runArgs = append(runArgs, c.prefixArgs...)
+		runArgs = append(runArgs, argsCopy...)
+	}
 	runBeforeHooks(runCtx, c.hooks, HookEvent{
 		Phase:   "before",
 		Command: command,
@@ -259,7 +509,7 @@ func (c *Client) RunRaw(ctx context.Context, command string, args []string) (Run
 		Time:    start,
 	})
 
-	result, err := c.runner(runCtx, c.binary, argsCopy, c.workDir, c.env)
+	result, err := c.runner(runCtx, c.binary, runArgs, c.workDir, c.env)
 	duration := time.Since(start)
 	if err != nil {
 		sdkErr := &BeastSearchError{
@@ -365,7 +615,7 @@ func (c *Client) RunJSON(ctx context.Context, command string, args []string) (js
 
 func (c *Client) Search(ctx context.Context, query string, opts SearchOptions) (json.RawMessage, error) {
 	args := []string{"search", query}
-	if opts.Limit > 0 {
+	if opts.Limit > 0 || opts.HasLimit {
 		args = append(args, "--limit", strconv.Itoa(opts.Limit))
 	}
 	return c.RunJSON(ctx, "search", args)
@@ -443,7 +693,7 @@ func (c *Client) Docs(ctx context.Context, target string, opts DocsOptions) (jso
 	if opts.Ecosystem != "" {
 		args = append(args, "--ecosystem", opts.Ecosystem)
 	}
-	if opts.Limit > 0 {
+	if opts.Limit > 0 || opts.HasLimit {
 		args = append(args, "--limit", strconv.Itoa(opts.Limit))
 	}
 	return c.RunJSON(ctx, "docs", args)
@@ -492,7 +742,7 @@ func (c *Client) Jobs(ctx context.Context, opts JobsOptions) (json.RawMessage, e
 	if opts.FeedsOnly {
 		args = append(args, "--feeds-only")
 	}
-	if opts.Limit > 0 {
+	if opts.Limit > 0 || opts.HasLimit {
 		args = append(args, "--limit", strconv.Itoa(opts.Limit))
 	}
 	return c.RunJSON(ctx, "jobs", args)
@@ -503,7 +753,7 @@ func (c *Client) Papers(ctx context.Context, query string, opts PapersOptions) (
 	if len(opts.Sources) > 0 {
 		args = append(args, "--source", strings.Join(opts.Sources, ","))
 	}
-	if opts.Limit > 0 {
+	if opts.Limit > 0 || opts.HasLimit {
 		args = append(args, "--limit", strconv.Itoa(opts.Limit))
 	}
 	return c.RunJSON(ctx, "papers", args)
@@ -561,7 +811,7 @@ func (c *Client) Hunter(ctx context.Context, target string, opts HunterOptions) 
 	if opts.CheckHash != "" {
 		args = append(args, "--check-hash", opts.CheckHash)
 	}
-	if opts.Limit > 0 {
+	if opts.Limit > 0 || opts.HasLimit {
 		args = append(args, "--limit", strconv.Itoa(opts.Limit))
 	}
 	return c.RunJSON(ctx, "hunter", args)
@@ -605,7 +855,7 @@ func (c *Client) Local(ctx context.Context, query string, opts LocalOptions) (js
 	if opts.Mode != "" {
 		args = append(args, "--mode", opts.Mode)
 	}
-	if opts.Limit > 0 {
+	if opts.Limit > 0 || opts.HasLimit {
 		args = append(args, "--limit", strconv.Itoa(opts.Limit))
 	}
 	return c.RunJSON(ctx, "local", args)
@@ -674,7 +924,7 @@ func (c *Client) Git(ctx context.Context, target string, opts GitOptions) (json.
 	if opts.Subpath != "" {
 		args = append(args, "--subpath", opts.Subpath)
 	}
-	if opts.Limit > 0 {
+	if opts.Limit > 0 || opts.HasLimit {
 		args = append(args, "--limit", strconv.Itoa(opts.Limit))
 	}
 	return c.RunJSON(ctx, "git", args)
@@ -773,7 +1023,7 @@ func (c *Client) AcademiaUni(ctx context.Context, query string, opts AcademiaUni
 	if opts.Compare {
 		args = append(args, "--compare")
 	}
-	if opts.Limit > 0 {
+	if opts.Limit > 0 || opts.HasLimit {
 		args = append(args, "--limit", strconv.Itoa(opts.Limit))
 	}
 	return c.RunJSON(ctx, "academia.uni", args)
@@ -793,7 +1043,7 @@ func (c *Client) AcademiaScholarships(ctx context.Context, opts AcademiaScholars
 	if opts.ICS != "" {
 		args = append(args, "--ics", opts.ICS)
 	}
-	if opts.Limit > 0 {
+	if opts.Limit > 0 || opts.HasLimit {
 		args = append(args, "--limit", strconv.Itoa(opts.Limit))
 	}
 	return c.RunJSON(ctx, "academia.scholarships", args)
@@ -810,7 +1060,7 @@ func (c *Client) AcademiaTests(ctx context.Context, opts AcademiaTestsOptions) (
 	if opts.LiveDates {
 		args = append(args, "--live-dates")
 	}
-	if opts.Limit > 0 {
+	if opts.Limit > 0 || opts.HasLimit {
 		args = append(args, "--limit", strconv.Itoa(opts.Limit))
 	}
 	return c.RunJSON(ctx, "academia.tests", args)
@@ -864,7 +1114,7 @@ func (c *Client) Startups(ctx context.Context, query string, opts StartupsOption
 	if opts.ICS != "" {
 		args = append(args, "--ics", opts.ICS)
 	}
-	if opts.Limit > 0 {
+	if opts.Limit > 0 || opts.HasLimit {
 		args = append(args, "--limit", strconv.Itoa(opts.Limit))
 	}
 	return c.RunJSON(ctx, "startups", args)
@@ -922,7 +1172,7 @@ func (c *Client) Communities(ctx context.Context, query string, opts Communities
 	if opts.Persona != "" {
 		args = append(args, "--persona", opts.Persona)
 	}
-	if opts.Limit > 0 {
+	if opts.Limit > 0 || opts.HasLimit {
 		args = append(args, "--limit", strconv.Itoa(opts.Limit))
 	}
 	return c.RunJSON(ctx, "communities", args)
@@ -945,7 +1195,7 @@ func (c *Client) Music(ctx context.Context, query string, opts MusicOptions) (js
 	if opts.AudioSource != "" {
 		args = append(args, "--audio-source", opts.AudioSource)
 	}
-	if opts.Limit > 0 {
+	if opts.Limit > 0 || opts.HasLimit {
 		args = append(args, "--limit", strconv.Itoa(opts.Limit))
 	}
 	return c.RunJSON(ctx, "music", args)
@@ -959,7 +1209,7 @@ func (c *Client) Sponsors(ctx context.Context, query string, opts SponsorsOption
 	if opts.URL != "" {
 		args = append(args, "--url", opts.URL)
 	}
-	if opts.Limit > 0 {
+	if opts.Limit > 0 || opts.HasLimit {
 		args = append(args, "--limit", strconv.Itoa(opts.Limit))
 	}
 	return c.RunJSON(ctx, "sponsors", args)
@@ -976,7 +1226,7 @@ func (c *Client) Investors(ctx context.Context, query string, opts InvestorsOpti
 	if opts.Geo != "" {
 		args = append(args, "--geo", opts.Geo)
 	}
-	if opts.Limit > 0 {
+	if opts.Limit > 0 || opts.HasLimit {
 		args = append(args, "--limit", strconv.Itoa(opts.Limit))
 	}
 	return c.RunJSON(ctx, "investors", args)
@@ -1004,7 +1254,7 @@ func (c *Client) Shop(ctx context.Context, query string, opts ShopOptions) (json
 	if opts.Currency != "" {
 		args = append(args, "--currency", opts.Currency)
 	}
-	if opts.Limit > 0 {
+	if opts.Limit > 0 || opts.HasLimit {
 		args = append(args, "--limit", strconv.Itoa(opts.Limit))
 	}
 	return c.RunJSON(ctx, "shop", args)
@@ -1021,7 +1271,7 @@ func (c *Client) Deals(ctx context.Context, query string, opts DealsOptions) (js
 	if opts.Region != "" {
 		args = append(args, "--region", opts.Region)
 	}
-	if opts.Limit > 0 {
+	if opts.Limit > 0 || opts.HasLimit {
 		args = append(args, "--limit", strconv.Itoa(opts.Limit))
 	}
 	return c.RunJSON(ctx, "deals", args)
@@ -1046,7 +1296,7 @@ func (c *Client) Prospects(ctx context.Context, query string, opts ProspectsOpti
 	if opts.Country != "" {
 		args = append(args, "--country", opts.Country)
 	}
-	if opts.Limit > 0 {
+	if opts.Limit > 0 || opts.HasLimit {
 		args = append(args, "--limit", strconv.Itoa(opts.Limit))
 	}
 	return c.RunJSON(ctx, "prospects", args)
@@ -1063,7 +1313,7 @@ func (c *Client) Legal(ctx context.Context, query string, opts LegalOptions) (js
 	if opts.Kind != "" {
 		args = append(args, "--kind", opts.Kind)
 	}
-	if opts.Limit > 0 {
+	if opts.Limit > 0 || opts.HasLimit {
 		args = append(args, "--limit", strconv.Itoa(opts.Limit))
 	}
 	if opts.ListSources {
@@ -1089,7 +1339,7 @@ func (c *Client) Safety(ctx context.Context, query string, opts SafetyOptions) (
 	if opts.Year > 0 {
 		args = append(args, "--year", strconv.Itoa(opts.Year))
 	}
-	if opts.Limit > 0 {
+	if opts.Limit > 0 || opts.HasLimit {
 		args = append(args, "--limit", strconv.Itoa(opts.Limit))
 	}
 	if opts.ListSources {

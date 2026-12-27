@@ -325,8 +325,8 @@ impl CaptionTrack {
     }
 }
 
-/// Strips sensitive/ephemeral query parameters (`signature`, `sig`, `ei`, `expire`, `sparams`)
-/// from a YouTube timedtext caption URL for safe public display.
+/// Strips sensitive/ephemeral query parameters (`signature`, `sig`, `ei`, `expire`, `sparams`,
+/// `ip`, `ipbits`, `key`) from a YouTube timedtext caption URL for safe public display.
 #[must_use]
 pub fn redact_caption_url(url: &str) -> String {
     let Some((base, query)) = url.split_once('?') else {
@@ -338,7 +338,7 @@ pub fn redact_caption_url(url: &str) -> String {
             let key = pair.split_once('=').map_or(*pair, |(k, _)| k);
             !matches!(
                 key.to_ascii_lowercase().as_str(),
-                "signature" | "sig" | "ei" | "expire" | "sparams"
+                "signature" | "sig" | "ei" | "expire" | "sparams" | "ip" | "ipbits" | "key"
             )
         })
         .collect();
@@ -1558,11 +1558,14 @@ mod tests {
 
     #[test]
     fn redact_caption_url_strips_ephemeral_params() {
-        let raw = "https://www.youtube.com/api/timedtext?v=abc12345678&lang=en&signature=SECRET&ei=TRACK&expire=9999&sparams=v,lang&fmt=json3";
+        let raw = "https://www.youtube.com/api/timedtext?v=abc12345678&lang=en&ip=203.0.113.1&ipbits=0&key=yt8&signature=SECRET&ei=TRACK&expire=9999&sparams=v,lang&fmt=json3";
         let redacted = redact_caption_url(raw);
         assert!(redacted.contains("v=abc12345678"));
         assert!(redacted.contains("lang=en"));
         assert!(redacted.contains("fmt=json3"));
+        assert!(!redacted.contains("ip="));
+        assert!(!redacted.contains("ipbits="));
+        assert!(!redacted.contains("key="));
         assert!(!redacted.contains("signature="));
         assert!(!redacted.contains("ei="));
         assert!(!redacted.contains("expire="));

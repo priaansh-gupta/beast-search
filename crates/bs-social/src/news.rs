@@ -921,9 +921,20 @@ async fn fetch_hashnode(
     let raw = fetch_text(fetcher, req, "hashnode").await?;
     let trimmed_raw = raw.trim_start();
     if trimmed_raw.is_empty() || trimmed_raw.starts_with('<') {
+        let lower = trimmed_raw.to_ascii_lowercase();
+        let detail = if lower.contains("cf-chl")
+            || lower.contains("just a moment")
+            || lower.contains("attention required")
+        {
+            "hashnode returned empty or HTML Cloudflare challenge response instead of JSON"
+        } else if lower.contains("<!doctype html") || lower.contains("data-dpl-id=") {
+            "hashnode returned empty or HTML web-app response (gql.hashnode.com served HTML instead of GraphQL JSON)"
+        } else {
+            "hashnode returned empty or HTML response instead of JSON"
+        };
         return Err(SocialError::Parse {
             source_name: "hashnode".to_string(),
-            detail: "hashnode returned empty or HTML response instead of JSON".to_string(),
+            detail: detail.to_string(),
         });
     }
     let resp: HashnodeGql = serde_json::from_str(trimmed_raw).map_err(|e| SocialError::Parse {
@@ -1171,5 +1182,24 @@ mod tests {
             .expect("lobsters tag match");
         assert_eq!(items.len(), 1);
         assert_eq!(items[0].title, "Borrow Checker Notes");
+    }
+
+    #[tokio::test]
+    async fn hashnode_classifies_nextjs_html_response() {
+        let mock = Arc::new(MockFetcher::new().with_html(
+            "gql.hashnode.com",
+            r#"<!DOCTYPE html><html data-dpl-id="dpl_test" lang="en"><body>Hashnode</body></html>"#,
+        ));
+        let mut q = NewsQuery::new("rust");
+        q.sources = vec![NewsSource::Hashnode];
+        let res = search_news(mock, q).await.expect("graceful warning");
+        assert!(res.items.is_empty());
+        assert!(res.warnings.iter().any(|w| matches!(
+            w,
+            PlatformDiagnostic::SourceError { platform, detail }
+                if platform == "hashnode"
+                    && detail.contains("empty or HTML")
+                    && detail.contains("gql.hashnode.com")
+        )));
     }
 }

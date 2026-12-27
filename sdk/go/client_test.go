@@ -32,12 +32,92 @@ func TestResolveBinary(t *testing.T) {
 func TestParseErrorEnvelope(t *testing.T) {
 	raw := `{"error":"unknown config key","why":"no such key 'foo'","suggestion":"Use mode.","example":"bs config set mode lean"}`
 	env := ParseErrorEnvelope(raw, "", 1)
-	if env.Error != "unknown config key" || env.Why != "no such key 'foo'" || env.Suggestion != "Use mode." || env.Example != "bs config set mode lean" {
+	if env.Error != "unknown config key" || env.Code != "unknown config key" || env.Why != "no such key 'foo'" || env.Suggestion != "Use mode." || env.Example != "bs config set mode lean" {
 		t.Fatalf("unexpected envelope: %+v", env)
 	}
 	fallback := ParseErrorEnvelope("plain stderr failure", "", 2)
 	if fallback.Error != "command failed" || fallback.Why != "plain stderr failure" {
 		t.Fatalf("unexpected fallback: %+v", fallback)
+	}
+}
+
+func TestWindowsShimAvoidanceAndMetachars(t *testing.T) {
+	jsPath := `C:\npm\node_modules\@priaansh-gupta\beast-search\bin\bs.js`
+	bin, prefix, err := resolveInvocation(
+		"",
+		"",
+		"",
+		"windows",
+		`C:\npm;C:\node`,
+		func(name string) (string, error) {
+			if name == "bs.exe" {
+				return `C:\npm\bs.CMD`, nil
+			}
+			if name == "node.exe" {
+				return `C:\node\node.exe`, nil
+			}
+			return "", errors.New("not found")
+		},
+		func(path string) bool {
+			return path == `C:\npm\bs.CMD` || path == jsPath || path == `C:\node\node.exe`
+		},
+		func(dir string) []string { return nil },
+	)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if bin != `C:\node\node.exe` || !reflect.DeepEqual(prefix, []string{jsPath}) {
+		t.Fatalf("expected node + bs.js, got bin=%q prefix=%v", bin, prefix)
+	}
+
+	// Explicit .cmd without sibling bs.js must return an error instead of spawning cmd.exe.
+	_, _, err = resolveInvocation(
+		`C:\tools\bs.cmd`,
+		"",
+		"",
+		"windows",
+		"",
+		nil,
+		func(path string) bool { return path == `C:\tools\bs.cmd` },
+		func(dir string) []string { return nil },
+	)
+	if err == nil {
+		t.Fatalf("expected error for unwrappable Windows .cmd shim")
+	}
+
+	// BS_BINARY_PATH takes precedence when valid.
+	bin, prefix, err = resolveInvocation(
+		"",
+		"",
+		`C:\custom\bs.exe`,
+		"windows",
+		`C:\npm`,
+		nil,
+		func(path string) bool { return path == `C:\custom\bs.exe` },
+		func(dir string) []string { return nil },
+	)
+	if err != nil || bin != `C:\custom\bs.exe` || len(prefix) != 0 {
+		t.Fatalf("expected BS_BINARY_PATH native exe, got bin=%q prefix=%v err=%v", bin, prefix, err)
+	}
+
+	// Metacharacters and explicit limit 0.
+	var calls [][]string
+	client := New(
+		WithBinary("/mock/bs"),
+		WithRunner(func(ctx context.Context, binary string, args []string, workDir string, env []string) (RunResult, error) {
+			calls = append(calls, args)
+			return RunResult{Stdout: `{"ok":true}`, ExitCode: 0}, nil
+		}),
+	)
+	nasty := "a & b | c ^ d %PATH%"
+	_, _ = client.Search(context.Background(), nasty, SearchOptions{Limit: 0, HasLimit: true})
+	_, _ = client.Search(context.Background(), "default", SearchOptions{})
+	want := [][]string{
+		{"search", nasty, "--limit", "0", "--json"},
+		{"search", "default", "--json"},
+	}
+	if !reflect.DeepEqual(calls, want) {
+		t.Fatalf("args mismatch:\ngot:  %#v\nwant: %#v", calls, want)
 	}
 }
 

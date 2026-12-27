@@ -2,7 +2,7 @@
 
 **One static 27.77 MiB Rust binary that replaces a dozen paid APIs, fragile scrapers, and bloated MCP servers.**
 
-Beast Search (`bs`) `v0.4.8` packs **47 MCP tools**, **63 documentation files** (`62` feature guides + `docs/README.md`), **31 focused agent skills**, **10 `recipes/*.json` presets**, and **15 pure-safe-Rust crates** (`#![forbid(unsafe_code)]`, `918` passed / `0` failed / `0` ignored) into a single executable (`27.774 MiB` / `29,123,072` B stripped Fat-LTO, `93.57 ms` median warm start). Core workflows run immediately with **zero mandatory API keys**, zero Python, Node.js, Deno, Docker, or Chromium dependencies, and **`AGPL-3.0-only`** licensing (commercial dual license available; see [`CLA.md`](CLA.md)).
+Beast Search (`bs`) `v0.4.9` packs **47 MCP tools**, **63 documentation files** (`62` feature guides + `docs/README.md`), **31 focused agent skills**, **10 `recipes/*.json` presets**, and **15 pure-safe-Rust crates** (`#![forbid(unsafe_code)]`, `918` passed / `0` failed / `0` ignored) into a single executable (`27.774 MiB` / `29,123,072` B stripped Fat-LTO, `93.57 ms` median warm start). Core workflows run immediately with **zero mandatory API keys**, zero Python, Node.js, Deno, Docker, or Chromium dependencies, and **`AGPL-3.0-only`** licensing (commercial dual license available; see [`CLA.md`](CLA.md)).
 
 ---
 

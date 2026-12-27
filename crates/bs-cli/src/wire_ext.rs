@@ -88,14 +88,27 @@ pub async fn run_jobs(
     limit: usize,
     as_json: bool,
 ) -> Result<()> {
-    let svc = build_services(false)?;
-    let jobs = JobService::with_search_provider(svc.fetcher, svc.search);
     let q_text = query.unwrap_or_default();
     if q_text.trim().is_empty() && company.is_none() {
         return Err(BeastError::Config(
             "bs jobs requires <query> or --company <name|url>".to_string(),
         ));
     }
+    if limit == 0 {
+        let res = bs_jobs::JobSearchResponse {
+            query: q_text,
+            jobs: Vec::new(),
+            total_raw: 0,
+            diagnostics: Vec::new(),
+            warnings: Vec::new(),
+            elapsed_ms: 0,
+        };
+        let summary = JobService::format_plain(&res);
+        print_json_or_pretty(&res, as_json, summary.trim_end());
+        return Ok(());
+    }
+    let svc = build_services(false)?;
+    let jobs = JobService::with_search_provider(svc.fetcher, svc.search);
     let mut jq = JobQuery::new(q_text);
     if let Some(c) = company {
         jq.companies = vec![c];

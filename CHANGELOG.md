@@ -4,6 +4,22 @@ All notable changes to Beast Search (`bs`) are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.4.9] - 2026-12-27
+
+### Fixed
+- **SDK Windows shim & `cmd.exe` injection fix:** Hardened binary resolution and spawning across TypeScript, Python, and Go SDKs to avoid Windows npm shim / `cmd.exe` shell injection, and added Go `HasLimit` and `ErrorEnvelope.Code` support.
+- **`site_check` & `hunter --site` security & DNSSEC:** Enforced SSRF validation and fixed `dnssec_enabled` detection across `site_check` and `hunter --site`.
+- **Systematic `limit: 0` & global caps:** Short-circuited `limit: 0` immediately and enforced global result truncation caps across CLI, MCP, and `investors`.
+- **HTML entity decoding:** Replaced sequential entity decoding with a single-pass HTML entity decoder and fixed `open-products-facts` `&quot;` decoding.
+- **`crawl --json` error envelope:** Emitted a single structured error envelope on failure under `crawl --json`.
+- **`git/ingest.rs` boundary & output cap:** Enforced subpath boundary checks and CLI output size caps in `git/ingest.rs`.
+- **`academia` `urban_ipeds` gating:** Consistently gated `urban_ipeds` enrichment to US regions.
+- **`news --source hashnode` classification:** Improved HTML/Cloudflare challenge detection and error classification for Hashnode feeds.
+- **`batch` nested JSON:** Fixed handling of nested JSON payloads in `batch`.
+- **`youtube` `media_sidecar` & caption redaction:** Fixed `media_sidecar` handling and redacted sensitive query parameters from caption URLs.
+- **`sites.json` regex anchors:** Tightened regex anchors in `sites.json`.
+- **`bs update` versioned cache dir:** Stored downloaded updates in a versioned cache directory (`~/.cache/beast-search/v0.4.9/`).
+
 ## [0.4.8] - 2026-12-27
 
 ### Fixed

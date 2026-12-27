@@ -663,6 +663,64 @@ pub struct DohResponse {
     pub answer: Vec<DohAnswer>,
 }
 
+/// Returns `true` if `host` is a valid public IP literal or domain name with a valid TLD.
+///
+/// Rejects bare hostnames without a dot/TLD (e.g. `localhost`, `intranet`), reserved local
+/// TLDs (`.local`, `.internal`, `.localhost`, `.invalid`), and non-public IP literals.
+#[must_use]
+pub fn is_valid_site_host(host: &str) -> bool {
+    let trimmed = host.trim();
+    if trimmed.is_empty() || trimmed.chars().any(char::is_whitespace) {
+        return false;
+    }
+
+    if let Some(ip) = bs_core::ssrf::parse_ip_str(trimmed) {
+        return bs_core::ssrf::is_public_ip(ip);
+    }
+
+    if trimmed.contains(['/', '\\', '?', '#', '@', ':']) {
+        return false;
+    }
+
+    let normalized = trimmed.trim_end_matches('.').to_ascii_lowercase();
+    let labels: Vec<&str> = normalized.split('.').collect();
+    if labels.len() < 2 {
+        return false;
+    }
+    for label in &labels {
+        if label.is_empty()
+            || label.len() > 63
+            || label.starts_with('-')
+            || label.ends_with('-')
+            || !label
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+        {
+            return false;
+        }
+    }
+
+    let Some(tld) = labels.last() else {
+        return false;
+    };
+    if matches!(*tld, "local" | "localhost" | "internal" | "invalid") {
+        return false;
+    }
+    tld.len() >= 2
+        && (tld.bytes().all(|b| b.is_ascii_alphabetic())
+            || (tld.starts_with("xn--") && tld.len() > 4))
+}
+
+/// Returns `true` only when a DoH response represents a successful (`NOERROR`)
+/// DNSSEC-validated (`AD=true`) lookup with at least one answer record.
+///
+/// Prevents false-positive `dnssec_enabled: true` results on `NXDOMAIN`/`SERVFAIL`
+/// responses where resolvers set `AD=true` for signed negative proofs.
+#[must_use]
+pub fn is_dnssec_validated(resp: &DohResponse) -> bool {
+    resp.status == 0 && resp.ad && !resp.answer.is_empty()
+}
+
 /// Builds a passive Cloudflare DoH JSON query URL.
 #[must_use]
 pub fn build_doh_url(domain: &str, record_type: &str) -> String {
@@ -711,6 +769,8 @@ impl DnsPosture {
         txt_records: Vec<String>,
         dmarc_records: Vec<String>,
     ) -> Self {
+        let has_any_records =
+            !mx_records.is_empty() || !txt_records.is_empty() || !dmarc_records.is_empty();
         let spf_records: Vec<String> = txt_records
             .iter()
             .filter(|r| r.to_ascii_lowercase().contains("v=spf1"))
@@ -723,7 +783,7 @@ impl DnsPosture {
         let dmarc_policy = valid_dmarc.first().and_then(|r| extract_dmarc_policy(r));
 
         Self {
-            dnssec_enabled,
+            dnssec_enabled: dnssec_enabled && has_any_records,
             has_valid_spf: !spf_records.is_empty(),
             has_valid_dmarc: !valid_dmarc.is_empty(),
             spf_records,
@@ -1215,5 +1275,67 @@ mod tests {
         assert!(group.issues.is_empty());
         assert_eq!(group.passed.len(), 7);
         assert_eq!(group.total_count(), 7);
+    }
+
+    #[test]
+    fn validates_site_hosts_and_rejects_bare_or_non_public_hosts() {
+        assert!(is_valid_site_host("example.com"));
+        assert!(is_valid_site_host("sub.example.co.uk."));
+        assert!(is_valid_site_host("93.184.215.14"));
+        assert!(is_valid_site_host("[2606:4700:4700::1111]"));
+
+        for bad in [
+            "",
+            "localhost",
+            "intranet",
+            "notadomain",
+            "printer.local",
+            "service.internal",
+            "missing.invalid",
+            "127.0.0.1",
+            "169.254.169.254",
+            "10.0.0.1",
+            "::1",
+            "example.123",
+            "-bad.com",
+            "bad-.com",
+        ] {
+            assert!(
+                !is_valid_site_host(bad),
+                "{bad} should be rejected by is_valid_site_host"
+            );
+        }
+    }
+
+    #[test]
+    fn dnssec_validated_requires_noerror_ad_and_records() {
+        let valid = DohResponse {
+            status: 0,
+            ad: true,
+            answer: vec![DohAnswer {
+                name: "example.com.".into(),
+                record_type: 15,
+                ttl: 300,
+                data: "10 mail.example.com.".into(),
+            }],
+        };
+        assert!(is_dnssec_validated(&valid));
+
+        let nxdomain = DohResponse {
+            status: 3,
+            ad: true,
+            answer: vec![],
+        };
+        assert!(!is_dnssec_validated(&nxdomain));
+
+        let empty_noerror = DohResponse {
+            status: 0,
+            ad: true,
+            answer: vec![],
+        };
+        assert!(!is_dnssec_validated(&empty_noerror));
+
+        let posture = DnsPosture::from_doh_records(true, vec![], vec![], vec![]);
+        assert!(!posture.dnssec_enabled);
     }
 }

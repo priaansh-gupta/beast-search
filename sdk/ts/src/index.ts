@@ -3,8 +3,10 @@ export {
   binaryNameForPlatform,
   parseErrorEnvelope,
   resolveBinary,
+  resolveInvocation,
   validateLocalAiTier,
   type ResolveBinaryOptions,
+  type ResolvedInvocation,
 } from "./client.ts";
 
 export { runAfterHooks, runBeforeHooks, runErrorHooks } from "./hooks.ts";

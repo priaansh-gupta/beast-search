@@ -110,9 +110,40 @@ pub async fn run_update(check_only: bool, target_tag: Option<String>, as_json: b
     };
 
     let exe_path = std::env::current_exe()?;
-    replace_executable(&exe_path, &new_binary)?;
+    let target_path = target_install_path(&exe_path, &latest_tag);
+    if target_path != exe_path
+        && let Some(parent) = target_path.parent()
+    {
+        std::fs::create_dir_all(parent)?;
+    }
+    replace_executable(&target_path, &new_binary)?;
     println!("Updated bs: v{current} -> {latest_tag}");
     Ok(())
+}
+
+fn target_install_path(current_exe: &Path, latest_tag: &str) -> std::path::PathBuf {
+    let Some(version_dir) = current_exe.parent() else {
+        return current_exe.to_path_buf();
+    };
+    let Some(cache_root) = version_dir.parent() else {
+        return current_exe.to_path_buf();
+    };
+    let Some(exe_name) = current_exe.file_name() else {
+        return current_exe.to_path_buf();
+    };
+    let is_cache_root = cache_root
+        .file_name()
+        .and_then(|n| n.to_str())
+        .is_some_and(|n| n.eq_ignore_ascii_case("beast-search"));
+    let is_version_dir = version_dir
+        .file_name()
+        .and_then(|n| n.to_str())
+        .is_some_and(|n| n.starts_with('v') && n.as_bytes().get(1).is_some_and(u8::is_ascii_digit));
+    if is_cache_root && is_version_dir {
+        cache_root.join(latest_tag).join(exe_name)
+    } else {
+        current_exe.to_path_buf()
+    }
 }
 
 fn normalize_and_validate_tag(raw: &str) -> Result<String> {
@@ -425,5 +456,20 @@ mod tests {
         assert!(keep.exists());
 
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn target_install_path_uses_versioned_cache_dir_for_cached_binary() {
+        let cached = Path::new("/home/user/.cache/beast-search/v0.4.5/bs");
+        assert_eq!(
+            target_install_path(cached, "v0.4.9"),
+            std::path::PathBuf::from("/home/user/.cache/beast-search/v0.4.9/bs")
+        );
+
+        let system_bin = Path::new("/usr/local/bin/bs");
+        assert_eq!(
+            target_install_path(system_bin, "v0.4.9"),
+            std::path::PathBuf::from("/usr/local/bin/bs")
+        );
     }
 }

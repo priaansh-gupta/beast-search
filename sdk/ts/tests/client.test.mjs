@@ -7,6 +7,7 @@ import {
   binaryNameForPlatform,
   parseErrorEnvelope,
   resolveBinary,
+  resolveInvocation,
   validateLocalAiTier,
 } from "../src/index.ts";
 
@@ -49,20 +50,85 @@ describe("resolveBinary", () => {
     assert.match(resolved, /opt[\\/]bin[\\/]bs$/);
   });
 
-  it("resolves bs.cmd / bs.CMD / bs.bat via PATHEXT on Windows", () => {
-    const resolvedCmd = resolveBinary({
-      env: { PATH: "C:\\npm\\bin", PATHEXT: ".COM;.EXE;.BAT;.CMD;.PS1" },
+  it("never returns bs.cmd / bs.CMD / bs.bat directly on Windows and unwraps npm bin/bs.js", () => {
+    const jsPath = "C:\\npm\\node_modules\\@priaansh-gupta\\beast-search\\bin\\bs.js";
+    const resolved = resolveBinary({
+      env: { PATH: "C:\\npm", HOME: "C:\\empty", USERPROFILE: "C:\\empty" },
       platform: "win32",
-      exists: (candidate) => candidate.endsWith("bs.CMD"),
+      exists: (candidate) =>
+        candidate === "C:\\npm\\bs.CMD" ||
+        candidate === jsPath,
+      readdir: () => [],
     });
-    assert.match(resolvedCmd, /bs\.CMD$/);
+    assert.equal(resolved, jsPath);
 
-    const resolvedBat = resolveBinary({
-      env: { PATH: "C:\\tools\\bin", PATHEXT: ".EXE;.BAT" },
+    const inv = resolveInvocation({
+      env: { PATH: "C:\\npm;C:\\node", HOME: "C:\\empty", USERPROFILE: "C:\\empty" },
+      platform: "win32",
+      exists: (candidate) =>
+        candidate === "C:\\npm\\bs.CMD" ||
+        candidate === jsPath ||
+        candidate === "C:\\node\\node.exe",
+      readdir: () => [],
+    });
+    assert.equal(inv.binary, "C:\\node\\node.exe");
+    assert.deepEqual(inv.prefixArgs, [jsPath]);
+
+    // When only bs.bat exists with no sibling bs.js, fall back to bs.exe (never bs.bat).
+    const fallback = resolveBinary({
+      env: { PATH: "C:\\tools", HOME: "C:\\empty", USERPROFILE: "C:\\empty" },
       platform: "win32",
       exists: (candidate) => candidate.endsWith("bs.bat"),
+      readdir: () => [],
     });
-    assert.match(resolvedBat, /bs\.bat$/);
+    assert.equal(fallback, "bs.exe");
+  });
+
+  it("uses BS_BINARY_PATH when valid and picks newest ~/.cache/beast-search/v*/bs.exe", () => {
+    const fromBp = resolveBinary({
+      env: { BS_BINARY_PATH: "C:\\custom\\bs.exe", PATH: "C:\\npm" },
+      platform: "win32",
+      exists: (candidate) => candidate === "C:\\custom\\bs.exe",
+      readdir: () => [],
+    });
+    assert.equal(fromBp, "C:\\custom\\bs.exe");
+
+    const newest = resolveBinary({
+      env: { PATH: "C:\\empty", USERPROFILE: "C:\\Users\\dev" },
+      platform: "win32",
+      exists: (candidate) => candidate.endsWith("bs.exe") && candidate.includes("beast-search"),
+      readdir: () => ["v0.4.7", "v0.4.8", "v0.10.0", "notes"],
+    });
+    assert.match(newest, /v0\.10\.0[\\/]bs\.exe$/);
+  });
+
+  it("passes &, |, ^, % metacharacters verbatim without a shell", async () => {
+    const calls = [];
+    const client = new BeastClient({
+      binary: "/mock/bs",
+      runner: async (opts) => {
+        calls.push(opts);
+        return { stdout: JSON.stringify({ ok: true }), stderr: "", exitCode: 0 };
+      },
+    });
+    const nasty = "a & b | c ^ d %PATH%";
+    await client.search(nasty, { limit: 0 });
+    assert.deepEqual(calls[0].args, ["search", nasty, "--limit", "0", "--json"]);
+  });
+
+  it("refuses to spawn a Windows .cmd shim directly in the default runner", async () => {
+    if (process.platform !== "win32") {
+      return;
+    }
+    const client = new BeastClient({ binary: "C:\\nonexistent\\bs.cmd" });
+    await assert.rejects(
+      () => client.search("a & b"),
+      (err) => {
+        assert.ok(err instanceof BeastSearchError);
+        assert.match(err.why ?? "", /Refusing to execute Windows batch shim/i);
+        return true;
+      },
+    );
   });
 });
 

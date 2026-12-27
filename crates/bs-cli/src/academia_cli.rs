@@ -21,6 +21,17 @@ pub async fn run_academia_uni(
     limit: usize,
     as_json: bool,
 ) -> Result<()> {
+    if !compare && limit == 0 {
+        let res = bs_social::SocialSearchResponse::<bs_social::academia::UniversityItem> {
+            query,
+            items: Vec::new(),
+            warnings: Vec::new(),
+            elapsed_ms: 0,
+            demand: None,
+        };
+        print_json_or_pretty(&res, as_json, "");
+        return Ok(());
+    }
     let svc = build_services(false)?;
     if compare {
         let names: Vec<String> = query

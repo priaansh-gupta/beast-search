@@ -569,7 +569,8 @@ fn product_from_value(
 ) -> Option<ShopProduct> {
     let name = opt_str(product, "product_name")
         .or_else(|| opt_str(product, "product_name_en"))
-        .or_else(|| opt_str(product, "generic_name"))?;
+        .or_else(|| opt_str(product, "generic_name"))
+        .map(|s| bs_extract::commerce::decode_basic_entities(&s))?;
     let code = opt_str(product, "code").or(fallback_code);
     let url = opt_str(product, "url").or_else(|| {
         code.as_deref()
@@ -578,8 +579,9 @@ fn product_from_value(
     Some(ShopProduct {
         code,
         name,
-        brands: opt_str(product, "brands"),
-        categories: opt_str(product, "categories"),
+        brands: opt_str(product, "brands").map(|s| bs_extract::commerce::decode_basic_entities(&s)),
+        categories: opt_str(product, "categories")
+            .map(|s| bs_extract::commerce::decode_basic_entities(&s)),
         quantity: opt_str(product, "quantity"),
         stores: opt_str(product, "stores"),
         countries: opt_str(product, "countries"),
@@ -1295,5 +1297,30 @@ mod tests {
         .expect("gated");
         assert_eq!(gated_report.diagnostics.len(), 1);
         assert!(gated_report.products.is_empty());
+    }
+
+    #[test]
+    fn open_products_facts_decodes_html_entities() {
+        let json = r#"{
+            "products": [{
+                "code": "123456",
+                "product_name": "MacBook Pro 13&quot; &amp; Air&#39;s",
+                "brands": "Apple &amp; Co&quot;",
+                "categories": "Laptops &amp; Computers &amp;lt;Refurbished&amp;gt;"
+            }]
+        }"#;
+        let items = parse_open_facts_search(
+            json,
+            OpenFactsDb::Products,
+            "https://world.openproductsfacts.org/cgi/search.pl?search_terms=laptop&json=1",
+            10,
+        );
+        assert_eq!(items.len(), 1);
+        assert_eq!(items[0].name, "MacBook Pro 13\" & Air's");
+        assert_eq!(items[0].brands.as_deref(), Some("Apple & Co\""));
+        assert_eq!(
+            items[0].categories.as_deref(),
+            Some("Laptops & Computers &lt;Refurbished&gt;")
+        );
     }
 }

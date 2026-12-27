@@ -657,6 +657,42 @@ pub async fn run_crawl(
 
     let spider = Spider::new(cfg, svc.fetcher, svc.extractor);
     let stats = spider.run().await?;
+    let total_failure = is_crawl_total_failure(
+        stats.pages_crawled,
+        stats.items_exported,
+        stats.blocked_requests,
+        stats.failed_requests,
+    );
+    if total_failure {
+        let msg = format!(
+            "crawl failed: 0 pages crawled ({} blocked, {} failed)",
+            stats.blocked_requests, stats.failed_requests
+        );
+        if as_json {
+            let payload = serde_json::json!({
+                "error": msg,
+                "why": "Every requested page failed or was blocked during crawl.",
+                "hint": "Verify the target URL is a public http/https host reachable from this machine.",
+                "suggestion": "Verify the target URL is a public http/https host reachable from this machine.",
+                "stats": stats,
+                "details": {
+                    "stats": stats,
+                },
+            });
+            print_json_or_pretty(&payload, true, "");
+            std::process::exit(1);
+        } else {
+            println!(
+                "Crawled {} pages ({} exported, {} failed, {} blocked) in {} ms",
+                stats.pages_crawled,
+                stats.items_exported,
+                stats.failed_requests,
+                stats.blocked_requests,
+                stats.elapsed_ms
+            );
+        }
+        return Err(BeastError::ExtractionFailed(msg));
+    }
     if as_json {
         print_json_or_pretty(&stats, true, "");
     } else {
@@ -668,17 +704,6 @@ pub async fn run_crawl(
             stats.blocked_requests,
             stats.elapsed_ms
         );
-    }
-    if is_crawl_total_failure(
-        stats.pages_crawled,
-        stats.items_exported,
-        stats.blocked_requests,
-        stats.failed_requests,
-    ) {
-        return Err(BeastError::ExtractionFailed(format!(
-            "crawl failed: 0 pages crawled ({} blocked, {} failed)",
-            stats.blocked_requests, stats.failed_requests
-        )));
     }
     Ok(())
 }

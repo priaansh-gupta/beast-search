@@ -146,6 +146,19 @@ pub async fn run_legal(
         None => None,
     };
     let norm = normalize_query(&q);
+    if limit == 0 {
+        let report = bs_social::LegalReport {
+            query: norm.normalized,
+            jurisdictions: parsed_country.into_iter().collect(),
+            items: Vec::new(),
+            sources_consulted: Vec::new(),
+            warnings: Vec::new(),
+            elapsed_ms: 0,
+            disclaimer: bs_social::LEGAL_DISCLAIMER.to_string(),
+        };
+        print_json_or_pretty(&report, as_json, &report.format_markdown());
+        return Ok(());
+    }
     let svc = build_services(false)?;
     let social = SocialService::new(svc.fetcher);
     let lq = LegalQuery::new(norm.normalized)
@@ -205,6 +218,19 @@ pub async fn run_safety(
         BeastError::Config(format!("{e} (run 'bs safety --help' for valid categories)"))
     })?;
     let norm = normalize_query(&q);
+    if limit == 0 {
+        let report = bs_social::SafetyReport {
+            query: norm.normalized,
+            category: parsed_cat,
+            items: Vec::new(),
+            food_score: None,
+            warnings: Vec::new(),
+            elapsed_ms: 0,
+            disclaimer: bs_social::SAFETY_DISCLAIMER.to_string(),
+        };
+        print_json_or_pretty(&report, as_json, &report.format_markdown());
+        return Ok(());
+    }
     let svc = build_services(false)?;
     let social = SocialService::new(svc.fetcher);
     let sq = SafetyQuery::new(norm.normalized, parsed_cat)

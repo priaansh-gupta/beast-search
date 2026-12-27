@@ -1,7 +1,7 @@
 import { execFile } from "node:child_process";
-import { existsSync } from "node:fs";
+import { existsSync, readdirSync } from "node:fs";
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { dirname, extname, join } from "node:path";
 
 import { runAfterHooks, runBeforeHooks, runErrorHooks } from "./hooks.ts";
 import {
@@ -61,6 +61,12 @@ export interface ResolveBinaryOptions {
   platform?: NodeJS.Platform;
   cwd?: string;
   exists?: (candidate: string) => boolean;
+  readdir?: (dir: string) => string[];
+}
+
+export interface ResolvedInvocation {
+  binary: string;
+  prefixArgs: string[];
 }
 
 /**
@@ -70,101 +76,222 @@ export function binaryNameForPlatform(platform: NodeJS.Platform = process.platfo
   return platform === "win32" ? "bs.exe" : "bs";
 }
 
-/**
- * Returns the candidate executable names to probe on `PATH` / local bin dirs.
- * On Windows, honours `PATHEXT` (defaulting to `.EXE;.CMD;.BAT`) so standalone
- * builds (`bs.exe`) and npm shims (`bs.cmd`, `bs.CMD`, `bs.bat`) are discovered.
- */
-function candidateNamesForPlatform(
-  platform: NodeJS.Platform,
-  env: Record<string, string | undefined>,
-): string[] {
-  if (platform !== "win32") {
-    return ["bs"];
-  }
-  const pathext = (env.PATHEXT ?? env.Pathext ?? ".EXE;.CMD;.BAT")
-    .split(";")
-    .map((ext) => ext.trim())
-    .filter(Boolean);
-  const names: string[] = [];
-  const seen = new Set<string>();
-  const push = (name: string) => {
-    if (!seen.has(name)) {
-      seen.add(name);
-      names.push(name);
-    }
-  };
-  push("bs.exe");
-  push("bs.cmd");
-  push("bs.CMD");
-  push("bs.bat");
-  for (const ext of pathext) {
-    const normalized = ext.startsWith(".") ? ext : `.${ext}`;
-    const lower = normalized.toLowerCase();
-    if (lower === ".ps1") {
-      continue;
-    }
-    push(`bs${lower}`);
-    push(`bs${normalized}`);
-  }
-  return names;
+function isWindowsBatchScript(candidate: string): boolean {
+  const ext = extname(candidate).toLowerCase();
+  return ext === ".cmd" || ext === ".bat";
 }
 
-/**
- * Resolves the `bs` (POSIX) or `bs.exe`/`bs.cmd`/`bs.bat` (Windows) binary path via:
- * 1. Explicit `binary` option
- * 2. `BS_BIN` environment variable
- * 3. `PATH` entries (honouring `PATHEXT` on Windows)
- * 4. Standard local bin directories (`~/.local/bin`, `~/.cargo/bin`, `<cwd>/target/release`)
- */
-export function resolveBinary(options: ResolveBinaryOptions = {}): string {
-  const platform = options.platform ?? process.platform;
-  const env = options.env ?? process.env;
-  const exists = options.exists ?? existsSync;
-  const exeName = binaryNameForPlatform(platform);
-  const candidates = candidateNamesForPlatform(platform, env);
+function isJsScript(candidate: string): boolean {
+  return extname(candidate).toLowerCase() === ".js";
+}
 
-  const explicit = options.binary?.trim();
-  if (explicit) {
-    return explicit;
+function parseVersionTuple(dirName: string): number[] | null {
+  const m = /^v(\d+)\.(\d+)\.(\d+)/i.exec(dirName);
+  if (!m) {
+    return null;
   }
+  return [Number(m[1]), Number(m[2]), Number(m[3])];
+}
 
-  const fromEnv = env.BS_BIN?.trim();
-  if (fromEnv) {
-    return fromEnv;
+function compareCacheVersionsDesc(a: string, b: string): number {
+  const va = parseVersionTuple(a);
+  const vb = parseVersionTuple(b);
+  if (va && vb) {
+    for (let i = 0; i < 3; i += 1) {
+      if (vb[i] !== va[i]) {
+        return vb[i] - va[i];
+      }
+    }
+  } else if (va) {
+    return -1;
+  } else if (vb) {
+    return 1;
   }
+  return b.localeCompare(a);
+}
 
+function findCachedBinary(
+  home: string,
+  exeName: string,
+  exists: (candidate: string) => boolean,
+  readdir: (dir: string) => string[],
+): string | undefined {
+  const cacheRoot = join(home, ".cache", "beast-search");
+  let entries: string[];
+  try {
+    entries = readdir(cacheRoot);
+  } catch {
+    return undefined;
+  }
+  const versionDirs = entries
+    .filter((name) => name.toLowerCase().startsWith("v"))
+    .sort(compareCacheVersionsDesc);
+  for (const dir of versionDirs) {
+    const candidate = join(cacheRoot, dir, exeName);
+    if (exists(candidate)) {
+      return candidate;
+    }
+  }
+  return undefined;
+}
+
+function findNpmJsShim(
+  shimPath: string,
+  exists: (candidate: string) => boolean,
+): string | undefined {
+  const shimDir = dirname(shimPath);
+  const candidates = [
+    join(shimDir, "node_modules", "@priaansh-gupta", "beast-search", "bin", "bs.js"),
+    join(shimDir, "..", "node_modules", "@priaansh-gupta", "beast-search", "bin", "bs.js"),
+    join(shimDir, "bin", "bs.js"),
+  ];
+  for (const candidate of candidates) {
+    if (exists(candidate)) {
+      return candidate;
+    }
+  }
+  return undefined;
+}
+
+function resolveNodeExecutable(
+  env: Record<string, string | undefined>,
+  platform: NodeJS.Platform,
+  exists: (candidate: string) => boolean,
+): string {
   const pathVar = env.PATH ?? env.Path ?? "";
   const sep = platform === "win32" ? ";" : ":";
+  const nodeName = platform === "win32" ? "node.exe" : "node";
   for (const dir of pathVar.split(sep)) {
     const trimmed = dir.trim();
     if (!trimmed) {
       continue;
     }
-    for (const name of candidates) {
-      const candidate = join(trimmed, name);
-      if (exists(candidate)) {
-        return candidate;
+    const candidate = join(trimmed, nodeName);
+    if (exists(candidate)) {
+      return candidate;
+    }
+  }
+  return process.execPath || nodeName;
+}
+
+/**
+ * Resolves the `bs` (POSIX) or native `bs.exe` / npm `bin/bs.js` (Windows) path via:
+ * 1. Explicit `binary` option
+ * 2. `BS_BIN` environment variable
+ * 3. `BS_BINARY_PATH` environment variable (when it exists)
+ * 4. `PATH` native executable entries (`.exe` only on Windows; never `.cmd`/`.bat`)
+ * 5. `~/.cache/beast-search/v<version>/bs.exe` sorted newest-first
+ * 6. Standard local bin directories (`~/.local/bin`, `~/.cargo/bin`, `<cwd>/target/release`)
+ * 7. On Windows, npm `bin/bs.js` discovered next to a `bs.cmd`/`bs.bat` shim on `PATH`
+ */
+export function resolveBinary(options: ResolveBinaryOptions = {}): string {
+  const platform = options.platform ?? process.platform;
+  const env = options.env ?? process.env;
+  const exists = options.exists ?? existsSync;
+  const readdir = options.readdir ?? readdirSync;
+  const exeName = binaryNameForPlatform(platform);
+
+  const explicit = options.binary?.trim();
+  if (explicit) {
+    if (platform === "win32" && isWindowsBatchScript(explicit)) {
+      const jsShim = findNpmJsShim(explicit, exists);
+      if (jsShim) {
+        return jsShim;
+      }
+    }
+    return explicit;
+  }
+
+  const fromEnv = env.BS_BIN?.trim();
+  if (fromEnv) {
+    if (platform === "win32" && isWindowsBatchScript(fromEnv)) {
+      const jsShim = findNpmJsShim(fromEnv, exists);
+      if (jsShim) {
+        return jsShim;
+      }
+    }
+    return fromEnv;
+  }
+
+  const fromBinaryPath = env.BS_BINARY_PATH?.trim();
+  if (fromBinaryPath && exists(fromBinaryPath)) {
+    if (platform !== "win32" || !isWindowsBatchScript(fromBinaryPath)) {
+      return fromBinaryPath;
+    }
+    const jsShim = findNpmJsShim(fromBinaryPath, exists);
+    if (jsShim) {
+      return jsShim;
+    }
+  }
+
+  const pathVar = env.PATH ?? env.Path ?? "";
+  const sep = platform === "win32" ? ";" : ":";
+  const batchShims: string[] = [];
+  for (const dir of pathVar.split(sep)) {
+    const trimmed = dir.trim();
+    if (!trimmed) {
+      continue;
+    }
+    const candidate = join(trimmed, exeName);
+    if (exists(candidate)) {
+      return candidate;
+    }
+    if (platform === "win32") {
+      for (const shimName of ["bs.cmd", "bs.CMD", "bs.bat"]) {
+        const shim = join(trimmed, shimName);
+        if (exists(shim)) {
+          batchShims.push(shim);
+        }
       }
     }
   }
 
   const home = env.HOME ?? env.USERPROFILE ?? homedir();
+  const cached = findCachedBinary(home, exeName, exists, readdir);
+  if (cached) {
+    return cached;
+  }
+
   const localDirs = [
     join(home, ".local", "bin"),
     join(home, ".cargo", "bin"),
     ...(options.cwd ? [join(options.cwd, "target", "release")] : []),
   ];
   for (const dir of localDirs) {
-    for (const name of candidates) {
-      const candidate = join(dir, name);
-      if (exists(candidate)) {
-        return candidate;
+    const candidate = join(dir, exeName);
+    if (exists(candidate)) {
+      return candidate;
+    }
+  }
+
+  if (platform === "win32") {
+    for (const shim of batchShims) {
+      const jsShim = findNpmJsShim(shim, exists);
+      if (jsShim) {
+        return jsShim;
       }
     }
   }
 
   return exeName;
+}
+
+/**
+ * Resolves the safe executable + prefix args to run without spawning `.cmd`/`.bat` directly.
+ */
+export function resolveInvocation(options: ResolveBinaryOptions = {}): ResolvedInvocation {
+  const platform = options.platform ?? process.platform;
+  const env = options.env ?? process.env;
+  const exists = options.exists ?? existsSync;
+  const resolved = resolveBinary(options);
+
+  if (platform === "win32" && isJsScript(resolved)) {
+    return {
+      binary: resolveNodeExecutable(env, platform, exists),
+      prefixArgs: [resolved],
+    };
+  }
+  return { binary: resolved, prefixArgs: [] };
 }
 
 /**
@@ -254,6 +381,14 @@ export function validateLocalAiTier(tier: string): LocalAiTier {
 function createDefaultRunner(maxBufferBytes: number): CommandRunner {
   return (options: RunnerOptions): Promise<RunnerResult> =>
     new Promise<RunnerResult>((resolve, reject) => {
+      if (process.platform === "win32" && isWindowsBatchScript(options.binary)) {
+        reject(
+          new Error(
+            `Refusing to execute Windows batch shim '${options.binary}' directly with shell=false (CVE-2024-27980 / cmd.exe injection risk). Set BS_BIN or BS_BINARY_PATH to the native bs.exe binary.`,
+          ),
+        );
+        return;
+      }
       execFile(
         options.binary,
         [...options.args],
@@ -284,6 +419,7 @@ function createDefaultRunner(maxBufferBytes: number): CommandRunner {
 
 export class BeastClient {
   readonly binary: string;
+  readonly prefixArgs: readonly string[];
   readonly timeoutMs: number;
   readonly cwd?: string;
   readonly env?: Record<string, string | undefined>;
@@ -293,11 +429,13 @@ export class BeastClient {
   constructor(options: BeastClientOptions = {}) {
     this.cwd = options.cwd;
     this.env = options.env;
-    this.binary = resolveBinary({
+    const invocation = resolveInvocation({
       binary: options.binary,
       env: options.env ? { ...process.env, ...options.env } : process.env,
       cwd: options.cwd,
     });
+    this.binary = invocation.binary;
+    this.prefixArgs = invocation.prefixArgs;
     this.timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
     this.runner = options.runner ?? createDefaultRunner(options.maxBufferBytes ?? DEFAULT_MAX_BUFFER_BYTES);
     this.hooks = options.hooks ? [...options.hooks] : [];
@@ -325,11 +463,12 @@ export class BeastClient {
     };
     await runBeforeHooks(this.hooks, beforeEvent);
 
+    const fullArgs = this.prefixArgs.length > 0 ? [...this.prefixArgs, ...args] : args;
     let result: RunnerResult;
     try {
       result = await this.runner({
         binary: this.binary,
-        args,
+        args: fullArgs,
         timeoutMs: timeoutMs ?? this.timeoutMs,
         cwd: this.cwd,
         env: this.env,

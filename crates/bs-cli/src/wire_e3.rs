@@ -99,16 +99,26 @@ pub async fn run_music(
     as_json: bool,
 ) -> Result<()> {
     let norm = normalize_query(&query);
+    let parsed_kind = kind.parse::<MusicKind>().map_err(social_err)?;
+    if limit == 0 {
+        let report = bs_social::music::MusicReport::new(norm.normalized, parsed_kind);
+        print_json_or_pretty(&report, as_json, "No matching music results found.");
+        return Ok(());
+    }
     let svc = build_services(false)?;
     let social = SocialService::new(svc.fetcher);
     let mut mq = MusicQuery::new(norm.normalized);
-    mq.kind = kind.parse::<MusicKind>().map_err(social_err)?;
+    mq.kind = parsed_kind;
     mq.source = source;
     mq.artist = artist;
     mq.license_type = license_type;
     mq.audio_source = audio_source;
     mq.limit = limit.clamp(1, 50);
-    let report = social.music(mq).await.map_err(social_err)?;
+    let mut report = social.music(mq).await.map_err(social_err)?;
+    report.items.truncate(limit);
+    report.stations.truncate(limit);
+    report.lyrics.truncate(limit);
+    report.covers.truncate(limit);
     let mut lines: Vec<String> = Vec::new();
     for (i, item) in report.items.iter().enumerate() {
         let artist_str = item
@@ -248,6 +258,18 @@ pub async fn run_investors(
     as_json: bool,
 ) -> Result<()> {
     let norm = normalize_query(&query);
+    if limit == 0 {
+        let report = bs_social::InvestorsReport {
+            query: norm.normalized,
+            hits: Vec::new(),
+            directory_links: Vec::new(),
+            iard_fallback_url: "https://adviserinfo.sec.gov/".to_string(),
+            warnings: Vec::new(),
+            elapsed_ms: 0,
+        };
+        print_json_or_pretty(&report, as_json, "No direct investor hits found.");
+        return Ok(());
+    }
     let svc = build_services(false)?;
     let social = SocialService::new(svc.fetcher);
     let mut iq = InvestorQuery::new(norm.normalized);
@@ -555,6 +577,26 @@ pub async fn run_deals(
     let query_text = query
         .map(|q| normalize_query(&q).normalized)
         .unwrap_or_default();
+    if limit == 0 {
+        let report = bs_social::DealsReport {
+            query: query_text,
+            category: parsed_cat,
+            region,
+            deals: Vec::new(),
+            official_offer_urls: Vec::new(),
+            reddit_subreddits: Vec::new(),
+            blocked_count: 0,
+            warnings: Vec::new(),
+        };
+        print_wrapped_json_or_pretty(
+            &report,
+            as_json,
+            wrap_untrusted,
+            "bs deals",
+            "No matching deals found.",
+        );
+        return Ok(());
+    }
     let svc = build_services(false)?;
     let social = SocialService::new(svc.fetcher);
     let mut dq = DealsQuery::new(query_text, parsed_cat).with_limit(limit);

@@ -117,7 +117,8 @@ type ConfigResetResult struct {
 
 // SearchOptions configures `bs search`.
 type SearchOptions struct {
-	Limit int
+	Limit    int
+	HasLimit bool
 }
 
 // FetchOptions configures `bs fetch`.
@@ -151,6 +152,7 @@ type DocsOptions struct {
 	Version   string
 	Ecosystem string
 	Limit     int
+	HasLimit  bool
 }
 
 // ResearchOptions configures `bs research`.
@@ -172,12 +174,14 @@ type JobsOptions struct {
 	ATSOnly   bool
 	FeedsOnly bool
 	Limit     int
+	HasLimit  bool
 }
 
 // PapersOptions configures `bs papers`.
 type PapersOptions struct {
-	Sources []string
-	Limit   int
+	Sources  []string
+	Limit    int
+	HasLimit bool
 }
 
 // AuditOptions configures `bs audit`.
@@ -201,6 +205,7 @@ type HunterOptions struct {
 	CheckIP    string
 	CheckHash  string
 	Limit      int
+	HasLimit   bool
 }
 
 // LocalOptions configures `bs local`.
@@ -217,6 +222,7 @@ type LocalOptions struct {
 	GitStatus       string
 	Mode            string
 	Limit           int
+	HasLimit        bool
 }
 
 // ColorsOptions configures `bs colors`.
@@ -246,22 +252,25 @@ type GitOptions struct {
 	Branch    string
 	Subpath   string
 	Limit     int
+	HasLimit  bool
 }
 
 // AcademiaUniOptions configures `bs academia uni`.
 type AcademiaUniOptions struct {
-	Country string
-	Compare bool
-	Limit   int
+	Country  string
+	Compare  bool
+	Limit    int
+	HasLimit bool
 }
 
 // AcademiaScholarshipsOptions configures `bs academia scholarships`.
 type AcademiaScholarshipsOptions struct {
-	Query   string
-	Country string
-	Level   string
-	ICS     string
-	Limit   int
+	Query    string
+	Country  string
+	Level    string
+	ICS      string
+	Limit    int
+	HasLimit bool
 }
 
 // AcademiaTestsOptions configures `bs academia tests`.
@@ -270,6 +279,7 @@ type AcademiaTestsOptions struct {
 	Country   string
 	LiveDates bool
 	Limit     int
+	HasLimit  bool
 }
 
 // AcademiaVisaOptions configures `bs academia visa`.
@@ -295,6 +305,7 @@ type StartupsOptions struct {
 	EquityFree  bool
 	ICS         string
 	Limit       int
+	HasLimit    bool
 }
 
 // CommunitiesOptions configures `bs communities`.
@@ -302,6 +313,7 @@ type CommunitiesOptions struct {
 	Platforms []string
 	Persona   string
 	Limit     int
+	HasLimit  bool
 }
 
 // MusicOptions configures `bs music`.
@@ -312,21 +324,24 @@ type MusicOptions struct {
 	LicenseType string
 	AudioSource string
 	Limit       int
+	HasLimit    bool
 }
 
 // SponsorsOptions configures `bs sponsors`.
 type SponsorsOptions struct {
-	Handle string
-	URL    string
-	Limit  int
+	Handle   string
+	URL      string
+	Limit    int
+	HasLimit bool
 }
 
 // InvestorsOptions configures `bs investors`.
 type InvestorsOptions struct {
-	Stage  string
-	Sector string
-	Geo    string
-	Limit  int
+	Stage    string
+	Sector   string
+	Geo      string
+	Limit    int
+	HasLimit bool
 }
 
 // VisasOptions configures `bs visas`.
@@ -341,6 +356,7 @@ type ShopOptions struct {
 	Country  string
 	Currency string
 	Limit    int
+	HasLimit bool
 }
 
 // DealsOptions configures `bs deals`.
@@ -348,6 +364,7 @@ type DealsOptions struct {
 	Category string
 	Region   string
 	Limit    int
+	HasLimit bool
 }
 
 // ProspectsOptions configures `bs prospects` (Lead Finder).
@@ -358,6 +375,7 @@ type ProspectsOptions struct {
 	AppID    string
 	Country  string
 	Limit    int
+	HasLimit bool
 }
 
 // LegalOptions configures `bs legal`.
@@ -365,6 +383,7 @@ type LegalOptions struct {
 	Country     string
 	Kind        string
 	Limit       int
+	HasLimit    bool
 	ListSources bool
 }
 
@@ -375,6 +394,7 @@ type SafetyOptions struct {
 	Region      string
 	Year        int
 	Limit       int
+	HasLimit    bool
 	ListSources bool
 }
 
