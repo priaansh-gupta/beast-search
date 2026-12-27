@@ -427,3 +427,112 @@ jobs:
         run: |
           URL="https://proxy.golang.org/github.com/priaansh-gupta/beast-search/sdk/go/@v/${GITHUB_REF_NAME}.info"
           curl -fsS --retry 3 --retry-delay 10 "${URL}" || echo "::warning::Go proxy indexing ping failed for ${URL}; proxy.golang.org will pick it up asynchronously."
+
+  update-taps:
+    name: Update Homebrew & Scoop taps
+    needs: publish
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          path: artifacts
+          merge-multiple: true
+      - name: Push updated Formula & Scoop manifest
+        env:
+          TAP_REPO_TOKEN: ${{ secrets.TAP_REPO_TOKEN }}
+          VERSION: ${{ github.ref_name }}
+        run: |
+          if [ -z "${TAP_REPO_TOKEN}" ]; then
+            echo "::notice::TAP_REPO_TOKEN secret is not set; skipping automatic Homebrew/Scoop tap update."
+            exit 0
+          fi
+          VER="${VERSION#v}"
+          SHA_DARWIN_ARM64="$(awk '{print $1}' artifacts/bs-aarch64-apple-darwin.tar.gz.sha256)"
+          SHA_DARWIN_X64="$(awk '{print $1}' artifacts/bs-x86_64-apple-darwin.tar.gz.sha256)"
+          SHA_LINUX_ARM64="$(awk '{print $1}' artifacts/bs-aarch64-unknown-linux-musl.tar.gz.sha256)"
+          SHA_LINUX_X64="$(awk '{print $1}' artifacts/bs-x86_64-unknown-linux-musl.tar.gz.sha256)"
+          SHA_WIN_X64="$(awk '{print $1}' artifacts/bs-x86_64-pc-windows-msvc.zip.sha256)"
+
+          cat <<EOF > beast-search.rb
+          # Homebrew formula for priaansh-gupta/homebrew-search
+          class BeastSearch < Formula
+            desc "Zero-key, single-binary Rust web search, stealth TLS fetch, crawl, and MCP server"
+            homepage "https://github.com/priaansh-gupta/beast-search"
+            version "${VER}"
+            license "AGPL-3.0-only"
+
+            on_macos do
+              if Hardware::CPU.arm?
+                url "https://github.com/priaansh-gupta/beast-search/releases/download/v#{version}/bs-aarch64-apple-darwin.tar.gz"
+                sha256 "${SHA_DARWIN_ARM64}"
+              else
+                url "https://github.com/priaansh-gupta/beast-search/releases/download/v#{version}/bs-x86_64-apple-darwin.tar.gz"
+                sha256 "${SHA_DARWIN_X64}"
+              end
+            end
+
+            on_linux do
+              if Hardware::CPU.arm?
+                url "https://github.com/priaansh-gupta/beast-search/releases/download/v#{version}/bs-aarch64-unknown-linux-musl.tar.gz"
+                sha256 "${SHA_LINUX_ARM64}"
+              else
+                url "https://github.com/priaansh-gupta/beast-search/releases/download/v#{version}/bs-x86_64-unknown-linux-musl.tar.gz"
+                sha256 "${SHA_LINUX_X64}"
+              end
+            end
+
+            def install
+              bin.install "bs"
+            end
+
+            test do
+              assert_match version.to_s, shell_output("#{bin}/bs --version")
+            end
+          end
+          EOF
+
+          cat <<EOF > beast-search.json
+          {
+            "version": "${VER}",
+            "description": "Zero-key, single-binary Rust web search, stealth TLS fetch, crawl, and MCP server (bs).",
+            "homepage": "https://github.com/priaansh-gupta/beast-search",
+            "license": "AGPL-3.0-only",
+            "architecture": {
+              "64bit": {
+                "url": "https://github.com/priaansh-gupta/beast-search/releases/download/v${VER}/bs-x86_64-pc-windows-msvc.zip",
+                "hash": "${SHA_WIN_X64}"
+              }
+            },
+            "bin": "bs.exe",
+            "checkver": "github",
+            "autoupdate": {
+              "architecture": {
+                "64bit": {
+                  "url": "https://github.com/priaansh-gupta/beast-search/releases/download/v\$version/bs-x86_64-pc-windows-msvc.zip",
+                  "hash": {
+                    "url": "\$url.sha256"
+                  }
+                }
+              }
+            }
+          }
+          EOF
+
+          export GH_TOKEN="${TAP_REPO_TOKEN}"
+          RB_SHA="$(gh api repos/priaansh-gupta/homebrew-search/contents/Formula/beast-search.rb --jq '.sha')"
+          RB_B64="$(base64 -w0 beast-search.rb)"
+          gh api -X PUT repos/priaansh-gupta/homebrew-search/contents/Formula/beast-search.rb \
+            -f message="chore(formula): update beast-search to ${VERSION}" \
+            -f content="${RB_B64}" \
+            -f sha="${RB_SHA}" >/dev/null
+
+          SC_SHA="$(gh api repos/priaansh-gupta/search-scoop/contents/bucket/beast-search.json --jq '.sha')"
+          SC_B64="$(base64 -w0 beast-search.json)"
+          gh api -X PUT repos/priaansh-gupta/search-scoop/contents/bucket/beast-search.json \
+            -f message="chore(bucket): update beast-search to ${VERSION}" \
+            -f content="${SC_B64}" \
+            -f sha="${SC_SHA}" >/dev/null
+          echo "Updated homebrew-search and search-scoop to ${VERSION}."
