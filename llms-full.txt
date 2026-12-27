@@ -1,4 +1,4 @@
-# Beast Search (`bs`) — Full LLM Reference (`v0.4.7`)
+# Beast Search (`bs`) — Full LLM Reference (`v0.4.8`)
 
 ## Overview
 

@@ -4,6 +4,16 @@ All notable changes to Beast Search (`bs`) are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.4.8] - 2026-12-27
+
+### Fixed
+- **TS SDK Windows shim resolution (BUG-01):** Resolve `PATHEXT` shims when spawning `bs` on Windows in `sdk/ts/src/client.ts`.
+- **CLI `extract` & `fetch` (BUG-02, BUG-04):** Fix double-encoded JSON output in `extract --json` and improve invalid URL handling in `fetch`.
+- **OSINT GitHub metadata (BUG-03):** Fix GitHub `og:title` regex matching in `bs-osint`.
+- **Global `limit=0` short-circuit & truncation (BUG-05, BUG-06, BUG-07):** Short-circuit `limit: 0` immediately and truncate merged results globally across `bs-jobs` and `bs-social` (`academia`, `doomscroll`, `legal`, `media`, `music`, `news`, `patents`, `startups`).
+- **SDK metadata sync (BUG-09):** Bump v0.4.8 metadata across Go, Python, and TypeScript SDKs.
+- **Git clone, `shop`, CLI hints & `urban_ipeds` (BUG-08, BUG-10, BUG-12, BUG-13):** Use shallow single-branch `git clone` in `bs-dev`, decode HTML entities in `shop` commerce extraction, add exit-2 usage hints in CLI, and skip `urban_ipeds` enrichment for non-US regions in MCP.
+
 ## [0.4.7] - 2026-12-27
 
 ### Fixed
