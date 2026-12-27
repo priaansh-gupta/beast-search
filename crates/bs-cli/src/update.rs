@@ -352,22 +352,31 @@ fn replace_executable(exe_path: &Path, new_bytes: &[u8]) -> Result<()> {
                 .unwrap_or("bs.exe");
             sweep_stale_backups(parent, exe_name);
             let backup = unique_backup_path(exe_path, std::process::id(), seq);
-            if let Err(err) = std::fs::rename(exe_path, &backup) {
-                if err.kind() == std::io::ErrorKind::PermissionDenied
-                    || err.raw_os_error() == Some(5)
-                {
-                    return Err(BeastError::Config(format!(
-                        "could not replace '{}' ({err}). Close running `bs` / MCP server processes and retry, or upgrade via `npm i -g @priaansh-gupta/beast-search`.",
-                        exe_path.display()
-                    )));
+            let backed_up = if exe_path.exists() {
+                if let Err(err) = std::fs::rename(exe_path, &backup) {
+                    if err.kind() == std::io::ErrorKind::PermissionDenied
+                        || err.raw_os_error() == Some(5)
+                    {
+                        return Err(BeastError::Config(format!(
+                            "could not replace '{}' ({err}). Close running `bs` / MCP server processes and retry, or upgrade via `npm i -g @priaansh-gupta/beast-search`.",
+                            exe_path.display()
+                        )));
+                    }
+                    return Err(err.into());
+                }
+                true
+            } else {
+                false
+            };
+            if let Err(err) = std::fs::rename(&staging, exe_path) {
+                if backed_up {
+                    let _ = std::fs::rename(&backup, exe_path);
                 }
                 return Err(err.into());
             }
-            if let Err(err) = std::fs::rename(&staging, exe_path) {
-                let _ = std::fs::rename(&backup, exe_path);
-                return Err(err.into());
+            if backed_up {
+                let _ = std::fs::remove_file(&backup);
             }
-            let _ = std::fs::remove_file(&backup);
         }
         Ok(())
     })();
@@ -471,5 +480,28 @@ mod tests {
             target_install_path(system_bin, "v0.4.9"),
             std::path::PathBuf::from("/usr/local/bin/bs")
         );
+    }
+
+    #[test]
+    fn replace_executable_handles_existing_and_new_targets() {
+        let dir = std::env::temp_dir().join(format!(
+            "bs-replace-exe-test-{}-{}",
+            std::process::id(),
+            UPDATE_TMP_SEQ.fetch_add(1, Ordering::Relaxed)
+        ));
+        let _ = std::fs::create_dir_all(&dir);
+
+        // Brand-new non-existing versioned target
+        let new_target = dir.join("v0.4.10").join("bs.exe");
+        std::fs::create_dir_all(new_target.parent().unwrap()).unwrap();
+        assert!(!new_target.exists());
+        replace_executable(&new_target, b"new-bin-v1").unwrap();
+        assert_eq!(std::fs::read(&new_target).unwrap(), b"new-bin-v1");
+
+        // Existing target replacement
+        replace_executable(&new_target, b"new-bin-v2").unwrap();
+        assert_eq!(std::fs::read(&new_target).unwrap(), b"new-bin-v2");
+
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

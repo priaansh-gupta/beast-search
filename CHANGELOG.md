@@ -4,6 +4,15 @@ All notable changes to Beast Search (`bs`) are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.4.10] - 2026-12-28
+
+### Fixed
+- **Updater, grants & crawl/map:** Hardened updater archive extraction and cache-dir handling, fixed UTF-8 boundary slicing in `grants`, and tightened `crawl`/`map` URL filtering and error reporting.
+- **News & provider reliability:** Fixed `news` feed parsing, classification, and fallback handling across configured sources.
+- **Strict CLI flags & unified JSON errors:** Enforced strict CLI flag validation and emitted unified JSON error envelopes consistently across `--json` commands, including documenting `--wrap-untrusted` support on `search`, `fetch`, `shop`, and `deals`.
+- **MCP parity & strict validation:** Enforced strict `limit` validation, consistent `ErrorEnvelope` responses, and `site_check` hardening in `bs-mcp`.
+- **SDK parity (TypeScript, Python & Go):** Updated `extract` to use `--json-body` and aligned method/error parity across TypeScript, Python, and Go SDKs.
+
 ## [0.4.9] - 2026-12-27
 
 ### Fixed

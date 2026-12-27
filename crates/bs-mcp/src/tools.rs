@@ -229,7 +229,7 @@ pub fn tool_definitions_for_config(
                 "type": "object",
                 "properties": {
                     "query": {"type": "string", "description": "Search query"},
-                    "limit": {"type": "number", "description": "Maximum number of results (default 8, at most 20)"},
+                    "limit": {"type": "integer", "minimum": 0, "description": "Maximum number of results (default 8, at most 20)"},
                     "scope": {"type": "string", "description": "Optional domain/scope"}
                 },
                 "required": ["query"]
@@ -304,7 +304,7 @@ pub fn tool_definitions_for_config(
                 "type": "object",
                 "properties": {
                     "queries": {"type": "array", "items": {"type": "string"}, "description": "List of search queries (max 5)"},
-                    "limit": {"type": "number", "description": "Maximum results per query (default 8, at most 20)"}
+                    "limit": {"type": "integer", "minimum": 0, "description": "Maximum results per query (default 8, at most 20)"}
                 },
                 "required": ["queries"]
             },
@@ -730,7 +730,7 @@ fn domain_tool_definitions(allow_local_roots: &[PathBuf]) -> Vec<Value> {
                     "topic": {"type": "string", "description": "Optional topic (e.g. technology, business, finance)"},
                     "currency": {"type": "string", "description": "Optional Forex Factory currency filter (e.g. USD, EUR)"},
                     "impact": {"type": "string", "description": "Optional Forex Factory impact filter (High, Medium, Low, Holiday)"},
-                    "limit": {"type": "number", "description": "Maximum results (default 8, max 50)"}
+                    "limit": {"type": "integer", "minimum": 0, "description": "Maximum results (default 8, max 50)"}
                 }
             },
             "annotations": {"readOnlyHint": true, "openWorldHint": true}
@@ -746,7 +746,7 @@ fn domain_tool_definitions(allow_local_roots: &[PathBuf]) -> Vec<Value> {
                     "url": {"type": "string", "description": "Reddit thread URL or permalink to extract"},
                     "subreddit": {"type": "string", "description": "Optional subreddit filter"},
                     "text_only": {"type": "boolean", "description": "Trim redundant URL/mode fields to save tokens"},
-                    "limit": {"type": "number", "description": "Maximum results (default 8, max 50)"}
+                    "limit": {"type": "integer", "minimum": 0, "description": "Maximum results (default 8, max 50)"}
                 }
             },
             "annotations": {"readOnlyHint": true, "openWorldHint": true}
@@ -762,7 +762,7 @@ fn domain_tool_definitions(allow_local_roots: &[PathBuf]) -> Vec<Value> {
                     "channel_id": {"type": "string", "description": "Channel ID for RSS feed"},
                     "quote": {"type": "string", "description": "Timestamped quote search in transcript"},
                     "media_sidecar": {"type": "boolean", "description": "Optional: use local media sidecar when available for fallback extraction (default false)"},
-                    "limit": {"type": "number", "description": "Maximum results (default 8, max 50)"}
+                    "limit": {"type": "integer", "minimum": 0, "description": "Maximum results (default 8, max 50)"}
                 }
             },
             "annotations": {"readOnlyHint": true, "openWorldHint": true}
@@ -775,7 +775,7 @@ fn domain_tool_definitions(allow_local_roots: &[PathBuf]) -> Vec<Value> {
                 "properties": {
                     "topic": {"type": "string", "description": "Topic to monitor"},
                     "text_only": {"type": "boolean", "description": "Trim redundant URL/mode fields to save tokens"},
-                    "limit": {"type": "number", "description": "Maximum trend items (default 20, max 100)"}
+                    "limit": {"type": "integer", "minimum": 0, "description": "Maximum trend items (default 20, max 100)"}
                 },
                 "required": ["topic"]
             },
@@ -789,7 +789,7 @@ fn domain_tool_definitions(allow_local_roots: &[PathBuf]) -> Vec<Value> {
                 "properties": {
                     "topic": {"type": "string", "description": "Product or problem topic"},
                     "text_only": {"type": "boolean", "description": "Trim redundant URL/mode fields to save tokens"},
-                    "limit": {"type": "number", "description": "Maximum results (default 8, max 50)"}
+                    "limit": {"type": "integer", "minimum": 0, "description": "Maximum results (default 8, max 50)"}
                 },
                 "required": ["topic"]
             },
@@ -805,7 +805,7 @@ fn domain_tool_definitions(allow_local_roots: &[PathBuf]) -> Vec<Value> {
                     "kind": {"type": "string", "description": "all (default), image, audio, video, icon, gif, or 3d"},
                     "sources": {"type": "array", "items": {"type": "string"}, "description": "Optional sources (openverse, wikimedia, archive, iconify, nasa, met, artinstitute, polyhaven)"},
                     "text_only": {"type": "boolean", "description": "Trim redundant URL/mode fields to save tokens"},
-                    "limit": {"type": "number", "description": "Maximum results (default 8, max 50)"}
+                    "limit": {"type": "integer", "minimum": 0, "description": "Maximum results (default 8, max 50)"}
                 },
                 "required": ["query"]
             },
@@ -818,7 +818,7 @@ fn domain_tool_definitions(allow_local_roots: &[PathBuf]) -> Vec<Value> {
                 "type": "object",
                 "properties": {
                     "query": {"type": "string", "description": "Research query"},
-                    "limit": {"type": "number", "description": "Maximum results (default 8, max 50)"}
+                    "limit": {"type": "integer", "minimum": 0, "description": "Maximum results (default 8, max 50)"}
                 },
                 "required": ["query"]
             },
@@ -831,7 +831,7 @@ fn domain_tool_definitions(allow_local_roots: &[PathBuf]) -> Vec<Value> {
                 "type": "object",
                 "properties": {
                     "query": {"type": "string", "description": "Startup or market query"},
-                    "limit": {"type": "number", "description": "Maximum results (default 8, max 50)"}
+                    "limit": {"type": "integer", "minimum": 0, "description": "Maximum results (default 8, max 50)"}
                 },
                 "required": ["query"]
             },
@@ -848,7 +848,7 @@ fn domain_tool_definitions(allow_local_roots: &[PathBuf]) -> Vec<Value> {
                     "city": {"type": "string", "description": "Optional city name for preset/place search"},
                     "lat": {"type": "number", "description": "Optional latitude"},
                     "lon": {"type": "number", "description": "Optional longitude"},
-                    "limit": {"type": "number", "description": "Maximum results (default 8, max 50)"}
+                    "limit": {"type": "integer", "minimum": 0, "description": "Maximum results (default 8, max 50)"}
                 }
             },
             "annotations": {"readOnlyHint": true, "openWorldHint": true}
@@ -862,7 +862,7 @@ fn domain_tool_definitions(allow_local_roots: &[PathBuf]) -> Vec<Value> {
                     "platform": {"type": "string", "description": "Platform: x, linkedin, insta, tiktok, or facebook (default x)"},
                     "query": {"type": "string", "description": "Search query, @handle, or URL"},
                     "text_only": {"type": "boolean", "description": "Trim redundant URL/mode fields to save tokens"},
-                    "limit": {"type": "number", "description": "Maximum results (default 8, max 50)"}
+                    "limit": {"type": "integer", "minimum": 0, "description": "Maximum results (default 8, max 50)"}
                 },
                 "required": ["query"]
             },
@@ -880,7 +880,7 @@ fn domain_tool_definitions(allow_local_roots: &[PathBuf]) -> Vec<Value> {
                     "ecosystem": {"type": "string", "description": "github, crates, npm, or pypi (for search)"},
                     "compress": {"type": "boolean", "description": "Compress ingested output"},
                     "anatomy": {"type": "boolean", "description": "Optional: emit compact repository anatomy summary (languages, entrypoints, modules)"},
-                    "limit": {"type": "number", "description": "Maximum results"}
+                    "limit": {"type": "integer", "minimum": 0, "description": "Maximum results"}
                 }
             },
             "annotations": {"readOnlyHint": true, "openWorldHint": true}
@@ -928,7 +928,7 @@ fn domain_tool_definitions(allow_local_roots: &[PathBuf]) -> Vec<Value> {
                     "props": {"type": "string", "description": "Optional file path for read-only properties/SHA-256/MIME inspection"},
                     "all_drives": {"type": "boolean", "description": "List mounted drives/volumes (read-only)"},
                     "scan": {"type": "string", "description": "Optional file path for read-only threat/signature scan"},
-                    "limit": {"type": "number", "description": "Maximum results (default 25, max 200)"}
+                    "limit": {"type": "integer", "minimum": 0, "description": "Maximum results (default 25, max 200)"}
                 }
             },
             "annotations": {"readOnlyHint": true, "openWorldHint": false}
@@ -968,4 +968,96 @@ pub(crate) fn parse_number(value: Option<&Value>, default: usize) -> usize {
         return if f < 0.0 { 0 } else { f as usize };
     }
     default
+}
+
+/// Strictly parses a `limit` argument, rejecting negative numbers, non-integer floats,
+/// strings, booleans, arrays, objects, and explicit `null`.
+/// When omitted (`None`), returns `default.clamp(min, max)`.
+pub(crate) fn parse_limit_strict(
+    value: Option<&Value>,
+    default: usize,
+    min: usize,
+    max: usize,
+) -> std::result::Result<usize, String> {
+    let Some(v) = value else {
+        return Ok(default.clamp(min, max));
+    };
+    if v.is_null() {
+        return Err(
+            "invalid limit: null is not allowed; expected a non-negative integer".to_string(),
+        );
+    }
+    if v.is_boolean() {
+        return Err(
+            "invalid limit: boolean is not allowed; expected a non-negative integer".to_string(),
+        );
+    }
+    if let Some(u) = v.as_u64() {
+        let parsed = usize::try_from(u).unwrap_or(max);
+        if parsed < min {
+            return Err(format!("invalid limit: {parsed} is below minimum {min}"));
+        }
+        return Ok(parsed.min(max));
+    }
+    if let Some(i) = v.as_i64() {
+        if i < 0 {
+            return Err(format!(
+                "invalid limit: {i} is negative; expected an integer >= {min}"
+            ));
+        }
+        let parsed = usize::try_from(i).unwrap_or(max);
+        if parsed < min {
+            return Err(format!("invalid limit: {parsed} is below minimum {min}"));
+        }
+        return Ok(parsed.min(max));
+    }
+    if let Some(f) = v.as_f64() {
+        if !f.is_finite() {
+            return Err("invalid limit: expected a finite non-negative integer".to_string());
+        }
+        if f < 0.0 {
+            return Err(format!(
+                "invalid limit: {f} is negative; expected an integer >= {min}"
+            ));
+        }
+        if f.fract() != 0.0 {
+            return Err(format!(
+                "invalid limit: {f} is not an integer; expected a whole number >= {min}"
+            ));
+        }
+        let parsed = f as usize;
+        if parsed < min {
+            return Err(format!("invalid limit: {parsed} is below minimum {min}"));
+        }
+        return Ok(parsed.min(max));
+    }
+    Err(format!(
+        "invalid limit: expected an integer >= {min}, got {v}"
+    ))
+}
+
+#[cfg(test)]
+mod limit_tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn parse_limit_strict_accepts_omitted_and_valid_integers() {
+        assert_eq!(parse_limit_strict(None, 8, 0, 20), Ok(8));
+        assert_eq!(parse_limit_strict(Some(&json!(0)), 8, 0, 20), Ok(0));
+        assert_eq!(parse_limit_strict(Some(&json!(5)), 8, 0, 20), Ok(5));
+        assert_eq!(parse_limit_strict(Some(&json!(100)), 8, 0, 20), Ok(20));
+        assert_eq!(parse_limit_strict(Some(&json!(3.0)), 8, 0, 20), Ok(3));
+    }
+
+    #[test]
+    fn parse_limit_strict_rejects_invalid_types_and_values() {
+        assert!(parse_limit_strict(Some(&json!(-1)), 8, 0, 20).is_err());
+        assert!(parse_limit_strict(Some(&json!(1.5)), 8, 0, 20).is_err());
+        assert!(parse_limit_strict(Some(&json!("abc")), 8, 0, 20).is_err());
+        assert!(parse_limit_strict(Some(&json!("5")), 8, 0, 20).is_err());
+        assert!(parse_limit_strict(Some(&json!(true)), 8, 0, 20).is_err());
+        assert!(parse_limit_strict(Some(&json!(false)), 8, 0, 20).is_err());
+        assert!(parse_limit_strict(Some(&json!(null)), 8, 0, 20).is_err());
+    }
 }

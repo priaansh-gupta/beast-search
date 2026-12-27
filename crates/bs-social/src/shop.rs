@@ -169,10 +169,10 @@ impl ShopQuery {
         self
     }
 
-    /// Sets the result limit, clamped to `1..=MAX_SHOP_LIMIT`.
+    /// Sets the result limit, clamped to `0..=MAX_SHOP_LIMIT`.
     #[must_use]
     pub fn with_limit(mut self, limit: usize) -> Self {
-        self.limit = limit.clamp(1, MAX_SHOP_LIMIT);
+        self.limit = limit.min(MAX_SHOP_LIMIT);
         self
     }
 }
@@ -880,6 +880,9 @@ pub async fn search_shop(fetcher: Arc<dyn Fetcher>, query: ShopQuery) -> SocialR
             "shop query must not be empty".to_string(),
         ));
     }
+    if query.limit == 0 {
+        return Ok(ShopReport::empty(&query));
+    }
     let limit = query.limit.clamp(1, MAX_SHOP_LIMIT);
     let mut report = ShopReport::empty(&query);
 
@@ -1322,5 +1325,26 @@ mod tests {
             items[0].categories.as_deref(),
             Some("Laptops & Computers &lt;Refurbished&gt;")
         );
+    }
+
+    #[tokio::test]
+    async fn search_shop_limit_zero_short_circuits_without_fetching() {
+        struct PanicFetcher;
+        #[async_trait::async_trait]
+        impl Fetcher for PanicFetcher {
+            async fn fetch(&self, _req: FetchRequest) -> bs_core::Result<bs_core::FetchResponse> {
+                panic!("must not fetch when limit == 0");
+            }
+        }
+
+        let report = search_shop(
+            Arc::new(PanicFetcher),
+            ShopQuery::new("coffee", ShopKind::Product).with_limit(0),
+        )
+        .await
+        .expect("limit 0 returns empty report");
+        assert!(report.products.is_empty());
+        assert!(report.prices.is_empty());
+        assert!(report.warnings.is_empty());
     }
 }

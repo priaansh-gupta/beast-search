@@ -410,6 +410,13 @@ impl McpServer {
             .get("dedup_seen")
             .and_then(Value::as_bool)
             .unwrap_or(false);
+        let effective_args =
+            if is_discover_call && let Some(Value::Object(inner)) = arguments.get("arguments") {
+                inner.clone()
+            } else {
+                arguments.clone()
+            };
+
         let _permit = self.inner.work_limiter.acquire().await;
         match execute_tool_with_options(
             name,
@@ -446,17 +453,111 @@ impl McpServer {
                     "content": [{"type": "text", "text": final_text}]
                 }))
             }
-            Err(err_text) => Ok(build_tool_error_response(effective_tool, &err_text)),
+            Err(err_text) => {
+                let (unknown_field, suggestions) = suggest_unknown_arg_keys(
+                    effective_tool,
+                    &effective_args,
+                    &self.inner.config.allow_local_roots,
+                );
+                Ok(build_tool_error_response_with_field(
+                    effective_tool,
+                    &err_text,
+                    unknown_field,
+                    suggestions,
+                ))
+            }
         }
     }
 }
 
+fn suggest_unknown_arg_keys(
+    tool_name: &str,
+    args: &Map<String, Value>,
+    allow_local_roots: &[PathBuf],
+) -> (Option<String>, Vec<String>) {
+    let norm = tool_name.trim().to_ascii_lowercase().replace('-', "_");
+    let defs =
+        crate::tools::tool_definitions_for_config(McpMode::Full, true, &[], allow_local_roots);
+    let Some(def) = defs.iter().find(|d| {
+        d.get("name")
+            .and_then(Value::as_str)
+            .is_some_and(|n| n.eq_ignore_ascii_case(&norm))
+    }) else {
+        return (None, Vec::new());
+    };
+    let Some(props) = def
+        .get("inputSchema")
+        .and_then(|s| s.get("properties"))
+        .and_then(Value::as_object)
+    else {
+        return (None, Vec::new());
+    };
+    let candidates: Vec<&str> = props.keys().map(String::as_str).collect();
+    for key in args.keys() {
+        if !props.contains_key(key) {
+            let matches = bs_core::error_envelope::did_you_mean(key, &candidates, 2, 3);
+            if !matches.is_empty() {
+                return (Some(key.clone()), matches);
+            }
+        }
+    }
+    (None, Vec::new())
+}
+
+fn infer_error_field(raw_error: &str) -> Option<&'static str> {
+    let lower = raw_error.to_ascii_lowercase();
+    if lower.contains("invalid limit") {
+        Some("limit")
+    } else if lower.contains("invalid country code") || lower.contains("iso-3166") {
+        Some("country")
+    } else if lower.contains("invalid 'from' date") {
+        Some("from")
+    } else if lower.contains("invalid 'to' date") {
+        Some("to")
+    } else if lower.contains("ratio") {
+        Some("ratio")
+    } else if lower.contains("invalid url") {
+        Some("url")
+    } else if lower.contains("empty query") || lower.contains("query is empty") {
+        Some("query")
+    } else {
+        None
+    }
+}
+
 fn build_tool_error_response(tool_name: &str, raw_error: &str) -> Value {
-    let healed = format_self_healing_error(tool_name, raw_error);
-    let envelope = error_envelope_from_tool_error(tool_name, raw_error, &healed);
+    build_tool_error_response_with_field(tool_name, raw_error, None, Vec::new())
+}
+
+fn build_tool_error_response_with_field(
+    tool_name: &str,
+    raw_error: &str,
+    unknown_field: Option<String>,
+    did_you_mean: Vec<String>,
+) -> Value {
+    let mut healed = format_self_healing_error(tool_name, raw_error);
+    if let (Some(bad_key), Some(first)) = (&unknown_field, did_you_mean.first()) {
+        healed.push_str(&format!(
+            "\nDid you mean: '{first}' instead of unknown argument '{bad_key}'?"
+        ));
+    }
+    let mut envelope = error_envelope_from_tool_error(tool_name, raw_error, &healed);
+    if !did_you_mean.is_empty() {
+        envelope = envelope.with_did_you_mean(did_you_mean.clone());
+    }
+    let field = unknown_field.or_else(|| infer_error_field(raw_error).map(str::to_string));
+    let mut structured = envelope.to_json_value();
+    if let Some(err_obj) = structured.get_mut("error").and_then(Value::as_object_mut) {
+        if let Some(f) = field {
+            err_obj.insert("field".to_string(), Value::String(f));
+        }
+        if !did_you_mean.is_empty() {
+            err_obj.insert("did_you_mean".to_string(), json!(did_you_mean));
+        }
+    }
     json!({
         "content": [{"type": "text", "text": healed}],
-        "structuredContent": envelope.to_json_value(),
+        "structuredContent": structured,
         "isError": true
     })
 }
@@ -1271,5 +1372,33 @@ mod tests {
         let spill = std::fs::read_to_string(path_part).expect("spill file readable");
         assert_eq!(spill, big_json);
         let _ = std::fs::remove_file(path_part);
+    }
+
+    #[tokio::test]
+    async fn tool_error_attaches_field_and_levenshtein_did_you_mean() {
+        let server = make_server(McpMode::Full, false);
+        let resp = server
+            .handle_line(
+                r#"{"jsonrpc":"2.0","id":42,"method":"tools/call","params":{"name":"search","arguments":{"qurey":"rust"}}}"#,
+            )
+            .await
+            .expect("resp");
+        assert_eq!(resp.payload["result"]["isError"], json!(true));
+        let msg = resp.payload["result"]["content"][0]["text"]
+            .as_str()
+            .expect("text");
+        assert!(msg.contains("Why:"), "missing Why: {msg}");
+        assert!(msg.contains("Fix:"), "missing Fix: {msg}");
+        assert!(
+            msg.contains("Did you mean: 'query'"),
+            "missing did_you_mean in text: {msg}"
+        );
+        let err_env = &resp.payload["result"]["structuredContent"]["error"];
+        assert_eq!(err_env["field"], json!("qurey"));
+        assert_eq!(err_env["did_you_mean"], json!(["query"]));
+        assert!(err_env["code"].is_string());
+        assert!(err_env["message"].is_string());
+        assert_eq!(err_env["retryable"], json!(false));
+        assert!(err_env["hint"].is_string());
     }
 }

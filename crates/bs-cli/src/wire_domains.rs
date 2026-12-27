@@ -190,6 +190,210 @@ pub async fn run_news(
     .await
 }
 
+const VALID_NEWS_SOURCES: &str = "hn (hackernews), lobsters, producthunt (ph), devto, hashnode, google (googlenews, gnews), forexfactory (ff, forex, fx)";
+const VALID_NEWS_TOPICS: &str =
+    "world, nation, business, technology (tech), entertainment, sports, science, health, finance";
+const VALID_MEDIA_KINDS: &str = "all, image, audio, video, icon, gif, 3d";
+const VALID_MEDIA_SOURCES: &str =
+    "openverse, wikimedia, archive, iconify, nasa, met, artinstitute, polyhaven";
+const VALID_PAPER_SOURCES: &str = "arxiv, openalex, semanticscholar (s2), europepmc (pmc)";
+
+fn parse_news_sources_checked(sources: &[String]) -> Result<Vec<NewsSource>> {
+    let mut parsed = Vec::with_capacity(sources.len());
+    for s in sources {
+        let trimmed = s.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        let src = match trimmed.to_ascii_lowercase().as_str() {
+            "hn" | "hackernews" | "hacker_news" => NewsSource::HackerNews,
+            "lobsters" => NewsSource::Lobsters,
+            "producthunt" | "product_hunt" | "ph" => NewsSource::ProductHunt,
+            "devto" | "dev.to" => NewsSource::DevTo,
+            "hashnode" => NewsSource::Hashnode,
+            "google" | "googlenews" | "google_news" | "gnews" => NewsSource::GoogleNews,
+            "forexfactory" | "forex_factory" | "ff" | "forex" | "fx" => NewsSource::ForexFactory,
+            _ => {
+                return Err(BeastError::Config(format!(
+                    "invalid --source '{trimmed}' for bs news; expected one of: {VALID_NEWS_SOURCES}"
+                )));
+            }
+        };
+        parsed.push(src);
+    }
+    Ok(parsed)
+}
+
+fn validate_news_topic(topic: &str) -> Result<String> {
+    let trimmed = topic.trim();
+    if bs_social::news::normalize_topic(Some(trimmed)).is_none() {
+        return Err(BeastError::Config(format!(
+            "invalid --topic '{trimmed}' for bs news; expected one of: {VALID_NEWS_TOPICS}"
+        )));
+    }
+    Ok(trimmed.to_ascii_lowercase())
+}
+
+fn is_valid_http_url(raw: &str) -> bool {
+    let trimmed = raw.trim();
+    let rest = trimmed
+        .strip_prefix("https://")
+        .or_else(|| trimmed.strip_prefix("http://"));
+    let Some(after_scheme) = rest else {
+        return false;
+    };
+    let authority = after_scheme.split(['/', '?', '#']).next().unwrap_or("");
+    let host = authority
+        .rsplit_once('@')
+        .map_or(authority, |(_, h)| h)
+        .split(':')
+        .next()
+        .unwrap_or("");
+    !host.is_empty() && !trimmed.chars().any(char::is_whitespace)
+}
+
+fn validate_news_feed_urls(feed_urls: &[String]) -> Result<()> {
+    for f in feed_urls {
+        if !is_valid_http_url(f) {
+            return Err(BeastError::Config(format!(
+                "invalid --feed URL '{f}' for bs news; expected an http:// or https:// URL"
+            )));
+        }
+    }
+    Ok(())
+}
+
+fn parse_media_kind_checked(kind: &str) -> Result<MediaKind> {
+    match kind.trim().to_ascii_lowercase().as_str() {
+        "" | "all" => Ok(MediaKind::All),
+        "image" | "images" => Ok(MediaKind::Image),
+        "audio" | "sfx" => Ok(MediaKind::Audio),
+        "video" | "videos" => Ok(MediaKind::Video),
+        "icon" | "icons" | "svg" => Ok(MediaKind::Icon),
+        "gif" | "gifs" => Ok(MediaKind::Gif),
+        "3d" | "model3d" | "model_3d" | "glb" | "gltf" | "obj" | "stl" => Ok(MediaKind::Model3d),
+        other => Err(BeastError::Config(format!(
+            "invalid --kind '{other}' for bs media; expected one of: {VALID_MEDIA_KINDS}"
+        ))),
+    }
+}
+
+fn parse_media_sources_checked(sources: &[String]) -> Result<Vec<MediaSource>> {
+    let mut parsed = Vec::with_capacity(sources.len());
+    for s in sources {
+        let trimmed = s.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        let src = match trimmed.to_ascii_lowercase().as_str() {
+            "openverse" => MediaSource::Openverse,
+            "wikimedia" | "commons" | "wikimedia_commons" => MediaSource::WikimediaCommons,
+            "archive" | "ia" | "internet_archive" => MediaSource::InternetArchive,
+            "iconify" | "icons" => MediaSource::Iconify,
+            "nasa" => MediaSource::Nasa,
+            "met" | "metmuseum" | "met_museum" => MediaSource::MetMuseum,
+            "artinstitute" | "artic" | "art_institute" => MediaSource::ArtInstitute,
+            "polyhaven" | "poly_haven" => MediaSource::PolyHaven,
+            _ => {
+                return Err(BeastError::Config(format!(
+                    "invalid --source '{trimmed}' for bs media; expected one of: {VALID_MEDIA_SOURCES}"
+                )));
+            }
+        };
+        parsed.push(src);
+    }
+    Ok(parsed)
+}
+
+fn parse_paper_sources_checked(sources: &[String]) -> Result<Vec<PaperSource>> {
+    let mut parsed = Vec::with_capacity(sources.len());
+    for s in sources {
+        let trimmed = s.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        let src = match trimmed.to_ascii_lowercase().as_str() {
+            "arxiv" => PaperSource::Arxiv,
+            "openalex" => PaperSource::OpenAlex,
+            "semanticscholar" | "semantic_scholar" | "s2" => PaperSource::SemanticScholar,
+            "europepmc" | "europe_pmc" | "pmc" => PaperSource::EuropePmc,
+            _ => {
+                return Err(BeastError::Config(format!(
+                    "invalid --source '{trimmed}' for bs papers; expected one of: {VALID_PAPER_SOURCES}"
+                )));
+            }
+        };
+        parsed.push(src);
+    }
+    Ok(parsed)
+}
+
+fn validate_maps_coords(lat: Option<f64>, lon: Option<f64>) -> Result<()> {
+    match (lat, lon) {
+        (Some(_), None) | (None, Some(_)) => {
+            return Err(BeastError::Config(
+                "bs maps requires both --lat and --lon together".to_string(),
+            ));
+        }
+        (Some(la), Some(lo)) => {
+            if !la.is_finite() || !(-90.0..=90.0).contains(&la) {
+                return Err(BeastError::Config(format!(
+                    "invalid --lat {la} for bs maps; expected a finite number in -90.0..=90.0"
+                )));
+            }
+            if !lo.is_finite() || !(-180.0..=180.0).contains(&lo) {
+                return Err(BeastError::Config(format!(
+                    "invalid --lon {lo} for bs maps; expected a finite number in -180.0..=180.0"
+                )));
+            }
+        }
+        (None, None) => {}
+    }
+    Ok(())
+}
+
+fn parse_git_search_ecosystem(eco: &str) -> Result<EcosystemKind> {
+    match eco.trim().to_ascii_lowercase().as_str() {
+        "github" | "gh" => Ok(EcosystemKind::Github),
+        "crates" | "crates.io" | "cargo" => Ok(EcosystemKind::Crates),
+        "npm" => Ok(EcosystemKind::Npm),
+        "pypi" | "pip" => Ok(EcosystemKind::Pypi),
+        other => Err(BeastError::Config(format!(
+            "invalid --search ecosystem '{other}' for bs git; expected one of: github, crates, npm, pypi"
+        ))),
+    }
+}
+
+fn is_explicit_local_path(target: &str) -> bool {
+    let t = target.trim();
+    t.starts_with("./")
+        || t.starts_with("../")
+        || t.starts_with(".\\")
+        || t.starts_with("..\\")
+        || Path::new(t).is_absolute()
+        || (t.starts_with('/') && !t.starts_with("//") && t.len() > 1)
+}
+
+fn validate_explicit_local_git_target(target: &str) -> Result<()> {
+    let t = target.trim();
+    if is_explicit_local_path(t) && !Path::new(t).exists() {
+        return Err(BeastError::Config(format!(
+            "local path does not exist for bs git: '{t}'"
+        )));
+    }
+    Ok(())
+}
+
+fn validate_audit_target(target: &str) -> Result<()> {
+    let t = target.trim();
+    if is_valid_http_url(t) || crate::resolve::is_bare_domain(t) {
+        return Ok(());
+    }
+    Err(BeastError::Config(format!(
+        "invalid URL or domain '{t}' for bs audit; expected an http(s):// URL or bare domain (e.g. example.com)"
+    )))
+}
+
 /// Executes `bs news` with optional Google News country/topic, Forex Factory currency/impact, and local country.
 #[allow(clippy::too_many_arguments)]
 pub async fn run_news_with_options(
@@ -204,6 +408,9 @@ pub async fn run_news_with_options(
     limit: usize,
     as_json: bool,
 ) -> Result<()> {
+    let parsed_sources = parse_news_sources_checked(&sources)?;
+    validate_news_feed_urls(&feed_urls)?;
+    let validated_topic = topic.as_deref().map(validate_news_topic).transpose()?;
     let svc = build_services(false)?;
     let social = SocialService::new(svc.fetcher.clone());
     let effective_country = if let Some(cc) = country {
@@ -213,26 +420,11 @@ pub async fn run_news_with_options(
     } else {
         None
     };
-    let parsed_sources: Vec<NewsSource> = sources
-        .iter()
-        .filter_map(|s| match s.trim().to_ascii_lowercase().as_str() {
-            "hn" | "hackernews" | "hacker_news" => Some(NewsSource::HackerNews),
-            "lobsters" => Some(NewsSource::Lobsters),
-            "producthunt" | "product_hunt" | "ph" => Some(NewsSource::ProductHunt),
-            "devto" | "dev.to" => Some(NewsSource::DevTo),
-            "hashnode" => Some(NewsSource::Hashnode),
-            "google" | "googlenews" | "google_news" | "gnews" => Some(NewsSource::GoogleNews),
-            "forexfactory" | "forex_factory" | "ff" | "forex" | "fx" => {
-                Some(NewsSource::ForexFactory)
-            }
-            _ => None,
-        })
-        .collect();
     let has_forexfactory = parsed_sources.contains(&NewsSource::ForexFactory);
     let query_text = query.unwrap_or_default();
     if query_text.trim().is_empty()
         && !has_forexfactory
-        && topic.is_none()
+        && validated_topic.is_none()
         && feed_urls.is_empty()
         && !local
         && effective_country.is_none()
@@ -247,7 +439,7 @@ pub async fn run_news_with_options(
             sources: parsed_sources,
             feed_urls,
             country: effective_country,
-            topic: topic.map(|t| t.trim().to_ascii_lowercase()),
+            topic: validated_topic,
             currency: currency.map(|c| c.trim().to_ascii_uppercase()),
             impact: impact.map(|i| i.trim().to_string()),
             limit,
@@ -714,31 +906,10 @@ pub async fn run_media(
     text_only: bool,
     as_json: bool,
 ) -> Result<()> {
+    let parsed_kind = parse_media_kind_checked(&kind)?;
+    let parsed_sources = parse_media_sources_checked(&sources)?;
     let svc = build_services(false)?;
     let social = SocialService::new(svc.fetcher);
-    let parsed_kind = match kind.trim().to_ascii_lowercase().as_str() {
-        "image" | "images" => MediaKind::Image,
-        "audio" | "sfx" => MediaKind::Audio,
-        "video" | "videos" => MediaKind::Video,
-        "icon" | "icons" | "svg" => MediaKind::Icon,
-        "gif" | "gifs" => MediaKind::Gif,
-        "3d" | "model3d" | "model_3d" | "glb" | "gltf" | "obj" | "stl" => MediaKind::Model3d,
-        _ => MediaKind::All,
-    };
-    let parsed_sources: Vec<MediaSource> = sources
-        .iter()
-        .filter_map(|s| match s.trim().to_ascii_lowercase().as_str() {
-            "openverse" => Some(MediaSource::Openverse),
-            "wikimedia" | "commons" | "wikimedia_commons" => Some(MediaSource::WikimediaCommons),
-            "archive" | "ia" | "internet_archive" => Some(MediaSource::InternetArchive),
-            "iconify" | "icons" => Some(MediaSource::Iconify),
-            "nasa" => Some(MediaSource::Nasa),
-            "met" | "metmuseum" | "met_museum" => Some(MediaSource::MetMuseum),
-            "artinstitute" | "artic" | "art_institute" => Some(MediaSource::ArtInstitute),
-            "polyhaven" | "poly_haven" => Some(MediaSource::PolyHaven),
-            _ => None,
-        })
-        .collect();
     let res = social
         .media(MediaQuery {
             query,
@@ -786,19 +957,21 @@ pub async fn run_papers_with_opts(
     download: Option<PathBuf>,
     as_json: bool,
 ) -> Result<()> {
+    let parsed_sources = parse_paper_sources_checked(&sources)?;
+    if limit == 0 {
+        let res = bs_social::SocialSearchResponse::<bs_social::PaperItem> {
+            query,
+            items: Vec::new(),
+            warnings: Vec::new(),
+            elapsed_ms: 0,
+            demand: None,
+        };
+        print_social_response(&res, as_json, &[], &res.warnings);
+        return Ok(());
+    }
     let svc = build_services(false)?;
     let fetcher = svc.fetcher.clone();
     let social = SocialService::new(svc.fetcher);
-    let parsed_sources: Vec<PaperSource> = sources
-        .iter()
-        .filter_map(|s| match s.trim().to_ascii_lowercase().as_str() {
-            "arxiv" => Some(PaperSource::Arxiv),
-            "openalex" => Some(PaperSource::OpenAlex),
-            "semanticscholar" | "semantic_scholar" | "s2" => Some(PaperSource::SemanticScholar),
-            "europepmc" | "europe_pmc" | "pmc" => Some(PaperSource::EuropePmc),
-            _ => None,
-        })
-        .collect();
     let res = social
         .papers(PaperQuery {
             query,
@@ -1049,7 +1222,7 @@ pub async fn run_startups_with_opts(
             Ok(())
         }
         other => Err(BeastError::Config(format!(
-            "invalid --mode '{other}' for bs startups (expected launches, funding, funded, or launch)"
+            "invalid --mode '{other}' for bs startups (expected launches, funding, funded, launch, sponsors, or investors)"
         ))),
     }
 }
@@ -1093,6 +1266,7 @@ pub async fn run_maps_with_auth(
     auth: AuthFallbackConfig,
     as_json: bool,
 ) -> Result<()> {
+    validate_maps_coords(lat, lon)?;
     let svc = build_services(false)?;
     let social = SocialService::new(svc.fetcher);
     let backend = if google && !osm {
@@ -1273,12 +1447,7 @@ pub async fn run_git(
     }
 
     if let Some(eco) = search {
-        let kind = match eco.trim().to_ascii_lowercase().as_str() {
-            "crates" | "crates.io" | "cargo" => EcosystemKind::Crates,
-            "npm" => EcosystemKind::Npm,
-            "pypi" | "pip" => EcosystemKind::Pypi,
-            _ => EcosystemKind::Github,
-        };
+        let kind = parse_git_search_ecosystem(&eco)?;
         let mut req = EcosystemSearchRequest::new(kind, &target);
         req.limit = limit;
         if limit == 0 {
@@ -1302,6 +1471,7 @@ pub async fn run_git(
         return Ok(());
     }
 
+    validate_explicit_local_git_target(&target)?;
     let resolved_target = resolve_git_target(&target, svc.search.as_ref()).await?;
 
     if diagram {
@@ -1492,6 +1662,7 @@ pub async fn run_audit(
         print_json_or_pretty(&report, as_json, &summary);
         return Ok(());
     }
+    validate_audit_target(&url)?;
     let svc = build_services(true)?;
     let resolved_url = resolve_target_url(&url, svc.search.as_ref()).await?;
     if a11y {
@@ -1816,7 +1987,11 @@ pub async fn run_batch_cli(
     let obj = val
         .as_object()
         .ok_or_else(|| BeastError::Config("batch JSON must be an object with `steps`".into()))?;
-    let req = parse_batch_request(obj).map_err(BeastError::Config)?;
+    let req = parse_batch_request(obj).map_err(|e| {
+        BeastError::Config(format!(
+            "{e}. Hint: pass a recipe file with `bs batch @recipe.json` or inline JSON with at least one step, e.g. `{{\"steps\":[{{\"id\":\"s1\",\"tool\":\"search\",\"args\":{{\"query\":\"rust\"}}}}]}}`"
+        ))
+    })?;
 
     let svc = build_services(true)?;
     let services = McpServices {
@@ -1952,5 +2127,94 @@ mod tests {
         )
         .await
         .expect("limit 0 should return Ok immediately");
+    }
+
+    #[test]
+    fn news_validators_reject_bogus_source_topic_and_feed() {
+        assert!(matches!(
+            parse_news_sources_checked(&["bogus".to_string()]).unwrap_err(),
+            BeastError::Config(_)
+        ));
+        assert!(matches!(
+            validate_news_topic("bogus").unwrap_err(),
+            BeastError::Config(_)
+        ));
+        assert_eq!(validate_news_topic("technology").unwrap(), "technology");
+        assert!(matches!(
+            validate_news_feed_urls(&["not-a-url".to_string()]).unwrap_err(),
+            BeastError::Config(_)
+        ));
+        validate_news_feed_urls(&["https://example.com/feed.xml".to_string()]).unwrap();
+    }
+
+    #[test]
+    fn media_and_paper_validators_reject_bogus_values() {
+        assert!(matches!(
+            parse_media_kind_checked("bogus").unwrap_err(),
+            BeastError::Config(_)
+        ));
+        assert!(matches!(
+            parse_media_sources_checked(&["bogus".to_string()]).unwrap_err(),
+            BeastError::Config(_)
+        ));
+        assert!(matches!(
+            parse_paper_sources_checked(&["bogus".to_string()]).unwrap_err(),
+            BeastError::Config(_)
+        ));
+    }
+
+    #[tokio::test]
+    async fn papers_limit_zero_short_circuits() {
+        run_papers_with_opts("attention".to_string(), vec![], 0, false, None, true)
+            .await
+            .expect("papers limit 0 should return Ok");
+    }
+
+    #[test]
+    fn maps_coords_validator_enforces_pair_finite_and_bounds() {
+        assert!(validate_maps_coords(None, None).is_ok());
+        assert!(validate_maps_coords(Some(37.7), Some(-122.4)).is_ok());
+        for (la, lo) in [
+            (Some(37.7), None),
+            (None, Some(-122.4)),
+            (Some(91.0), Some(0.0)),
+            (Some(0.0), Some(181.0)),
+            (Some(f64::NAN), Some(0.0)),
+            (Some(0.0), Some(f64::INFINITY)),
+        ] {
+            assert!(
+                matches!(
+                    validate_maps_coords(la, lo).unwrap_err(),
+                    BeastError::Config(_)
+                ),
+                "lat={la:?} lon={lo:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn git_search_and_local_path_validators() {
+        assert!(matches!(
+            parse_git_search_ecosystem("bogus").unwrap_err(),
+            BeastError::Config(_)
+        ));
+        assert!(matches!(
+            parse_git_search_ecosystem("crates").unwrap(),
+            EcosystemKind::Crates
+        ));
+        let err =
+            validate_explicit_local_git_target("./definitely-does-not-exist-xyz-123").unwrap_err();
+        assert!(matches!(err, BeastError::Config(_)));
+        assert!(validate_explicit_local_git_target("owner/repo").is_ok());
+    }
+
+    #[test]
+    fn audit_target_validator_rejects_plain_words() {
+        assert!(matches!(
+            validate_audit_target("not-a-url").unwrap_err(),
+            BeastError::Config(_)
+        ));
+        assert!(validate_audit_target("example.com").is_ok());
+        assert!(validate_audit_target("https://example.com/path").is_ok());
     }
 }

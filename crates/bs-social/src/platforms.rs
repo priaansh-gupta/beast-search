@@ -140,6 +140,9 @@ pub async fn search_platform(
     if trimmed.is_empty() {
         return Err(SocialError::EmptyQuery);
     }
+    if query.limit == 0 {
+        return Ok(SocialSearchResponse::new(trimmed));
+    }
     let started = Instant::now();
     let platform = query.platform.as_str();
     let session = SocialSessionConfig::from_env();
@@ -1423,5 +1426,34 @@ mod tests {
             PlatformDiagnostic::SourceError { platform, detail }
                 if platform == "x" && detail.contains("timed out")
         )));
+    }
+
+    #[tokio::test]
+    async fn platform_limit_zero_short_circuits_without_fetching() {
+        struct PanicFetcher;
+        #[async_trait::async_trait]
+        impl Fetcher for PanicFetcher {
+            async fn fetch(
+                &self,
+                _req: bs_core::traits::FetchRequest,
+            ) -> bs_core::Result<bs_core::traits::FetchResponse> {
+                panic!("must not fetch when limit == 0");
+            }
+        }
+
+        for kind in [
+            PlatformKind::X,
+            PlatformKind::Instagram,
+            PlatformKind::Facebook,
+        ] {
+            let mut q = PlatformQuery::new(kind, "rust");
+            q.limit = 0;
+            let res = search_platform(Arc::new(PanicFetcher), q)
+                .await
+                .expect("limit 0 returns empty response");
+            assert!(res.items.is_empty());
+            assert!(res.warnings.is_empty());
+            assert_eq!(res.elapsed_ms, 0);
+        }
     }
 }

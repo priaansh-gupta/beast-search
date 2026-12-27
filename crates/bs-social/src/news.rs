@@ -142,7 +142,32 @@ pub async fn search_news(
 ) -> SocialResult<SocialSearchResponse<NewsItem>> {
     let trimmed = query.query.trim();
     let country = normalize_country_code(query.country.as_deref());
-    let topic = normalize_topic(query.topic.as_deref());
+    let topic = match query
+        .topic
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        Some(raw) => match normalize_topic(Some(raw)) {
+            Some(normalized) => Some(normalized),
+            None => {
+                return Err(SocialError::InvalidInput(format!(
+                    "unknown news topic '{raw}'; expected one of: world, nation, business, technology, entertainment, sports, science, health, finance"
+                )));
+            }
+        },
+        None => None,
+    };
+    let mut validated_feeds = Vec::with_capacity(query.feed_urls.len());
+    for raw_feed in &query.feed_urls {
+        let trimmed_feed = raw_feed.trim();
+        let validated = bs_core::ssrf::validate_public_http_url(trimmed_feed).map_err(|err| {
+            SocialError::InvalidInput(format!(
+                "invalid or non-public feed URL '{trimmed_feed}': {err}"
+            ))
+        })?;
+        validated_feeds.push(validated.as_str().to_string());
+    }
     let is_finance_topic = matches!(topic.as_deref(), Some("FINANCE"));
     let ff_requested = query.sources.contains(&NewsSource::ForexFactory)
         || is_finance_topic
@@ -154,10 +179,11 @@ pub async fn search_news(
             .impact
             .as_deref()
             .is_some_and(|s| !s.trim().is_empty());
+    let has_feed_urls = !validated_feeds.is_empty();
     let is_headline_mode = (trimmed.is_empty()
         || trimmed.eq_ignore_ascii_case("top")
         || trimmed.eq_ignore_ascii_case("headlines"))
-        && (country.is_some() || topic.is_some() || ff_requested);
+        && (country.is_some() || topic.is_some() || ff_requested || has_feed_urls);
 
     if trimmed.is_empty() && !is_headline_mode {
         return Err(SocialError::EmptyQuery);
@@ -350,7 +376,7 @@ pub async fn search_news(
         }
     }
 
-    for feed_url in &query.feed_urls {
+    for feed_url in &validated_feeds {
         let f = Arc::clone(&fetcher);
         let q = trimmed.to_string();
         let url = feed_url.clone();
@@ -1201,5 +1227,41 @@ mod tests {
                     && detail.contains("empty or HTML")
                     && detail.contains("gql.hashnode.com")
         )));
+    }
+
+    #[tokio::test]
+    async fn news_allows_empty_query_with_feed_urls_and_validates_topic_and_feeds() {
+        let mock = Arc::new(MockFetcher::new().with_html(
+            "example.com/feed.xml",
+            r#"<?xml version="1.0"?><rss version="2.0"><channel><item><title>Feed Story</title><link>https://example.com/1</link><description>hello</description></item></channel></rss>"#,
+        ));
+        let mut q = NewsQuery::new("");
+        q.feed_urls = vec!["https://example.com/feed.xml".to_string()];
+        let res = search_news(mock.clone(), q)
+            .await
+            .expect("empty query with feed_urls succeeds");
+        assert_eq!(res.items.len(), 1);
+        assert_eq!(res.items[0].title, "Feed Story");
+
+        let mut bad_topic = NewsQuery::new("");
+        bad_topic.topic = Some("not-a-topic".to_string());
+        let err = search_news(mock.clone(), bad_topic)
+            .await
+            .expect_err("invalid topic rejected");
+        assert!(matches!(err, SocialError::InvalidInput(_)));
+
+        let mut bad_feed = NewsQuery::new("");
+        bad_feed.feed_urls = vec!["http://127.0.0.1/feed.xml".to_string()];
+        let err = search_news(mock.clone(), bad_feed)
+            .await
+            .expect_err("non-public feed URL rejected");
+        assert!(matches!(err, SocialError::InvalidInput(_)));
+
+        let mut bad_scheme = NewsQuery::new("");
+        bad_scheme.feed_urls = vec!["file:///etc/passwd".to_string()];
+        let err = search_news(mock, bad_scheme)
+            .await
+            .expect_err("non-http feed URL rejected");
+        assert!(matches!(err, SocialError::InvalidInput(_)));
     }
 }

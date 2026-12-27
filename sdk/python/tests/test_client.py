@@ -286,7 +286,7 @@ class TestArgBuildingAndNoShell(unittest.TestCase):
                 ".main",
                 "--header",
                 "X-Test: 1",
-                "--json",
+                "--json-body",
                 '{"a":1}',
                 "--cookies",
                 "a=b",
@@ -770,6 +770,108 @@ class TestWaveDAndEParity(unittest.TestCase):
         self.assertEqual(err.hint, "Did you mean '--limit'?")
         self.assertIsInstance(err.error_envelope, ErrorEnvelope)
         self.assertEqual(err.error_envelope.code, "INVALID_FLAG")
+
+    def test_b33_safety_default_category_omitted(self) -> None:
+        b = str(self.fake_bin)
+        self.client.safety("peanut butter", limit=5)
+        self.assertEqual(
+            self.calls[-1],
+            [b, "safety", "peanut butter", "--limit", "5", "--json"],
+        )
+
+    def test_b44_tier1_flags(self) -> None:
+        b = str(self.fake_bin)
+        self.client.hunter("example.com", site="example.com", limit=5)
+        self.assertEqual(
+            self.calls[-1],
+            [b, "hunter", "example.com", "--site", "example.com", "--limit", "5", "--json"],
+        )
+
+        self.client.jobs("rust", analyze=True, limit=10)
+        self.assertEqual(
+            self.calls[-1],
+            [b, "jobs", "rust", "--analyze", "--limit", "10", "--json"],
+        )
+
+        self.client.academia_scholarships(
+            "AI",
+            host_country="DE",
+            origin_country="IN",
+            field="cs",
+            limit=6,
+        )
+        self.assertEqual(
+            self.calls[-1],
+            [
+                b,
+                "academia",
+                "scholarships",
+                "AI",
+                "--host-country",
+                "DE",
+                "--origin-country",
+                "IN",
+                "--field",
+                "cs",
+                "--limit",
+                "6",
+                "--json",
+            ],
+        )
+
+    def test_b44_tier2_wrappers(self) -> None:
+        b = str(self.fake_bin)
+        self.client.media("mountains", kind="image", source="openverse", limit=4)
+        self.assertEqual(
+            self.calls[-1],
+            [b, "media", "mountains", "--kind", "image", "--source", "openverse", "--limit", "4", "--json"],
+        )
+        self.client.news("rust", country="US", topic="technology", limit=5)
+        self.assertEqual(
+            self.calls[-1],
+            [b, "news", "rust", "--country", "US", "--topic", "technology", "--limit", "5", "--json"],
+        )
+        self.client.maps("coffee", limit=3)
+        self.assertEqual(self.calls[-1], [b, "maps", "coffee", "--limit", "3", "--json"])
+        self.client.intent("best laptops", limit=2)
+        self.assertEqual(self.calls[-1], [b, "intent", "best laptops", "--limit", "2", "--json"])
+        self.client.patents("battery", limit=4)
+        self.assertEqual(self.calls[-1], [b, "patents", "battery", "--limit", "4", "--json"])
+        self.client.books("dune", limit=4)
+        self.assertEqual(self.calls[-1], [b, "books", "dune", "--limit", "4", "--json"])
+        self.client.reddit("async", subreddit="rust", limit=5)
+        self.assertEqual(
+            self.calls[-1],
+            [b, "reddit", "async", "--subreddit", "rust", "--limit", "5", "--json"],
+        )
+        self.client.x("rustlang", limit=5)
+        self.assertEqual(self.calls[-1], [b, "x", "rustlang", "--limit", "5", "--json"])
+        self.client.youtube("tokio tutorial", limit=5)
+        self.assertEqual(self.calls[-1], [b, "youtube", "tokio tutorial", "--limit", "5", "--json"])
+        self.client.insta("architecture", limit=5)
+        self.assertEqual(self.calls[-1], [b, "insta", "architecture", "--limit", "5", "--json"])
+        self.client.facebook("community", limit=5)
+        self.assertEqual(self.calls[-1], [b, "facebook", "community", "--limit", "5", "--json"])
+        self.client.doomscroll("tech", limit=7)
+        self.assertEqual(self.calls[-1], [b, "doomscroll", "tech", "--limit", "7", "--json"])
+
+    def test_windows_safe_spawn_injection_vectors(self) -> None:
+        vectors = [
+            "a & calc.exe",
+            "a | whoami",
+            "a ^ b %COMSPEC%",
+            'a" & echo pwned & "',
+            "$(whoami)",
+            "`id`",
+            "a; echo injected",
+            "line1\nline2",
+        ]
+        for vector in vectors:
+            self.client.search(vector, limit=1)
+            self.assertEqual(
+                self.calls[-1],
+                [str(self.fake_bin), "search", vector, "--limit", "1", "--json"],
+            )
 
 
 if __name__ == "__main__":

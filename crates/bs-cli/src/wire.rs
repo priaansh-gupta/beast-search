@@ -250,7 +250,12 @@ pub fn parse_extract_format(raw: &str) -> Result<ExtractFormat> {
 }
 
 /// Executes `bs search`.
-pub async fn run_search(query: &str, limit: usize, as_json: bool) -> Result<()> {
+pub async fn run_search(
+    query: &str,
+    limit: usize,
+    as_json: bool,
+    wrap_untrusted: bool,
+) -> Result<()> {
     if limit == 0 {
         let result = bs_core::SearchResult {
             query: query.trim().to_string(),
@@ -260,13 +265,33 @@ pub async fn run_search(query: &str, limit: usize, as_json: bool) -> Result<()> 
             infoboxes: Vec::new(),
             unresponsive_engines: Vec::new(),
         };
-        print_json_or_pretty(&result, as_json, &format_search_result(&result, 0));
+        let pretty = format_search_result(&result, 0);
+        if wrap_untrusted {
+            let raw = if as_json {
+                serde_json::to_string_pretty(&result).unwrap_or_else(|_| "{}".to_string())
+            } else {
+                pretty
+            };
+            print_cli_text(&bs_core::compact::delimit_untrusted("search", &raw));
+        } else {
+            print_json_or_pretty(&result, as_json, &pretty);
+        }
         return Ok(());
     }
     let svc = build_services(false)?;
     let clamped = limit.min(MAX_LIMIT);
     let result = svc.search.search(query, clamped).await?;
-    print_json_or_pretty(&result, as_json, &format_search_result(&result, clamped));
+    let pretty = format_search_result(&result, clamped);
+    if wrap_untrusted {
+        let raw = if as_json {
+            serde_json::to_string_pretty(&result).unwrap_or_else(|_| "{}".to_string())
+        } else {
+            pretty
+        };
+        print_cli_text(&bs_core::compact::delimit_untrusted("search", &raw));
+    } else {
+        print_json_or_pretty(&result, as_json, &pretty);
+    }
     Ok(())
 }
 
@@ -351,6 +376,7 @@ pub async fn run_fetch(
     no_links: bool,
     max_chars: Option<usize>,
     as_json: bool,
+    wrap_untrusted: bool,
 ) -> Result<()> {
     let svc = build_services(!no_challenges)?;
     let resolved_url = resolve_fetch_url(url)?;
@@ -430,14 +456,23 @@ pub async fn run_fetch(
             "text": text,
             "elapsed_ms": resp.elapsed_ms,
         });
-        print_json_or_pretty(&out, true, "");
+        if wrap_untrusted {
+            let raw = serde_json::to_string_pretty(&out).unwrap_or_else(|_| "{}".to_string());
+            print_cli_text(&bs_core::compact::delimit_untrusted("fetch", &raw));
+        } else {
+            print_json_or_pretty(&out, true, "");
+        }
     } else {
         let mut rendered = String::new();
         if !title.is_empty() && extract_fmt == ExtractFormat::Markdown {
             rendered.push_str(&format!("# {title}\n{}\n\n", resp.url));
         }
         rendered.push_str(&text);
-        print_cli_text(&rendered);
+        if wrap_untrusted {
+            print_cli_text(&bs_core::compact::delimit_untrusted("fetch", &rendered));
+        } else {
+            print_cli_text(&rendered);
+        }
     }
     Ok(())
 }
@@ -620,6 +655,40 @@ pub(crate) fn is_crawl_total_failure(
     pages_crawled == 0 && items_exported == 0 && (blocked_requests > 0 || failed_requests > 0)
 }
 
+pub(crate) async fn resolve_crawl_url(url: &str, search: &dyn SearchProvider) -> Result<String> {
+    let trimmed = url.trim();
+    let lower = trimmed.to_ascii_lowercase();
+    if lower.starts_with("http://") || lower.starts_with("https://") {
+        // Preserve bracketed IPv6 literals (e.g. `http://[::1]`) that `clean_input`'s
+        // trailing-punctuation stripper would otherwise corrupt into `http://[::1`.
+        return Ok(trimmed.to_string());
+    }
+    resolve_target_url(url, search).await
+}
+
+pub(crate) fn build_crawl_error_payload(
+    msg: &str,
+    stats: &bs_crawl::CrawlStats,
+) -> serde_json::Value {
+    serde_json::json!({
+        "error": msg,
+        "why": "Every requested page failed or was blocked during crawl.",
+        "hint": "Verify the target URL is a public http/https host reachable from this machine.",
+        "stats": stats,
+    })
+}
+
+pub(crate) fn empty_map_result(seed_url: &str) -> bs_crawl::MapResult {
+    bs_crawl::MapResult {
+        seed_url: seed_url.to_string(),
+        llms_txt: None,
+        llms_full_txt: None,
+        sitemaps: Vec::new(),
+        urls: Vec::new(),
+        warnings: Vec::new(),
+    }
+}
+
 /// Executes `bs crawl`.
 #[allow(clippy::too_many_arguments)]
 pub async fn run_crawl(
@@ -636,10 +705,26 @@ pub async fn run_crawl(
     as_json: bool,
 ) -> Result<()> {
     let svc = build_services(true)?;
-    let resolved_url = resolve_target_url(url, svc.search.as_ref()).await?;
+    let resolved_url = resolve_crawl_url(url, svc.search.as_ref()).await?;
+    if max_pages == 0 {
+        let stats = bs_crawl::CrawlStats::default();
+        if as_json {
+            print_json_or_pretty(&stats, true, "");
+        } else {
+            println!(
+                "Crawled {} pages ({} exported, {} failed, {} blocked) in {} ms",
+                stats.pages_crawled,
+                stats.items_exported,
+                stats.failed_requests,
+                stats.blocked_requests,
+                stats.elapsed_ms
+            );
+        }
+        return Ok(());
+    }
     let mut cfg = SpiderConfig::for_url(&resolved_url);
     cfg.max_depth = depth;
-    cfg.max_pages = max_pages.max(1);
+    cfg.max_pages = max_pages;
     cfg.concurrent_requests = concurrency.max(1);
     cfg.robots_txt_obey = robots;
     cfg.allowed_domains = allowed_domains;
@@ -669,16 +754,7 @@ pub async fn run_crawl(
             stats.blocked_requests, stats.failed_requests
         );
         if as_json {
-            let payload = serde_json::json!({
-                "error": msg,
-                "why": "Every requested page failed or was blocked during crawl.",
-                "hint": "Verify the target URL is a public http/https host reachable from this machine.",
-                "suggestion": "Verify the target URL is a public http/https host reachable from this machine.",
-                "stats": stats,
-                "details": {
-                    "stats": stats,
-                },
-            });
+            let payload = build_crawl_error_payload(&msg, &stats);
             print_json_or_pretty(&payload, true, "");
             std::process::exit(1);
         } else {
@@ -710,10 +786,20 @@ pub async fn run_crawl(
 
 /// Executes `bs map`.
 pub async fn run_map(url: &str, max_urls: usize, no_links: bool, as_json: bool) -> Result<()> {
+    let resolved_url = resolve_fetch_url(url)?;
+    if max_urls == 0 {
+        let result = empty_map_result(&resolved_url);
+        if as_json {
+            print_json_or_pretty(&result, true, "");
+        } else {
+            println!("Seed: {}", result.seed_url);
+            println!("URLs (0):");
+        }
+        return Ok(());
+    }
     let svc = build_services(false)?;
-    let resolved_url = resolve_target_url(url, svc.search.as_ref()).await?;
     let mut cfg = MapConfig::for_url(&resolved_url);
-    cfg.max_urls = max_urls.max(1);
+    cfg.max_urls = max_urls;
     cfg.include_links = !no_links;
 
     let result = map_site(svc.fetcher.as_ref(), &cfg).await?;
@@ -995,5 +1081,52 @@ mod tests {
             resolve_fetch_url("file:///etc/passwd"),
             Err(BeastError::InvalidUrl(_))
         ));
+    }
+
+    #[tokio::test]
+    async fn resolve_crawl_url_preserves_ipv6_loopback_brackets() {
+        struct PanicSearch;
+        #[async_trait::async_trait]
+        impl SearchProvider for PanicSearch {
+            fn name(&self) -> &'static str {
+                "panic"
+            }
+            async fn search(&self, _query: &str, _limit: usize) -> Result<bs_core::SearchResult> {
+                panic!("must not call search for explicit http:// URL");
+            }
+        }
+        assert_eq!(
+            resolve_crawl_url("http://[::1]", &PanicSearch)
+                .await
+                .unwrap(),
+            "http://[::1]"
+        );
+        assert_eq!(
+            resolve_crawl_url("https://[::1]:8443/path", &PanicSearch)
+                .await
+                .unwrap(),
+            "https://[::1]:8443/path"
+        );
+    }
+
+    #[test]
+    fn crawl_error_payload_omits_duplicate_suggestion_and_details_stats() {
+        let stats = bs_crawl::CrawlStats {
+            blocked_requests: 1,
+            ..bs_crawl::CrawlStats::default()
+        };
+        let payload = build_crawl_error_payload("crawl failed: 0 pages crawled", &stats);
+        assert!(payload.get("hint").is_some());
+        assert!(payload.get("stats").is_some());
+        assert!(payload.get("suggestion").is_none());
+        assert!(payload.get("details").is_none());
+    }
+
+    #[test]
+    fn empty_map_result_has_no_urls() {
+        let res = empty_map_result("https://example.com");
+        assert_eq!(res.seed_url, "https://example.com");
+        assert!(res.urls.is_empty());
+        assert!(res.sitemaps.is_empty());
     }
 }

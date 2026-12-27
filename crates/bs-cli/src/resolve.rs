@@ -4,8 +4,29 @@
 #[path = "input_heal.rs"]
 pub mod input_heal;
 
+use std::sync::atomic::{AtomicBool, Ordering};
+
 use bs_core::error::{BeastError, Result};
 use bs_core::traits::SearchProvider;
+
+static SUPPRESS_RESOLVED_BANNERS: AtomicBool = AtomicBool::new(false);
+
+/// Controls whether `[resolved]` stderr banners are suppressed (e.g. for `--json` or `--quiet`).
+pub fn set_suppress_resolved_banners(suppress: bool) {
+    SUPPRESS_RESOLVED_BANNERS.store(suppress, Ordering::Relaxed);
+}
+
+/// Returns `true` when `[resolved]` stderr banners should be suppressed.
+#[must_use]
+pub fn suppress_resolved_banners() -> bool {
+    SUPPRESS_RESOLVED_BANNERS.load(Ordering::Relaxed)
+}
+
+fn log_resolved(query: &str, target: &str) {
+    if !suppress_resolved_banners() {
+        eprintln!("[resolved] \"{query}\" -> {target}");
+    }
+}
 
 /// Returns `true` when `input` looks like a bare domain (with optional port, path, query, or fragment).
 ///
@@ -117,7 +138,7 @@ pub async fn resolve_target_url(
 
     let result = search_provider.search(trimmed, 1).await?;
     if let Some(top) = result.hits.first() {
-        eprintln!("[resolved] \"{trimmed}\" -> {}", top.url);
+        log_resolved(trimmed, &top.url);
         return Ok(top.url.clone());
     }
 
@@ -197,7 +218,7 @@ pub async fn resolve_git_target(
     let result = search_provider.search(&query, 5).await?;
     for hit in &result.hits {
         if let Some(slug) = extract_github_slug(&hit.url) {
-            eprintln!("[resolved] \"{trimmed}\" -> {slug}");
+            log_resolved(trimmed, &slug);
             return Ok(slug);
         }
     }
@@ -230,7 +251,7 @@ pub async fn resolve_docs_target(
     let query = format!("{trimmed} documentation");
     let result = search_provider.search(&query, 1).await?;
     if let Some(top) = result.hits.first() {
-        eprintln!("[resolved] \"{trimmed}\" -> {}", top.url);
+        log_resolved(trimmed, &top.url);
         return Ok(top.url.clone());
     }
     Ok(trimmed.to_string())
@@ -264,12 +285,12 @@ pub async fn resolve_reddit_target(
     let result = search_provider.search(&query, 5).await?;
     for hit in &result.hits {
         if hit.url.contains("reddit.com/r/") && hit.url.contains("/comments/") {
-            eprintln!("[resolved] \"{trimmed}\" -> {}", hit.url);
+            log_resolved(trimmed, &hit.url);
             return Ok(hit.url.clone());
         }
     }
     if let Some(top) = result.hits.first() {
-        eprintln!("[resolved] \"{trimmed}\" -> {}", top.url);
+        log_resolved(trimmed, &top.url);
         return Ok(top.url.clone());
     }
     Ok(trimmed.to_string())
@@ -298,6 +319,16 @@ pub fn normalize_x_target(input: &str) -> String {
 #[cfg(test)]
 mod tests {
     use async_trait::async_trait;
+
+    #[test]
+    fn suppress_resolved_banners_toggles_cleanly() {
+        let prev = super::suppress_resolved_banners();
+        super::set_suppress_resolved_banners(true);
+        assert!(super::suppress_resolved_banners());
+        super::set_suppress_resolved_banners(false);
+        assert!(!super::suppress_resolved_banners());
+        super::set_suppress_resolved_banners(prev);
+    }
     use bs_core::traits::{SearchHit, SearchResult};
     use std::sync::atomic::{AtomicUsize, Ordering};
 

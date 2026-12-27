@@ -618,6 +618,15 @@ func (c *Client) Search(ctx context.Context, query string, opts SearchOptions) (
 	if opts.Limit > 0 || opts.HasLimit {
 		args = append(args, "--limit", strconv.Itoa(opts.Limit))
 	}
+	if opts.MaxChars > 0 {
+		args = append(args, "--max-chars", strconv.Itoa(opts.MaxChars))
+	}
+	if opts.BudgetTokens > 0 {
+		args = append(args, "--budget-tokens", strconv.Itoa(opts.BudgetTokens))
+	}
+	if opts.TextOnly {
+		args = append(args, "--text-only")
+	}
 	return c.RunJSON(ctx, "search", args)
 }
 
@@ -650,6 +659,15 @@ func (c *Client) Fetch(ctx context.Context, url string, opts FetchOptions) (json
 	if opts.NoLinks {
 		args = append(args, "--no-links")
 	}
+	if opts.MaxChars > 0 {
+		args = append(args, "--max-chars", strconv.Itoa(opts.MaxChars))
+	}
+	if opts.BudgetTokens > 0 {
+		args = append(args, "--budget-tokens", strconv.Itoa(opts.BudgetTokens))
+	}
+	if opts.TextOnly {
+		args = append(args, "--text-only")
+	}
 	return c.RunJSON(ctx, "fetch", args)
 }
 
@@ -668,7 +686,7 @@ func (c *Client) Extract(ctx context.Context, method, url, out string, opts Extr
 		args = append(args, "--data", opts.Data)
 	}
 	if opts.JSONBody != "" {
-		args = append(args, "--json", opts.JSONBody)
+		args = append(args, "--json-body", opts.JSONBody)
 	}
 	if opts.Cookies != "" {
 		args = append(args, "--cookies", opts.Cookies)
@@ -742,6 +760,9 @@ func (c *Client) Jobs(ctx context.Context, opts JobsOptions) (json.RawMessage, e
 	if opts.FeedsOnly {
 		args = append(args, "--feeds-only")
 	}
+	if opts.Analyze {
+		args = append(args, "--analyze")
+	}
 	if opts.Limit > 0 || opts.HasLimit {
 		args = append(args, "--limit", strconv.Itoa(opts.Limit))
 	}
@@ -810,6 +831,9 @@ func (c *Client) Hunter(ctx context.Context, target string, opts HunterOptions) 
 	}
 	if opts.CheckHash != "" {
 		args = append(args, "--check-hash", opts.CheckHash)
+	}
+	if opts.Site != "" {
+		args = append(args, "--site", opts.Site)
 	}
 	if opts.Limit > 0 || opts.HasLimit {
 		args = append(args, "--limit", strconv.Itoa(opts.Limit))
@@ -1036,6 +1060,15 @@ func (c *Client) AcademiaScholarships(ctx context.Context, opts AcademiaScholars
 	}
 	if opts.Country != "" {
 		args = append(args, "--country", opts.Country)
+	}
+	if opts.HostCountry != "" {
+		args = append(args, "--host-country", opts.HostCountry)
+	}
+	if opts.OriginCountry != "" {
+		args = append(args, "--origin-country", opts.OriginCountry)
+	}
+	if opts.Field != "" {
+		args = append(args, "--field", opts.Field)
 	}
 	if opts.Level != "" {
 		args = append(args, "--level", opts.Level)
@@ -1385,4 +1418,111 @@ func (c *Client) WatchPage(ctx context.Context, key string, opts WatchPageOption
 		args = append(args, "--state-file", opts.StateFile)
 	}
 	return c.RunJSON(ctx, "watch.page", args)
+}
+
+// B44 Tier 2 domain wrappers.
+
+func (c *Client) Media(ctx context.Context, query string, opts MediaOptions) (json.RawMessage, error) {
+	args := []string{"media", query}
+	if opts.Kind != "" {
+		args = append(args, "--kind", opts.Kind)
+	}
+	if opts.Limit > 0 || opts.HasLimit {
+		args = append(args, "--limit", strconv.Itoa(opts.Limit))
+	}
+	return c.RunJSON(ctx, "media", args)
+}
+
+func (c *Client) News(ctx context.Context, query string, opts NewsOptions) (json.RawMessage, error) {
+	args := []string{"news", query}
+	if opts.Country != "" {
+		args = append(args, "--country", opts.Country)
+	}
+	if opts.Limit > 0 || opts.HasLimit {
+		args = append(args, "--limit", strconv.Itoa(opts.Limit))
+	}
+	return c.RunJSON(ctx, "news", args)
+}
+
+func (c *Client) Maps(ctx context.Context, query string, opts MapsOptions) (json.RawMessage, error) {
+	args := []string{"maps", query}
+	if opts.Limit > 0 || opts.HasLimit {
+		args = append(args, "--limit", strconv.Itoa(opts.Limit))
+	}
+	return c.RunJSON(ctx, "maps", args)
+}
+
+func (c *Client) Intent(ctx context.Context, query string, opts IntentOptions) (json.RawMessage, error) {
+	args := []string{"intent", query}
+	if opts.Limit > 0 || opts.HasLimit {
+		args = append(args, "--limit", strconv.Itoa(opts.Limit))
+	}
+	return c.RunJSON(ctx, "intent", args)
+}
+
+func (c *Client) Patents(ctx context.Context, query string, opts PatentsOptions) (json.RawMessage, error) {
+	args := []string{"patents", query}
+	if opts.Limit > 0 || opts.HasLimit {
+		args = append(args, "--limit", strconv.Itoa(opts.Limit))
+	}
+	return c.RunJSON(ctx, "patents", args)
+}
+
+func (c *Client) Books(ctx context.Context, query string, opts BooksOptions) (json.RawMessage, error) {
+	args := []string{"books", query}
+	if opts.Limit > 0 || opts.HasLimit {
+		args = append(args, "--limit", strconv.Itoa(opts.Limit))
+	}
+	return c.RunJSON(ctx, "books", args)
+}
+
+func (c *Client) Reddit(ctx context.Context, query string, opts RedditOptions) (json.RawMessage, error) {
+	args := []string{"reddit", query}
+	if opts.Limit > 0 || opts.HasLimit {
+		args = append(args, "--limit", strconv.Itoa(opts.Limit))
+	}
+	return c.RunJSON(ctx, "reddit", args)
+}
+
+func (c *Client) X(ctx context.Context, query string, opts XOptions) (json.RawMessage, error) {
+	args := []string{"x", query}
+	if opts.Limit > 0 || opts.HasLimit {
+		args = append(args, "--limit", strconv.Itoa(opts.Limit))
+	}
+	return c.RunJSON(ctx, "x", args)
+}
+
+func (c *Client) YouTube(ctx context.Context, query string, opts YouTubeOptions) (json.RawMessage, error) {
+	args := []string{"youtube", query}
+	if opts.Limit > 0 || opts.HasLimit {
+		args = append(args, "--limit", strconv.Itoa(opts.Limit))
+	}
+	return c.RunJSON(ctx, "youtube", args)
+}
+
+func (c *Client) Insta(ctx context.Context, query string, opts InstaOptions) (json.RawMessage, error) {
+	args := []string{"insta", query}
+	if opts.Limit > 0 || opts.HasLimit {
+		args = append(args, "--limit", strconv.Itoa(opts.Limit))
+	}
+	return c.RunJSON(ctx, "insta", args)
+}
+
+func (c *Client) Facebook(ctx context.Context, query string, opts FacebookOptions) (json.RawMessage, error) {
+	args := []string{"facebook", query}
+	if opts.Limit > 0 || opts.HasLimit {
+		args = append(args, "--limit", strconv.Itoa(opts.Limit))
+	}
+	return c.RunJSON(ctx, "facebook", args)
+}
+
+func (c *Client) Doomscroll(ctx context.Context, query string, opts DoomscrollOptions) (json.RawMessage, error) {
+	args := []string{"doomscroll"}
+	if strings.TrimSpace(query) != "" {
+		args = append(args, strings.TrimSpace(query))
+	}
+	if opts.Limit > 0 || opts.HasLimit {
+		args = append(args, "--limit", strconv.Itoa(opts.Limit))
+	}
+	return c.RunJSON(ctx, "doomscroll", args)
 }

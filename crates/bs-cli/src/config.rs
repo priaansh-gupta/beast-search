@@ -1302,6 +1302,26 @@ pub fn config_list() -> Result<Vec<(String, String)>> {
     Ok(config_list_from(&cfg))
 }
 
+/// Formats `config_list` pairs as either a JSON object (`as_json = true`) or `key = value` lines,
+/// passing the output through the shared CLI `--max-chars` / `--budget-tokens` truncator.
+#[must_use]
+pub fn format_config_list(pairs: &[(String, String)], as_json: bool) -> String {
+    if as_json {
+        let map: serde_json::Map<String, serde_json::Value> = pairs
+            .iter()
+            .map(|(k, v)| (k.clone(), serde_json::Value::String(v.clone())))
+            .collect();
+        crate::wire::render_json_with_budget(&map, crate::wire::current_max_chars())
+    } else {
+        let raw = pairs
+            .iter()
+            .map(|(k, v)| format!("{k} = {v}"))
+            .collect::<Vec<_>>()
+            .join("\n");
+        crate::wire::format_cli_output(&raw)
+    }
+}
+
 /// Non-interactive helper: resets persisted `config.toml` to defaults atomically (with `.bak`).
 pub fn config_reset() -> Result<(PathBuf, BsConfig)> {
     let path = default_config_path()?;
@@ -1441,7 +1461,7 @@ pub fn run_config(
         });
         println!(
             "{}",
-            serde_json::to_string_pretty(&payload).unwrap_or_default()
+            crate::wire::render_json_with_budget(&payload, crate::wire::current_max_chars())
         );
         return Ok(());
     }

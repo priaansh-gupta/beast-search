@@ -2132,30 +2132,39 @@ fn escape_ics_text(input: &str) -> String {
 /// into RFC 5545 `YYYYMMDD`.
 fn normalize_ics_date(raw: &str) -> Option<String> {
     let s = raw.trim();
-    if s.len() >= 10 && s.as_bytes()[4] == b'-' && s.as_bytes()[7] == b'-' {
-        let y = &s[0..4];
-        let m = &s[5..7];
-        let d = &s[8..10];
-        if y.bytes().all(|b| b.is_ascii_digit())
-            && m.bytes().all(|b| b.is_ascii_digit())
-            && d.bytes().all(|b| b.is_ascii_digit())
-        {
-            return Some(format!("{y}{m}{d}"));
-        }
+    let bytes = s.as_bytes();
+    if bytes.get(4) == Some(&b'-')
+        && bytes.get(7) == Some(&b'-')
+        && let (Some(y), Some(m), Some(d)) = (bytes.get(0..4), bytes.get(5..7), bytes.get(8..10))
+        && y.iter().all(u8::is_ascii_digit)
+        && m.iter().all(u8::is_ascii_digit)
+        && d.iter().all(u8::is_ascii_digit)
+    {
+        return Some(format!(
+            "{}{}{}",
+            std::str::from_utf8(y).ok()?,
+            std::str::from_utf8(m).ok()?,
+            std::str::from_utf8(d).ok()?
+        ));
     }
-    if s.len() >= 8 && s[0..8].bytes().all(|b| b.is_ascii_digit()) {
-        return Some(s[0..8].to_string());
+    if let Some(ymd) = bytes.get(0..8)
+        && ymd.iter().all(u8::is_ascii_digit)
+    {
+        return Some(std::str::from_utf8(ymd).ok()?.to_string());
     }
-    if s.len() >= 10 && s.as_bytes()[2] == b'/' && s.as_bytes()[5] == b'/' {
-        let m = &s[0..2];
-        let d = &s[3..5];
-        let y = &s[6..10];
-        if y.bytes().all(|b| b.is_ascii_digit())
-            && m.bytes().all(|b| b.is_ascii_digit())
-            && d.bytes().all(|b| b.is_ascii_digit())
-        {
-            return Some(format!("{y}{m}{d}"));
-        }
+    if bytes.get(2) == Some(&b'/')
+        && bytes.get(5) == Some(&b'/')
+        && let (Some(m), Some(d), Some(y)) = (bytes.get(0..2), bytes.get(3..5), bytes.get(6..10))
+        && y.iter().all(u8::is_ascii_digit)
+        && m.iter().all(u8::is_ascii_digit)
+        && d.iter().all(u8::is_ascii_digit)
+    {
+        return Some(format!(
+            "{}{}{}",
+            std::str::from_utf8(y).ok()?,
+            std::str::from_utf8(m).ok()?,
+            std::str::from_utf8(d).ok()?
+        ));
     }
     None
 }
@@ -2456,5 +2465,16 @@ mod tests {
         let eq_free = search_accelerators("", None, true);
         assert!(eq_free.iter().all(|a| a.equity_free));
         assert!(eq_free.len() >= 3);
+    }
+
+    #[test]
+    fn normalize_ics_date_handles_multibyte_and_valid_inputs() {
+        assert_eq!(normalize_ics_date("1234-56-8é"), None);
+        assert_eq!(normalize_ics_date("1234567é"), None);
+        assert_eq!(normalize_ics_date("01/02/202é"), None);
+        assert_eq!(normalize_ics_date("2026-12-27"), Some("20261227".into()));
+        assert_eq!(normalize_ics_date("20261227"), Some("20261227".into()));
+        assert_eq!(normalize_ics_date("12/27/2026"), Some("20261227".into()));
+        assert_eq!(normalize_ics_date(""), None);
     }
 }

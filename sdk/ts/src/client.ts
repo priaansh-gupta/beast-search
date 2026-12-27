@@ -16,17 +16,20 @@ import {
   type BeastClientOptions,
   type BeastErrorEnvelope,
   type BeastHook,
+  type BooksOptions,
   type ColorsOptions,
   type CommandRunner,
   type CommunitiesOptions,
   type ConfigResetResult,
   type DealsOptions,
   type DocsOptions,
+  type DoomscrollOptions,
   type ExtractOptions,
   type FetchOptions,
   type GitOptions,
   type HookEvent,
   type HunterOptions,
+  type IntentOptions,
   type InvestorsOptions,
   type JobsOptions,
   type JsonValue,
@@ -34,8 +37,12 @@ import {
   type LocalAiStatus,
   type LocalAiTier,
   type LocalOptions,
+  type MapsOptions,
+  type MediaOptions,
   type MusicOptions,
+  type NewsOptions,
   type PapersOptions,
+  type PatentsOptions,
   type PkgOptions,
   type ProspectsOptions,
   type ResearchOptions,
@@ -44,6 +51,8 @@ import {
   type SafetyOptions,
   type SearchOptions,
   type ShopOptions,
+  type SimpleSearchOptions,
+  type SocialFeedOptions,
   type SponsorsOptions,
   type StartupsOptions,
   type VisasOptions,
@@ -198,6 +207,9 @@ export function resolveBinary(options: ResolveBinaryOptions = {}): string {
       if (jsShim) {
         return jsShim;
       }
+      throw new Error(
+        `Refusing to use Windows batch shim '${explicit}' with no adjacent bin/bs.js (CVE-2024-27980 / cmd.exe injection risk). Set BS_BIN or BS_BINARY_PATH to the native bs.exe binary.`,
+      );
     }
     return explicit;
   }
@@ -209,6 +221,9 @@ export function resolveBinary(options: ResolveBinaryOptions = {}): string {
       if (jsShim) {
         return jsShim;
       }
+      throw new Error(
+        `Refusing to use Windows batch shim '${fromEnv}' with no adjacent bin/bs.js (CVE-2024-27980 / cmd.exe injection risk). Set BS_BIN or BS_BINARY_PATH to the native bs.exe binary.`,
+      );
     }
     return fromEnv;
   }
@@ -338,6 +353,7 @@ export function parseErrorEnvelope(
           const obj = parsed as Record<string, unknown>;
           return {
             error: errField,
+            code: typeof obj.code === "string" ? obj.code : errField,
             why: typeof obj.why === "string" ? obj.why : undefined,
             suggestion: typeof obj.suggestion === "string" ? obj.suggestion : undefined,
             example: typeof obj.example === "string" ? obj.example : undefined,
@@ -567,6 +583,9 @@ export class BeastClient {
   search<T = JsonValue>(query: string, opts: SearchOptions = {}): Promise<T> {
     const args = ["search", query];
     if (opts.limit !== undefined) args.push("--limit", String(opts.limit));
+    if (opts.maxChars !== undefined) args.push("--max-chars", String(opts.maxChars));
+    if (opts.budgetTokens !== undefined) args.push("--budget-tokens", String(opts.budgetTokens));
+    if (opts.textOnly) args.push("--text-only");
     return this.runJson<T>("search", args, opts.timeoutMs);
   }
 
@@ -581,6 +600,9 @@ export class BeastClient {
     if (opts.raw) args.push("--raw");
     if (opts.outline) args.push("--outline");
     if (opts.noLinks) args.push("--no-links");
+    if (opts.maxChars !== undefined) args.push("--max-chars", String(opts.maxChars));
+    if (opts.budgetTokens !== undefined) args.push("--budget-tokens", String(opts.budgetTokens));
+    if (opts.textOnly) args.push("--text-only");
     return this.runJson<T>("fetch", args, opts.timeoutMs);
   }
 
@@ -599,7 +621,7 @@ export class BeastClient {
       }
     }
     if (opts.data !== undefined) args.push("--data", opts.data);
-    if (opts.jsonBody !== undefined) args.push("--json", opts.jsonBody);
+    if (opts.jsonBody !== undefined) args.push("--json-body", opts.jsonBody);
     if (opts.cookies !== undefined) args.push("--cookies", opts.cookies);
     if (opts.impersonate) args.push("--impersonate", opts.impersonate);
     if (opts.timeoutSec !== undefined) args.push("--timeout", String(opts.timeoutSec));
@@ -622,6 +644,9 @@ export class BeastClient {
     if (opts.noAcademic) args.push("--no-academic");
     if (opts.category) args.push("--category", opts.category);
     if (opts.country) args.push("--country", opts.country);
+    if (opts.maxChars !== undefined) args.push("--max-chars", String(opts.maxChars));
+    if (opts.budgetTokens !== undefined) args.push("--budget-tokens", String(opts.budgetTokens));
+    if (opts.textOnly) args.push("--text-only");
     return this.runJson<T>("research", args, opts.timeoutMs);
   }
 
@@ -634,6 +659,7 @@ export class BeastClient {
     if (opts.remote) args.push("--remote");
     if (opts.atsOnly) args.push("--ats-only");
     if (opts.feedsOnly) args.push("--feeds-only");
+    if (opts.analyze) args.push("--analyze");
     if (opts.limit !== undefined) args.push("--limit", String(opts.limit));
     return this.runJson<T>("jobs", args, opts.timeoutMs);
   }
@@ -660,6 +686,7 @@ export class BeastClient {
     const args = ["hunter"];
     if (target) args.push(target);
     if (opts.handle) args.push("--handle");
+    if (opts.site) args.push("--site", opts.site);
     if (opts.rdap) args.push("--rdap");
     if (opts.subdomains) args.push("--subdomains");
     if (opts.tech) args.push("--tech");
@@ -796,6 +823,9 @@ export class BeastClient {
     const args = ["academia", "scholarships"];
     if (opts.query) args.push(opts.query);
     if (opts.country) args.push("--country", opts.country);
+    if (opts.hostCountry) args.push("--host-country", opts.hostCountry);
+    if (opts.originCountry) args.push("--origin-country", opts.originCountry);
+    if (opts.field) args.push("--field", opts.field);
     if (opts.level) args.push("--level", opts.level);
     if (opts.ics) args.push("--ics", opts.ics);
     if (opts.limit !== undefined) args.push("--limit", String(opts.limit));
@@ -997,5 +1027,99 @@ export class BeastClient {
     if (opts.body !== undefined) args.push("--body", opts.body);
     if (opts.stateFile) args.push("--state-file", opts.stateFile);
     return this.runJson<T>("watch.page", args, opts.timeoutMs);
+  }
+
+  // B44 Tier 2 domain wrappers.
+
+  private appendContextFlags(
+    args: string[],
+    opts: { limit?: number; maxChars?: number; budgetTokens?: number; textOnly?: boolean },
+  ): void {
+    if (opts.limit !== undefined) args.push("--limit", String(opts.limit));
+    if (opts.maxChars !== undefined) args.push("--max-chars", String(opts.maxChars));
+    if (opts.budgetTokens !== undefined) args.push("--budget-tokens", String(opts.budgetTokens));
+    if (opts.textOnly) args.push("--text-only");
+  }
+
+  media<T = JsonValue>(query: string, opts: MediaOptions = {}): Promise<T> {
+    const args = ["media", query];
+    if (opts.kind) args.push("--kind", opts.kind);
+    if (opts.source) args.push("--source", opts.source);
+    this.appendContextFlags(args, opts);
+    return this.runJson<T>("media", args, opts.timeoutMs);
+  }
+
+  news<T = JsonValue>(query: string, opts: NewsOptions = {}): Promise<T> {
+    const args = ["news", query];
+    if (opts.country) args.push("--country", opts.country);
+    if (opts.topic) args.push("--topic", opts.topic);
+    this.appendContextFlags(args, opts);
+    return this.runJson<T>("news", args, opts.timeoutMs);
+  }
+
+  maps<T = JsonValue>(query: string, opts: MapsOptions = {}): Promise<T> {
+    const args = ["maps", query];
+    if (opts.city) args.push("--city", opts.city);
+    if (opts.lat !== undefined) args.push("--lat", String(opts.lat));
+    if (opts.lon !== undefined) args.push("--lon", String(opts.lon));
+    this.appendContextFlags(args, opts);
+    return this.runJson<T>("maps", args, opts.timeoutMs);
+  }
+
+  intent<T = JsonValue>(query: string, opts: IntentOptions = {}): Promise<T> {
+    const args = ["intent", query];
+    this.appendContextFlags(args, opts);
+    return this.runJson<T>("intent", args, opts.timeoutMs);
+  }
+
+  patents<T = JsonValue>(query: string, opts: PatentsOptions = {}): Promise<T> {
+    const args = ["patents", query];
+    this.appendContextFlags(args, opts);
+    return this.runJson<T>("patents", args, opts.timeoutMs);
+  }
+
+  books<T = JsonValue>(query: string, opts: BooksOptions = {}): Promise<T> {
+    const args = ["books", query];
+    this.appendContextFlags(args, opts);
+    return this.runJson<T>("books", args, opts.timeoutMs);
+  }
+
+  reddit<T = JsonValue>(query: string, opts: SocialFeedOptions = {}): Promise<T> {
+    const args = ["reddit", query];
+    if (opts.sort) args.push("--sort", opts.sort);
+    this.appendContextFlags(args, opts);
+    return this.runJson<T>("reddit", args, opts.timeoutMs);
+  }
+
+  x<T = JsonValue>(query: string, opts: SimpleSearchOptions = {}): Promise<T> {
+    const args = ["x", query];
+    this.appendContextFlags(args, opts);
+    return this.runJson<T>("x", args, opts.timeoutMs);
+  }
+
+  youtube<T = JsonValue>(query: string, opts: SimpleSearchOptions = {}): Promise<T> {
+    const args = ["youtube", query];
+    this.appendContextFlags(args, opts);
+    return this.runJson<T>("youtube", args, opts.timeoutMs);
+  }
+
+  insta<T = JsonValue>(query: string, opts: SimpleSearchOptions = {}): Promise<T> {
+    const args = ["insta", query];
+    this.appendContextFlags(args, opts);
+    return this.runJson<T>("insta", args, opts.timeoutMs);
+  }
+
+  facebook<T = JsonValue>(query: string, opts: SimpleSearchOptions = {}): Promise<T> {
+    const args = ["facebook", query];
+    this.appendContextFlags(args, opts);
+    return this.runJson<T>("facebook", args, opts.timeoutMs);
+  }
+
+  doomscroll<T = JsonValue>(query?: string, opts: DoomscrollOptions = {}): Promise<T> {
+    const args = ["doomscroll"];
+    if (query && query.trim()) args.push(query.trim());
+    if (opts.platform) args.push("--platform", opts.platform);
+    this.appendContextFlags(args, opts);
+    return this.runJson<T>("doomscroll", args, opts.timeoutMs);
   }
 }

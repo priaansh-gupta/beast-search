@@ -414,3 +414,87 @@ func TestV030Parity(t *testing.T) {
 		t.Fatalf("prospects/legal/safety/watch args mismatch:\ngot:  %#v\nwant: %#v", calls, expected)
 	}
 }
+
+func TestB16AndB44Parity(t *testing.T) {
+	var calls [][]string
+	client := New(
+		WithBinary("/mock/bs"),
+		WithRunner(func(_ context.Context, _ string, args []string, _ string, _ []string) (RunResult, error) {
+			calls = append(calls, append([]string(nil), args...))
+			return RunResult{Stdout: `{"ok":true}`, ExitCode: 0}, nil
+		}),
+	)
+	ctx := context.Background()
+
+	// B16: Extract uses --json-body instead of --json.
+	_, _ = client.Extract(ctx, "POST", "https://example.com/api", "out.json", ExtractOptions{
+		JSONBody: `{"k":"v"}`,
+	})
+
+	// B44 Tier 1: flag parity.
+	_, _ = client.Search(ctx, "q", SearchOptions{MaxChars: 500, BudgetTokens: 200, TextOnly: true})
+	_, _ = client.Fetch(ctx, "https://example.com", FetchOptions{MaxChars: 1000, BudgetTokens: 300, TextOnly: true})
+	_, _ = client.Hunter(ctx, "alice", HunterOptions{Site: "github.com"})
+	_, _ = client.Jobs(ctx, JobsOptions{Query: "go", Analyze: true})
+	_, _ = client.AcademiaScholarships(ctx, AcademiaScholarshipsOptions{
+		Query:         "ai",
+		HostCountry:   "DE",
+		OriginCountry: "IN",
+		Field:         "cs",
+	})
+
+	// B44 Tier 2: wrapper parity.
+	_, _ = client.Media(ctx, "cat", MediaOptions{Kind: "image", Limit: 5})
+	_, _ = client.News(ctx, "rust", NewsOptions{Country: "US", Limit: 6})
+	_, _ = client.Maps(ctx, "coffee", MapsOptions{Limit: 4})
+	_, _ = client.Intent(ctx, "buy laptop", IntentOptions{Limit: 3})
+	_, _ = client.Patents(ctx, "battery", PatentsOptions{Limit: 5})
+	_, _ = client.Books(ctx, "sicp", BooksOptions{Limit: 2})
+	_, _ = client.Reddit(ctx, "golang", RedditOptions{Limit: 7})
+	_, _ = client.X(ctx, "llm", XOptions{Limit: 8})
+	_, _ = client.YouTube(ctx, "tutorials", YouTubeOptions{Limit: 9})
+	_, _ = client.Insta(ctx, "design", InstaOptions{Limit: 3})
+	_, _ = client.Facebook(ctx, "events", FacebookOptions{Limit: 2})
+	_, _ = client.Doomscroll(ctx, "tech", DoomscrollOptions{Limit: 10})
+
+	// Windows safe-spawn injection vectors passed verbatim as single argv elements.
+	vectors := []string{
+		`a & echo pwned`,
+		`b | calc.exe`,
+		`c ^ %PATH%`,
+		`d $(whoami)`,
+		"e `id` \"quoted\"",
+	}
+	for _, v := range vectors {
+		_, _ = client.News(ctx, v, NewsOptions{})
+	}
+
+	expected := [][]string{
+		{"extract", "POST", "https://example.com/api", "out.json", "--json-body", `{"k":"v"}`},
+		{"search", "q", "--max-chars", "500", "--budget-tokens", "200", "--text-only", "--json"},
+		{"fetch", "https://example.com", "--max-chars", "1000", "--budget-tokens", "300", "--text-only", "--json"},
+		{"hunter", "alice", "--site", "github.com", "--json"},
+		{"jobs", "go", "--analyze", "--json"},
+		{"academia", "scholarships", "ai", "--host-country", "DE", "--origin-country", "IN", "--field", "cs", "--json"},
+		{"media", "cat", "--kind", "image", "--limit", "5", "--json"},
+		{"news", "rust", "--country", "US", "--limit", "6", "--json"},
+		{"maps", "coffee", "--limit", "4", "--json"},
+		{"intent", "buy laptop", "--limit", "3", "--json"},
+		{"patents", "battery", "--limit", "5", "--json"},
+		{"books", "sicp", "--limit", "2", "--json"},
+		{"reddit", "golang", "--limit", "7", "--json"},
+		{"x", "llm", "--limit", "8", "--json"},
+		{"youtube", "tutorials", "--limit", "9", "--json"},
+		{"insta", "design", "--limit", "3", "--json"},
+		{"facebook", "events", "--limit", "2", "--json"},
+		{"doomscroll", "tech", "--limit", "10", "--json"},
+		{"news", `a & echo pwned`, "--json"},
+		{"news", `b | calc.exe`, "--json"},
+		{"news", `c ^ %PATH%`, "--json"},
+		{"news", `d $(whoami)`, "--json"},
+		{"news", "e `id` \"quoted\"", "--json"},
+	}
+	if !reflect.DeepEqual(calls, expected) {
+		t.Fatalf("B16/B44 args mismatch:\ngot:  %#v\nwant: %#v", calls, expected)
+	}
+}

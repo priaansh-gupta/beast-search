@@ -17,6 +17,8 @@ fn social_err(err: impl std::fmt::Display) -> BeastError {
     BeastError::ExtractionFailed(err.to_string())
 }
 
+const VALID_BOOK_SOURCES: &str = "openlibrary (ol), archive (ia, internet_archive), doab, openstax, gutendex (gutenberg), google (google_books, googlebooks)";
+
 fn parse_book_source(raw: &str) -> Option<BookSource> {
     match raw.trim().to_ascii_lowercase().as_str() {
         "openlibrary" | "ol" => Some(BookSource::OpenLibrary),
@@ -27,6 +29,32 @@ fn parse_book_source(raw: &str) -> Option<BookSource> {
         "google" | "google_books" | "googlebooks" => Some(BookSource::GoogleBooks),
         _ => None,
     }
+}
+
+fn parse_book_sources_checked(sources: &[String]) -> Result<Vec<BookSource>> {
+    let mut parsed = Vec::with_capacity(sources.len());
+    for s in sources {
+        let trimmed = s.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        let src = parse_book_source(trimmed).ok_or_else(|| {
+            BeastError::Config(format!(
+                "invalid --source '{trimmed}' for bs books; expected one of: {VALID_BOOK_SOURCES}"
+            ))
+        })?;
+        parsed.push(src);
+    }
+    Ok(parsed)
+}
+
+fn validate_mix_ratio(ratio: f64) -> Result<f64> {
+    if !ratio.is_finite() || !(0.0..=1.0).contains(&ratio) {
+        return Err(BeastError::Config(format!(
+            "invalid --ratio {ratio} for bs colors mix; expected a finite number in 0.0..=1.0"
+        )));
+    }
+    Ok(ratio)
 }
 
 /// Executes `bs books` (legal open-access BS Academia book search).
@@ -40,15 +68,24 @@ pub async fn run_books(
     download: Option<std::path::PathBuf>,
     as_json: bool,
 ) -> Result<()> {
+    let parsed_sources = parse_book_sources_checked(&sources)?;
+    if limit == 0 {
+        let res = bs_social::SocialSearchResponse::<bs_social::BookItem> {
+            query,
+            items: Vec::new(),
+            warnings: Vec::new(),
+            elapsed_ms: 0,
+            demand: None,
+        };
+        print_json_or_pretty(&res, as_json, "");
+        return Ok(());
+    }
     let svc = build_services(false)?;
     let fetcher = svc.fetcher.clone();
     let social = SocialService::new(svc.fetcher);
     let mut bq = BookQuery::new(query);
-    if !sources.is_empty() {
-        bq.sources = sources
-            .iter()
-            .filter_map(|s| parse_book_source(s))
-            .collect();
+    if !parsed_sources.is_empty() {
+        bq.sources = parsed_sources;
     }
     bq.limit = limit.clamp(1, 50);
     bq.open_access_only = open_access_only;
@@ -166,6 +203,9 @@ pub fn run_ui(
             print_json_or_pretty(&preset, as_json, &summary);
             return Ok(());
         }
+        return Err(BeastError::Config(format!(
+            "unknown --theme '{theme_name}' for bs ui (run 'bs ui --theme list' to see available themes)"
+        )));
     }
     let req = UiSearchRequest {
         query,
@@ -201,6 +241,38 @@ pub fn run_ui(
     Ok(())
 }
 
+/// Builds a fluid modular typography scale using optional numeric overrides with sensible defaults.
+pub fn build_type_scale_with_opts(
+    base_px: Option<f64>,
+    ratio: Option<bs_dev::fonts::TypeScaleRatio>,
+    min_viewport_px: Option<f64>,
+    max_viewport_px: Option<f64>,
+) -> bs_dev::fonts::TypeScale {
+    bs_dev::fonts::generate_type_scale(
+        base_px.unwrap_or(16.0),
+        ratio.unwrap_or(bs_dev::fonts::TypeScaleRatio::MajorThird),
+        min_viewport_px.unwrap_or(390.0),
+        max_viewport_px.unwrap_or(1440.0),
+    )
+}
+
+/// Runs a typography hygiene audit using optional numeric overrides with sensible defaults.
+pub fn audit_typography_hygiene_with_opts(
+    body_px: Option<f64>,
+    line_height: Option<f64>,
+    measure_chars: Option<usize>,
+    font_family_count: Option<usize>,
+    uses_tabular_nums: Option<bool>,
+) -> bs_dev::fonts::TypographyHygieneReport {
+    bs_dev::fonts::audit_typography_hygiene(
+        body_px.unwrap_or(16.0),
+        line_height.unwrap_or(1.5),
+        measure_chars.unwrap_or(65),
+        font_family_count.unwrap_or(2),
+        uses_tabular_nums.unwrap_or(true),
+    )
+}
+
 /// Executes `bs fonts`.
 #[allow(clippy::too_many_arguments)]
 pub async fn run_fonts(
@@ -211,16 +283,26 @@ pub async fn run_fonts(
     fontsource: bool,
     scale: bool,
     hygiene: bool,
+    base_px: Option<f64>,
+    ratio: Option<String>,
+    min_vp: Option<f64>,
+    max_vp: Option<f64>,
+    font_size: Option<f64>,
+    line_height: Option<f64>,
+    measure: Option<usize>,
     limit: usize,
     as_json: bool,
 ) -> Result<()> {
     if scale {
-        let ts = bs_dev::fonts::generate_type_scale(
-            16.0,
-            bs_dev::fonts::TypeScaleRatio::MajorThird,
-            390.0,
-            1440.0,
-        );
+        let parsed_ratio = match ratio.as_deref() {
+            Some(r) => Some(bs_dev::fonts::TypeScaleRatio::parse_loose(r).ok_or_else(|| {
+                BeastError::Config(format!(
+                    "invalid --ratio '{r}' (expected minor-second, major-second, minor-third, major-third, perfect-fourth, augmented-fourth, perfect-fifth, or golden-ratio)"
+                ))
+            })?),
+            None => None,
+        };
+        let ts = build_type_scale_with_opts(base_px, parsed_ratio, min_vp, max_vp);
         let summary = ts
             .steps
             .iter()
@@ -231,7 +313,8 @@ pub async fn run_fonts(
         return Ok(());
     }
     if hygiene {
-        let report = bs_dev::fonts::audit_typography_hygiene(16.0, 1.5, 65, 2, true);
+        let report =
+            audit_typography_hygiene_with_opts(font_size, line_height, measure, None, None);
         let summary = report
             .checks
             .iter()
@@ -422,7 +505,7 @@ pub fn run_colors(
             let cb = b.ok_or_else(|| {
                 BeastError::Config("bs colors mix <c1> <c2> [--ratio 0.5]".into())
             })?;
-            let t = ratio.unwrap_or(0.5);
+            let t = validate_mix_ratio(ratio.unwrap_or(0.5))?;
             let res = mix(&ca, &cb, t).map_err(|e| BeastError::Config(e.to_string()))?;
             let summary = format!(
                 "{} + {} @ {:.2} -> {}",
@@ -649,5 +732,55 @@ mod tests {
             summary.contains("hsl(217.2, 91.2%, 59.8%)"),
             "unexpected summary: {summary}"
         );
+    }
+
+    #[test]
+    fn book_sources_rejects_unknown_value() {
+        let err = parse_book_sources_checked(&["bogus".to_string()]).unwrap_err();
+        assert!(matches!(err, BeastError::Config(_)));
+        assert!(err.to_string().contains("openlibrary"));
+    }
+
+    #[tokio::test]
+    async fn books_limit_zero_short_circuits() {
+        run_books("rust".to_string(), vec![], 0, false, false, None, true)
+            .await
+            .expect("books limit 0 should return Ok");
+    }
+
+    #[test]
+    fn ui_unknown_theme_returns_config_error() {
+        let err = run_ui(
+            None,
+            None,
+            None,
+            None,
+            Some("nonexistent-theme-xyz".to_string()),
+            false,
+            10,
+            true,
+        )
+        .unwrap_err();
+        assert!(matches!(err, BeastError::Config(_)));
+        assert!(err.to_string().contains("nonexistent-theme-xyz"));
+    }
+
+    #[test]
+    fn colors_mix_ratio_rejects_non_finite_and_out_of_range() {
+        for bad in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY, -0.1, 1.1] {
+            let err = validate_mix_ratio(bad).unwrap_err();
+            assert!(matches!(err, BeastError::Config(_)), "ratio={bad}");
+        }
+        assert_eq!(validate_mix_ratio(0.0).unwrap(), 0.0);
+        assert_eq!(validate_mix_ratio(0.5).unwrap(), 0.5);
+        assert_eq!(validate_mix_ratio(1.0).unwrap(), 1.0);
+    }
+
+    #[test]
+    fn fonts_opts_helpers_use_sensible_defaults() {
+        let ts = build_type_scale_with_opts(None, None, None, None);
+        assert!(!ts.steps.is_empty());
+        let report = audit_typography_hygiene_with_opts(None, None, None, None, None);
+        assert!(!report.checks.is_empty());
     }
 }

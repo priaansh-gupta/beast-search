@@ -53,22 +53,42 @@ pub async fn run_prospects(
     limit: usize,
     as_json: bool,
 ) -> Result<()> {
-    let parsed_mode = mode.parse::<ProspectMode>().map_err(social_err)?;
+    let parsed_mode = mode
+        .parse::<ProspectMode>()
+        .map_err(|e| BeastError::Config(e.to_string()))?;
+    let mut parsed_sources = Vec::new();
+    for s in &sources {
+        let trimmed = s.trim();
+        if !trimmed.is_empty() {
+            parsed_sources.push(
+                trimmed
+                    .parse::<ProspectSource>()
+                    .map_err(|e| BeastError::Config(e.to_string()))?,
+            );
+        }
+    }
     let norm = normalize_query(&query);
+    if limit == 0 {
+        let report = bs_social::ProspectsReport {
+            query: norm.normalized,
+            mode: parsed_mode,
+            safety_policy: bs_social::prospects::SAFETY_POLICY.to_string(),
+            signals: Vec::new(),
+            warnings: Vec::new(),
+            elapsed_ms: 0,
+        };
+        print_json_or_pretty(
+            &report,
+            as_json,
+            "No matching public prospect signals found.",
+        );
+        return Ok(());
+    }
     let svc = build_services(false)?;
     let social = SocialService::new(svc.fetcher);
     let mut pq = ProspectsQuery::new(norm.normalized, parsed_mode);
-    if !sources.is_empty() {
-        let mut parsed = Vec::new();
-        for s in &sources {
-            let trimmed = s.trim();
-            if !trimmed.is_empty() {
-                parsed.push(trimmed.parse::<ProspectSource>().map_err(social_err)?);
-            }
-        }
-        if !parsed.is_empty() {
-            pq.sources = parsed;
-        }
+    if !parsed_sources.is_empty() {
+        pq.sources = parsed_sources;
     }
     pq.ats_slugs = ats_slugs;
     pq.app_id = app_id;
@@ -219,16 +239,8 @@ pub async fn run_safety(
     })?;
     let norm = normalize_query(&q);
     if limit == 0 {
-        let report = bs_social::SafetyReport {
-            query: norm.normalized,
-            category: parsed_cat,
-            items: Vec::new(),
-            food_score: None,
-            warnings: Vec::new(),
-            elapsed_ms: 0,
-            disclaimer: bs_social::SAFETY_DISCLAIMER.to_string(),
-        };
-        print_json_or_pretty(&report, as_json, &report.format_markdown());
+        let (val, md) = empty_safety_report_payload(&norm.normalized, &category, parsed_cat);
+        print_json_or_pretty(&val, as_json, &md);
         return Ok(());
     }
     let svc = build_services(false)?;
@@ -351,4 +363,73 @@ pub fn run_watch_status(state_file: Option<PathBuf>, as_json: bool) -> Result<()
     };
     print_json_or_pretty(&state, as_json, &summary);
     Ok(())
+}
+
+fn empty_safety_report_payload(
+    query: &str,
+    raw_category: &str,
+    parsed_cat: SafetyCategory,
+) -> (serde_json::Value, String) {
+    let report = bs_social::SafetyReport {
+        query: query.to_string(),
+        category: parsed_cat,
+        items: Vec::new(),
+        food_score: None,
+        warnings: Vec::new(),
+        elapsed_ms: 0,
+        disclaimer: bs_social::SAFETY_DISCLAIMER.to_string(),
+    };
+    let mut val = serde_json::to_value(&report).unwrap_or_default();
+    let mut md = report.format_markdown();
+    if raw_category.trim().eq_ignore_ascii_case("auto") {
+        val["category"] = serde_json::Value::String("auto".to_string());
+        md = md.replacen("# Safety Report (all):", "# Safety Report (auto):", 1);
+    }
+    (val, md)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn prospects_invalid_mode_returns_config_error() {
+        let err = run_prospects(
+            "saas".to_string(),
+            "bogus".to_string(),
+            vec![],
+            vec![],
+            None,
+            None,
+            5,
+            true,
+        )
+        .await
+        .unwrap_err();
+        assert!(matches!(err, BeastError::Config(_)));
+    }
+
+    #[tokio::test]
+    async fn prospects_limit_zero_short_circuits() {
+        run_prospects(
+            "saas".to_string(),
+            "b2b".to_string(),
+            vec![],
+            vec![],
+            None,
+            None,
+            0,
+            true,
+        )
+        .await
+        .expect("prospects limit 0 should return Ok");
+    }
+
+    #[test]
+    fn safety_limit_zero_preserves_auto_category() {
+        let (val, md) = empty_safety_report_payload("peanut", "auto", SafetyCategory::All);
+        assert_eq!(val["category"], "auto");
+        assert!(md.starts_with("# Safety Report (auto): peanut"));
+        assert_eq!(val["items"], serde_json::json!([]));
+    }
 }

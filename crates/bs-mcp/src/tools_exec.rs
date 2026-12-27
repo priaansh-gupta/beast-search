@@ -13,7 +13,7 @@ use crate::batch::{parse_batch_request, run_batch_with_roots};
 use crate::cache::{PageCache, PageCacheKey, format_page_chunk};
 use crate::tools::{
     DEFAULT_LIMIT, MAX_BATCH_QUERIES, MAX_BATCH_URLS, MAX_LIMIT, MAX_MAP_TIMEOUT_MS, MAX_MAP_URLS,
-    McpMode, McpServices, format_search_result, parse_format, parse_number,
+    McpMode, McpServices, format_search_result, parse_format, parse_limit_strict, parse_number,
 };
 
 pub(crate) async fn run_search(
@@ -43,7 +43,15 @@ pub(crate) async fn run_search(
         Some(s) => format!("{query} {s}"),
         None => query.to_string(),
     };
-    let limit = parse_number(args.get("limit"), DEFAULT_LIMIT).clamp(1, MAX_LIMIT);
+    let limit = parse_limit_strict(args.get("limit"), DEFAULT_LIMIT, 0, MAX_LIMIT)?;
+    if limit == 0 {
+        return Ok(serde_json::json!({
+            "query": query,
+            "hits": [],
+            "results": [],
+        })
+        .to_string());
+    }
     let res = services
         .search
         .search(&effective_query, limit)
@@ -374,7 +382,14 @@ pub(crate) async fn run_search_batch(
         }
     }
 
-    let limit = parse_number(args.get("limit"), DEFAULT_LIMIT).clamp(1, MAX_LIMIT);
+    let limit = parse_limit_strict(args.get("limit"), DEFAULT_LIMIT, 0, MAX_LIMIT)?;
+    if limit == 0 {
+        return Ok(serde_json::json!({
+            "queries": queries,
+            "results": [],
+        })
+        .to_string());
+    }
     let mut sections = Vec::with_capacity(queries.len());
     // Execute sequentially (1-by-1) to avoid tripping EngineHealth 429/CAPTCHA cooldowns.
     for query in queries {

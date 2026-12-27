@@ -568,7 +568,7 @@ class BeastClient:
         if data is not None:
             args.extend(["--data", data])
         if json_body is not None:
-            args.extend(["--json", json_body])
+            args.extend(["--json-body", json_body])
         if cookies is not None:
             args.extend(["--cookies", cookies])
         stdout = self._run_raw("extract", args, timeout=timeout)
@@ -638,6 +638,7 @@ class BeastClient:
         remote: bool = False,
         ats_only: bool = False,
         feeds_only: bool = False,
+        analyze: bool = False,
         limit: int = 15,
         timeout: float | None = None,
     ) -> Any:
@@ -656,6 +657,8 @@ class BeastClient:
             args.append("--ats-only")
         if feeds_only:
             args.append("--feeds-only")
+        if analyze:
+            args.append("--analyze")
         args.extend(["--limit", str(limit), "--json"])
         return self._run_json("jobs", args, timeout=timeout)
 
@@ -703,6 +706,7 @@ class BeastClient:
         rdap: bool = False,
         subdomains: bool = False,
         tech: bool = False,
+        site: str | None = None,
         ioc: bool = False,
         ioc_window: str | None = None,
         ioc_type: str | None = None,
@@ -723,6 +727,8 @@ class BeastClient:
             args.append("--subdomains")
         if tech:
             args.append("--tech")
+        if site:
+            args.extend(["--site", site])
         if ioc:
             args.append("--ioc")
         if ioc_window:
@@ -950,6 +956,9 @@ class BeastClient:
         query: str | None = None,
         *,
         country: str | None = None,
+        host_country: str | None = None,
+        origin_country: str | None = None,
+        field: str | None = None,
         level: str | None = None,
         ics: str | os.PathLike[str] | None = None,
         limit: int = 12,
@@ -961,6 +970,12 @@ class BeastClient:
             args.append(query)
         if country:
             args.extend(["--country", country])
+        if host_country:
+            args.extend(["--host-country", host_country])
+        if origin_country:
+            args.extend(["--origin-country", origin_country])
+        if field:
+            args.extend(["--field", field])
         if level:
             args.extend(["--level", level])
         if ics is not None:
@@ -1290,7 +1305,7 @@ class BeastClient:
         self,
         query: str | None = None,
         *,
-        category: str = "food-recall",
+        category: str | None = None,
         country: str | None = None,
         region: str | None = None,
         year: int | None = None,
@@ -1302,7 +1317,7 @@ class BeastClient:
         args = ["safety"]
         if query:
             args.append(query)
-        if not list_sources:
+        if not list_sources and category is not None:
             args.extend(["--category", category])
         if country:
             args.extend(["--country", country])
@@ -1379,3 +1394,160 @@ class BeastClient:
             args.extend(["--state-file", str(state_file)])
         args.append("--json")
         return self._run_json("watch.page", args, timeout=timeout)
+
+    # ------------------------------------------------------------------
+    # B44 Tier 2: media, news, maps, intent, patents, books, social, doomscroll
+    # ------------------------------------------------------------------
+
+    def media(
+        self,
+        query: str,
+        *,
+        kind: str = "all",
+        source: str | None = None,
+        limit: int = 10,
+        timeout: float | None = None,
+    ) -> Any:
+        """Search royalty-free media via ``bs media``."""
+        args = ["media", query, "--kind", kind]
+        if source:
+            args.extend(["--source", source])
+        args.extend(["--limit", str(limit), "--json"])
+        return self._run_json("media", args, timeout=timeout)
+
+    def news(
+        self,
+        query: str | None = None,
+        *,
+        country: str | None = None,
+        topic: str | None = None,
+        limit: int = 15,
+        timeout: float | None = None,
+    ) -> Any:
+        """Search news feeds via ``bs news``."""
+        args = ["news"]
+        if query:
+            args.append(query)
+        if country:
+            args.extend(["--country", country])
+        if topic:
+            args.extend(["--topic", topic])
+        args.extend(["--limit", str(limit), "--json"])
+        return self._run_json("news", args, timeout=timeout)
+
+    def maps(
+        self,
+        query: str,
+        *,
+        limit: int = 10,
+        timeout: float | None = None,
+    ) -> Any:
+        """Search maps and places via ``bs maps``."""
+        args = ["maps", query, "--limit", str(limit), "--json"]
+        return self._run_json("maps", args, timeout=timeout)
+
+    def intent(
+        self,
+        query: str,
+        *,
+        limit: int = 10,
+        timeout: float | None = None,
+    ) -> Any:
+        """Classify search intent via ``bs intent``."""
+        args = ["intent", query, "--limit", str(limit), "--json"]
+        return self._run_json("intent", args, timeout=timeout)
+
+    def patents(
+        self,
+        query: str,
+        *,
+        limit: int = 10,
+        timeout: float | None = None,
+    ) -> Any:
+        """Search patents via ``bs patents``."""
+        args = ["patents", query, "--limit", str(limit), "--json"]
+        return self._run_json("patents", args, timeout=timeout)
+
+    def books(
+        self,
+        query: str,
+        *,
+        limit: int = 10,
+        timeout: float | None = None,
+    ) -> Any:
+        """Search books via ``bs books``."""
+        args = ["books", query, "--limit", str(limit), "--json"]
+        return self._run_json("books", args, timeout=timeout)
+
+    def reddit(
+        self,
+        query: str,
+        *,
+        subreddit: str | None = None,
+        limit: int = 10,
+        timeout: float | None = None,
+    ) -> Any:
+        """Search Reddit via ``bs reddit``."""
+        args = ["reddit", query]
+        if subreddit:
+            args.extend(["--subreddit", subreddit])
+        args.extend(["--limit", str(limit), "--json"])
+        return self._run_json("reddit", args, timeout=timeout)
+
+    def x(
+        self,
+        query: str,
+        *,
+        limit: int = 10,
+        timeout: float | None = None,
+    ) -> Any:
+        """Search X (Twitter) via ``bs x``."""
+        args = ["x", query, "--limit", str(limit), "--json"]
+        return self._run_json("x", args, timeout=timeout)
+
+    def youtube(
+        self,
+        query: str,
+        *,
+        limit: int = 10,
+        timeout: float | None = None,
+    ) -> Any:
+        """Search YouTube via ``bs youtube``."""
+        args = ["youtube", query, "--limit", str(limit), "--json"]
+        return self._run_json("youtube", args, timeout=timeout)
+
+    def insta(
+        self,
+        query: str,
+        *,
+        limit: int = 10,
+        timeout: float | None = None,
+    ) -> Any:
+        """Search Instagram via ``bs insta``."""
+        args = ["insta", query, "--limit", str(limit), "--json"]
+        return self._run_json("insta", args, timeout=timeout)
+
+    def facebook(
+        self,
+        query: str,
+        *,
+        limit: int = 10,
+        timeout: float | None = None,
+    ) -> Any:
+        """Search Facebook via ``bs facebook``."""
+        args = ["facebook", query, "--limit", str(limit), "--json"]
+        return self._run_json("facebook", args, timeout=timeout)
+
+    def doomscroll(
+        self,
+        query: str | None = None,
+        *,
+        limit: int = 15,
+        timeout: float | None = None,
+    ) -> Any:
+        """Fetch curated doomscroll feed via ``bs doomscroll``."""
+        args = ["doomscroll"]
+        if query:
+            args.append(query)
+        args.extend(["--limit", str(limit), "--json"])
+        return self._run_json("doomscroll", args, timeout=timeout)

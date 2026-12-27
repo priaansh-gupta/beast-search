@@ -129,6 +129,9 @@ export interface HookEvent {
 
 export interface SearchOptions {
   limit?: number;
+  maxChars?: number;
+  budgetTokens?: number;
+  textOnly?: boolean;
   timeoutMs?: number;
 }
 
@@ -142,6 +145,9 @@ export interface FetchOptions {
   raw?: boolean;
   outline?: boolean;
   noLinks?: boolean;
+  maxChars?: number;
+  budgetTokens?: number;
+  textOnly?: boolean;
 }
 
 export interface ExtractOptions {
@@ -170,6 +176,9 @@ export interface ResearchOptions {
   noAcademic?: boolean;
   category?: string;
   country?: string;
+  maxChars?: number;
+  budgetTokens?: number;
+  textOnly?: boolean;
   timeoutMs?: number;
 }
 
@@ -181,6 +190,7 @@ export interface JobsOptions {
   remote?: boolean;
   atsOnly?: boolean;
   feedsOnly?: boolean;
+  analyze?: boolean;
   limit?: number;
   timeoutMs?: number;
 }
@@ -201,6 +211,7 @@ export interface AuditOptions {
 
 export interface HunterOptions {
   handle?: boolean;
+  site?: string;
   rdap?: boolean;
   subdomains?: boolean;
   tech?: boolean;
@@ -290,6 +301,9 @@ export interface AcademiaUniOptions {
 export interface AcademiaScholarshipsOptions {
   query?: string;
   country?: string;
+  hostCountry?: string;
+  originCountry?: string;
+  field?: string;
   level?: string;
   ics?: string;
   limit?: number;
@@ -451,4 +465,44 @@ export interface WatchPageOptions {
   body?: string;
   stateFile?: string;
   timeoutMs?: number;
+}
+
+// B44 Tier 2 domain wrapper options
+
+export interface SimpleSearchOptions {
+  limit?: number;
+  maxChars?: number;
+  budgetTokens?: number;
+  textOnly?: boolean;
+  timeoutMs?: number;
+}
+
+export interface MediaOptions extends SimpleSearchOptions {
+  kind?: string;
+  source?: string;
+}
+
+export interface NewsOptions extends SimpleSearchOptions {
+  country?: string;
+  topic?: string;
+}
+
+export interface MapsOptions extends SimpleSearchOptions {
+  city?: string;
+  lat?: number;
+  lon?: number;
+}
+
+export interface IntentOptions extends SimpleSearchOptions {}
+
+export interface PatentsOptions extends SimpleSearchOptions {}
+
+export interface BooksOptions extends SimpleSearchOptions {}
+
+export interface SocialFeedOptions extends SimpleSearchOptions {
+  sort?: string;
+}
+
+export interface DoomscrollOptions extends SimpleSearchOptions {
+  platform?: string;
 }

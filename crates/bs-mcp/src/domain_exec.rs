@@ -17,9 +17,9 @@ use bs_social::{
     RedditSearchQuery, SocialSearchResponse, SocialService, StartupQuery,
 };
 use serde::Serialize;
-use serde_json::{Map, Value};
+use serde_json::{Map, Value, json};
 
-use crate::tools::{DEFAULT_LIMIT, McpServices, parse_number};
+use crate::tools::{DEFAULT_LIMIT, McpServices, parse_limit_strict, parse_number};
 
 fn req_str<'a>(args: &'a Map<String, Value>, key: &str) -> Result<&'a str, String> {
     args.get(key)
@@ -785,7 +785,7 @@ pub(crate) async fn run_git(
                     ));
                 }
             };
-            let limit = parse_number(args.get("limit"), DEFAULT_LIMIT).min(50);
+            let limit = parse_limit_strict(args.get("limit"), DEFAULT_LIMIT, 0, 50)?;
             if limit == 0 {
                 return to_json(&bs_dev::EcosystemSearchResult {
                     ecosystem,
@@ -804,6 +804,14 @@ pub(crate) async fn run_git(
         "awesome" => {
             let query = req_str(args, "query")?;
             let category = opt_str(args, "category");
+            let limit = parse_limit_strict(args.get("limit"), DEFAULT_LIMIT, 0, 50)?;
+            if limit == 0 {
+                return to_json(&json!({
+                    "query": query,
+                    "category": category,
+                    "items": [],
+                }));
+            }
             let res = svc
                 .search_awesome(query, category)
                 .await

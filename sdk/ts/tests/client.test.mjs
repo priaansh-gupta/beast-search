@@ -116,24 +116,55 @@ describe("resolveBinary", () => {
     assert.deepEqual(calls[0].args, ["search", nasty, "--limit", "0", "--json"]);
   });
 
-  it("refuses to spawn a Windows .cmd shim directly in the default runner", async () => {
-    if (process.platform !== "win32") {
-      return;
-    }
-    const client = new BeastClient({ binary: "C:\\nonexistent\\bs.cmd" });
-    await assert.rejects(
-      () => client.search("a & b"),
-      (err) => {
-        assert.ok(err instanceof BeastSearchError);
-        assert.match(err.why ?? "", /Refusing to execute Windows batch shim/i);
-        return true;
-      },
+  it("refuses to spawn a Windows .cmd/.bat shim with no adjacent bin/bs.js (B10)", () => {
+    assert.throws(
+      () =>
+        resolveBinary({
+          binary: "C:\\nonexistent\\bs.cmd",
+          platform: "win32",
+          exists: () => false,
+        }),
+      /Refusing to use Windows batch shim/i,
     );
+    assert.throws(
+      () =>
+        resolveBinary({
+          env: { BS_BIN: "C:\\nonexistent\\bs.bat" },
+          platform: "win32",
+          exists: () => false,
+        }),
+      /Refusing to use Windows batch shim/i,
+    );
+    if (process.platform === "win32") {
+      assert.throws(
+        () => new BeastClient({ binary: "C:\\nonexistent\\bs.cmd" }),
+        /Refusing to use Windows batch shim/i,
+      );
+    }
+  });
+
+  it("passes shared Windows safe-spawn injection vectors verbatim without a shell", async () => {
+    const calls = [];
+    const client = new BeastClient({
+      binary: "/mock/bs",
+      runner: async (opts) => {
+        calls.push(opts.args);
+        return { stdout: JSON.stringify({ ok: true }), stderr: "", exitCode: 0 };
+      },
+    });
+    for (const vec of ["arg with spaces", "& dir", "| calc"]) {
+      await client.search(vec);
+    }
+    assert.deepEqual(calls, [
+      ["search", "arg with spaces", "--json"],
+      ["search", "& dir", "--json"],
+      ["search", "| calc", "--json"],
+    ]);
   });
 });
 
 describe("parseErrorEnvelope", () => {
-  it("decodes self-healing JSON envelopes", () => {
+  it("decodes self-healing JSON envelopes and mirrors error -> code (B9)", () => {
     const env = parseErrorEnvelope(
       JSON.stringify({
         error: "unknown config key",
@@ -143,6 +174,7 @@ describe("parseErrorEnvelope", () => {
       }),
     );
     assert.equal(env.error, "unknown config key");
+    assert.equal(env.code, "unknown config key");
     assert.equal(env.why, "no such key 'foo'");
     assert.equal(env.suggestion, "Use one of: mode, tools, allow_local_roots.");
     assert.equal(env.example, "bs config set mode lean");
@@ -481,6 +513,89 @@ describe("BeastClient", () => {
       ["watch", "status", "--state-file", "watch.json", "--json"],
       ["watch", "price", "sku-1", "--price-cents", "1999", "--currency", "USD", "--stock", "in_stock", "--url", "https://example.com/p", "--state-file", "watch.json", "--json"],
       ["watch", "page", "changelog", "--url", "https://example.com/changelog", "--state-file", "watch.json", "--json"],
+    ]);
+  });
+
+  it("emits --json-body and not --json in extract() (B16)", async () => {
+    const calls = [];
+    const client = new BeastClient({
+      binary: "/mock/bs",
+      runner: async ({ args }) => {
+        calls.push(args);
+        return { stdout: "", stderr: "", exitCode: 0 };
+      },
+    });
+    await client.extract("post", "https://example.com/api", "out.json", {
+      jsonBody: '{"hello":"world"}',
+    });
+    const args = calls[0];
+    assert.deepEqual(args, [
+      "extract",
+      "post",
+      "https://example.com/api",
+      "out.json",
+      "--json-body",
+      '{"hello":"world"}',
+    ]);
+    assert.equal(args.includes("--json"), false);
+  });
+
+  it("supports B44 Tier 1 flags and Tier 2 wrappers", async () => {
+    const calls = [];
+    const client = new BeastClient({
+      binary: "/mock/bs",
+      runner: async ({ args }) => {
+        calls.push(args);
+        return { stdout: JSON.stringify({ ok: true }), stderr: "", exitCode: 0 };
+      },
+    });
+
+    // Tier 1 flags
+    await client.hunter("octocat", { handle: true, site: "github" });
+    await client.jobs({ query: "rust", analyze: true });
+    await client.academiaScholarships({
+      query: "CS",
+      hostCountry: "DE",
+      originCountry: "IN",
+      field: "ai",
+    });
+    await client.search("q", { maxChars: 1000, budgetTokens: 250, textOnly: true });
+    await client.fetch("https://example.com", { maxChars: 2000, budgetTokens: 500, textOnly: true });
+    await client.research("topic", { maxChars: 3000, budgetTokens: 750, textOnly: true });
+
+    // Tier 2 wrappers
+    await client.media("cats", { kind: "image", limit: 3 });
+    await client.news("ai", { country: "US", topic: "technology", limit: 4 });
+    await client.maps("coffee", { city: "Seattle", lat: 47.6, lon: -122.3, limit: 5 });
+    await client.intent("best laptops", { textOnly: true });
+    await client.patents("battery", { limit: 2 });
+    await client.books("dune", { limit: 2 });
+    await client.reddit("rust", { sort: "top", limit: 5 });
+    await client.x("rustlang", { limit: 5 });
+    await client.youtube("async rust", { limit: 5 });
+    await client.insta("architecture", { limit: 5 });
+    await client.facebook("community", { limit: 5 });
+    await client.doomscroll("tech", { platform: "news", limit: 5 });
+
+    assert.deepEqual(calls, [
+      ["hunter", "octocat", "--handle", "--site", "github", "--json"],
+      ["jobs", "rust", "--analyze", "--json"],
+      ["academia", "scholarships", "CS", "--host-country", "DE", "--origin-country", "IN", "--field", "ai", "--json"],
+      ["search", "q", "--max-chars", "1000", "--budget-tokens", "250", "--text-only", "--json"],
+      ["fetch", "https://example.com", "--max-chars", "2000", "--budget-tokens", "500", "--text-only", "--json"],
+      ["research", "topic", "--max-chars", "3000", "--budget-tokens", "750", "--text-only", "--json"],
+      ["media", "cats", "--kind", "image", "--limit", "3", "--json"],
+      ["news", "ai", "--country", "US", "--topic", "technology", "--limit", "4", "--json"],
+      ["maps", "coffee", "--city", "Seattle", "--lat", "47.6", "--lon", "-122.3", "--limit", "5", "--json"],
+      ["intent", "best laptops", "--text-only", "--json"],
+      ["patents", "battery", "--limit", "2", "--json"],
+      ["books", "dune", "--limit", "2", "--json"],
+      ["reddit", "rust", "--sort", "top", "--limit", "5", "--json"],
+      ["x", "rustlang", "--limit", "5", "--json"],
+      ["youtube", "async rust", "--limit", "5", "--json"],
+      ["insta", "architecture", "--limit", "5", "--json"],
+      ["facebook", "community", "--limit", "5", "--json"],
+      ["doomscroll", "tech", "--platform", "news", "--limit", "5", "--json"],
     ]);
   });
 });

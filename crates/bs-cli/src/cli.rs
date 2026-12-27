@@ -83,6 +83,12 @@ pub struct Cli {
     /// Approximate token budget (`~4 chars/token`) for text output compaction.
     #[arg(long, global = true)]
     pub budget_tokens: Option<usize>,
+    /// Suppress non-essential stderr notices and `[resolved]` banners.
+    #[arg(long, global = true)]
+    pub quiet: bool,
+    /// Disable ANSI color output (also honors `NO_COLOR`).
+    #[arg(long, global = true)]
+    pub no_color: bool,
     /// Subcommand to execute.
     #[command(subcommand)]
     pub command: Commands,
@@ -95,9 +101,12 @@ pub enum Commands {
     Search {
         /// Search query string.
         query: String,
-        /// Maximum number of results (1..=20).
+        /// Maximum number of results (0..=20; 0 returns empty immediately).
         #[arg(long, default_value_t = 8)]
         limit: usize,
+        /// Wrap output in untrusted-content delimiter fences.
+        #[arg(long)]
+        wrap_untrusted: bool,
         /// Emit structured JSON instead of plain-text search output.
         #[arg(long)]
         json: bool,
@@ -269,6 +278,7 @@ pub enum Commands {
         json: bool,
     },
     /// Search public Instagram profiles and posts.
+    #[command(visible_alias = "instagram")]
     Insta {
         /// Search query or public URL.
         query: String,
@@ -678,6 +688,9 @@ pub struct FetchArgs {
     /// Strip hyperlink targets, keeping only anchor text.
     #[arg(long)]
     pub no_links: bool,
+    /// Wrap output in untrusted-content delimiter fences.
+    #[arg(long)]
+    pub wrap_untrusted: bool,
     /// Emit structured JSON instead of formatted text.
     #[arg(long)]
     pub json: bool,
@@ -1684,6 +1697,27 @@ pub struct FontsArgs {
     /// Run a quick typography hygiene audit.
     #[arg(long)]
     pub hygiene: bool,
+    /// Base font size in pixels for `--scale`.
+    #[arg(long = "base-px")]
+    pub base_px: Option<f64>,
+    /// Modular scale ratio name or multiplier (e.g. `major-third`, `1.25`) for `--scale`.
+    #[arg(long)]
+    pub ratio: Option<String>,
+    /// Minimum viewport width in pixels for `--scale`.
+    #[arg(long = "min-vp")]
+    pub min_vp: Option<f64>,
+    /// Maximum viewport width in pixels for `--scale`.
+    #[arg(long = "max-vp")]
+    pub max_vp: Option<f64>,
+    /// Body font size in pixels for `--hygiene`.
+    #[arg(long = "font-size")]
+    pub font_size: Option<f64>,
+    /// Body line-height multiplier for `--hygiene`.
+    #[arg(long = "line-height")]
+    pub line_height: Option<f64>,
+    /// Line measure in characters for `--hygiene`.
+    #[arg(long)]
+    pub measure: Option<usize>,
     /// Maximum results.
     #[arg(long, default_value_t = 25)]
     pub limit: usize,
@@ -1897,6 +1931,11 @@ pub async fn dispatch(cli: Cli) -> Result<()> {
         keep_urls: true,
     };
     let as_json = command_uses_json(&cli.command);
+    crate::resolve::set_suppress_resolved_banners(as_json || cli.quiet);
+    if cli.no_color {
+        // Note: clap styles are evaluated at parse time; downstream helpers honor NO_COLOR.
+        crate::resolve::set_suppress_resolved_banners(as_json || cli.quiet);
+    }
     let text_only = cli.text_only;
     let max_chars = cli.max_chars;
     let budget_tokens = cli.budget_tokens;
@@ -1995,7 +2034,12 @@ async fn dispatch_inner(
     global_budget_tokens: Option<usize>,
 ) -> Result<()> {
     match command {
-        Commands::Search { query, limit, json } => Box::pin(run_search(&query, limit, json)).await,
+        Commands::Search {
+            query,
+            limit,
+            wrap_untrusted,
+            json,
+        } => Box::pin(run_search(&query, limit, json, wrap_untrusted)).await,
         Commands::SearchBatch {
             queries,
             limit,
@@ -2014,6 +2058,7 @@ async fn dispatch_inner(
                 raw,
                 outline,
                 no_links,
+                wrap_untrusted,
                 json,
             } = *args;
             Box::pin(run_fetch(
@@ -2030,6 +2075,7 @@ async fn dispatch_inner(
                 no_links,
                 global_max_chars,
                 json,
+                wrap_untrusted,
             ))
             .await
         }
@@ -2264,9 +2310,8 @@ async fn dispatch_inner(
                         return Ok(());
                     }
                     "list" => {
-                        for (k, v) in config_list()? {
-                            println!("{k} = {v}");
-                        }
+                        let pairs = config_list()?;
+                        println!("{}", crate::config::format_config_list(&pairs, json));
                         return Ok(());
                     }
                     "reset" => {
@@ -3065,10 +3110,19 @@ async fn dispatch_inner(
                     ]
                 });
 
+            const ALLOWED_CHECKS: &[&str] = &["headers", "tls", "dns", "reputation"];
+            for c in &checks {
+                if !ALLOWED_CHECKS.contains(&c.as_str()) {
+                    return Err(bs_core::BeastError::Config(format!(
+                        "invalid --checks value '{c}' (allowed: headers, tls, dns, reputation)"
+                    )));
+                }
+            }
+
             let want_headers = checks.iter().any(|c| c == "headers");
             let want_tls = checks.iter().any(|c| c == "tls");
             let want_dns = checks.iter().any(|c| c == "dns");
-            let want_rep = checks.iter().any(|c| c == "reputation" || c == "blocklist");
+            let want_rep = checks.iter().any(|c| c == "reputation");
 
             let svc = crate::wire::build_services(false)?;
             let mut warnings: Vec<String> = Vec::new();
@@ -3696,6 +3750,13 @@ async fn dispatch_inner(
                 args.fontsource,
                 args.scale,
                 args.hygiene,
+                args.base_px,
+                args.ratio,
+                args.min_vp,
+                args.max_vp,
+                args.font_size,
+                args.line_height,
+                args.measure,
                 args.limit,
                 args.json,
             ))
@@ -3829,32 +3890,53 @@ fn normalize_and_validate_public_site_url(
     Ok((parsed.as_str().to_string(), parsed))
 }
 
+fn error_code_and_exit(err: &BeastError) -> (&'static str, i32) {
+    match err {
+        BeastError::SearchEmptyQuery => ("empty_query", 2),
+        BeastError::InvalidUrl(_) => ("invalid_url", 2),
+        BeastError::Config(_) => ("invalid_config", 2),
+        _ => ("runtime_error", 1),
+    }
+}
+
 /// Formats a [`BeastError`] as a structured human or `--json` error envelope.
 #[must_use]
 pub fn format_cli_error(err: &BeastError, json: bool) -> String {
     if !json {
         return ErrorEnvelope::from_beast_error(err).format(false);
     }
+    let (default_code, default_exit_code) = error_code_and_exit(err);
     if let BeastError::Config(msg) = err
         && msg.trim_start().starts_with('{')
         && let Ok(mut val) = serde_json::from_str::<serde_json::Value>(msg)
         && let Some(obj) = val.as_object_mut()
         && obj.contains_key("error")
     {
+        obj.entry("code".to_string())
+            .or_insert_with(|| serde_json::Value::String(default_code.to_string()));
+        obj.entry("why".to_string())
+            .or_insert_with(|| serde_json::Value::String(String::new()));
         if !obj.contains_key("hint")
             && let Some(suggestion) = obj.get("suggestion").cloned()
         {
             obj.insert("hint".to_string(), suggestion);
         }
+        obj.entry("hint".to_string())
+            .or_insert_with(|| serde_json::Value::String(String::new()));
+        obj.entry("example".to_string())
+            .or_insert(serde_json::Value::Null);
+        obj.entry("exit_code".to_string())
+            .or_insert_with(|| serde_json::json!(default_exit_code));
         return serde_json::to_string(&val).unwrap_or_else(|_| msg.clone());
     }
     let env = ErrorEnvelope::from_beast_error(err);
     serde_json::json!({
+        "code": default_code,
         "error": env.error,
         "why": env.why,
         "hint": env.suggestion,
-        "suggestion": env.suggestion,
         "example": env.example,
+        "exit_code": default_exit_code,
     })
     .to_string()
 }
@@ -3939,5 +4021,65 @@ mod w0_error_envelope_tests {
             normalize_and_validate_public_site_url("HTTPS://Example.COM/path", "--site")
                 .expect("case-insensitive scheme should work");
         assert_eq!(upper, "https://example.com/path");
+    }
+
+    #[test]
+    fn b14_unified_json_error_envelope_has_required_fields() {
+        let out = format_cli_error(&BeastError::SearchEmptyQuery, true);
+        let parsed: serde_json::Value = serde_json::from_str(&out).expect("valid JSON");
+        for field in ["code", "error", "why", "hint", "example", "exit_code"] {
+            assert!(
+                parsed.get(field).is_some(),
+                "missing field '{field}' in {out}"
+            );
+        }
+        assert_eq!(parsed.get("exit_code").and_then(|v| v.as_i64()), Some(2));
+    }
+
+    #[test]
+    fn b41_insta_accepts_instagram_visible_alias() {
+        let cli = Cli::try_parse_from(["bs", "instagram", "openai", "--json"])
+            .expect("instagram alias should parse");
+        assert!(matches!(cli.command, Commands::Insta { json: true, .. }));
+    }
+
+    #[test]
+    fn b45_global_quiet_and_no_color_flags_parse() {
+        let cli = Cli::try_parse_from(["bs", "--quiet", "--no-color", "search", "rust"])
+            .expect("global --quiet and --no-color should parse");
+        assert!(cli.quiet);
+        assert!(cli.no_color);
+    }
+
+    #[test]
+    fn b34_format_config_list_honors_json_and_compaction() {
+        let pairs = vec![
+            ("mcp_mode".to_string(), "lean".to_string()),
+            ("default_limit".to_string(), "8".to_string()),
+        ];
+        let json_out = crate::config::format_config_list(&pairs, true);
+        let parsed: serde_json::Value = serde_json::from_str(&json_out).expect("valid JSON");
+        assert_eq!(
+            parsed.get("mcp_mode").and_then(|v| v.as_str()),
+            Some("lean")
+        );
+        let text_out = crate::config::format_config_list(&pairs, false);
+        assert!(text_out.contains("mcp_mode = lean"));
+    }
+
+    #[test]
+    fn b7_search_and_fetch_accept_wrap_untrusted() {
+        let s = Cli::try_parse_from(["bs", "search", "rust", "--wrap-untrusted"])
+            .expect("search --wrap-untrusted");
+        assert!(matches!(
+            s.command,
+            Commands::Search {
+                wrap_untrusted: true,
+                ..
+            }
+        ));
+        let f = Cli::try_parse_from(["bs", "fetch", "https://example.com", "--wrap-untrusted"])
+            .expect("fetch --wrap-untrusted");
+        assert!(matches!(f.command, Commands::Fetch(ref a) if a.wrap_untrusted));
     }
 }

@@ -117,8 +117,11 @@ type ConfigResetResult struct {
 
 // SearchOptions configures `bs search`.
 type SearchOptions struct {
-	Limit    int
-	HasLimit bool
+	Limit        int
+	HasLimit     bool
+	MaxChars     int
+	BudgetTokens int
+	TextOnly     bool
 }
 
 // FetchOptions configures `bs fetch`.
@@ -132,6 +135,9 @@ type FetchOptions struct {
 	Raw          bool
 	Outline      bool
 	NoLinks      bool
+	MaxChars     int
+	BudgetTokens int
+	TextOnly     bool
 }
 
 // ExtractOptions configures `bs extract`.
@@ -173,6 +179,7 @@ type JobsOptions struct {
 	Remote    bool
 	ATSOnly   bool
 	FeedsOnly bool
+	Analyze   bool
 	Limit     int
 	HasLimit  bool
 }
@@ -204,6 +211,7 @@ type HunterOptions struct {
 	CheckURL   string
 	CheckIP    string
 	CheckHash  string
+	Site       string
 	Limit      int
 	HasLimit   bool
 }
@@ -265,12 +273,15 @@ type AcademiaUniOptions struct {
 
 // AcademiaScholarshipsOptions configures `bs academia scholarships`.
 type AcademiaScholarshipsOptions struct {
-	Query    string
-	Country  string
-	Level    string
-	ICS      string
-	Limit    int
-	HasLimit bool
+	Query         string
+	Country       string
+	HostCountry   string
+	OriginCountry string
+	Field         string
+	Level         string
+	ICS           string
+	Limit         int
+	HasLimit      bool
 }
 
 // AcademiaTestsOptions configures `bs academia tests`.
@@ -418,4 +429,78 @@ type WatchPageOptions struct {
 	Body      string
 	HasBody   bool
 	StateFile string
+}
+
+// MediaOptions configures `bs media`.
+type MediaOptions struct {
+	Kind     string
+	Limit    int
+	HasLimit bool
+}
+
+// NewsOptions configures `bs news`.
+type NewsOptions struct {
+	Country  string
+	Limit    int
+	HasLimit bool
+}
+
+// MapsOptions configures `bs maps`.
+type MapsOptions struct {
+	Limit    int
+	HasLimit bool
+}
+
+// IntentOptions configures `bs intent`.
+type IntentOptions struct {
+	Limit    int
+	HasLimit bool
+}
+
+// PatentsOptions configures `bs patents`.
+type PatentsOptions struct {
+	Limit    int
+	HasLimit bool
+}
+
+// BooksOptions configures `bs books`.
+type BooksOptions struct {
+	Limit    int
+	HasLimit bool
+}
+
+// RedditOptions configures `bs reddit`.
+type RedditOptions struct {
+	Limit    int
+	HasLimit bool
+}
+
+// XOptions configures `bs x`.
+type XOptions struct {
+	Limit    int
+	HasLimit bool
+}
+
+// YouTubeOptions configures `bs youtube`.
+type YouTubeOptions struct {
+	Limit    int
+	HasLimit bool
+}
+
+// InstaOptions configures `bs insta`.
+type InstaOptions struct {
+	Limit    int
+	HasLimit bool
+}
+
+// FacebookOptions configures `bs facebook`.
+type FacebookOptions struct {
+	Limit    int
+	HasLimit bool
+}
+
+// DoomscrollOptions configures `bs doomscroll`.
+type DoomscrollOptions struct {
+	Limit    int
+	HasLimit bool
 }

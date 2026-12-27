@@ -33,6 +33,11 @@ fn ext_err(err: impl std::fmt::Display) -> BeastError {
     BeastError::ExtractionFailed(err.to_string())
 }
 
+const VALID_DOC_ECOSYSTEMS: &str =
+    "docsrs (docs.rs, rust), mdn (web), pypi (python), npm (js, node), go (golang), rfc";
+const VALID_DATASET_SOURCES: &str =
+    "huggingface (hf), zenodo, openml, worldbank (wb), owid, datagov";
+
 fn parse_doc_ecosystem(raw: &str) -> Option<DocEcosystem> {
     match raw.trim().to_ascii_lowercase().as_str() {
         "docsrs" | "docs.rs" | "rust" => Some(DocEcosystem::DocsRs),
@@ -45,6 +50,14 @@ fn parse_doc_ecosystem(raw: &str) -> Option<DocEcosystem> {
     }
 }
 
+fn parse_doc_ecosystem_checked(raw: &str) -> Result<DocEcosystem> {
+    parse_doc_ecosystem(raw).ok_or_else(|| {
+        BeastError::Config(format!(
+            "invalid --ecosystem '{raw}' for bs docs; expected one of: {VALID_DOC_ECOSYSTEMS}"
+        ))
+    })
+}
+
 fn parse_dataset_source(raw: &str) -> Option<DatasetSource> {
     match raw.trim().to_ascii_lowercase().as_str() {
         "huggingface" | "hf" => Some(DatasetSource::HuggingFace),
@@ -55,6 +68,52 @@ fn parse_dataset_source(raw: &str) -> Option<DatasetSource> {
         "datagov" | "data.gov" | "data_gov" => Some(DatasetSource::DataGov),
         _ => None,
     }
+}
+
+fn parse_dataset_sources_checked(sources: &[String]) -> Result<Vec<DatasetSource>> {
+    let mut parsed = Vec::with_capacity(sources.len());
+    for s in sources {
+        let trimmed = s.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        let src = parse_dataset_source(trimmed).ok_or_else(|| {
+            BeastError::Config(format!(
+                "invalid --source '{trimmed}' for bs dataset; expected one of: {VALID_DATASET_SOURCES}"
+            ))
+        })?;
+        parsed.push(src);
+    }
+    Ok(parsed)
+}
+
+fn validate_jobs_filters(country: Option<&str>, region: Option<&str>) -> Result<()> {
+    if let Some(cc) = country {
+        let trimmed = cc.trim();
+        if trimmed.len() != 2 || !trimmed.chars().all(|c| c.is_ascii_alphabetic()) {
+            return Err(BeastError::Config(format!(
+                "invalid --country '{cc}' for bs jobs; expected a 2-letter ISO country code (e.g. US, GB, DE, IN)"
+            )));
+        }
+    }
+    if let Some(reg) = region {
+        let trimmed = reg.trim();
+        let boards = bs_jobs::job_boards();
+        if trimmed.is_empty()
+            || !boards
+                .iter()
+                .any(|b| b.region.eq_ignore_ascii_case(trimmed))
+        {
+            let mut valid: Vec<&str> = boards.iter().map(|b| b.region.as_str()).collect();
+            valid.sort_unstable();
+            valid.dedup();
+            return Err(BeastError::Config(format!(
+                "invalid --region '{reg}' for bs jobs; expected one of: {}",
+                valid.join(", ")
+            )));
+        }
+    }
+    Ok(())
 }
 
 fn parse_pkg_ecosystem(raw: &str) -> Option<PkgEcosystem> {
@@ -94,6 +153,7 @@ pub async fn run_jobs(
             "bs jobs requires <query> or --company <name|url>".to_string(),
         ));
     }
+    validate_jobs_filters(country.as_deref(), region.as_deref())?;
     if limit == 0 {
         let res = bs_jobs::JobSearchResponse {
             query: q_text,
@@ -209,7 +269,12 @@ pub async fn run_docs(
     max_chunks: usize,
     as_json: bool,
 ) -> Result<()> {
-    let svc = build_services(ecosystem.is_none() && stackoverflow.is_none() && diff.is_none())?;
+    let parsed_ecosystem = ecosystem
+        .as_deref()
+        .map(parse_doc_ecosystem_checked)
+        .transpose()?;
+    let svc =
+        build_services(parsed_ecosystem.is_none() && stackoverflow.is_none() && diff.is_none())?;
     if let Some(so_query) = stackoverflow {
         let res = bs_dev::docs::search_stackoverflow(
             svc.fetcher.as_ref(),
@@ -235,7 +300,7 @@ pub async fn run_docs(
             ))
         })?;
         let cache = bs_dev::docs::DocsCache::default();
-        let eco = ecosystem.as_deref().and_then(parse_doc_ecosystem);
+        let eco = parsed_ecosystem;
         let res = bs_dev::docs::diff_docs_versions(
             svc.fetcher.as_ref(),
             &cache,
@@ -284,14 +349,14 @@ pub async fn run_docs(
             return Ok(());
         }
     }
-    let resolved_target = if ecosystem.is_none() {
+    let resolved_target = if parsed_ecosystem.is_none() {
         resolve_docs_target(&target, svc.search.as_ref()).await?
     } else {
         target
     };
     let mut req = DocsRequest::new(resolved_target, query.unwrap_or_default());
     req.version = version;
-    req.ecosystem = ecosystem.as_deref().and_then(parse_doc_ecosystem);
+    req.ecosystem = parsed_ecosystem;
     req.max_chunks = max_chunks.clamp(1, 20);
     let res = lookup_docs(svc.fetcher.as_ref(), &req).await?;
     let mut lines = Vec::new();
@@ -322,13 +387,10 @@ pub async fn run_dataset(
     limit: usize,
     as_json: bool,
 ) -> Result<()> {
-    let svc = build_services(false)?;
+    let parsed_sources = parse_dataset_sources_checked(&sources)?;
     let mut req = DatasetSearchRequest::new(query);
-    if !sources.is_empty() {
-        req.sources = sources
-            .iter()
-            .filter_map(|s| parse_dataset_source(s))
-            .collect();
+    if !parsed_sources.is_empty() {
+        req.sources = parsed_sources;
     }
     if limit == 0 {
         let res = bs_dev::dataset::DatasetSearchResult {
@@ -340,6 +402,7 @@ pub async fn run_dataset(
         print_json_or_pretty(&res, as_json, "");
         return Ok(());
     }
+    let svc = build_services(false)?;
     req.limit_per_source = limit.clamp(1, 25);
     let res = search_datasets(svc.fetcher.as_ref(), &req).await?;
     let mut lines: Vec<String> = res
@@ -587,6 +650,15 @@ pub async fn run_osint(
         return Ok(());
     }
     if rdap {
+        if target
+            .trim_matches(['[', ']'])
+            .parse::<std::net::IpAddr>()
+            .is_ok()
+        {
+            return Err(BeastError::Config(format!(
+                "expected a domain name, got IP address '{target}'"
+            )));
+        }
         let rec = engine
             .rdap(fetcher.as_ref(), &target)
             .await
@@ -804,5 +876,60 @@ pub async fn run_skill_search(
             print_json_or_pretty(&res, as_json, &summary);
             Ok(())
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn dataset_and_docs_validators_reject_bogus_values() {
+        let err = parse_dataset_sources_checked(&["bogus".to_string()]).unwrap_err();
+        assert!(matches!(err, BeastError::Config(_)));
+        assert!(err.to_string().contains("huggingface"));
+
+        let err = parse_doc_ecosystem_checked("bogus").unwrap_err();
+        assert!(matches!(err, BeastError::Config(_)));
+        assert!(err.to_string().contains("docsrs"));
+    }
+
+    #[test]
+    fn jobs_filter_validator_rejects_bogus_country_and_region() {
+        assert!(validate_jobs_filters(Some("US"), Some("global")).is_ok());
+        assert!(matches!(
+            validate_jobs_filters(Some("bogus"), None).unwrap_err(),
+            BeastError::Config(_)
+        ));
+        assert!(matches!(
+            validate_jobs_filters(None, Some("mars")).unwrap_err(),
+            BeastError::Config(_)
+        ));
+    }
+
+    #[tokio::test]
+    async fn hunter_rdap_rejects_ip_literal() {
+        let err = run_osint(
+            Some("127.0.0.1".to_string()),
+            false,
+            true,
+            false,
+            false,
+            false,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            true,
+        )
+        .await
+        .unwrap_err();
+        assert!(matches!(err, BeastError::Config(_)));
+        assert!(
+            err.to_string()
+                .contains("expected a domain name, got IP address")
+        );
     }
 }

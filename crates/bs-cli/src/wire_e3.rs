@@ -192,6 +192,17 @@ pub async fn run_sponsors(
     as_json: bool,
 ) -> Result<()> {
     let norm = normalize_query(&query);
+    if limit == 0 {
+        let report = bs_social::SponsorsReport {
+            query: norm.normalized,
+            hits: Vec::new(),
+            press_queries: Vec::new(),
+            warnings: Vec::new(),
+            elapsed_ms: 0,
+        };
+        print_json_or_pretty(&report, as_json, "No direct sponsor hits found.");
+        return Ok(());
+    }
     let svc = build_services(false)?;
     let social = SocialService::new(svc.fetcher);
     let mut sq = SponsorsQuery::new(norm.normalized);
@@ -472,6 +483,27 @@ pub async fn run_shop(
             norm.changes.join(", ")
         );
     }
+    if limit == 0 {
+        let report = bs_social::ShopReport {
+            query: norm.normalized,
+            currency,
+            fx_used: None,
+            products: Vec::new(),
+            prices: Vec::new(),
+            wikidata_matches: Vec::new(),
+            comparison_links: Vec::new(),
+            diagnostics: Vec::new(),
+            warnings: Vec::new(),
+        };
+        print_wrapped_json_or_pretty(
+            &report,
+            as_json,
+            wrap_untrusted,
+            "bs shop",
+            "No matching shopping results found.",
+        );
+        return Ok(());
+    }
     let svc = build_services(false)?;
     let social = SocialService::new(svc.fetcher);
     let mut sq = ShopQuery::new(norm.normalized, parsed_kind).with_limit(limit);
@@ -672,5 +704,23 @@ mod tests {
         let val: serde_json::Value = serde_json::from_str(&raw_json).expect("json error envelope");
         assert_eq!(val["error"]["code"], "INVALID_FLAG");
         assert_eq!(val["error"]["did_you_mean"][0], "tech");
+    }
+
+    #[tokio::test]
+    async fn shop_and_sponsors_limit_zero_short_circuit() {
+        run_shop(
+            "laptop".to_string(),
+            "product".to_string(),
+            None,
+            None,
+            0,
+            false,
+            true,
+        )
+        .await
+        .expect("shop limit 0 should return Ok");
+        run_sponsors("rust".to_string(), None, None, 0, true)
+            .await
+            .expect("sponsors limit 0 should return Ok");
     }
 }

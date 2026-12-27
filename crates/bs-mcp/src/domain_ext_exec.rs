@@ -26,7 +26,7 @@ use bs_social::{BookQuery, BookSource, SocialService};
 use serde::Serialize;
 use serde_json::{Map, Value, json};
 
-use crate::tools::{DEFAULT_LIMIT, McpServices, parse_number};
+use crate::tools::{DEFAULT_LIMIT, McpServices, parse_limit_strict, parse_number};
 
 struct ArcFetcher(Arc<dyn Fetcher>);
 
@@ -1016,6 +1016,14 @@ pub(crate) async fn run_ui(args: &Map<String, Value>) -> Result<String, String> 
             return to_json(&preset);
         }
     }
+    let limit = parse_limit_strict(args.get("limit"), 25, 0, 100)?;
+    if limit == 0 {
+        return to_json(&json!({
+            "query": opt_str(args, "query"),
+            "items": [],
+            "count": 0,
+        }));
+    }
     let req = UiSearchRequest {
         query: opt_str(args, "query").map(str::to_string),
         framework: opt_str(args, "framework").map(str::to_string),
@@ -1023,7 +1031,7 @@ pub(crate) async fn run_ui(args: &Map<String, Value>) -> Result<String, String> 
         style: opt_str(args, "style").map(str::to_string),
         kind: None,
         theme: opt_str(args, "theme").map(str::to_string),
-        limit: parse_number(args.get("limit"), 25).clamp(1, 100),
+        limit,
     };
     to_json(&search_ui(&req))
 }
@@ -1087,6 +1095,14 @@ pub(crate) async fn run_colors(args: &Map<String, Value>) -> Result<String, Stri
 }
 
 pub(crate) async fn run_apis(args: &Map<String, Value>) -> Result<String, String> {
+    let limit = parse_limit_strict(args.get("limit"), 25, 0, 125)?;
+    if limit == 0 {
+        return to_json(&json!({
+            "query": opt_str(args, "query"),
+            "items": [],
+            "count": 0,
+        }));
+    }
     let req = ApiSearchRequest {
         query: opt_str(args, "query").map(str::to_string),
         category: opt_str(args, "category").map(str::to_string),
@@ -1097,17 +1113,25 @@ pub(crate) async fn run_apis(args: &Map<String, Value>) -> Result<String, String
             .then(|| "none".to_string()),
         https: args.get("https").and_then(Value::as_bool),
         cors: opt_str(args, "cors").map(str::to_string),
-        limit: parse_number(args.get("limit"), 25).clamp(1, 125),
+        limit,
     };
     to_json(&search_apis(&req))
 }
 
 pub(crate) async fn run_free(args: &Map<String, Value>) -> Result<String, String> {
+    let limit = parse_limit_strict(args.get("limit"), 25, 0, 100)?;
+    if limit == 0 {
+        return to_json(&json!({
+            "query": opt_str(args, "query"),
+            "items": [],
+            "count": 0,
+        }));
+    }
     let req = FreeTierSearchRequest {
         query: opt_str(args, "query").map(str::to_string),
         category: opt_str(args, "category").map(str::to_string),
         subcategory: opt_str(args, "subcategory").map(str::to_string),
-        limit: parse_number(args.get("limit"), 25).clamp(1, 100),
+        limit,
     };
     to_json(&search_free_tiers(&req))
 }
@@ -1477,6 +1501,20 @@ pub(crate) async fn run_visas(
     use bs_social::{VisaLookupQuery, VisaType, search_visas};
 
     let country = req_str(args, "country")?;
+    let limit = args
+        .get("limit")
+        .map(|v| parse_limit_strict(Some(v), 100, 0, 100))
+        .transpose()?;
+    if limit == Some(0) {
+        return to_json(&json!({
+            "country_iso2": country,
+            "country_name": country,
+            "visa_types": [],
+            "portals": [],
+            "live_checks": [],
+            "warnings": [],
+        }));
+    }
     let mut q = VisaLookupQuery::new(country);
     if let Some(raw_type) = opt_str(args, "type").or_else(|| opt_str(args, "visa_type")) {
         q.visa_type = Some(raw_type.parse::<VisaType>().map_err(|e| e.to_string())?);
@@ -1484,8 +1522,7 @@ pub(crate) async fn run_visas(
     q.fetch_live = args.get("live").and_then(Value::as_bool).unwrap_or(false);
     let fetcher = q.fetch_live.then(|| Arc::clone(&services.fetcher));
     let mut report = search_visas(fetcher, q).await.map_err(|e| e.to_string())?;
-    if let Some(lim) = args.get("limit") {
-        let cap = parse_number(Some(lim), report.portals.len()).clamp(1, 100);
+    if let Some(cap) = limit {
         report.portals.truncate(cap);
     }
     to_json(&report)
@@ -1502,7 +1539,20 @@ pub(crate) async fn run_shop(
         Some(raw) => raw.parse::<ShopKind>().map_err(|e| e.to_string())?,
         None => ShopKind::Product,
     };
-    let mut sq = ShopQuery::new(query, kind).with_limit(parse_number(args.get("limit"), 10));
+    let limit = parse_limit_strict(args.get("limit"), 10, 0, 100)?;
+    if limit == 0 {
+        return to_json(&json!({
+            "query": query,
+            "currency": opt_str(args, "currency"),
+            "fx_used": null,
+            "products": [],
+            "prices": [],
+            "wikidata_matches": [],
+            "warnings": [],
+            "elapsed_ms": 0,
+        }));
+    }
+    let mut sq = ShopQuery::new(query, kind).with_limit(limit);
     if let Some(cc) = opt_str(args, "country") {
         sq = sq.with_country(cc);
     }
@@ -1526,7 +1576,20 @@ pub(crate) async fn run_deals(
         Some(raw) => raw.parse::<DealCategory>().map_err(|e| e.to_string())?,
         None => DealCategory::General,
     };
-    let mut dq = DealsQuery::new(query, category).with_limit(parse_number(args.get("limit"), 15));
+    let limit = parse_limit_strict(args.get("limit"), 15, 0, 100)?;
+    if limit == 0 {
+        return to_json(&json!({
+            "query": query,
+            "category": category,
+            "region": opt_str(args, "region"),
+            "deals": [],
+            "official_offer_urls": [],
+            "reddit_subreddits": [],
+            "warnings": [],
+            "elapsed_ms": 0,
+        }));
+    }
+    let mut dq = DealsQuery::new(query, category).with_limit(limit);
     if let Some(reg) = opt_str(args, "region") {
         dq = dq.with_region(reg);
     }
@@ -1547,6 +1610,16 @@ pub(crate) async fn run_prospects(
         Some(raw) => raw.parse::<ProspectMode>().map_err(|e| e.to_string())?,
         None => ProspectMode::B2b,
     };
+    let limit = parse_limit_strict(args.get("limit"), 25, 0, 100)?;
+    if limit == 0 {
+        return to_json(&json!({
+            "query": query,
+            "mode": mode,
+            "signals": [],
+            "warnings": [],
+            "elapsed_ms": 0,
+        }));
+    }
     let mut pq = ProspectsQuery::new(query, mode);
     if let Some(arr) = args.get("sources").and_then(Value::as_array) {
         let mut sources = Vec::new();
@@ -1573,7 +1646,7 @@ pub(crate) async fn run_prospects(
     if let Some(cc) = opt_str(args, "country") {
         pq.country = cc.to_ascii_lowercase();
     }
-    pq.limit = parse_number(args.get("limit"), 25).clamp(1, 100);
+    pq.limit = limit;
     let report = discover_prospects(Arc::clone(&services.fetcher), pq)
         .await
         .map_err(|e| e.to_string())?;
@@ -1602,7 +1675,17 @@ pub(crate) async fn run_safety(
         })?,
         (None, None) => SafetyCategory::All,
     };
-    let mut sq = SafetyQuery::new(query, category).with_limit(parse_number(args.get("limit"), 15));
+    let limit = parse_limit_strict(args.get("limit"), 15, 0, 100)?;
+    if limit == 0 {
+        return to_json(&json!({
+            "query": query,
+            "category": category,
+            "items": [],
+            "warnings": [],
+            "elapsed_ms": 0,
+        }));
+    }
+    let mut sq = SafetyQuery::new(query, category).with_limit(limit);
     if args.get("model_year").is_some() {
         let year = parse_number(args.get("model_year"), 0);
         if year > 0 && year <= u16::MAX as usize {
@@ -1658,25 +1741,52 @@ pub(crate) async fn run_skill_search(
             to_json(&report)
         }
         SkillTarget::Keywords(q) => {
+            let limit = parse_limit_strict(args.get("limit"), 10, 0, 50)?;
+            if limit == 0 {
+                return to_json(&json!({
+                    "query": q,
+                    "candidates": [],
+                    "sources_queried": [],
+                    "warnings": [],
+                }));
+            }
             let opts = DiscoveryOptions {
-                limit: parse_number(args.get("limit"), 10).clamp(1, 50),
+                limit,
                 ..Default::default()
             };
             let res = discover_skills(Some(services.fetcher.as_ref()), &q, &opts).await;
             to_json(&res)
         }
         SkillTarget::OwnerRepo { owner, repo } => {
+            let limit = parse_limit_strict(args.get("limit"), 10, 0, 50)?;
+            let query = format!("{owner}/{repo}");
+            if limit == 0 {
+                return to_json(&json!({
+                    "query": query,
+                    "candidates": [],
+                    "sources_queried": [],
+                    "warnings": [],
+                }));
+            }
             let opts = DiscoveryOptions {
-                limit: parse_number(args.get("limit"), 10).clamp(1, 50),
+                limit,
                 ..Default::default()
             };
-            let query = format!("{owner}/{repo}");
             let res = discover_skills(Some(services.fetcher.as_ref()), &query, &opts).await;
             to_json(&res)
         }
         SkillTarget::Url(u) => {
+            let limit = parse_limit_strict(args.get("limit"), 10, 0, 50)?;
+            if limit == 0 {
+                return to_json(&json!({
+                    "query": u,
+                    "candidates": [],
+                    "sources_queried": [],
+                    "warnings": [],
+                }));
+            }
             let opts = DiscoveryOptions {
-                limit: parse_number(args.get("limit"), 10).clamp(1, 50),
+                limit,
                 ..Default::default()
             };
             let res = discover_skills(Some(services.fetcher.as_ref()), &u, &opts).await;
@@ -1902,7 +2012,7 @@ pub(crate) async fn run_site_check(
             .is_some_and(|s| s.eq_ignore_ascii_case("https://"))
     {
         raw_url.to_string()
-    } else if raw_url.contains("://") {
+    } else if detect_non_http_rfc3986_scheme(raw_url).is_some() {
         return Err(format!(
             "invalid url '{raw_url}': only http:// and https:// schemes are allowed"
         ));
@@ -2188,6 +2298,34 @@ pub(crate) async fn run_legal(
         .await
         .map_err(|e| e.to_string())?;
     to_json(&report)
+}
+
+/// Detects an RFC 3986 URI scheme (`^[A-Za-z][A-Za-z0-9+.-]*:`) other than `http:`/`https:`,
+/// while excluding `host:port` (e.g. `example.com:8080`, `localhost:3000/path`) and Windows
+/// drive letters (e.g. `C:\Windows`, `C:/foo`).
+fn detect_non_http_rfc3986_scheme(raw: &str) -> Option<&str> {
+    let trimmed = raw.trim();
+    let (scheme, rest) = trimmed.split_once(':')?;
+    let bytes = scheme.as_bytes();
+    if bytes.is_empty() || !bytes[0].is_ascii_alphabetic() {
+        return None;
+    }
+    if !bytes[1..]
+        .iter()
+        .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'+' | b'-' | b'.'))
+    {
+        return None;
+    }
+    // Exclude Windows drive letters (e.g. C:\... or C:/...).
+    if scheme.len() == 1 && (rest.starts_with('\\') || rest.starts_with('/')) {
+        return None;
+    }
+    // Exclude host:port (e.g. example.com:8080 or localhost:3000/path).
+    let authority_tail = rest.split(['/', '?', '#']).next().unwrap_or(rest);
+    if !authority_tail.is_empty() && authority_tail.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    Some(scheme)
 }
 
 #[cfg(test)]
@@ -2664,11 +2802,139 @@ mod tests {
         )
         .await
         .expect("legal limit=0");
+        let _ = run_ui(&make_args(&[
+            ("query", json!("button")),
+            ("limit", json!(0)),
+        ]))
+        .await
+        .expect("ui limit=0");
+        let _ = run_apis(&make_args(&[
+            ("query", json!("weather")),
+            ("limit", json!(0)),
+        ]))
+        .await
+        .expect("apis limit=0");
+        let _ = run_free(&make_args(&[
+            ("query", json!("hosting")),
+            ("limit", json!(0)),
+        ]))
+        .await
+        .expect("free limit=0");
+        let visas_zero = run_visas(
+            &make_args(&[
+                ("country", json!("US")),
+                ("live", json!(true)),
+                ("limit", json!(0)),
+            ]),
+            &services,
+        )
+        .await
+        .expect("visas limit=0");
+        let visas_json: Value = serde_json::from_str(&visas_zero).expect("visas json");
+        assert_eq!(visas_json["portals"], json!([]));
+        let _ = run_shop(
+            &make_args(&[("query", json!("laptop")), ("limit", json!(0))]),
+            &services,
+        )
+        .await
+        .expect("shop limit=0");
+        let _ = run_deals(
+            &make_args(&[("query", json!("laptop")), ("limit", json!(0))]),
+            &services,
+        )
+        .await
+        .expect("deals limit=0");
+        let _ = run_prospects(
+            &make_args(&[("query", json!("saas")), ("limit", json!(0))]),
+            &services,
+        )
+        .await
+        .expect("prospects limit=0");
+        let _ = run_safety(
+            &make_args(&[("query", json!("milk")), ("limit", json!(0))]),
+            &services,
+        )
+        .await
+        .expect("safety limit=0");
+        let _ = run_skill_search(
+            &make_args(&[("target", json!("rust")), ("limit", json!(0))]),
+            &services,
+        )
+        .await
+        .expect("skill_search limit=0");
 
         assert!(
             urls.lock().expect("lock").is_empty(),
             "limit=0 must short-circuit without dispatching HTTP fetches: {:?}",
             *urls.lock().expect("lock")
+        );
+    }
+
+    #[test]
+    fn site_check_detects_non_http_rfc3986_schemes() {
+        assert_eq!(
+            detect_non_http_rfc3986_scheme("javascript:alert(1)"),
+            Some("javascript")
+        );
+        assert_eq!(
+            detect_non_http_rfc3986_scheme("data:text/html,<script>alert(1)</script>"),
+            Some("data")
+        );
+        assert_eq!(
+            detect_non_http_rfc3986_scheme("file:///etc/passwd"),
+            Some("file")
+        );
+        assert_eq!(
+            detect_non_http_rfc3986_scheme("vbscript:msgbox(1)"),
+            Some("vbscript")
+        );
+        assert_eq!(
+            detect_non_http_rfc3986_scheme("ftp://example.com/file"),
+            Some("ftp")
+        );
+        assert_eq!(
+            detect_non_http_rfc3986_scheme("mailto:user@example.com"),
+            Some("mailto")
+        );
+        assert_eq!(
+            detect_non_http_rfc3986_scheme("custom+scheme-1.0:payload"),
+            Some("custom+scheme-1.0")
+        );
+        // Exclusions: host:port, Windows drive letters, plain hostnames.
+        assert_eq!(detect_non_http_rfc3986_scheme("example.com:8080"), None);
+        assert_eq!(detect_non_http_rfc3986_scheme("localhost:3000/path"), None);
+        assert_eq!(
+            detect_non_http_rfc3986_scheme("C:\\Windows\\System32"),
+            None
+        );
+        assert_eq!(detect_non_http_rfc3986_scheme("C:/Users/test"), None);
+        assert_eq!(detect_non_http_rfc3986_scheme("example.com"), None);
+    }
+
+    #[tokio::test]
+    async fn site_check_rejects_javascript_scheme_without_prepending_https() {
+        let urls = Arc::new(Mutex::new(Vec::new()));
+        let fetcher = Arc::new(RecordingFetcher {
+            urls: Arc::clone(&urls),
+            responder: |_| (200, "{}".to_string()),
+        });
+        let services = make_services(fetcher);
+        let mut args = Map::new();
+        args.insert("url".to_string(), json!("javascript:alert(1)"));
+        let err = run_site_check(&args, &services)
+            .await
+            .expect_err("javascript: must be rejected");
+        assert!(
+            err.contains("only http:// and https:// schemes are allowed"),
+            "unexpected error: {err}"
+        );
+        assert!(
+            !err.contains("https://javascript:"),
+            "must not prepend https:// to javascript:: {err}"
+        );
+        assert!(
+            urls.lock().expect("lock").is_empty(),
+            "rejected scheme must not dispatch HTTP fetch"
         );
     }
 }

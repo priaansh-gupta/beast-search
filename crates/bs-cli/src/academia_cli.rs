@@ -106,6 +106,17 @@ pub fn run_academia_scholarships(
     limit: usize,
     as_json: bool,
 ) -> Result<()> {
+    if limit == 0 {
+        let res = bs_social::SocialSearchResponse::<bs_social::academia::ScoredScholarship> {
+            query: query.unwrap_or_default(),
+            items: Vec::new(),
+            warnings: Vec::new(),
+            elapsed_ms: 0,
+            demand: None,
+        };
+        print_json_or_pretty(&res, as_json, "");
+        return Ok(());
+    }
     let resolved_host = host_country.or(country);
     let mut sq = ScholarshipQuery {
         query,
@@ -167,6 +178,17 @@ pub async fn run_academia_tests(
     limit: usize,
     as_json: bool,
 ) -> Result<()> {
+    if limit == 0 {
+        let res = bs_social::SocialSearchResponse::<bs_social::academia::EntranceTestSearchItem> {
+            query: query.unwrap_or_default(),
+            items: Vec::new(),
+            warnings: Vec::new(),
+            elapsed_ms: 0,
+            demand: None,
+        };
+        print_json_or_pretty(&res, as_json, "");
+        return Ok(());
+    }
     let svc = build_services(false)?;
     let tq = EntranceTestQuery {
         query,
@@ -278,4 +300,32 @@ pub fn run_academia_exchanges(
     };
     print_json_or_pretty(&items, as_json, &summary);
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn academia_scholarships_limit_zero_short_circuits() {
+        run_academia_scholarships(
+            Some("stem".to_string()),
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            0,
+            true,
+        )
+        .expect("scholarships limit 0 should return Ok");
+    }
+
+    #[tokio::test]
+    async fn academia_tests_limit_zero_short_circuits() {
+        run_academia_tests(Some("sat".to_string()), None, false, 0, true)
+            .await
+            .expect("tests limit 0 should return Ok");
+    }
 }
