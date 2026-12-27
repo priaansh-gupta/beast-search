@@ -4,6 +4,17 @@ All notable changes to Beast Search (`bs`) are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.4.7] - 2026-12-27
+
+### Fixed
+- **MCP `reddit`:** Allow empty `query` when `subreddit` is set (route to subreddit listing with fallback) and short-circuit `limit: 0` immediately (`elapsed_ms: 0`, `items: []`).
+- **MCP `academia`:** Enforce normalized `region` filtering (e.g., `europe` → `eu`) on `uni` and `exchanges`.
+- **MCP `safety`:** Accept `action: "food-score"` alongside `category` and validate unknown values with a clear error.
+- **MCP `intent`:** Omit empty `url` and `snippet` fields under `text_only: true`.
+- **MCP `pkg`:** Map `registry` → `ecosystem` and return a clear error listing valid options on unrecognized values.
+- **CLI `reddit`, `x` & `communities`:** Short-circuit `reddit` `limit: 0` immediately (`elapsed_ms: 0`, `items: []`); return graceful `exit 0` with diagnostic warning on `bs x` timeout; deduplicate identical `bs communities` warnings with `(xN)` suffix.
+- **CLI `dataset` & `academia scholarships`:** Truncate merged `bs dataset` results globally to `--limit`, and emit a warning when `bs academia scholarships` free-text query matches 0 static catalog items.
+
 ## [0.4.6] - 2026-12-27
 
 ### Fixed

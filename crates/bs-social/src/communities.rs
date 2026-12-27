@@ -1881,6 +1881,8 @@ pub async fn discover_communities(
     });
     hits.truncate(limit);
 
+    let warnings = dedup_warnings_with_counts(warnings);
+
     Ok(CommunitiesReport {
         query: trimmed.to_string(),
         normalized_query: normalized,
@@ -1889,6 +1891,30 @@ pub async fn discover_communities(
         warnings,
         elapsed_ms: elapsed_ms(started),
     })
+}
+
+fn dedup_warnings_with_counts(warnings: Vec<String>) -> Vec<String> {
+    let mut order: Vec<(String, usize)> = Vec::new();
+    let mut index_by_msg: HashMap<String, usize> = HashMap::new();
+    for w in warnings {
+        if let Some(&idx) = index_by_msg.get(&w) {
+            order[idx].1 += 1;
+        } else {
+            let idx = order.len();
+            index_by_msg.insert(w.clone(), idx);
+            order.push((w, 1));
+        }
+    }
+    order
+        .into_iter()
+        .map(|(w, count)| {
+            if count > 1 {
+                format!("{w} (x{count})")
+            } else {
+                w
+            }
+        })
+        .collect()
 }
 
 #[cfg(test)]
@@ -2213,6 +2239,25 @@ mod tests {
             CURATED_AWESOME_LIST_URLS
                 .iter()
                 .all(|(name, _)| *name != "awesome-communities")
+        );
+    }
+
+    #[tokio::test]
+    async fn discover_communities_deduplicates_identical_warnings_with_count() {
+        let mock =
+            Arc::new(MockFetcher::new().with_status("html.duckduckgo.com", 403, "text/html", ""));
+        let mut q = CommunitiesQuery::new("rust").with_platforms(vec![CommunityPlatform::Discord]);
+        q.include_awesome_lists = false;
+        q.hydrate_discord = false;
+        let report = discover_communities(mock, q)
+            .await
+            .expect("report should succeed");
+        assert_eq!(report.warnings.len(), 1);
+        assert!(
+            report.warnings[0].contains("search_extract(discord):")
+                && report.warnings[0].ends_with("(x2)"),
+            "expected deduplicated (x2) warning, got: {:?}",
+            report.warnings
         );
     }
 }

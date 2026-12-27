@@ -487,15 +487,20 @@ pub async fn search_platform(
     let mut req = public_html_get(&dork_url);
     req.timeout_ms = PLATFORM_LEG_TIMEOUT_MS;
     session.apply_to_request(&mut req, platform, &query.auth.cookies);
-    let resp = match fetcher.fetch(req).await {
-        Ok(resp) => resp,
-        Err(
+    let resp = match tokio::time::timeout(
+        std::time::Duration::from_millis(PLATFORM_LEG_TIMEOUT_MS),
+        fetcher.fetch(req),
+    )
+    .await
+    {
+        Ok(Ok(resp)) => resp,
+        Ok(Err(
             bs_core::BeastError::HttpStatus(status @ (401 | 403 | 429))
             | bs_core::BeastError::Blocked {
                 status: Some(status @ (401 | 403 | 429)),
                 ..
             },
-        ) => {
+        )) => {
             warnings.push(dork_blocked_diagnostic(platform, Some(status)));
             return Ok(finish_platform_response(
                 trimmed,
@@ -505,7 +510,22 @@ pub async fn search_platform(
                 query.text_only,
             ));
         }
-        Err(err) => return Err(err.into()),
+        Ok(Err(bs_core::BeastError::Timeout)) | Err(_) => {
+            warnings.push(PlatformDiagnostic::SourceError {
+                platform: platform.to_string(),
+                detail: format!(
+                    "public dork search for {platform} timed out after {PLATFORM_LEG_TIMEOUT_MS}ms; retry later or provide a direct URL"
+                ),
+            });
+            return Ok(finish_platform_response(
+                trimmed,
+                Vec::new(),
+                warnings,
+                started,
+                query.text_only,
+            ));
+        }
+        Ok(Err(err)) => return Err(err.into()),
     };
     if matches!(resp.status, 202 | 401 | 403 | 429) {
         warnings.push(dork_blocked_diagnostic(platform, Some(resp.status)));
@@ -1376,5 +1396,32 @@ mod tests {
             build_platform_dork(PlatformKind::X, "from:rustlang"),
             "site:x.com/rustlang"
         );
+    }
+
+    #[tokio::test]
+    async fn platform_dork_timeout_returns_empty_with_warning() {
+        struct TimeoutFetcher;
+        #[async_trait::async_trait]
+        impl Fetcher for TimeoutFetcher {
+            async fn fetch(
+                &self,
+                _req: bs_core::traits::FetchRequest,
+            ) -> bs_core::Result<bs_core::traits::FetchResponse> {
+                Err(bs_core::BeastError::Timeout)
+            }
+        }
+
+        let res = search_platform(
+            Arc::new(TimeoutFetcher),
+            PlatformQuery::new(PlatformKind::X, "rust"),
+        )
+        .await
+        .expect("dork timeout should return graceful empty response");
+        assert!(res.items.is_empty());
+        assert!(res.warnings.iter().any(|w| matches!(
+            w,
+            PlatformDiagnostic::SourceError { platform, detail }
+                if platform == "x" && detail.contains("timed out")
+        )));
     }
 }

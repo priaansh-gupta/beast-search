@@ -1542,6 +1542,18 @@ pub fn search_scholarships(
             });
         }
     }
+    if items.is_empty()
+        && let Some(ref q) = q_lower
+        && q != "all"
+    {
+        warnings.push(PlatformDiagnostic::SourceError {
+            platform: "scholarships".to_string(),
+            detail: format!(
+                "query '{q}' matched 0 portals in the static scholarship catalog ({} portals); try a broader keyword or omit the query",
+                SCHOLARSHIP_PORTALS.len()
+            ),
+        });
+    }
 
     Ok(SocialSearchResponse {
         query: q_lower.unwrap_or_else(|| "all".to_string()),
@@ -2880,5 +2892,23 @@ mod tests {
         assert_eq!(res.warnings.len(), 1);
         let msg = format!("{:?}", res.warnings[0]);
         assert!(msg.contains("zero field-specific portals"));
+    }
+
+    #[test]
+    fn scholarship_query_warns_when_zero_static_portals_match() {
+        let res = search_scholarships(ScholarshipQuery {
+            query: Some("nonexistentzzzz9999".to_string()),
+            ..Default::default()
+        })
+        .expect("query should succeed");
+        assert!(res.items.is_empty());
+        assert_eq!(res.warnings.len(), 1);
+        assert!(matches!(
+            &res.warnings[0],
+            PlatformDiagnostic::SourceError { platform, detail }
+                if platform == "scholarships"
+                    && detail.contains("nonexistentzzzz9999")
+                    && detail.contains("matched 0 portals")
+        ));
     }
 }

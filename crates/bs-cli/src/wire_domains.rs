@@ -316,6 +316,17 @@ pub async fn run_reddit_with_auth(
     auth: AuthFallbackConfig,
     as_json: bool,
 ) -> Result<()> {
+    if limit == 0 && !post && !thread && !query.trim().is_empty() {
+        let res = bs_social::SocialSearchResponse::<bs_social::RedditPost> {
+            query,
+            items: Vec::new(),
+            warnings: Vec::new(),
+            elapsed_ms: 0,
+            demand: None,
+        };
+        print_social_response(&res, as_json, &[], &res.warnings);
+        return Ok(());
+    }
     let svc = build_services(thread || post)?;
     let social = SocialService::new(svc.fetcher);
     if user_posts {
@@ -1800,4 +1811,30 @@ pub async fn run_batch_cli(
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn reddit_limit_zero_short_circuits_without_network() {
+        run_reddit_with_auth(
+            "rust".to_string(),
+            None,
+            false,
+            false,
+            false,
+            false,
+            false,
+            "relevance".to_string(),
+            "all".to_string(),
+            0,
+            None,
+            AuthFallbackConfig::default(),
+            true,
+        )
+        .await
+        .expect("limit 0 should return Ok immediately");
+    }
 }

@@ -778,9 +778,14 @@ pub(crate) async fn run_pkg(
         return to_json(&res);
     }
     let name = req_str(args, "name")?;
-    let eco_str = opt_str(args, "ecosystem").unwrap_or("crates");
-    let eco = parse_pkg_ecosystem(eco_str)
-        .ok_or_else(|| format!("unsupported package ecosystem '{eco_str}'"))?;
+    let eco_str = opt_str(args, "ecosystem")
+        .or_else(|| opt_str(args, "registry"))
+        .unwrap_or("crates");
+    let eco = parse_pkg_ecosystem(eco_str).ok_or_else(|| {
+        format!(
+            "unsupported package ecosystem/registry '{eco_str}': use 'ecosystem' with one of crates, npm, pypi, go, maven, nuget, rubygems, packagist, hex, pub, cocoapods, homebrew"
+        )
+    })?;
     let res = lookup_package(services.fetcher.as_ref(), eco, name, include_advisories)
         .await
         .map_err(|e| e.to_string())?;
@@ -1052,6 +1057,75 @@ pub(crate) async fn run_free(args: &Map<String, Value>) -> Result<String, String
     to_json(&search_free_tiers(&req))
 }
 
+fn normalize_academia_region(raw: &str) -> String {
+    match raw.trim().to_ascii_lowercase().as_str() {
+        "eu" | "europe" | "eea" | "european union" | "european-union" | "european_union" => {
+            "eu".to_string()
+        }
+        "na" | "north america" | "north-america" | "north_america" => "na".to_string(),
+        "latam" | "latin america" | "latin-america" | "latin_america" | "south america"
+        | "south-america" | "south_america" => "latam".to_string(),
+        "americas" => "americas".to_string(),
+        "apac" | "asia" | "asia-pacific" | "asia_pacific" => "apac".to_string(),
+        "africa" => "africa".to_string(),
+        "mena" | "middle east" | "middle-east" | "middle_east" => "mena".to_string(),
+        "oceania" => "oceania".to_string(),
+        "global" | "all" => "global".to_string(),
+        other => other.to_string(),
+    }
+}
+
+fn region_matches_country(norm_region: &str, country_code: Option<&str>) -> bool {
+    if norm_region == "global" {
+        return true;
+    }
+    let Some(raw_cc) = country_code else {
+        return false;
+    };
+    let cc = raw_cc.trim().to_ascii_uppercase();
+    if cc.is_empty() {
+        return false;
+    }
+    const EU_COUNTRIES: &[&str] = &[
+        "AT", "BE", "BG", "HR", "CY", "CZ", "DK", "EE", "FI", "FR", "DE", "GR", "HU", "IE", "IT",
+        "LV", "LT", "LU", "MT", "NL", "PL", "PT", "RO", "SK", "SI", "ES", "SE", "GB", "UK", "CH",
+        "NO", "IS", "LI", "UA", "RS", "BA", "ME", "MK", "AL", "MD", "BY",
+    ];
+    const NA_COUNTRIES: &[&str] = &["US", "CA", "MX"];
+    const LATAM_COUNTRIES: &[&str] = &[
+        "AR", "BO", "BR", "CL", "CO", "CR", "CU", "DO", "EC", "SV", "GT", "HT", "HN", "MX", "NI",
+        "PA", "PY", "PE", "PR", "UY", "VE",
+    ];
+    const APAC_COUNTRIES: &[&str] = &[
+        "AU", "NZ", "JP", "KR", "CN", "HK", "TW", "SG", "MY", "ID", "TH", "VN", "PH", "IN", "PK",
+        "BD", "LK", "NP", "MM", "KH", "LA", "MN", "KZ", "UZ",
+    ];
+    const AFRICA_COUNTRIES: &[&str] = &[
+        "ZA", "NG", "EG", "KE", "GH", "ET", "MA", "TN", "DZ", "SN", "TZ", "UG", "RW", "CM", "CI",
+        "ZW", "ZM", "BW", "NA", "MU",
+    ];
+    const MENA_COUNTRIES: &[&str] = &[
+        "AE", "SA", "QA", "KW", "BH", "OM", "IL", "JO", "LB", "TR", "EG", "MA", "TN", "DZ", "IQ",
+        "IR",
+    ];
+    const OCEANIA_COUNTRIES: &[&str] = &["AU", "NZ", "FJ", "PG", "WS", "TO", "VU", "SB"];
+
+    match norm_region {
+        "eu" => EU_COUNTRIES.contains(&cc.as_str()),
+        "na" => NA_COUNTRIES.contains(&cc.as_str()),
+        "latam" => LATAM_COUNTRIES.contains(&cc.as_str()),
+        "americas" => NA_COUNTRIES.contains(&cc.as_str()) || LATAM_COUNTRIES.contains(&cc.as_str()),
+        "apac" => APAC_COUNTRIES.contains(&cc.as_str()),
+        "africa" => AFRICA_COUNTRIES.contains(&cc.as_str()),
+        "mena" => MENA_COUNTRIES.contains(&cc.as_str()),
+        "oceania" => OCEANIA_COUNTRIES.contains(&cc.as_str()),
+        other if other.len() == 2 && other.chars().all(|c| c.is_ascii_alphabetic()) => {
+            cc.eq_ignore_ascii_case(other)
+        }
+        _ => false,
+    }
+}
+
 pub(crate) async fn run_academia(
     args: &Map<String, Value>,
     services: &McpServices,
@@ -1065,6 +1139,7 @@ pub(crate) async fn run_academia(
         .unwrap_or("uni")
         .to_ascii_lowercase();
     let country = opt_str(args, "country").map(str::to_string);
+    let norm_region = opt_str(args, "region").map(normalize_academia_region);
     let level = opt_str(args, "level").map(str::to_string);
     let limit = parse_number(args.get("limit"), 12).clamp(1, 50);
 
@@ -1082,7 +1157,7 @@ pub(crate) async fn run_academia(
                     .filter(|s| !s.is_empty())
                     .map(str::to_string)
                     .collect();
-                let res = compare_universities(
+                let mut res = compare_universities(
                     Arc::clone(&services.fetcher),
                     &names,
                     country.as_deref(),
@@ -1090,14 +1165,27 @@ pub(crate) async fn run_academia(
                 )
                 .await
                 .map_err(|e| e.to_string())?;
+                if let Some(ref r) = norm_region {
+                    res.universities
+                        .retain(|u| region_matches_country(r, u.country_code.as_deref()));
+                }
                 return to_json(&res);
             }
             let mut uq = UniversityQuery::new(query);
-            uq.country = country;
-            uq.limit = limit;
-            let res = search_universities(Arc::clone(&services.fetcher), uq)
+            uq.country = country.clone();
+            uq.limit = if norm_region.is_some() && country.is_none() {
+                limit.saturating_mul(3).clamp(limit, 50)
+            } else {
+                limit
+            };
+            let mut res = search_universities(Arc::clone(&services.fetcher), uq)
                 .await
                 .map_err(|e| e.to_string())?;
+            if let Some(ref r) = norm_region {
+                res.items
+                    .retain(|u| region_matches_country(r, u.country_code.as_deref()));
+                res.items.truncate(limit);
+            }
             to_json(&res)
         }
         "scholarships" | "scholarship" => {
@@ -1152,11 +1240,6 @@ pub(crate) async fn run_academia(
         }
         "exchanges" | "exchange" => {
             let query = opt_str(args, "query");
-            let norm_region =
-                opt_str(args, "region").map(|r| match r.to_ascii_lowercase().as_str() {
-                    "europe" => "eu",
-                    _ => r,
-                });
             let norm_level = level
                 .as_deref()
                 .map(|l| match l.to_ascii_lowercase().as_str() {
@@ -1164,8 +1247,11 @@ pub(crate) async fn run_academia(
                     "master" => "masters",
                     _ => l,
                 });
-            let items =
-                bs_social::academia::search_exchange_programs(query, norm_region, norm_level);
+            let items = bs_social::academia::search_exchange_programs(
+                query,
+                norm_region.as_deref(),
+                norm_level,
+            );
             to_json(&items)
         }
         other => Err(format!(
@@ -1383,9 +1469,20 @@ pub(crate) async fn run_safety(
     use bs_social::{SafetyCategory, SafetyQuery, search_safety};
 
     let query = req_str(args, "query")?;
-    let category = match opt_str(args, "category") {
-        Some(raw) => raw.parse::<SafetyCategory>().map_err(|e| e.to_string())?,
-        None => SafetyCategory::All,
+    let raw_category = opt_str(args, "category");
+    let raw_action = opt_str(args, "action");
+    let category = match (raw_category, raw_action) {
+        (Some(cat), _) => cat.parse::<SafetyCategory>().map_err(|e| {
+            format!(
+                "{e}. Valid values for 'category'/'action': auto, all, food-recall, drug-recall, device-recall, drug-label, rxnorm, product-recall, vehicle-recall, financial-complaint, drug-pricing, food-score"
+            )
+        })?,
+        (None, Some(act)) => act.parse::<SafetyCategory>().map_err(|e| {
+            format!(
+                "unknown safety action '{act}': {e}. Valid values for 'action'/'category': auto, all, food-recall, drug-recall, device-recall, drug-label, rxnorm, product-recall, vehicle-recall, financial-complaint, drug-pricing, food-score"
+            )
+        })?,
+        (None, None) => SafetyCategory::All,
     };
     let mut sq = SafetyQuery::new(query, category).with_limit(parse_number(args.get("limit"), 15));
     if args.get("model_year").is_some() {
@@ -1926,4 +2023,253 @@ pub(crate) async fn run_legal(
         .await
         .map_err(|e| e.to_string())?;
     to_json(&report)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use bs_core::traits::{ExtractOptions, ExtractedPage, Extractor, SearchProvider, SearchResult};
+    use std::sync::Mutex;
+
+    struct RecordingFetcher {
+        urls: Arc<Mutex<Vec<String>>>,
+        responder: fn(&str) -> (u16, String),
+    }
+
+    #[async_trait]
+    impl Fetcher for RecordingFetcher {
+        async fn fetch(&self, req: FetchRequest) -> CoreResult<FetchResponse> {
+            self.urls.lock().expect("lock").push(req.url.clone());
+            let (status, body) = (self.responder)(&req.url);
+            Ok(FetchResponse {
+                url: req.url,
+                status,
+                headers: vec![("content-type".to_string(), "application/json".to_string())],
+                body: body.into_bytes().into(),
+                content_type: "application/json".to_string(),
+                charset: Some("utf-8".to_string()),
+                title: None,
+                text: None,
+                elapsed_ms: 0,
+            })
+        }
+    }
+
+    struct EmptySearch;
+
+    #[async_trait]
+    impl SearchProvider for EmptySearch {
+        fn name(&self) -> &'static str {
+            "empty"
+        }
+
+        async fn search(&self, _query: &str, _limit: usize) -> CoreResult<SearchResult> {
+            Ok(SearchResult::default())
+        }
+    }
+
+    struct EmptyExtractor;
+
+    impl Extractor for EmptyExtractor {
+        fn extract_into(
+            &self,
+            _: &[u8],
+            opts: &ExtractOptions,
+            _: &mut String,
+        ) -> CoreResult<ExtractedPage> {
+            Ok(ExtractedPage {
+                url: opts.base_url.clone(),
+                title: String::new(),
+                text: String::new(),
+                link_count: 0,
+            })
+        }
+    }
+
+    fn make_services(fetcher: Arc<dyn Fetcher>) -> McpServices {
+        McpServices {
+            fetcher,
+            search: Arc::new(EmptySearch),
+            extractor: Arc::new(EmptyExtractor),
+            challenge_solver: None,
+            cdp_bridge: None,
+        }
+    }
+
+    #[test]
+    fn academia_region_normalization_and_matching() {
+        assert_eq!(normalize_academia_region("Europe"), "eu");
+        assert_eq!(normalize_academia_region("eu"), "eu");
+        assert_eq!(normalize_academia_region("european union"), "eu");
+        assert_eq!(normalize_academia_region("Asia"), "apac");
+        assert_eq!(normalize_academia_region("global"), "global");
+
+        assert!(!region_matches_country("eu", Some("US")));
+        assert!(region_matches_country("eu", Some("DE")));
+        assert!(region_matches_country("eu", Some("FR")));
+        assert!(region_matches_country("eu", Some("GB")));
+        assert!(!region_matches_country("eu", None));
+        assert!(region_matches_country("global", Some("US")));
+        assert!(region_matches_country("de", Some("DE")));
+        assert!(!region_matches_country("de", Some("FR")));
+    }
+
+    #[tokio::test]
+    async fn run_academia_filters_us_institutions_when_region_europe() {
+        let urls = Arc::new(Mutex::new(Vec::new()));
+        let fetcher = Arc::new(RecordingFetcher {
+            urls,
+            responder: |url| {
+                if url.contains("openalex.org") {
+                    (
+                        200,
+                        json!({
+                            "results": [
+                                {
+                                    "id": "https://openalex.org/I1",
+                                    "display_name": "US Institute",
+                                    "country_code": "US",
+                                    "homepage_url": "https://us.example.edu"
+                                },
+                                {
+                                    "id": "https://openalex.org/I2",
+                                    "display_name": "Berlin University",
+                                    "country_code": "DE",
+                                    "homepage_url": "https://de.example.edu"
+                                }
+                            ]
+                        })
+                        .to_string(),
+                    )
+                } else {
+                    (200, json!({"items": [], "results": []}).to_string())
+                }
+            },
+        });
+        let services = make_services(fetcher);
+        let mut args = Map::new();
+        args.insert("action".to_string(), json!("uni"));
+        args.insert("query".to_string(), json!("Institute"));
+        args.insert("region".to_string(), json!("europe"));
+        args.insert("limit".to_string(), json!(5));
+
+        let out = run_academia(&args, &services)
+            .await
+            .expect("academia should succeed");
+        let parsed: Value = serde_json::from_str(&out).expect("valid json");
+        let items = parsed["items"].as_array().expect("items array");
+        assert!(
+            !items
+                .iter()
+                .any(|item| item["country_code"].as_str() == Some("US")),
+            "US institution must be excluded when region='europe': {items:?}"
+        );
+        assert!(
+            items
+                .iter()
+                .any(|item| item["country_code"].as_str() == Some("DE")),
+            "DE institution should remain when region='europe': {items:?}"
+        );
+    }
+
+    #[tokio::test]
+    async fn run_safety_routes_action_food_score_and_rejects_unknown_action() {
+        let urls = Arc::new(Mutex::new(Vec::new()));
+        let fetcher = Arc::new(RecordingFetcher {
+            urls: Arc::clone(&urls),
+            responder: |_| {
+                (
+                    200,
+                    json!({
+                        "status": 1,
+                        "product": {
+                            "code": "3017620422003",
+                            "product_name": "Test Spread",
+                            "brands": "TestBrand",
+                            "nutriscore_grade": "e"
+                        }
+                    })
+                    .to_string(),
+                )
+            },
+        });
+        let services = make_services(fetcher);
+
+        let mut args = Map::new();
+        args.insert("query".to_string(), json!("3017620422003"));
+        args.insert("action".to_string(), json!("food-score"));
+        let out = run_safety(&args, &services)
+            .await
+            .expect("food-score action should succeed");
+        let parsed: Value = serde_json::from_str(&out).expect("valid json");
+        assert_eq!(parsed["category"].as_str(), Some("food-score"));
+        assert!(
+            urls.lock()
+                .expect("lock")
+                .iter()
+                .any(|u| u.contains("openfoodfacts")),
+            "expected openfoodfacts request"
+        );
+
+        let mut bad_args = Map::new();
+        bad_args.insert("query".to_string(), json!("aspirin"));
+        bad_args.insert("action".to_string(), json!("not-a-real-action"));
+        let err = run_safety(&bad_args, &services)
+            .await
+            .expect_err("unknown action must fail instead of falling back");
+        assert!(
+            err.contains("unknown safety action") && err.contains("food-score"),
+            "unexpected error message: {err}"
+        );
+    }
+
+    #[tokio::test]
+    async fn run_pkg_maps_registry_or_errors_with_hint() {
+        let urls = Arc::new(Mutex::new(Vec::new()));
+        let fetcher = Arc::new(RecordingFetcher {
+            urls: Arc::clone(&urls),
+            responder: |_| {
+                (
+                    200,
+                    json!({
+                        "name": "left-pad",
+                        "dist-tags": { "latest": "1.3.0" },
+                        "versions": {
+                            "1.3.0": { "name": "left-pad", "version": "1.3.0" }
+                        }
+                    })
+                    .to_string(),
+                )
+            },
+        });
+        let services = make_services(fetcher);
+
+        let mut valid_args = Map::new();
+        valid_args.insert("name".to_string(), json!("left-pad"));
+        valid_args.insert("registry".to_string(), json!("npm"));
+        valid_args.insert("advisories".to_string(), json!(false));
+        let out = run_pkg(&valid_args, &services)
+            .await
+            .expect("registry='npm' should map to npm ecosystem");
+        assert!(out.contains("left-pad"));
+        assert!(
+            urls.lock()
+                .expect("lock")
+                .iter()
+                .any(|u| u.contains("registry.npmjs.org")),
+            "expected npm registry URL"
+        );
+
+        let mut bad_args = Map::new();
+        bad_args.insert("name".to_string(), json!("serde"));
+        bad_args.insert("registry".to_string(), json!("bogus-registry"));
+        bad_args.insert("advisories".to_string(), json!(false));
+        let err = run_pkg(&bad_args, &services)
+            .await
+            .expect_err("unrecognized registry must error instead of defaulting to crates_io");
+        assert!(
+            err.contains("bogus-registry") && err.contains("ecosystem"),
+            "unexpected error message: {err}"
+        );
+    }
 }

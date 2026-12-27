@@ -13,8 +13,8 @@ use bs_local::{
 };
 use bs_social::{
     DoomscrollQuery, IntentQuery, MapsQuery, MediaKind, MediaQuery, MediaSource, NewsQuery,
-    NewsSource, PaperQuery, PlatformKind, PlatformQuery, RedditSearchQuery, SocialService,
-    StartupQuery,
+    NewsSource, PaperQuery, PlatformKind, PlatformQuery, RedditComment, RedditPost,
+    RedditSearchQuery, SocialSearchResponse, SocialService, StartupQuery,
 };
 use serde::Serialize;
 use serde_json::{Map, Value};
@@ -94,6 +94,15 @@ pub(crate) async fn run_reddit(
     if action == "user_posts" {
         let user = req_str(args, "query")?;
         let limit = parse_number(args.get("limit"), DEFAULT_LIMIT).min(50);
+        if limit == 0 {
+            return to_json(&SocialSearchResponse::<RedditPost> {
+                query: user.to_string(),
+                items: Vec::new(),
+                warnings: Vec::new(),
+                elapsed_ms: 0,
+                demand: None,
+            });
+        }
         let res = svc
             .reddit_user_posts(user, limit, text_only)
             .await
@@ -103,6 +112,15 @@ pub(crate) async fn run_reddit(
     if action == "user_comments" {
         let user = req_str(args, "query")?;
         let limit = parse_number(args.get("limit"), DEFAULT_LIMIT).min(50);
+        if limit == 0 {
+            return to_json(&SocialSearchResponse::<RedditComment> {
+                query: user.to_string(),
+                items: Vec::new(),
+                warnings: Vec::new(),
+                elapsed_ms: 0,
+                demand: None,
+            });
+        }
         let res = svc
             .reddit_user_comments(user, limit, text_only)
             .await
@@ -159,12 +177,146 @@ pub(crate) async fn run_reddit(
         None if subreddit.is_some() => "",
         None => return Err("query must be a non-empty string".to_string()),
     };
+    let limit = parse_number(args.get("limit"), DEFAULT_LIMIT).min(50);
+    if limit == 0 {
+        let display_query = if query.is_empty() {
+            subreddit
+                .as_deref()
+                .map(|s| format!("r/{s}"))
+                .unwrap_or_default()
+        } else {
+            query.to_string()
+        };
+        return to_json(&SocialSearchResponse::<RedditPost> {
+            query: display_query,
+            items: Vec::new(),
+            warnings: Vec::new(),
+            elapsed_ms: 0,
+            demand: None,
+        });
+    }
+    if query.is_empty()
+        && let Some(ref sub) = subreddit
+    {
+        if let Some(listing) =
+            fetch_subreddit_listing(services.fetcher.as_ref(), sub, limit, text_only).await
+        {
+            return to_json(&listing);
+        }
+        let mut q = RedditSearchQuery::new(sub.as_str());
+        q.subreddit = Some(sub.clone());
+        q.text_only = text_only;
+        q.limit = limit;
+        let res = svc.reddit(q).await.map_err(|e| e.to_string())?;
+        return to_json(&res);
+    }
     let mut q = RedditSearchQuery::new(query);
     q.subreddit = subreddit;
     q.text_only = text_only;
-    q.limit = parse_number(args.get("limit"), DEFAULT_LIMIT).min(50);
+    q.limit = limit;
     let res = svc.reddit(q).await.map_err(|e| e.to_string())?;
     to_json(&res)
+}
+
+async fn fetch_subreddit_listing(
+    fetcher: &dyn bs_core::traits::Fetcher,
+    subreddit: &str,
+    limit: usize,
+    text_only: bool,
+) -> Option<SocialSearchResponse<RedditPost>> {
+    let started = std::time::Instant::now();
+    let encoded = bs_social::util::encode_param(subreddit);
+    let url = format!(
+        "https://arctic-shift.photon-reddit.com/api/posts/search?subreddit={encoded}&limit={limit}"
+    );
+    let mut req = bs_core::traits::FetchRequest::get(url);
+    req.timeout_ms = 2_800;
+    let resp = tokio::time::timeout(std::time::Duration::from_millis(2_800), fetcher.fetch(req))
+        .await
+        .ok()?
+        .ok()?;
+    if resp.status >= 400 {
+        return None;
+    }
+    let val: Value = serde_json::from_slice(&resp.body).ok()?;
+    let data = val.get("data").and_then(Value::as_array)?;
+    let mut items = Vec::with_capacity(data.len().min(limit));
+    for entry in data {
+        let title = entry
+            .get("title")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .trim()
+            .to_string();
+        if title.is_empty() {
+            continue;
+        }
+        let raw_permalink = entry.get("permalink").and_then(Value::as_str).unwrap_or("");
+        let permalink = if raw_permalink.starts_with('/') {
+            format!("https://www.reddit.com{raw_permalink}")
+        } else {
+            raw_permalink.to_string()
+        };
+        let url = entry
+            .get("url")
+            .and_then(Value::as_str)
+            .filter(|s| !s.is_empty())
+            .map(str::to_string)
+            .unwrap_or_else(|| permalink.clone());
+        let post = RedditPost {
+            id: entry
+                .get("id")
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .to_string(),
+            title,
+            subreddit: entry
+                .get("subreddit")
+                .and_then(Value::as_str)
+                .unwrap_or(subreddit)
+                .to_string(),
+            author: entry
+                .get("author")
+                .and_then(Value::as_str)
+                .unwrap_or("[deleted]")
+                .to_string(),
+            score: entry.get("score").and_then(Value::as_i64).unwrap_or(0),
+            upvote_ratio: entry.get("upvote_ratio").and_then(Value::as_f64),
+            num_comments: entry
+                .get("num_comments")
+                .and_then(Value::as_i64)
+                .unwrap_or(0),
+            permalink,
+            url,
+            selftext: entry
+                .get("selftext")
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .to_string(),
+            created_utc: entry
+                .get("created_utc")
+                .and_then(Value::as_f64)
+                .unwrap_or(0.0),
+        };
+        items.push(if text_only {
+            bs_social::reddit::trim_post_text_only(post)
+        } else {
+            post
+        });
+        if items.len() >= limit {
+            break;
+        }
+    }
+    if items.is_empty() {
+        return None;
+    }
+    Some(SocialSearchResponse {
+        query: format!("r/{subreddit}"),
+        items,
+        warnings: Vec::new(),
+        elapsed_ms: started.elapsed().as_millis() as u64,
+        demand: None,
+    })
 }
 
 pub(crate) async fn run_youtube(
@@ -283,13 +435,34 @@ pub(crate) async fn run_intent(
         .ok_or_else(|| "topic or query must be a non-empty string".to_string())?;
     let mut q = IntentQuery::new(topic);
     q.limit = parse_number(args.get("limit"), DEFAULT_LIMIT).clamp(1, 50);
-    q.text_only = args
+    let text_only = args
         .get("text_only")
         .and_then(Value::as_bool)
         .unwrap_or(false);
+    q.text_only = text_only;
     let svc = SocialService::new(Arc::clone(&services.fetcher));
     let res = svc.intent(q).await.map_err(|e| e.to_string())?;
+    if text_only {
+        let mut val =
+            serde_json::to_value(&res).map_err(|e| format!("failed to serialize result: {e}"))?;
+        strip_empty_intent_fields(&mut val);
+        return to_json(&val);
+    }
     to_json(&res)
+}
+
+fn strip_empty_intent_fields(val: &mut Value) {
+    if let Some(items) = val.get_mut("items").and_then(Value::as_array_mut) {
+        for item in items {
+            if let Some(obj) = item.as_object_mut() {
+                for key in ["url", "snippet"] {
+                    if obj.get(key).and_then(Value::as_str) == Some("") {
+                        obj.remove(key);
+                    }
+                }
+            }
+        }
+    }
 }
 
 pub(crate) async fn run_media(
@@ -699,4 +872,200 @@ pub(crate) async fn run_local(
         .await
         .map_err(|e| e.to_string())?;
     to_json(&res)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use async_trait::async_trait;
+    use bs_core::Result as CoreResult;
+    use bs_core::traits::{
+        ExtractOptions, ExtractedPage, Extractor, FetchRequest, FetchResponse, Fetcher,
+        SearchProvider, SearchResult,
+    };
+    use serde_json::json;
+    use std::sync::Mutex;
+
+    struct RecordingFetcher {
+        urls: Arc<Mutex<Vec<String>>>,
+        responder: fn(&str) -> (u16, String),
+    }
+
+    #[async_trait]
+    impl Fetcher for RecordingFetcher {
+        async fn fetch(&self, req: FetchRequest) -> CoreResult<FetchResponse> {
+            self.urls.lock().expect("lock").push(req.url.clone());
+            let (status, body) = (self.responder)(&req.url);
+            Ok(FetchResponse {
+                url: req.url,
+                status,
+                headers: vec![("content-type".to_string(), "application/json".to_string())],
+                body: body.into_bytes().into(),
+                content_type: "application/json".to_string(),
+                charset: Some("utf-8".to_string()),
+                title: None,
+                text: None,
+                elapsed_ms: 0,
+            })
+        }
+    }
+
+    struct EmptySearch;
+
+    #[async_trait]
+    impl SearchProvider for EmptySearch {
+        fn name(&self) -> &'static str {
+            "empty"
+        }
+
+        async fn search(&self, _query: &str, _limit: usize) -> CoreResult<SearchResult> {
+            Ok(SearchResult::default())
+        }
+    }
+
+    struct EmptyExtractor;
+
+    impl Extractor for EmptyExtractor {
+        fn extract_into(
+            &self,
+            _: &[u8],
+            opts: &ExtractOptions,
+            _: &mut String,
+        ) -> CoreResult<ExtractedPage> {
+            Ok(ExtractedPage {
+                url: opts.base_url.clone(),
+                title: String::new(),
+                text: String::new(),
+                link_count: 0,
+            })
+        }
+    }
+
+    fn make_services(fetcher: Arc<dyn Fetcher>) -> McpServices {
+        McpServices {
+            fetcher,
+            search: Arc::new(EmptySearch),
+            extractor: Arc::new(EmptyExtractor),
+            challenge_solver: None,
+            cdp_bridge: None,
+        }
+    }
+
+    #[tokio::test]
+    async fn reddit_limit_zero_short_circuits_without_fetching() {
+        let urls = Arc::new(Mutex::new(Vec::new()));
+        let fetcher = Arc::new(RecordingFetcher {
+            urls: Arc::clone(&urls),
+            responder: |_| (500, String::new()),
+        });
+        let services = make_services(fetcher);
+
+        for case in [
+            json!({"query": "rust", "limit": 0}),
+            json!({"subreddit": "rust", "limit": 0}),
+            json!({"action": "user_posts", "query": "spez", "limit": 0}),
+            json!({"action": "user_comments", "query": "spez", "limit": 0}),
+        ] {
+            let args = case.as_object().expect("object");
+            let out = run_reddit(args, &services).await.expect("should succeed");
+            let parsed: Value = serde_json::from_str(&out).expect("valid json");
+            assert_eq!(parsed["items"], json!([]));
+            assert_eq!(parsed["elapsed_ms"], json!(0));
+        }
+        assert!(
+            urls.lock().expect("lock").is_empty(),
+            "limit == 0 must not hit upstream endpoints"
+        );
+    }
+
+    #[tokio::test]
+    async fn reddit_empty_query_with_subreddit_routes_to_listing() {
+        let urls = Arc::new(Mutex::new(Vec::new()));
+        let fetcher = Arc::new(RecordingFetcher {
+            urls: Arc::clone(&urls),
+            responder: |url| {
+                if url.contains("arctic-shift.photon-reddit.com/api/posts/search") {
+                    (
+                        200,
+                        r#"{"data":[
+                            {
+                                "id": "abc123",
+                                "title": "Weekly release thread",
+                                "subreddit": "rust",
+                                "author": "alice",
+                                "score": 42,
+                                "upvote_ratio": 0.95,
+                                "num_comments": 7,
+                                "permalink": "/r/rust/comments/abc123/weekly_release_thread/",
+                                "url": "https://www.reddit.com/r/rust/comments/abc123/weekly_release_thread/",
+                                "selftext": "Share your crates.",
+                                "created_utc": 1700000000.0
+                            }
+                        ]}"#
+                        .to_string(),
+                    )
+                } else {
+                    (404, "{}".to_string())
+                }
+            },
+        });
+        let services = make_services(fetcher);
+
+        let args = json!({"subreddit": "r/rust", "query": "", "limit": 2});
+        let out = run_reddit(args.as_object().expect("object"), &services)
+            .await
+            .expect("empty query with subreddit should succeed");
+        let parsed: Value = serde_json::from_str(&out).expect("valid json");
+        assert_eq!(parsed["query"], json!("r/rust"));
+        let items = parsed["items"].as_array().expect("items array");
+        assert_eq!(items.len(), 1);
+        assert_eq!(items[0]["title"], json!("Weekly release thread"));
+
+        let recorded = urls.lock().expect("lock");
+        assert_eq!(recorded.len(), 1);
+        assert!(recorded[0].contains("subreddit=rust"));
+        assert!(recorded[0].contains("limit=2"));
+        assert!(!recorded[0].contains("query="));
+    }
+
+    #[test]
+    fn intent_text_only_omits_empty_url_and_snippet() {
+        let mut payload = json!({
+            "query": "note taking",
+            "items": [
+                {
+                    "kind": "alternative",
+                    "source": "reddit/r/selfhosted",
+                    "title": "Empty fields item",
+                    "url": "",
+                    "snippet": "",
+                    "engagement": 10,
+                    "comments": 2
+                },
+                {
+                    "kind": "how_to",
+                    "source": "hackernews",
+                    "title": "Non-empty fields item",
+                    "url": "https://news.ycombinator.com/item?id=1",
+                    "snippet": "Try Obsidian",
+                    "engagement": 5,
+                    "comments": 1
+                }
+            ]
+        });
+
+        strip_empty_intent_fields(&mut payload);
+
+        let first = payload["items"][0].as_object().expect("obj");
+        assert!(!first.contains_key("url"));
+        assert!(!first.contains_key("snippet"));
+        assert_eq!(first["title"], json!("Empty fields item"));
+
+        let second = payload["items"][1].as_object().expect("obj");
+        assert_eq!(
+            second.get("url"),
+            Some(&json!("https://news.ycombinator.com/item?id=1"))
+        );
+        assert_eq!(second.get("snippet"), Some(&json!("Try Obsidian")));
+    }
 }

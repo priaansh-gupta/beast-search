@@ -174,7 +174,7 @@ pub struct DatasetSearchRequest {
     pub query: String,
     /// Subset of sources to query (empty means all 6 sources).
     pub sources: Vec<DatasetSource>,
-    /// Maximum entries per source (default: 10).
+    /// Maximum entries per source and global cap after cross-source reranking (default: 10).
     pub limit_per_source: usize,
     /// Optional Data.gov API key (defaults to `DEMO_KEY`).
     pub data_gov_api_key: Option<String>,
@@ -292,6 +292,7 @@ async fn search_datasets_with_timeout(
     }
 
     rerank_entries(&mut entries, query);
+    entries.truncate(req.limit_per_source);
 
     Ok(DatasetSearchResult {
         query: query.to_string(),
@@ -814,5 +815,14 @@ url = "http://127.0.0.1:9000/data"
         assert_eq!(res.errors.len(), 1);
         assert_eq!(res.errors[0].0, DatasetSource::Zenodo);
         assert!(res.errors[0].1.contains("timed out"));
+    }
+
+    #[tokio::test]
+    async fn search_datasets_truncates_merged_results_globally_to_limit() {
+        let mut req = DatasetSearchRequest::new("climate");
+        req.limit_per_source = 2;
+        let res = search_datasets(&DatasetMockFetcher, &req).await.unwrap();
+        assert!(res.errors.is_empty(), "errors: {:?}", res.errors);
+        assert_eq!(res.entries.len(), 2);
     }
 }

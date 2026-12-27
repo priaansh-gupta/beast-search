@@ -503,6 +503,9 @@ pub async fn search_reddit_zero_key(
     if let Some(w) = initial_warning {
         warnings.push(w);
     }
+    if limit == 0 {
+        return Ok((Vec::new(), warnings));
+    }
 
     let (author, remaining_q) = extract_author_filter(trimmed);
     let sub = clean_subreddit(query.subreddit.as_deref());
@@ -1035,5 +1038,17 @@ mod tests {
         assert_eq!(comments.len(), 1);
         assert_eq!(comments[0].id, "ppc1");
         assert_eq!(comments[0].body, "Recovered from PullPush");
+    }
+
+    #[tokio::test]
+    async fn search_reddit_zero_key_short_circuits_when_limit_is_zero() {
+        let mock = MockFetcher::new();
+        let query = RedditSearchQuery::new("rust");
+        let (posts, warnings) = search_reddit_zero_key(&mock, &query, "rust", 0, None)
+            .await
+            .expect("limit 0 should succeed immediately");
+        assert!(posts.is_empty());
+        assert!(warnings.is_empty());
+        assert!(mock.recorded_requests().is_empty());
     }
 }
