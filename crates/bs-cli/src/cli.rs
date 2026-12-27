@@ -1932,6 +1932,7 @@ fn command_uses_json(command: &Commands) -> bool {
         | Commands::Visas { json, .. }
         | Commands::Prospects { json, .. }
         | Commands::Legal { json, .. }
+        | Commands::SiteCheck { json, .. }
         | Commands::Safety { json, .. } => *json,
         Commands::Fetch(a) => a.json,
         Commands::Crawl(a) => a.json,
@@ -3030,9 +3031,10 @@ async fn dispatch_inner(
             } else {
                 format!("https://{raw_url}")
             };
-            let parsed_url = url::Url::parse(&checked_url).map_err(|e| {
-                bs_core::BeastError::Config(format!("invalid url '{raw_url}': {e}"))
-            })?;
+            let parsed_url =
+                bs_core::ssrf::validate_public_http_url(&checked_url).map_err(|e| {
+                    bs_core::BeastError::Config(format!("invalid url '{raw_url}': {e}"))
+                })?;
             let domain = parsed_url
                 .host_str()
                 .ok_or_else(|| {

@@ -297,9 +297,11 @@ async fn limit_zero_short_circuits_without_network_calls() {
     assert!(lres.items.is_empty());
     assert_eq!(lres.elapsed_ms, 0);
 
-    let mut uq = bs_social::UniversityQuery::new("MIT");
+    let mut uq = bs_social::academia::UniversityQuery::new("MIT");
     uq.limit = 0;
-    let ures = svc.universities(uq).await.unwrap();
+    let ures = bs_social::academia::search_universities(mock.clone(), uq)
+        .await
+        .unwrap();
     assert!(ures.items.is_empty());
     assert_eq!(ures.elapsed_ms, 0);
 
