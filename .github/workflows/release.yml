@@ -367,23 +367,41 @@ jobs:
         run: |
           VERSION="${GITHUB_REF_NAME#v}"
           PKG="@priaansh-gupta/beast-search@${VERSION}"
-          for i in $(seq 1 12); do
-            PUBLISHED="$(npm view "$PKG" version 2>/dev/null || true)"
-            if [ "$PUBLISHED" = "$VERSION" ]; then
-              echo "Confirmed $PKG is live on npm (attempt $i/12)."
+          META_URL="https://registry.npmjs.org/@priaansh-gupta%2Fbeast-search/${VERSION}"
+          for i in $(seq 1 36); do
+            STATUS="$(curl -sS -o /dev/null -w '%{http_code}' -H 'Cache-Control: no-cache' "${META_URL}?t=$(date +%s)" || echo "000")"
+            if [ "$STATUS" = "200" ]; then
+              echo "Confirmed $PKG is live on npm registry (attempt $i/36, HTTP 200)."
+              # Give downstream CDN edges (used by mcp-publisher) a moment to catch up.
+              sleep 15
               exit 0
             fi
-            echo "Waiting for $PKG on npm (attempt $i/12, got '${PUBLISHED:-empty}')..."
-            if [ "$i" -lt 12 ]; then
-              sleep 10
+            PUBLISHED="$(npm view --prefer-online "$PKG" version 2>/dev/null || true)"
+            if [ "$PUBLISHED" = "$VERSION" ]; then
+              echo "Confirmed $PKG is live via npm view (attempt $i/36)."
+              sleep 15
+              exit 0
+            fi
+            echo "Waiting for $PKG on npm (attempt $i/36, HTTP ${STATUS}, npm view '${PUBLISHED:-empty}')..."
+            if [ "$i" -lt 36 ]; then
+              sleep 15
             fi
           done
-          echo "::error::Timed out waiting for $PKG to propagate on npm after ~2 minutes."
+          echo "::error::Timed out waiting for $PKG to propagate on npm after ~9 minutes."
           exit 1
       - name: Authenticate via GitHub OIDC & publish server.json
         run: |
           mcp-publisher login github-oidc
-          mcp-publisher publish
+          for attempt in 1 2 3; do
+            if mcp-publisher publish; then
+              exit 0
+            fi
+            echo "mcp-publisher publish failed (attempt ${attempt}/3); retrying in 20s..."
+            if [ "$attempt" -lt 3 ]; then
+              sleep 20
+            fi
+          done
+          exit 1
 
   index-go-sdk:
     name: Tag & index Go SDK on proxy.golang.org

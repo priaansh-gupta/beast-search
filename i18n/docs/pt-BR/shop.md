@@ -131,7 +131,7 @@ bs config set features.shop.enabled false
 
 ### Limites de taxa, segurança e `ErrorEnvelope` autorreparável
 
-- **User-Agent e cache:** Envia `beast-search/0.4.4` (`SHOP_USER_AGENT`) e mantém taxas Frankfurter FX em cache por 24 horas para reduzir carga nos servidores externos.
+- **User-Agent e cache:** Envia `beast-search/0.4.5` (`SHOP_USER_AGENT`) e mantém taxas Frankfurter FX em cache por 24 horas para reduzir carga nos servidores externos.
 - **Proteção SSRF:** Todas as requisições de saída aplicam validação SSRF e revalidação de redirecionamentos.
 - **`ErrorEnvelope` autorreparável:** Valores inválidos em `--kind` ou consultas vazias geram um envelope acionável com `hint` e `retry_example`:
 

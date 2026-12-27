@@ -131,7 +131,7 @@ bs config set features.shop.enabled false
 
 ### Limites de débit, sécurité et `ErrorEnvelope` autoréparatrice
 
-- **User-Agent et cache :** Envoie `beast-search/0.4.4` (`SHOP_USER_AGENT`) et met en cache les taux Frankfurter FX pendant 24 heures afin de limiter la charge amont.
+- **User-Agent et cache :** Envoie `beast-search/0.4.5` (`SHOP_USER_AGENT`) et met en cache les taux Frankfurter FX pendant 24 heures afin de limiter la charge amont.
 - **Protection SSRF :** Toutes les requêtes sortantes appliquent la validation SSRF et la revalidation des redirections.
 - **`ErrorEnvelope` autoréparatrice :** Des valeurs `--kind` invalides ou des requêtes vides produisent une enveloppe exploitable avec `hint` et `retry_example` :
 

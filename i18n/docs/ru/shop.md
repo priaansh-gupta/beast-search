@@ -131,7 +131,7 @@ bs config set features.shop.enabled false
 
 ### Лимиты запросов, безопасность и `ErrorEnvelope`
 
-- **User-Agent и кэш:** отправляет `beast-search/0.4.4` (`SHOP_USER_AGENT`) и кэширует курсы Frankfurter на 24 часа.
+- **User-Agent и кэш:** отправляет `beast-search/0.4.5` (`SHOP_USER_AGENT`) и кэширует курсы Frankfurter на 24 часа.
 - **Защита SSRF:** все исходящие запросы проверяются на SSRF, включая повторную проверку редиректов.
 - **Самовосстанавливающийся `ErrorEnvelope`:** неверный `--kind` или пустой запрос возвращают подсказку `hint` и `retry_example`:
 

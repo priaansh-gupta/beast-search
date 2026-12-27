@@ -131,7 +131,7 @@ bs config set features.shop.enabled false
 
 ### Rate Limits, Safety & Self-Healing `ErrorEnvelope`
 
-- **User-Agent & Caching:** Sends `beast-search/0.4.4` (`SHOP_USER_AGENT`) and caches Frankfurter FX rates for 24 hours to minimize upstream load.
+- **User-Agent & Caching:** Sends `beast-search/0.4.5` (`SHOP_USER_AGENT`) and caches Frankfurter FX rates for 24 hours to minimize upstream load.
 - **SSRF Protection:** All outbound requests enforce SSRF validation and redirect re-validation.
 - **Self-Healing `ErrorEnvelope`:** Invalid `--kind` values or empty queries emit an actionable envelope with `hint` and `retry_example`:
 
