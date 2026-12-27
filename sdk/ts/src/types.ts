@@ -386,7 +386,7 @@ export interface DealsOptions {
   timeoutMs?: number;
 }
 
-// v0.3.0 options
+// Lead finder, legal, safety, and watch options
 
 export type ProspectsMode = "b2b" | "b2c";
 

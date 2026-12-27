@@ -71,10 +71,50 @@ export function binaryNameForPlatform(platform: NodeJS.Platform = process.platfo
 }
 
 /**
- * Resolves the `bs` (POSIX) or `bs.exe` (Windows) binary path via:
+ * Returns the candidate executable names to probe on `PATH` / local bin dirs.
+ * On Windows, honours `PATHEXT` (defaulting to `.EXE;.CMD;.BAT`) so standalone
+ * builds (`bs.exe`) and npm shims (`bs.cmd`, `bs.CMD`, `bs.bat`) are discovered.
+ */
+function candidateNamesForPlatform(
+  platform: NodeJS.Platform,
+  env: Record<string, string | undefined>,
+): string[] {
+  if (platform !== "win32") {
+    return ["bs"];
+  }
+  const pathext = (env.PATHEXT ?? env.Pathext ?? ".EXE;.CMD;.BAT")
+    .split(";")
+    .map((ext) => ext.trim())
+    .filter(Boolean);
+  const names: string[] = [];
+  const seen = new Set<string>();
+  const push = (name: string) => {
+    if (!seen.has(name)) {
+      seen.add(name);
+      names.push(name);
+    }
+  };
+  push("bs.exe");
+  push("bs.cmd");
+  push("bs.CMD");
+  push("bs.bat");
+  for (const ext of pathext) {
+    const normalized = ext.startsWith(".") ? ext : `.${ext}`;
+    const lower = normalized.toLowerCase();
+    if (lower === ".ps1") {
+      continue;
+    }
+    push(`bs${lower}`);
+    push(`bs${normalized}`);
+  }
+  return names;
+}
+
+/**
+ * Resolves the `bs` (POSIX) or `bs.exe`/`bs.cmd`/`bs.bat` (Windows) binary path via:
  * 1. Explicit `binary` option
  * 2. `BS_BIN` environment variable
- * 3. `PATH` entries
+ * 3. `PATH` entries (honouring `PATHEXT` on Windows)
  * 4. Standard local bin directories (`~/.local/bin`, `~/.cargo/bin`, `<cwd>/target/release`)
  */
 export function resolveBinary(options: ResolveBinaryOptions = {}): string {
@@ -82,6 +122,7 @@ export function resolveBinary(options: ResolveBinaryOptions = {}): string {
   const env = options.env ?? process.env;
   const exists = options.exists ?? existsSync;
   const exeName = binaryNameForPlatform(platform);
+  const candidates = candidateNamesForPlatform(platform, env);
 
   const explicit = options.binary?.trim();
   if (explicit) {
@@ -100,21 +141,26 @@ export function resolveBinary(options: ResolveBinaryOptions = {}): string {
     if (!trimmed) {
       continue;
     }
-    const candidate = join(trimmed, exeName);
-    if (exists(candidate)) {
-      return candidate;
+    for (const name of candidates) {
+      const candidate = join(trimmed, name);
+      if (exists(candidate)) {
+        return candidate;
+      }
     }
   }
 
   const home = env.HOME ?? env.USERPROFILE ?? homedir();
-  const localCandidates = [
-    join(home, ".local", "bin", exeName),
-    join(home, ".cargo", "bin", exeName),
-    ...(options.cwd ? [join(options.cwd, "target", "release", exeName)] : []),
+  const localDirs = [
+    join(home, ".local", "bin"),
+    join(home, ".cargo", "bin"),
+    ...(options.cwd ? [join(options.cwd, "target", "release")] : []),
   ];
-  for (const candidate of localCandidates) {
-    if (exists(candidate)) {
-      return candidate;
+  for (const dir of localDirs) {
+    for (const name of candidates) {
+      const candidate = join(dir, name);
+      if (exists(candidate)) {
+        return candidate;
+      }
     }
   }
 
@@ -756,7 +802,7 @@ export class BeastClient {
     return this.runJson<T>("deals", args, opts.timeoutMs);
   }
 
-  // v0.3.0 domain wrappers.
+  // Lead finder, legal, safety, and watch domain wrappers.
 
   prospects<T = JsonValue>(query: string, opts: ProspectsOptions = {}): Promise<T> {
     const args = ["prospects", query];

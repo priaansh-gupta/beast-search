@@ -1073,7 +1073,7 @@ class BeastClient:
         return self._run_json("deals", args, timeout=timeout)
 
     # ------------------------------------------------------------------
-    # v0.3.0: prospects, legal, safety, watch
+    # Lead finder, legal, safety, and watch
     # ------------------------------------------------------------------
 
     def prospects(

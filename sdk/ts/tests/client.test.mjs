@@ -48,6 +48,22 @@ describe("resolveBinary", () => {
     assert.equal(seen.length, 1);
     assert.match(resolved, /opt[\\/]bin[\\/]bs$/);
   });
+
+  it("resolves bs.cmd / bs.CMD / bs.bat via PATHEXT on Windows", () => {
+    const resolvedCmd = resolveBinary({
+      env: { PATH: "C:\\npm\\bin", PATHEXT: ".COM;.EXE;.BAT;.CMD;.PS1" },
+      platform: "win32",
+      exists: (candidate) => candidate.endsWith("bs.CMD"),
+    });
+    assert.match(resolvedCmd, /bs\.CMD$/);
+
+    const resolvedBat = resolveBinary({
+      env: { PATH: "C:\\tools\\bin", PATHEXT: ".EXE;.BAT" },
+      platform: "win32",
+      exists: (candidate) => candidate.endsWith("bs.bat"),
+    });
+    assert.match(resolvedBat, /bs\.bat$/);
+  });
 });
 
 describe("parseErrorEnvelope", () => {
@@ -357,7 +373,7 @@ describe("BeastClient", () => {
     ]);
   });
 
-  it("builds v0.3.0 args (prospects, legal, safety, watch)", async () => {
+  it("builds prospects, legal, safety, watch args", async () => {
     const calls = [];
     const client = new BeastClient({
       binary: "bs",

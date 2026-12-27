@@ -1027,7 +1027,7 @@ func (c *Client) Deals(ctx context.Context, query string, opts DealsOptions) (js
 	return c.RunJSON(ctx, "deals", args)
 }
 
-// v0.3.0 domain wrappers.
+// Lead finder, legal, safety, and watch domain wrappers.
 
 func (c *Client) Prospects(ctx context.Context, query string, opts ProspectsOptions) (json.RawMessage, error) {
 	args := []string{"prospects", query}

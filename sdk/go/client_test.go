@@ -331,6 +331,6 @@ func TestV030Parity(t *testing.T) {
 		{"watch", "page", "changelog", "--url", "https://example.com/changelog", "--state-file", "watch.json", "--json"},
 	}
 	if !reflect.DeepEqual(calls, expected) {
-		t.Fatalf("v0.3.0 args mismatch:\ngot:  %#v\nwant: %#v", calls, expected)
+		t.Fatalf("prospects/legal/safety/watch args mismatch:\ngot:  %#v\nwant: %#v", calls, expected)
 	}
 }

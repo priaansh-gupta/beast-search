@@ -39,8 +39,8 @@ def _completed(
 
 
 class TestBinaryResolution(unittest.TestCase):
-    def test_version_is_0_3_0(self) -> None:
-        self.assertEqual(__version__, "0.3.0")
+    def test_version_is_0_4_8(self) -> None:
+        self.assertEqual(__version__, "0.4.8")
 
     def test_explicit_binary_takes_precedence(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
