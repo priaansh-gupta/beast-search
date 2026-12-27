@@ -549,7 +549,7 @@ pub struct MusicReport {
     /// Requested modality.
     pub kind: MusicKind,
     /// Deduplicated and scored music items (tracks, albums, artists).
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[serde(default)]
     pub items: Vec<MusicItem>,
     /// Plain and synced `.lrc` lyrics results.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -2098,6 +2098,9 @@ pub async fn search_music(
     let q = query.query.trim();
     if q.is_empty() {
         return Err(SocialError::EmptyQuery);
+    }
+    if query.limit == 0 {
+        return Ok(MusicReport::new(q, query.kind));
     }
 
     let limit = query.limit.clamp(1, 50);

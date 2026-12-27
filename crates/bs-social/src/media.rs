@@ -340,6 +340,15 @@ pub async fn search_media(
     if trimmed.is_empty() {
         return Err(SocialError::EmptyQuery);
     }
+    if query.limit == 0 {
+        return Ok(SocialSearchResponse {
+            query: trimmed.to_string(),
+            items: Vec::new(),
+            warnings: Vec::new(),
+            elapsed_ms: 0,
+            demand: None,
+        });
+    }
     let started = Instant::now();
     let page_size = query.limit.clamp(1, 50);
     let sources = if query.sources.is_empty() {
@@ -501,6 +510,8 @@ pub async fn search_media(
             }),
         }
     }
+
+    items.truncate(page_size);
 
     if query.text_only {
         for item in &mut items {

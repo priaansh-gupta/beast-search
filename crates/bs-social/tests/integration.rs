@@ -251,3 +251,111 @@ async fn social_service_end_to_end_all_modules() {
 
     mock.assert_all_no_fallbacks();
 }
+
+#[tokio::test]
+async fn limit_zero_short_circuits_without_network_calls() {
+    let mock = Arc::new(IntegrationMock::new());
+    let svc = SocialService::new(mock.clone());
+
+    // BUG-05: media, news, music (+ items: [] serialized), doomscroll
+    let mut mq = MediaQuery::new("rust");
+    mq.limit = 0;
+    let mres = svc.media(mq).await.unwrap();
+    assert!(mres.items.is_empty());
+    assert_eq!(mres.elapsed_ms, 0);
+
+    let mut nq = NewsQuery::new("rust");
+    nq.limit = 0;
+    let nres = svc.news(nq).await.unwrap();
+    assert!(nres.items.is_empty());
+    assert_eq!(nres.elapsed_ms, 0);
+
+    let mut muq = bs_social::MusicQuery::new("rust");
+    muq.limit = 0;
+    let mures = svc.music(muq).await.unwrap();
+    assert!(mures.items.is_empty());
+    assert_eq!(mures.elapsed_ms, 0);
+    let music_json = serde_json::to_value(&mures).unwrap();
+    assert_eq!(music_json.get("items"), Some(&serde_json::json!([])));
+
+    let mut dq = DoomscrollQuery::new("rust");
+    dq.limit = 0;
+    let dres = svc.doomscroll(dq).await.unwrap();
+    assert!(dres.items.is_empty());
+    assert_eq!(dres.elapsed_ms, 0);
+
+    // BUG-06: patents, legal, academia uni
+    let mut pq = bs_social::PatentQuery::new("rust");
+    pq.limit = 0;
+    let pres = svc.patents(pq).await.unwrap();
+    assert!(pres.items.is_empty());
+    assert_eq!(pres.elapsed_ms, 0);
+
+    let mut lq = bs_social::LegalQuery::new("rust");
+    lq.limit = 0;
+    let lres = svc.legal(lq).await.unwrap();
+    assert!(lres.items.is_empty());
+    assert_eq!(lres.elapsed_ms, 0);
+
+    let mut uq = bs_social::UniversityQuery::new("MIT");
+    uq.limit = 0;
+    let ures = svc.universities(uq).await.unwrap();
+    assert!(ures.items.is_empty());
+    assert_eq!(ures.elapsed_ms, 0);
+
+    assert!(
+        mock.requests.lock().expect("lock").is_empty(),
+        "limit=0 must not issue any network requests"
+    );
+}
+
+#[tokio::test]
+async fn startups_and_media_truncate_globally_to_limit() {
+    // BUG-07: startups merges multiple directories; verify global truncation to limit.
+    let mock = Arc::new(
+        IntegrationMock::new()
+            .route(
+                "hn.algolia.com",
+                200,
+                "application/json",
+                r#"{"hits":[{"objectID":"1","title":"Show HN: A","url":"https://a.example","author":"u1","points":10,"num_comments":1}]}"#,
+            )
+            .route(
+                "producthunt.com",
+                200,
+                "application/xml",
+                "<rss><channel><item><title>B</title><link>https://ph.example/b</link><description>desc</description></item></channel></rss>",
+            )
+            .route(
+                "yc-oss.github.io",
+                200,
+                "application/json",
+                r#"[{"name":"C","one_liner":"one","website":"https://c.example","batch":"W24"}]"#,
+            )
+            .route(
+                "api.openverse.org/v1/images",
+                200,
+                "application/json",
+                r#"{"results":[{"id":"1","title":"Img1","url":"https://img.example/1.png","foreign_landing_url":"https://img.example/1","license":"cc0"}]}"#,
+            )
+            .route(
+                "api.openverse.org/v1/audio",
+                200,
+                "application/json",
+                r#"{"results":[{"id":"2","title":"Aud1","url":"https://aud.example/1.mp3","foreign_landing_url":"https://aud.example/1","license":"cc0"}]}"#,
+            ),
+    );
+    let svc = SocialService::new(mock);
+
+    let mut sq = StartupQuery::new("a");
+    sq.limit = 1;
+    let sres = svc.startups(sq).await.unwrap();
+    assert_eq!(sres.items.len(), 1, "startups must truncate globally to limit=1");
+
+    let mut mq = MediaQuery::new("rust");
+    mq.kind = MediaKind::All;
+    mq.sources = vec![bs_social::MediaSource::Openverse];
+    mq.limit = 1;
+    let mres = svc.media(mq).await.unwrap();
+    assert_eq!(mres.items.len(), 1, "media must truncate globally to limit=1");
+}

@@ -214,6 +214,15 @@ pub async fn search_universities(
     if trimmed.is_empty() {
         return Err(SocialError::EmptyQuery);
     }
+    if query.limit == 0 {
+        return Ok(SocialSearchResponse {
+            query: trimmed.to_string(),
+            items: Vec::new(),
+            warnings: Vec::new(),
+            elapsed_ms: 0,
+            demand: None,
+        });
+    }
     let started = Instant::now();
     let per_source = query.limit.clamp(5, 30);
     let sources = if query.sources.is_empty() {

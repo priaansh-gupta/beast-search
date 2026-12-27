@@ -109,6 +109,16 @@ impl JobService {
                 "query must not be empty when no company is specified".to_string(),
             ));
         }
+        if query.limit == 0 {
+            return Ok(JobSearchResponse {
+                query: trimmed.to_string(),
+                jobs: Vec::new(),
+                total_raw: 0,
+                diagnostics: Vec::new(),
+                warnings: Vec::new(),
+                elapsed_ms: 0,
+            });
+        }
 
         let started = Instant::now();
         let mut raw_lists: Vec<Vec<JobRecord>> = Vec::new();
@@ -218,5 +228,34 @@ impl JobService {
             }
         }
         out
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn dedup_and_rank_honors_limit_zero() {
+        let mut q = JobQuery::new("rust");
+        q.limit = 0;
+        let sample = vec![vec![JobRecord {
+            title: "Rust Engineer".to_string(),
+            company: "Acme".to_string(),
+            location: "Remote".to_string(),
+            country: "US".to_string(),
+            remote: true,
+            salary_min: None,
+            salary_max: None,
+            currency: None,
+            posted: None,
+            apply_url: "https://acme.example/jobs/1".to_string(),
+            source: "greenhouse".to_string(),
+            tier: JobTier::Ats,
+            score: 1.0,
+            description: None,
+        }]];
+        let out = dedup_and_rank(sample, &q);
+        assert!(out.is_empty());
     }
 }

@@ -121,6 +121,15 @@ pub async fn doomscroll(
     if trimmed.is_empty() {
         return Err(SocialError::EmptyQuery);
     }
+    if query.limit == 0 {
+        return Ok(SocialSearchResponse {
+            query: trimmed.to_string(),
+            items: Vec::new(),
+            warnings: Vec::new(),
+            elapsed_ms: 0,
+            demand: None,
+        });
+    }
     let started = Instant::now();
     let platforms = if query.platforms.is_empty() {
         DoomscrollPlatform::all()

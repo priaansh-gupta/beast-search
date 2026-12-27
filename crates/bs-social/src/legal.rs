@@ -1080,6 +1080,17 @@ pub async fn search_legal(
     if trimmed.is_empty() {
         return Err(SocialError::EmptyQuery);
     }
+    if query.limit == 0 {
+        return Ok(LegalReport {
+            query: trimmed.to_string(),
+            jurisdictions: Vec::new(),
+            items: Vec::new(),
+            sources_consulted: Vec::new(),
+            warnings: Vec::new(),
+            elapsed_ms: 0,
+            disclaimer: LEGAL_DISCLAIMER.to_string(),
+        });
+    }
     let started = Instant::now();
     let limit = query.limit.clamp(1, MAX_LEGAL_LIMIT);
     let jurisdictions = match query.country {

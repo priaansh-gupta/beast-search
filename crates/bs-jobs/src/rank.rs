@@ -130,7 +130,7 @@ pub fn dedup_and_rank(raw_lists: Vec<Vec<JobRecord>>, query: &JobQuery) -> Vec<J
 
     let mut out: Vec<JobRecord> = by_key.into_values().collect();
     sort_jobs(&mut out, query.sort);
-    out.truncate(query.limit.max(1));
+    out.truncate(query.limit);
     out
 }
 

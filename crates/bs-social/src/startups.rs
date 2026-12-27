@@ -210,6 +210,8 @@ pub async fn search_startups(
         }
     }
 
+    items.truncate(limit);
+
     Ok(SocialSearchResponse {
         query: trimmed.to_string(),
         items,

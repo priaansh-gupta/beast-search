@@ -162,6 +162,15 @@ pub async fn search_news(
     if trimmed.is_empty() && !is_headline_mode {
         return Err(SocialError::EmptyQuery);
     }
+    if query.limit == 0 {
+        return Ok(SocialSearchResponse {
+            query: trimmed.to_string(),
+            items: Vec::new(),
+            warnings: Vec::new(),
+            elapsed_ms: 0,
+            demand: None,
+        });
+    }
     let started = Instant::now();
     let per_source = query.limit.clamp(5, 30);
     let mut set: JoinSet<(&'static str, f64, SocialResult<Vec<NewsItem>>)> = JoinSet::new();
