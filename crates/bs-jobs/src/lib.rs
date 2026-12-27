@@ -253,7 +253,12 @@ mod limit_zero_tests {
             source: "greenhouse".to_string(),
             tier: JobTier::Ats,
             score: 1.0,
-            description: None,
+            snippet: None,
+            work_mode: None,
+            seniority: None,
+            category: None,
+            skills: Vec::new(),
+            employment_type: None,
         }]];
         let out = dedup_and_rank(sample, &q);
         assert!(out.is_empty());
