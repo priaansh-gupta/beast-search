@@ -1075,6 +1075,19 @@ fn normalize_academia_region(raw: &str) -> String {
     }
 }
 
+fn academia_sources_for_region(
+    norm_region: Option<&str>,
+) -> Vec<bs_social::academia::UniversitySource> {
+    use bs_social::academia::UniversitySource;
+    let skip_us_only = norm_region
+        .is_some_and(|r| !matches!(r, "global" | "na" | "americas" | "us" | "usa"));
+    let mut sources = UniversitySource::defaults();
+    if skip_us_only {
+        sources.retain(|s| *s != UniversitySource::UrbanIpeds);
+    }
+    sources
+}
+
 fn region_matches_country(norm_region: &str, country_code: Option<&str>) -> bool {
     if norm_region == "global" {
         return true;
@@ -1173,6 +1186,7 @@ pub(crate) async fn run_academia(
             }
             let mut uq = UniversityQuery::new(query);
             uq.country = country.clone();
+            uq.sources = academia_sources_for_region(norm_region.as_deref());
             uq.limit = if norm_region.is_some() && country.is_none() {
                 limit.saturating_mul(3).clamp(limit, 50)
             } else {

@@ -73,7 +73,11 @@ fn run_main() -> ExitCode {
                     eprintln!("bs: {err}");
                 }
             }
-            ExitCode::FAILURE
+            if matches!(err, bs_core::error::BeastError::Config(_)) {
+                ExitCode::from(2)
+            } else {
+                ExitCode::FAILURE
+            }
         }
     }
 }

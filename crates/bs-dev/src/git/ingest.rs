@@ -425,7 +425,8 @@ fn clone_and_ingest_shallow(
     cmd.env("GIT_TERMINAL_PROMPT", "0")
         .arg("clone")
         .arg("--depth")
-        .arg("1");
+        .arg("1")
+        .arg("--single-branch");
     if let Some(br) = branch
         .map(str::trim)
         .filter(|b| !b.is_empty() && *b != "HEAD")

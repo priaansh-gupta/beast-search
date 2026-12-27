@@ -491,7 +491,9 @@ pub fn extract_shopify_products_json(json_str: &str, store_base_url: &str) -> Ve
 
     let mut offers = Vec::new();
     for product in products {
-        let base_title = json_str_field(product, "title").unwrap_or_default();
+        let base_title = json_str_field(product, "title")
+            .map(|s| decode_basic_entities(&s))
+            .unwrap_or_default();
         if base_title.is_empty() {
             continue;
         }
@@ -517,7 +519,8 @@ pub fn extract_shopify_products_json(json_str: &str, store_base_url: &str) -> Ve
                 .and_then(|s| parse_money(&s, Some(&price.currency)))
                 .filter(|cp| cp.cmp_same_currency(&price) == Some(Ordering::Greater));
 
-            let variant_title = json_str_field(variant, "title");
+            let variant_title = json_str_field(variant, "title")
+                .map(|s| decode_basic_entities(&s));
             let title = match variant_title.as_deref() {
                 Some(vt) if !vt.is_empty() && !vt.eq_ignore_ascii_case("Default Title") => {
                     format!("{base_title} - {vt}")
@@ -991,7 +994,9 @@ fn extract_product_node(
     default_merchant: Option<&str>,
     out: &mut Vec<ProductOffer>,
 ) {
-    let title = json_str_field(product, "name").unwrap_or_default();
+    let title = json_str_field(product, "name")
+        .map(|s| decode_basic_entities(&s))
+        .unwrap_or_default();
     if title.is_empty() {
         return;
     }
@@ -1342,6 +1347,14 @@ fn decode_basic_entities(s: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn decodes_html_entities_in_product_titles() {
+        assert_eq!(
+            decode_basic_entities("MacBook Pro 13&quot; &amp; Air&#39;s"),
+            "MacBook Pro 13\" & Air's"
+        );
+    }
 
     #[test]
     fn parses_money_across_currencies_and_formats() {

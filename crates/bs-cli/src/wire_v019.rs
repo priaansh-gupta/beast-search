@@ -475,7 +475,7 @@ pub fn run_colors(
             Ok(())
         }
         other => Err(BeastError::Config(format!(
-            "unknown colors action '{other}' (expected convert, contrast, diff, harmony, mix, lightness, palette)"
+            "unknown colors action '{other}' (expected convert, contrast, diff, harmony, mix, lightness, palette; run 'bs colors --help' for usage)"
         ))),
     }
 }
