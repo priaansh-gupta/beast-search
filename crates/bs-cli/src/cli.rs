@@ -3035,12 +3035,7 @@ async fn dispatch_inner(
                 bs_core::ssrf::validate_public_http_url(&checked_url).map_err(|e| {
                     bs_core::BeastError::Config(format!("invalid url '{raw_url}': {e}"))
                 })?;
-            let domain = parsed_url
-                .host_str()
-                .ok_or_else(|| {
-                    bs_core::BeastError::Config(format!("url '{raw_url}' is missing a host"))
-                })?
-                .to_ascii_lowercase();
+            let domain = parsed_url.host.to_ascii_lowercase();
 
             let checks: Vec<String> = checks
                 .map(|arr| {
