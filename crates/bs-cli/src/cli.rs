@@ -358,6 +358,18 @@ pub enum Commands {
     /// Search public vulnerability advisories (CVE/GHSA/OSV) — aliases: `cve`, `sec`.
     #[command(name = "vuln", visible_aliases = ["cve", "sec"])]
     Vuln(Box<VulnArgs>),
+    /// Passive zero-key Web Check: HTTP security headers (A-F grade), TLS info, DoH DNS records, and URLHaus reputation.
+    #[command(name = "site-check", visible_alias = "site_check")]
+    SiteCheck {
+        /// Target http/https URL or domain.
+        url: String,
+        /// Optional subset of checks (comma-separated): headers, tls, dns, reputation.
+        #[arg(long, value_delimiter = ',')]
+        checks: Option<Vec<String>>,
+        /// Emit structured JSON output.
+        #[arg(long)]
+        json: bool,
+    },
     /// Search legal open-access books (Open Library, Internet Archive, DOAB, OpenStax, Gutendex, Google Books).
     Books(Box<BooksArgs>),
     /// Search 150+ open-source UI libraries, 50 theme presets, and 23 CRO frameworks.
@@ -3001,6 +3013,248 @@ async fn dispatch_inner(
                 args.json,
             ))
             .await
+        }
+        Commands::SiteCheck { url, checks, json } => {
+            use bs_core::Fetcher as _;
+            use bs_core::traits::HttpMethod;
+            use bs_osint::sec::site_check::{
+                DnsPosture, SiteCheckReport, build_doh_url, build_site_check_advisories,
+                evaluate_security_headers, parse_doh_response, parse_urlhaus_response,
+                urlhaus_lookup_url,
+            };
+            use std::collections::BTreeMap;
+
+            let raw_url = url.trim();
+            let checked_url = if raw_url.starts_with("http://") || raw_url.starts_with("https://") {
+                raw_url.to_string()
+            } else {
+                format!("https://{raw_url}")
+            };
+            let parsed_url = url::Url::parse(&checked_url).map_err(|e| {
+                bs_core::BeastError::Config(format!("invalid url '{raw_url}': {e}"))
+            })?;
+            let domain = parsed_url
+                .host_str()
+                .ok_or_else(|| {
+                    bs_core::BeastError::Config(format!("url '{raw_url}' is missing a host"))
+                })?
+                .to_ascii_lowercase();
+
+            let checks: Vec<String> = checks
+                .map(|arr| {
+                    arr.into_iter()
+                        .map(|s| s.trim().to_ascii_lowercase())
+                        .collect()
+                })
+                .unwrap_or_else(|| {
+                    vec![
+                        "headers".to_string(),
+                        "dns".to_string(),
+                        "reputation".to_string(),
+                    ]
+                });
+
+            let want_headers = checks.iter().any(|c| c == "headers");
+            let want_tls = checks.iter().any(|c| c == "tls");
+            let want_dns = checks.iter().any(|c| c == "dns");
+            let want_rep = checks.iter().any(|c| c == "reputation" || c == "blocklist");
+
+            let svc = crate::wire::build_services(false)?;
+            let mut warnings: Vec<String> = Vec::new();
+            if want_tls {
+                warnings.push(
+                    "tls: check is not implemented in CLI site-check (returns null)".to_string(),
+                );
+            }
+
+            let (hdr_res, dns_res, rep_res) = tokio::join!(
+                async {
+                    if !want_headers {
+                        return None;
+                    }
+                    let mut req = bs_core::FetchRequest::get(&checked_url);
+                    req.allow_fallbacks = false;
+                    req.solve_challenges = false;
+                    req.timeout_ms = 12_000;
+                    Some(svc.fetcher.fetch(req).await)
+                },
+                async {
+                    if !want_dns {
+                        return None;
+                    }
+                    let mx_url = build_doh_url(&domain, "MX");
+                    let txt_url = build_doh_url(&domain, "TXT");
+                    let dmarc_name = format!("_dmarc.{domain}");
+                    let dmarc_url = build_doh_url(&dmarc_name, "TXT");
+                    let make_req = |u: String| {
+                        let mut r = bs_core::FetchRequest::get(u);
+                        r.impersonate = bs_core::traits::ImpersonateProfile::None;
+                        r.stealthy_headers = false;
+                        r.allow_fallbacks = false;
+                        r.solve_challenges = false;
+                        r.timeout_ms = 8_000;
+                        r.headers
+                            .push(("Accept".to_string(), "application/dns-json".to_string()));
+                        r
+                    };
+                    let (mx_r, txt_r, dmarc_r) = tokio::join!(
+                        svc.fetcher.fetch(make_req(mx_url)),
+                        svc.fetcher.fetch(make_req(txt_url)),
+                        svc.fetcher.fetch(make_req(dmarc_url)),
+                    );
+                    Some((mx_r, txt_r, dmarc_r))
+                },
+                async {
+                    if !want_rep {
+                        return None;
+                    }
+                    let auth_key = std::env::var("BS_URLHAUS_AUTH_KEY")
+                        .ok()
+                        .map(|s| s.trim().to_string())
+                        .filter(|s| !s.is_empty());
+                    let mut headers = Vec::new();
+                    if let Some(key) = auth_key {
+                        headers.push(("Auth-Key".to_string(), key));
+                    }
+                    let req = bs_core::FetchRequest {
+                        url: urlhaus_lookup_url(),
+                        method: HttpMethod::Post,
+                        headers,
+                        body: Some(format!("host={domain}").into_bytes()),
+                        content_type: Some("application/x-www-form-urlencoded".to_string()),
+                        allow_fallbacks: false,
+                        solve_challenges: false,
+                        timeout_ms: 8_000,
+                        ..Default::default()
+                    };
+                    Some(svc.fetcher.fetch(req).await)
+                }
+            );
+
+            let headers_map = match hdr_res {
+                Some(Ok(resp)) => {
+                    let mut m = BTreeMap::new();
+                    for (k, v) in &resp.headers {
+                        m.insert(k.to_ascii_lowercase(), v.clone());
+                    }
+                    m
+                }
+                Some(Err(e)) => {
+                    warnings.push(format!("headers: {e}"));
+                    BTreeMap::new()
+                }
+                None => BTreeMap::new(),
+            };
+            let headers_report = evaluate_security_headers(&headers_map);
+
+            let dns_posture = dns_res.map(|(mx_r, txt_r, dmarc_r)| {
+                let mut dnssec = false;
+                let mut mx_records = Vec::new();
+                let mut txt_records = Vec::new();
+                let mut dmarc_records = Vec::new();
+                if let Ok(r) = mx_r {
+                    if let Ok(parsed) = parse_doh_response(&String::from_utf8_lossy(&r.body)) {
+                        dnssec = dnssec || parsed.ad;
+                        mx_records = parsed.answer.into_iter().map(|a| a.data).collect();
+                    }
+                } else if let Err(e) = mx_r {
+                    warnings.push(format!("dns.mx: {e}"));
+                }
+                if let Ok(r) = txt_r {
+                    if let Ok(parsed) = parse_doh_response(&String::from_utf8_lossy(&r.body)) {
+                        dnssec = dnssec || parsed.ad;
+                        txt_records = parsed.answer.into_iter().map(|a| a.data).collect();
+                    }
+                } else if let Err(e) = txt_r {
+                    warnings.push(format!("dns.txt: {e}"));
+                }
+                if let Ok(r) = dmarc_r {
+                    if let Ok(parsed) = parse_doh_response(&String::from_utf8_lossy(&r.body)) {
+                        dmarc_records = parsed.answer.into_iter().map(|a| a.data).collect();
+                    }
+                } else if let Err(e) = dmarc_r {
+                    warnings.push(format!("dns.dmarc: {e}"));
+                }
+                DnsPosture::from_doh_records(dnssec, mx_records, txt_records, dmarc_records)
+            });
+
+            let mut blocklists = Vec::new();
+            let has_urlhaus_key = std::env::var("BS_URLHAUS_AUTH_KEY")
+                .ok()
+                .is_some_and(|s| !s.trim().is_empty());
+            match rep_res {
+                Some(Ok(resp)) if resp.status == 401 => {
+                    if has_urlhaus_key {
+                        warnings.push(
+                            "reputation.urlhaus: HTTP 401 (check BS_URLHAUS_AUTH_KEY)".to_string(),
+                        );
+                    } else {
+                        warnings.push(
+                            "reputation.urlhaus: skipped (HTTP 401; set BS_URLHAUS_AUTH_KEY to enable)"
+                                .to_string(),
+                        );
+                    }
+                }
+                Some(Ok(resp)) => {
+                    let body = String::from_utf8_lossy(&resp.body);
+                    blocklists.push(parse_urlhaus_response(&domain, &body));
+                }
+                Some(Err(e)) => {
+                    let msg = e.to_string();
+                    if msg.contains("401") && !has_urlhaus_key {
+                        warnings.push(
+                            "reputation.urlhaus: skipped (HTTP 401; set BS_URLHAUS_AUTH_KEY to enable)"
+                                .to_string(),
+                        );
+                    } else {
+                        warnings.push(format!("reputation.urlhaus: {msg}"));
+                    }
+                }
+                None => {}
+            }
+
+            let advisories = build_site_check_advisories(
+                &headers_report,
+                None,
+                dns_posture.as_ref(),
+                &blocklists,
+            );
+            let report = SiteCheckReport {
+                domain,
+                checked_url,
+                headers: headers_report,
+                tls: None,
+                dns: dns_posture,
+                blocklists,
+                advisories,
+            };
+
+            let payload = serde_json::json!({
+                "tool": "site_check",
+                "checks": checks,
+                "report": report,
+                "warnings": warnings,
+            });
+            if json {
+                crate::wire::print_json_or_pretty(&payload, true, "");
+            } else {
+                println!(
+                    "site-check {}: headers_grade={:?}, headers_score={}, dns={}, blocklists={}",
+                    report.checked_url,
+                    report.headers.grade,
+                    report.headers.score,
+                    if report.dns.is_some() {
+                        "ok"
+                    } else {
+                        "skipped"
+                    },
+                    report.blocklists.len(),
+                );
+                for w in &warnings {
+                    println!("  warning: {w}");
+                }
+            }
+            Ok(())
         }
         Commands::Osint(args) => {
             if let Some(site) = args.site {

@@ -232,7 +232,7 @@ impl JobService {
 }
 
 #[cfg(test)]
-mod tests {
+mod limit_zero_tests {
     use super::*;
 
     #[test]
