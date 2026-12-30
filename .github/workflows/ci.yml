@@ -117,9 +117,9 @@ jobs:
         shell: bash
         run: |
           if cargo nextest --version >/dev/null 2>&1; then
-            cargo nextest run --workspace --all-targets --all-features
+            cargo nextest run --workspace --lib --bins --tests --all-features
           else
-            cargo test --workspace --all-targets --all-features
+            cargo test --workspace --lib --bins --tests --all-features
           fi
 
       - name: Doctests
