@@ -4,13 +4,13 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "beast-search-cli"
-version = "0.5.0"
+version = "0.5.1"
 description = "Zero-dependency Python launcher for the official zero-key Rust Beast Search (bs) CLI and 1-tool bs_run MCP server."
 readme = "README.md"
 requires-python = ">=3.10"
 license = { text = "AGPL-3.0-only" }
 authors = [{ name = "Beast Search Contributors" }]
-keywords = ["beast-search", "bs", "mcp", "mcp-server", "web-search", "ai-agents", "zero-api-key", "deep-research", "web-scraping", "cli", "rust", "model-context-protocol", "local-first", "osint", "seo-audit", "crawler", "markdown", "html-to-markdown", "rag"]
+keywords = ["beast-search", "bs", "mcp", "mcp-server", "model-context-protocol", "web-search", "search-engine", "ai-agents", "llm-tools", "deep-research", "web-scraping", "crawler", "web-crawler", "markdown", "html-to-markdown", "cli", "rust", "python", "local-first", "privacy", "open-source", "no-api-key", "rag"]
 classifiers = [
   "Development Status :: 4 - Beta",
   "Environment :: Console",

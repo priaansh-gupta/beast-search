@@ -471,6 +471,7 @@ fn lookup_action_spec(action: &str) -> Option<ActionSpec> {
                 "target",
                 "query",
                 "ecosystem",
+                "branch",
                 "compress",
                 "anatomy",
                 "reverse",
@@ -725,11 +726,11 @@ fn lookup_action_spec(action: &str) -> Option<ActionSpec> {
         },
         "visas" => ActionSpec {
             summary: "Look up official government travel, work, student, and nomad visa rules.",
-            required: &["query"],
-            optional: &["limit"],
-            conflicts: "Read-only official source aggregation.",
-            example1: r#"{"action":"visas","query":"japan digital nomad visa"}"#,
-            example2: r#"{"action":"visas","query":"germany student visa","limit":5}"#,
+            required: &[],
+            optional: &["country", "query", "limit"],
+            conflicts: "Provide country (or query). Read-only official source aggregation.",
+            example1: r#"{"action":"visas","params_json":"{\"country\":\"japan\"}"}"#,
+            example2: r#"{"action":"visas","query":"germany","limit":5}"#,
         },
         "shop" => ActionSpec {
             summary: "Compare products, barcodes/GTIN, prices, flights/trains, and FX.",
@@ -737,7 +738,7 @@ fn lookup_action_spec(action: &str) -> Option<ActionSpec> {
             optional: &["limit"],
             conflicts: "limit clamped 1..=50; 0 returns empty.",
             example1: r#"{"action":"shop","query":"mechanical keyboard","limit":5}"#,
-            example2: r#"{"action":"shop","query":"USD to EUR","text_only":true}"#,
+            example2: r#"{"action":"shop","query":"mechanical keyboard","text_only":true}"#,
         },
         "deals" => ActionSpec {
             summary: "Search public deals, coupons, discounts, and student offers.",
@@ -748,12 +749,12 @@ fn lookup_action_spec(action: &str) -> Option<ActionSpec> {
             example2: r#"{"action":"deals","query":"cloud credits","text_only":true}"#,
         },
         "watch" => ActionSpec {
-            summary: "Stateless page/price snapshot & diff (previous_snapshot <= 512 KiB).",
+            summary: "Stateless page/price snapshot & diff (requires previous_snapshot and current_snapshot; <= 512 KiB each).",
             required: &["url"],
             optional: &["params_json", "format"],
-            conflicts: "Excluded under BS_POLICY_PROFILE=read-only; previous_snapshot <= 512 KiB.",
+            conflicts: "Excluded under BS_POLICY_PROFILE=read-only; omitting current_snapshot returns changed: null; snapshots <= 512 KiB.",
             example1: r#"{"action":"watch","url":"https://example.com/pricing"}"#,
-            example2: r#"{"action":"watch","url":"https://example.com/pricing","params_json":"{\"previous_snapshot\":\"old text\"}"}"#,
+            example2: r#"{"action":"watch","url":"https://example.com/pricing","params_json":"{\"previous_snapshot\":\"old text\",\"current_snapshot\":\"new text\"}"}"#,
         },
         "prospects" => ActionSpec {
             summary: "Ethical public B2B/B2C prospect discovery (HN, ATS, GLEIF, EDGAR).",
@@ -781,19 +782,19 @@ fn lookup_action_spec(action: &str) -> Option<ActionSpec> {
         },
         "markets" => ActionSpec {
             summary: "Query public global markets, macro indicators, and FX/equity snapshots (#53).",
-            required: &["query"],
-            optional: &["format", "limit"],
+            required: &[],
+            optional: &["query", "country", "category", "format", "limit"],
             conflicts: "Read-only public market data.",
-            example1: r#"{"action":"markets","query":"AAPL","limit":5}"#,
-            example2: r#"{"action":"markets","query":"US CPI","format":"json"}"#,
+            example1: r#"{"action":"markets","params_json":"{\"country\":\"US\"}","limit":5}"#,
+            example2: r#"{"action":"markets","query":"CPI","params_json":"{\"country\":\"US\"}","format":"json"}"#,
         },
         "osint" => ActionSpec {
             summary: "Public identity/domain lookup: handle, rdap, subdomains, tech, ioc (alias: hunter).",
             required: &["target"],
             optional: &["kind", "query"],
-            conflicts: "kind in handle|rdap|subdomains|tech|pivot|ioc|check_url|check_ip|check_hash.",
-            example1: r#"{"action":"osint","params_json":"{\"action\":\"rdap\",\"target\":\"example.com\"}"}"#,
-            example2: r#"{"action":"hunter","params_json":"{\"action\":\"pivot\",\"target\":\"example.com\"}"}"#,
+            conflicts: "kind (or action) in handle|rdap|subdomains|tech|pivot|ioc|check_url|check_ip|check_hash.",
+            example1: r#"{"action":"osint","params_json":"{\"kind\":\"rdap\",\"target\":\"example.com\"}"}"#,
+            example2: r#"{"action":"hunter","params_json":"{\"kind\":\"pivot\",\"target\":\"example.com\"}"}"#,
         },
         "vuln" => ActionSpec {
             summary: "Search CVEs, NVD, CISA KEV, EPSS, OSV, and GHSA advisories (aliases: cve, sec).",
@@ -813,9 +814,9 @@ fn lookup_action_spec(action: &str) -> Option<ActionSpec> {
         },
         "skill_search" => ActionSpec {
             summary: "Search and audit agent skills & MCP servers (aliases: mcp_search, skill).",
-            required: &["query"],
-            optional: &["limit"],
-            conflicts: "Read-only catalog & prompt-injection/pinning check.",
+            required: &[],
+            optional: &["query", "target", "limit"],
+            conflicts: "Provide query or target. Read-only catalog & prompt-injection/pinning check.",
             example1: r#"{"action":"skill_search","query":"postgres mcp","limit":5}"#,
             example2: r#"{"action":"mcp_search","query":"code review","limit":5}"#,
         },
@@ -876,12 +877,14 @@ pub fn compact_action_schema(action: &str) -> Option<Value> {
     for &key in spec.required.iter().chain(spec.optional.iter()) {
         let ty = match key {
             "limit" | "offset" | "depth" | "max_urls" | "timeout_ms" | "max_tokens"
-            | "max_chars" | "budget_tokens" | "max_graph_pages" => "integer",
-            "ratio" | "lat" | "lon" => "number",
+            | "max_chars" | "budget_tokens" | "max_graph_pages" | "measure" | "families" => {
+                "integer"
+            }
+            "ratio" | "lat" | "lon" | "base_px" | "line_height" => "number",
             "text_only" | "wrap_untrusted" | "dedup_seen" | "refresh" | "cache_only" | "remote"
             | "raw" | "outline" | "no_links" | "main_content_only" | "include_links"
-            | "compress" | "anatomy" | "advisories" | "no_auth" | "https" | "cro" | "sessions"
-            | "all_drives" => "boolean",
+            | "compress" | "anatomy" | "reverse" | "advisories" | "no_auth" | "https" | "cro"
+            | "sessions" | "all_drives" | "scale" | "hygiene" | "tabular_nums" => "boolean",
             "urls" | "queries" | "sources" | "roots" | "batch" => "array",
             _ => "string",
         };
@@ -1450,7 +1453,7 @@ pub async fn execute_tool_with_options(
                 .await
             }
             _ => Err(format!(
-                "Unknown tool: {name} (use search_tools and call_tool in discover mode)"
+                "Unknown tool: {name} (use bs_run(action=\"help\") or search_tools/call_tool in legacy discover mode)"
             )),
         };
     }
@@ -1810,6 +1813,7 @@ fn domain_tool_definitions(allow_local_roots: &[PathBuf]) -> Vec<Value> {
                     "target": {"type": "string", "description": "Repo slug, URL, or path (for ingest/diagram/wiki)"},
                     "query": {"type": "string", "description": "Search query (for search/awesome)"},
                     "ecosystem": {"type": "string", "description": "github, crates, npm, or pypi (for search)"},
+                    "branch": {"type": "string", "description": "Optional git branch, tag, or commit SHA (defaults to repo default branch)"},
                     "compress": {"type": "boolean", "description": "Compress ingested output"},
                     "anatomy": {"type": "boolean", "description": "Optional: emit compact repository anatomy summary (languages, entrypoints, modules)"},
                     "reverse": {"type": "boolean", "description": "Optional: emit a ready-to-paste rebuild prompt for the repo (gitreverse)"},
@@ -2258,5 +2262,31 @@ mod limit_tests {
         );
         let err = validate_no_userinfo_urls(&batch_args).expect_err("must block urls[] userinfo");
         assert!(err.contains("SSRF_BLOCKED"));
+    }
+
+    #[test]
+    fn compact_action_schema_types_and_help_specs_match_handlers() {
+        let fonts = compact_action_schema("fonts").expect("fonts schema");
+        let fprops = fonts["properties"].as_object().unwrap();
+        assert_eq!(fprops["base_px"]["type"], "number");
+        assert_eq!(fprops["line_height"]["type"], "number");
+        assert_eq!(fprops["measure"]["type"], "integer");
+        assert_eq!(fprops["families"]["type"], "integer");
+        assert_eq!(fprops["scale"]["type"], "boolean");
+        assert_eq!(fprops["hygiene"]["type"], "boolean");
+        assert_eq!(fprops["tabular_nums"]["type"], "boolean");
+
+        let git = compact_action_schema("git").expect("git schema");
+        let gprops = git["properties"].as_object().unwrap();
+        assert_eq!(gprops["reverse"]["type"], "boolean");
+        assert!(gprops.contains_key("branch"));
+
+        let visas = compact_action_schema("visas").expect("visas schema");
+        assert!(visas["properties"]["country"].is_object());
+        assert!(visas["properties"]["query"].is_object());
+
+        let skill = compact_action_schema("skill_search").expect("skill_search schema");
+        assert!(skill["properties"]["query"].is_object());
+        assert!(skill["properties"]["target"].is_object());
     }
 }

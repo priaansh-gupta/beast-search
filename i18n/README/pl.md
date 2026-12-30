@@ -4,7 +4,7 @@
 
 <p align="center">
   <a href="https://github.com/priaansh-gupta/beast-search/actions/workflows/ci.yml"><img src="https://github.com/priaansh-gupta/beast-search/actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
-  <a href="https://github.com/priaansh-gupta/beast-search/releases"><img src="https://img.shields.io/github/v/release/priaansh-gupta/beast-search?label=release&color=c74d33" alt="Wydanie v0.5.0" /></a>
+  <a href="https://github.com/priaansh-gupta/beast-search/releases"><img src="https://img.shields.io/github/v/release/priaansh-gupta/beast-search?label=release&color=c74d33" alt="Wydanie v0.5.1" /></a>
   <img src="https://img.shields.io/badge/rust-1.101%2B-c74d33.svg" alt="Rust 1.101+" />
   <img src="https://img.shields.io/badge/crates-14%20pure%20safe%20Rust-1D1B1A.svg" alt="14 czystych crate'ów safe-Rust" />
   <img src="https://img.shields.io/badge/memory-~12%20MiB%20RSS-c7964d.svg" alt="~12 MiB RSS" />
@@ -16,7 +16,7 @@
 # Beast Search (`bs`)
 
 **Przestań płacić za kredyty API lub uruchamiać gigabajty headless Chrome tylko po to, aby przeszukiwać sieć.**
-**Jeden plik binarny pure safe-Rust (`v0.5.0`, MSRV `1.101`) dostarcza 40 przepływów wyszukiwania, badań, rynków i wywiadu bez kluczy API jako CLI, 1-narzędziowy serwer MCP (`bs_run`, `readOnlyHint: true`, `53` kanoniczne akcje) oraz SDK dla 4 języków.**
+**Jeden plik binarny pure safe-Rust (`v0.5.1`, MSRV `1.101`) dostarcza 40 przepływów wyszukiwania, badań, rynków i wywiadu bez kluczy API jako CLI, 1-narzędziowy serwer MCP (`bs_run`, `readOnlyHint: true`, `53` kanoniczne akcje) oraz SDK dla 4 języków.**
 
 Bez Pythona, Node.js, Deno, Dockera i Chromium. Zero obowiązkowych kluczy API. Podczas instalacji `bs` konfiguruje **kompaktowe środowisko lokalne** (`static-embed` do indeksowania semantycznego na urządzeniu, `~29 MiB` w pamięci podręcznej / `~3.7 MiB` spakowane, weryfikacja SHA-256), dzięki czemu indeksowanie działa **w 100% lokalnie na CPU** bez wywołań chmury i z płynnym trybem offline. Ekstrakcja strukturalna (`compact-extract`) używa szybkich deterministycznych parserów pure-Rust (`JSON-LD`, bloki hydracji, tabele HTML, gęstość DOM, ekstraktory PDF/markup) bez pobierania modeli neuronowych.
 
@@ -191,11 +191,11 @@ Każda funkcja ma przewodnik w **[`docs/README.md`](../../docs/README.md)** (`68
 
 | Ekosystem | Pakiet | Najlepsze do |
 | :--- | :--- | :--- |
-| **Rust** | `bs-sdk = "0.5.0"` ([przewodnik](../../docs/sdk.md)) | Natywne typowane buildery, hooki, bezpieczne webhooki SSRF lub bezpośrednie osadzanie crate'ów |
+| **Rust** | `bs-sdk = "0.5.1"` ([przewodnik](../../docs/sdk.md)) | Natywne typowane buildery, hooki, bezpieczne webhooki SSRF lub bezpośrednie osadzanie crate'ów |
 | **Python** | [`beast-search`](../../sdk/python/) (`pip install beast-search`) | Typowane potoki AI i przepływy danych |
 | **Python CLI** | [`beast-search-cli`](../../packaging/pypi-cli/) (`uvx --from beast-search-cli bs`) | Launcher binarny z weryfikacją SHA-256 (bez Rust/Node) |
 | **TypeScript** | [`@priaansh-gupta/beast-search-sdk`](../../sdk/ts/) (`npm install @priaansh-gupta/beast-search-sdk`) | Bez-zależnościowe SDK ESM dla Node.js, aplikacji webowych i agentów |
-| **Go** | [`github.com/priaansh-gupta/beast-search/sdk/go`](https://pkg.go.dev/github.com/priaansh-gupta/beast-search/sdk/go@v0.5.0) | Lekkie usługi backendowe opakowujące lokalne CLI `bs` |
+| **Go** | [`github.com/priaansh-gupta/beast-search/sdk/go`](https://pkg.go.dev/github.com/priaansh-gupta/beast-search/sdk/go@v0.5.1) | Lekkie usługi backendowe opakowujące lokalne CLI `bs` |
 | **npm CLI** | `@priaansh-gupta/beast-search` | Natychmiastowa instalacja z automatyczną weryfikacją SHA-256 (bez kompilatora Rust) |
 
 ---

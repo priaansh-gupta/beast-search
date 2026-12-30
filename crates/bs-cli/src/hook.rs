@@ -81,13 +81,31 @@ impl IdeAdapter {
     }
 
     fn resolve_auto(self, payload: &Value) -> Self {
+        let is_opencode_env =
+            std::env::var_os("OPENCODE").is_some() || std::env::var_os("OPENCODE_CLIENT").is_some();
+        self.resolve_auto_with_env(payload, is_opencode_env)
+    }
+
+    fn resolve_auto_with_env(self, payload: &Value, is_opencode_env: bool) -> Self {
         if self != Self::Auto {
             return self;
+        }
+        if is_opencode_env {
+            return Self::OpenCode;
         }
         let Some(obj) = payload.as_object() else {
             return Self::ClaudeCode;
         };
-        if obj.contains_key("cursor_version")
+        if obj.contains_key("opencode_version")
+            || obj.contains_key("opencode")
+            || obj
+                .get("client")
+                .and_then(Value::as_str)
+                .is_some_and(|s| s.eq_ignore_ascii_case("opencode"))
+            || (obj.contains_key("sessionID") && obj.contains_key("messageID"))
+        {
+            Self::OpenCode
+        } else if obj.contains_key("cursor_version")
             || obj.contains_key("workspace_roots")
             || (obj.contains_key("conversation_id") && obj.contains_key("generation_id"))
         {
@@ -492,5 +510,25 @@ mod tests {
     #[test]
     fn fail_open_exit_code_is_zero() {
         assert_eq!(fail_open_exit_code(), ExitCode::SUCCESS);
+    }
+
+    #[test]
+    fn opencode_auto_detection_emits_additional_context() {
+        assert_eq!(
+            IdeAdapter::Auto.resolve_auto_with_env(&json!({}), true),
+            IdeAdapter::OpenCode
+        );
+        let from_payload = run_hook("session-start", "auto", r#"{"opencode_version":"1.0.0"}"#);
+        let parsed: Value = serde_json::from_str(&from_payload).unwrap();
+        assert!(parsed.get("additionalContext").is_some());
+        assert!(parsed.get("hookSpecificOutput").is_none());
+        assert!(parsed.get("additional_context").is_none());
+
+        let from_explicit = run_hook("session-start", "opencode", "{}");
+        let parsed_explicit: Value = serde_json::from_str(&from_explicit).unwrap();
+        assert_eq!(
+            parsed_explicit["additionalContext"],
+            parsed["additionalContext"]
+        );
     }
 }

@@ -13,7 +13,10 @@ use flate2::read::GzDecoder;
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
 
+use crate::cli::McpModeArg;
+use crate::install_mcp::{McpClient, install_mcp_configs_for_clients};
 use crate::interactive::status_line;
+use crate::uninstall::{InstalledState, inspect_installed_beast_clients};
 
 const LATEST_RELEASE_API: &str =
     "https://api.github.com/repos/priaansh-gupta/beast-search/releases/latest";
@@ -32,6 +35,21 @@ struct GitHubRelease {
 
 /// Executes `bs update` / `bs upgrade`.
 pub async fn run_update(check_only: bool, target_tag: Option<String>, as_json: bool) -> Result<()> {
+    let no_sync = std::env::var_os("BS_UPDATE_NO_SYNC").is_some_and(|v| {
+        let s = v.to_string_lossy();
+        let t = s.trim();
+        !t.is_empty() && t != "0" && !t.eq_ignore_ascii_case("false")
+    });
+    run_update_with_sync(check_only, target_tag, as_json, no_sync).await
+}
+
+/// Executes `bs update` with explicit opt-out (`no_sync`) for refreshing installed IDE configs.
+pub async fn run_update_with_sync(
+    check_only: bool,
+    target_tag: Option<String>,
+    as_json: bool,
+    no_sync: bool,
+) -> Result<()> {
     let current = env!("CARGO_PKG_VERSION");
     let fetcher = BeastFetcher::new()?;
 
@@ -117,13 +135,28 @@ pub async fn run_update(check_only: bool, target_tag: Option<String>, as_json: b
         std::fs::create_dir_all(parent)?;
     }
     replace_executable(&target_path, &new_binary)?;
+    let synced_clients = if no_sync {
+        Vec::new()
+    } else {
+        match sync_installed_beast_clients_in(&target_path, None, None) {
+            Ok(clients) => clients,
+            Err(err) => {
+                if !as_json {
+                    eprintln!("warning: updated binary, but failed to sync IDE plugins: {err}");
+                }
+                Vec::new()
+            }
+        }
+    };
     if as_json {
+        let synced_names: Vec<String> = synced_clients.iter().map(ToString::to_string).collect();
         let payload = serde_json::json!({
             "current": current,
             "latest": latest_ver,
             "latest_tag": latest_tag,
             "updated": true,
             "path": target_path,
+            "synced_clients": synced_names,
         });
         println!(
             "{}",
@@ -131,8 +164,41 @@ pub async fn run_update(check_only: bool, target_tag: Option<String>, as_json: b
         );
     } else {
         println!("Updated bs: v{current} -> {latest_tag}");
+        if !synced_clients.is_empty() {
+            let names: Vec<String> = synced_clients.iter().map(ToString::to_string).collect();
+            println!("Synced existing IDE install(s): {}", names.join(", "));
+        }
     }
     Ok(())
+}
+
+/// Non-destructively refreshes already-installed `beast-search` clients/plugins.
+///
+/// Skips uninstalled clients and malformed JSON configs, preserving all sibling entries.
+fn sync_installed_beast_clients_in(
+    binary_path: &Path,
+    home_override: Option<&Path>,
+    appdata_override: Option<&Path>,
+) -> Result<Vec<McpClient>> {
+    let inspected = inspect_installed_beast_clients(home_override, appdata_override)?;
+    let installed: Vec<McpClient> = inspected
+        .into_iter()
+        .filter(|info| info.state == InstalledState::Installed)
+        .map(|info| info.client)
+        .collect();
+    if installed.is_empty() {
+        return Ok(Vec::new());
+    }
+    install_mcp_configs_for_clients(
+        &installed,
+        binary_path,
+        McpModeArg::Lean,
+        &[],
+        false,
+        home_override,
+        appdata_override,
+    )?;
+    Ok(installed)
 }
 
 /// Executes `bs update` with an optional post-update `--setup` hook.
@@ -539,5 +605,41 @@ mod tests {
         assert_eq!(std::fs::read(&new_target).unwrap(), b"new-bin-v2");
 
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn sync_installed_beast_clients_refreshes_only_installed_and_preserves_siblings() {
+        let tmp = tempfile::tempdir().unwrap();
+        let cursor_path = tmp.path().join(".cursor").join("mcp.json");
+        std::fs::create_dir_all(cursor_path.parent().unwrap()).unwrap();
+        std::fs::write(
+            &cursor_path,
+            r#"{"mcpServers":{"other":{"command":"other-bin"},"beast-search":{"command":"/old/bs","args":["mcp","--mode","full"]}}}"#,
+        )
+        .unwrap();
+
+        let synced = sync_installed_beast_clients_in(
+            Path::new("/new/bs"),
+            Some(tmp.path()),
+            Some(tmp.path()),
+        )
+        .unwrap();
+        assert_eq!(synced, vec![McpClient::Cursor]);
+
+        let updated: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(&cursor_path).unwrap()).unwrap();
+        assert_eq!(
+            updated["mcpServers"]["other"]["command"],
+            serde_json::json!("other-bin")
+        );
+        assert_eq!(
+            updated["mcpServers"]["beast-search"]["command"],
+            serde_json::json!("/new/bs")
+        );
+        assert_eq!(
+            updated["mcpServers"]["beast-search"]["args"],
+            serde_json::json!(["mcp"])
+        );
+        assert!(!tmp.path().join(".codex").join("config.toml").exists());
     }
 }

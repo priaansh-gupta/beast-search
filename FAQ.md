@@ -1,6 +1,6 @@
-# Beast Search (bs) v0.5.0: Frequently Asked Questions
+# Beast Search (bs) v0.5.1: Frequently Asked Questions
 
-Comprehensive reference covering all 500 frequently asked questions for Beast Search (`bs`) `v0.5.0` (14 pure safe-Rust crates, 53 read-only `bs_run` MCP actions, MSRV 1.101, AGPL-3.0-only).
+Comprehensive reference covering all 500 frequently asked questions for Beast Search (`bs`) `v0.5.1` (14 pure safe-Rust crates, 53 read-only `bs_run` MCP actions, MSRV 1.101, AGPL-3.0-only).
 
 ---
 
@@ -8,7 +8,7 @@ Comprehensive reference covering all 500 frequently asked questions for Beast Se
 
 ### What is Beast Search (`bs`) in one paragraph?
 
-Beast Search (`bs`) is a pure safe-Rust command-line tool, 1-tool MCP server (`bs_run`), and 4-language SDK for web search, stealth fetching, structured extraction, research, markets, security checks, and local file intelligence. Version `0.5.0` compiles to a single standalone binary built on MSRV `1.101` (`AGPL-3.0-only`) with zero mandatory API keys, zero Node.js/Python/Docker runtime dependencies, and zero headless browser requirements.
+Beast Search (`bs`) is a pure safe-Rust command-line tool, 1-tool MCP server (`bs_run`), and 4-language SDK for web search, stealth fetching, structured extraction, research, markets, security checks, and local file intelligence. Version `0.5.1` compiles to a single standalone binary built on MSRV `1.101` (`AGPL-3.0-only`) with zero mandatory API keys, zero Node.js/Python/Docker runtime dependencies, and zero headless browser requirements.
 
 ### Why does Beast Search enforce zero mandatory API keys?
 
@@ -136,7 +136,7 @@ When `wrap_untrusted` is enabled (the default recommendation for agents), fetche
 
 ### Can I embed Beast Search crates directly inside my own Rust application?
 
-Yes. The workspace exposes clean library crates and the typed `bs-sdk` crate (`0.5.0`) with builders, hooks, and SSRF-safe webhook helpers. Because the workspace license is `AGPL-3.0-only`, verify your downstream distribution obligations before shipping derivative binaries or hosted network services.
+Yes. The workspace exposes clean library crates and the typed `bs-sdk` crate (`0.5.1`) with builders, hooks, and SSRF-safe webhook helpers. Because the workspace license is `AGPL-3.0-only`, verify your downstream distribution obligations before shipping derivative binaries or hosted network services.
 
 ### How do I check whether a feature is safe to use in an automated CI pipeline?
 
@@ -262,7 +262,7 @@ Earlier releases maintained two conflicting hook files with different JSON schem
 
 ### What is `server.json` in the repository root?
 
-`server.json` is the MCP Registry metadata manifest describing Beast Search's `bs_run` server, version (`0.5.0`), repository URL, and concise description (`<= 100` characters). Automated checks verify that its version stays synchronized with `Cargo.toml` and plugin manifests.
+`server.json` is the MCP Registry metadata manifest describing Beast Search's `bs_run` server, version (`0.5.1`), repository URL, and concise description (`<= 100` characters). Automated checks verify that its version stays synchronized with `Cargo.toml` and plugin manifests.
 
 ### What is `mcpb/manifest.json`?
 
@@ -302,7 +302,7 @@ Windows Defender occasionally performs heuristic scans on newly generated unsign
 
 ### Does `bs install` support updating an already-installed host configuration?
 
-Yes. Re-running `bs install --client <host>` updates the existing `beast-search` block idempotently with the current binary path and `v0.5.0` defaults without duplicating entries.
+Yes. Re-running `bs install --client <host>` updates the existing `beast-search` block idempotently with the current binary path and `v0.5.1` defaults without duplicating entries.
 
 ### Does `bs` install shell completions?
 
@@ -334,7 +334,7 @@ No. npm global user prefixes, Homebrew (Apple Silicon), Scoop, `cargo binstall`,
 
 ### How do I inspect the exact JSON manifest that `claude-code` or `cursor` reads?
 
-Inspect `.claude-plugin/plugin.json`, `.cursor-plugin/plugin.json`, `.codex-plugin/plugin.json`, `gemini-extension.json`, or `plugin.json` directly in the repository root. All manifests are version-locked to `0.5.0` by `the manifest sync check`.
+Inspect `.claude-plugin/plugin.json`, `.cursor-plugin/plugin.json`, `.codex-plugin/plugin.json`, `gemini-extension.json`, or `plugin.json` directly in the repository root. All manifests are version-locked to `0.5.1` by `the manifest sync check`.
 
 ### Why does `bs install` check `bs status --json` or version compatibility after setup?
 
@@ -1130,7 +1130,7 @@ No. `status` runs strictly offline in ~34 ms median (`benchmarks/v0.5.0.json`) a
 
 ### Why should agents call `action="help"` instead of guessing parameters?
 
-Calling `help` costs fewer tokens than retrying a malformed call and guarantees the agent sees the exact canonical parameter names, `params_json` keys, and read-only constraints for the current `v0.5.0` binary.
+Calling `help` costs fewer tokens than retrying a malformed call and guarantees the agent sees the exact canonical parameter names, `params_json` keys, and read-only constraints for the current `v0.5.1` binary.
 
 ## 5. Security, SSRF, Privacy & bs auth
 
@@ -1778,7 +1778,7 @@ The CI workflow uses path filters (`dorny/paths-filter`) for docs-only fast path
 
 ### How are the Python and TypeScript SDK packages configured for publishing?
 
-`sdk/python/pyproject.toml` and `sdk/ts/package.json` declare `v0.5.0` metadata aligned with the Rust CLI and `server.json`. Both mirror the exact CLI flag names and `ErrorEnvelope` schema without bundling duplicate platform binaries.
+`sdk/python/pyproject.toml` and `sdk/ts/package.json` declare `v0.5.1` metadata aligned with the Rust CLI and `server.json`. Both mirror the exact CLI flag names and `ErrorEnvelope` schema without bundling duplicate platform binaries.
 
 ### How do SDKs expose `bs_run` or MCP helpers versus direct CLI invocation?
 
@@ -1796,9 +1796,9 @@ Run `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets --all-
 
 Callers can pass process/context cancellation (Go `context.Context`, Python subprocess timeouts, Node `AbortSignal`, or custom `CommandRunner` implementations in Rust) so hung subprocesses never stall upstream services.
 
-### How do I verify a local release binary matches `v0.5.0` and has no leaked host paths?
+### How do I verify a local release binary matches `v0.5.1` and has no leaked host paths?
 
-Run `./target/release/bs.exe --version` to confirm `bs 0.5.0`, inspect `./target/release/bs.exe status --json`, and verify that no absolute local home-directory path strings appear in the compiled binary (enforced by `trim-paths = "object"`).
+Run `./target/release/bs.exe --version` to confirm `bs 0.5.1`, inspect `./target/release/bs.exe status --json`, and verify that no absolute local home-directory path strings appear in the compiled binary (enforced by `trim-paths = "object"`).
 
 ### Where are empirical benchmark numbers and test counts recorded?
 

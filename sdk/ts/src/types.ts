@@ -75,6 +75,43 @@ export class BeastSearchError extends Error {
   }
 }
 
+/** Canonical v0.5.0 error codes where retrying the exact same call may succeed. */
+export const RETRYABLE_ERROR_CODES: readonly string[] = [
+  "RATE_LIMITED",
+  "UPSTREAM_TIMEOUT",
+  "NETWORK_ERROR",
+  "BATCH_TIMEOUT",
+  "SNAPSHOT_STALE",
+];
+
+const RETRYABLE_ERROR_CODE_SET = new Set(RETRYABLE_ERROR_CODES);
+
+/** Returns `true` only for known retryable v0.5.0 error codes (fail-closed `false` for unknowns). */
+export function isRetryableErrorCode(code: string): boolean {
+  return RETRYABLE_ERROR_CODE_SET.has(code.trim().toUpperCase());
+}
+
+/**
+ * Classifies whether retrying the failed SDK error or error code identically may succeed.
+ * Honors an explicit `retryable` boolean when present; otherwise falls back to
+ * `RETRYABLE_ERROR_CODES`.
+ */
+export function isRetryable(
+  errOrCode: BeastSearchError | BeastErrorEnvelope | ErrorEnvelope | string,
+): boolean {
+  if (typeof errOrCode === "string") {
+    return isRetryableErrorCode(errOrCode);
+  }
+  if (typeof errOrCode.retryable === "boolean") {
+    return errOrCode.retryable;
+  }
+  if (errOrCode instanceof BeastSearchError) {
+    return isRetryableErrorCode(errOrCode.code);
+  }
+  const code = errOrCode.code ?? ("error" in errOrCode ? errOrCode.error : "");
+  return isRetryableErrorCode(code);
+}
+
 export interface RunnerResult {
   stdout: string;
   stderr: string;

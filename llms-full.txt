@@ -1,4 +1,4 @@
-# Beast Search (`bs`): Full LLM Reference (`v0.5.0`)
+# Beast Search (`bs`): Full LLM Reference (`v0.5.1`)
 
 ## Overview
 
@@ -84,7 +84,7 @@ Beast Search exposes a **single read-only MCP tool**, `bs_run`, designed to keep
 
 Beast Search keeps its core binary free of bundled weights and enforces zero cloud calls for local runtime features:
 
-| Engine | Status in `v0.5.0` | Behavior & Measured Scope |
+| Engine | Status in `v0.5.1` | Behavior & Measured Scope |
 | :--- | :---: | :--- |
 | **`static-embed`** | **Shipped** | Custom-packed local runtime for instant CPU semantic indexing (`~29 MiB` cached on disk, `~3.7 MiB` packed, integrity-verified SHA-256, zero cloud calls). Automatically skipped when offline (`--offline` / `BS_OFFLINE=1` / `CI=1`), falling back cleanly to lexical BM25F/MinHash. |
 | **`compact-extract`** | **Deterministic Fallback** | Reported honestly as `compact_extract_ready: false` in `bs status --json`. Structured extraction uses fast pure-Rust deterministic parsers (JSON-LD, hydration blobs, HTML tables, DOM density, `dom_smoothie`, `pdf_oxide`, `jaq`) with zero neural extraction download. |

@@ -4,7 +4,7 @@
 
 <p align="center">
   <a href="https://github.com/priaansh-gupta/beast-search/actions/workflows/ci.yml"><img src="https://github.com/priaansh-gupta/beast-search/actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
-  <a href="https://github.com/priaansh-gupta/beast-search/releases"><img src="https://img.shields.io/github/v/release/priaansh-gupta/beast-search?label=release&color=c74d33" alt="Release v0.5.0" /></a>
+  <a href="https://github.com/priaansh-gupta/beast-search/releases"><img src="https://img.shields.io/github/v/release/priaansh-gupta/beast-search?label=release&color=c74d33" alt="Release v0.5.1" /></a>
   <img src="https://img.shields.io/badge/rust-1.101%2B-c74d33.svg" alt="Rust 1.101+" />
   <img src="https://img.shields.io/badge/crates-14%20pure%20safe%20Rust-1D1B1A.svg" alt="14 个纯安全 Rust crate" />
   <img src="https://img.shields.io/badge/memory-~12%20MiB%20RSS-c7964d.svg" alt="~12 MiB RSS" />
@@ -16,7 +16,7 @@
 # Beast Search (`bs`)
 
 **不必再为网页搜索按次支付 API 费用，也无需启动数 GB 内存的无头 Chrome。**
-**一个纯安全 Rust 二进制文件（`v0.5.0`，MSRV `1.101`），将 40 个零密钥搜索、研究、市场与情报工作流打包为 CLI、单工具 MCP 服务器（`bs_run`，`readOnlyHint: true`，`53` 个规范 action）以及 4 语言 SDK。**
+**一个纯安全 Rust 二进制文件（`v0.5.1`，MSRV `1.101`），将 40 个零密钥搜索、研究、市场与情报工作流打包为 CLI、单工具 MCP 服务器（`bs_run`，`readOnlyHint: true`，`53` 个规范 action）以及 4 语言 SDK。**
 
 无需 Python、Node.js、Deno、Docker 或 Chromium，零强制 API 密钥。安装时，`bs` 会配置其**定制打包的本地运行时**（`static-embed` 设备端语义索引，磁盘缓存 `~29 MiB` / 压缩包 `~3.7 MiB`，经过 SHA-256 完整性校验），使语义索引 **100% 在本地 CPU 上运行**，零云端调用并支持优雅离线回退。结构化提取（`compact-extract`）采用高速纯 Rust 确定性解析器（`JSON-LD`、hydration 数据块、HTML 表格、DOM 密度、PDF/标记提取器），无需下载神经提取模型。
 
@@ -191,11 +191,11 @@ bs mcp --http --host 127.0.0.1 --port 8080 --auth-token "$BEAST_MCP_AUTH_TOKEN" 
 
 | 生态 | 包名 | 适用场景 |
 | :--- | :--- | :--- |
-| **Rust** | `bs-sdk = "0.5.0"`（[指南](../../docs/sdk.md)） | 原生强类型构建器、钩子、SSRF 安全 Webhook 或直接嵌入 crate |
+| **Rust** | `bs-sdk = "0.5.1"`（[指南](../../docs/sdk.md)） | 原生强类型构建器、钩子、SSRF 安全 Webhook 或直接嵌入 crate |
 | **Python** | [`beast-search`](../../sdk/python/)（`pip install beast-search`） | 强类型 AI 流水线与数据工作流 |
 | **Python CLI** | [`beast-search-cli`](../../packaging/pypi-cli/)（`uvx --from beast-search-cli bs`） | SHA-256 校验的二进制启动器（无需 Rust/Node） |
 | **TypeScript** | [`@priaansh-gupta/beast-search-sdk`](../../sdk/ts/)（`npm install @priaansh-gupta/beast-search-sdk`） | 零依赖 ESM SDK，适用于 Node.js 服务、Web 应用与 Agent 工具链 |
-| **Go** | [`github.com/priaansh-gupta/beast-search/sdk/go`](https://pkg.go.dev/github.com/priaansh-gupta/beast-search/sdk/go@v0.5.0) | 封装本地 `bs` CLI 的轻量后端服务 |
+| **Go** | [`github.com/priaansh-gupta/beast-search/sdk/go`](https://pkg.go.dev/github.com/priaansh-gupta/beast-search/sdk/go@v0.5.1) | 封装本地 `bs` CLI 的轻量后端服务 |
 | **npm CLI** | `@priaansh-gupta/beast-search` | 一键安装并自动执行 SHA-256 二进制校验（无需 Rust 工具链） |
 
 ---

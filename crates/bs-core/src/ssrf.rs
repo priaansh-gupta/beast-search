@@ -42,11 +42,22 @@ impl ValidatedUrl {
 pub fn redact_url(raw: &str) -> String {
     let trimmed = raw.trim();
     if let Ok(parsed) = Url::parse(trimmed) {
-        let has_userinfo = !parsed.username().is_empty() || parsed.password().is_some();
+        let has_nonempty_userinfo = !parsed.username().is_empty() || parsed.password().is_some();
+        let has_empty_userinfo = !has_nonempty_userinfo
+            && trimmed
+                .find("://")
+                .map(|i| {
+                    let rest = &trimmed[i + 3..];
+                    let end = rest.find(['/', '\\', '?', '#']).unwrap_or(rest.len());
+                    rest[..end].contains('@')
+                })
+                .unwrap_or(false);
         let has_query = parsed.query().is_some();
         let mut out = format!("{}://", parsed.scheme());
-        if has_userinfo {
+        if has_nonempty_userinfo {
             out.push_str("***@");
+        } else if has_empty_userinfo {
+            out.push('@');
         }
         if let Some(host) = parsed.host_str() {
             out.push_str(host);
@@ -867,5 +878,10 @@ mod tests {
                 "error message must redact embedded credentials: {err}"
             );
         }
+        assert_eq!(redact_url("http://@example.com"), "http://@example.com/");
+        assert_eq!(
+            redact_url("http://@example.com/path?tok=secret"),
+            "http://@example.com/path?<redacted>"
+        );
     }
 }

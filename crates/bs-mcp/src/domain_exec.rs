@@ -160,10 +160,32 @@ pub(crate) async fn run_reddit(
         let raw_target = opt_str(args, "url")
             .or_else(|| opt_str(args, "query"))
             .ok_or_else(|| "url or query must be a non-empty string".to_string())?;
-        let resolved = if raw_target.starts_with("http://")
-            || raw_target.starts_with("https://")
-            || raw_target.starts_with("/r/")
-        {
+        let resolved = if raw_target.starts_with("http://") || raw_target.starts_with("https://") {
+            let parsed = url::Url::parse(raw_target).map_err(|_| {
+                serde_json::json!({
+                    "code": "INVALID_URL",
+                    "error": format!("invalid Reddit thread URL: '{raw_target}'"),
+                    "hint": "Pass a valid Reddit post URL (https://www.reddit.com/r/... or https://redd.it/...) or use reddit search."
+                })
+                .to_string()
+            })?;
+            let host = parsed
+                .host_str()
+                .unwrap_or("")
+                .trim_end_matches('.')
+                .to_ascii_lowercase();
+            if !(host == "reddit.com" || host.ends_with(".reddit.com") || host == "redd.it") {
+                return Err(serde_json::json!({
+                    "code": "INVALID_URL",
+                    "error": format!(
+                        "expected a Reddit host (reddit.com, *.reddit.com, or redd.it), got '{host}'"
+                    ),
+                    "hint": "Pass a full Reddit post URL or use reddit search without action='thread'/'post'."
+                })
+                .to_string());
+            }
+            raw_target.to_string()
+        } else if raw_target.starts_with("/r/") {
             raw_target.to_string()
         } else if raw_target.starts_with("r/") {
             format!("/{raw_target}")
@@ -690,7 +712,8 @@ pub(crate) async fn run_papers(
     }
     q.limit = limit;
     let svc = SocialService::new(Arc::clone(&services.fetcher));
-    let res = svc.papers(q).await.map_err(|e| e.to_string())?;
+    let mut res = svc.papers(q).await.map_err(|e| e.to_string())?;
+    res.items.truncate(limit);
     to_json(&res)
 }
 
@@ -2039,6 +2062,31 @@ mod tests {
         .expect_err("design.lint local file must fail closed when allow_local_roots is empty");
         assert!(lint_err.contains("LOCAL_ROOT_DENIED"));
 
+        assert!(urls.lock().expect("lock").is_empty());
+    }
+
+    #[tokio::test]
+    async fn reddit_rejects_non_reddit_urls_with_invalid_url() {
+        let urls = Arc::new(Mutex::new(Vec::new()));
+        let fetcher = Arc::new(RecordingFetcher {
+            urls: Arc::clone(&urls),
+            responder: |_| (500, String::new()),
+        });
+        let services = make_services(fetcher);
+
+        for bad in [
+            "https://example.com/r/rust/comments/abc/title/",
+            "https://evilreddit.com/r/rust/",
+            "http://127.0.0.1/r/rust/",
+        ] {
+            let err = run_reddit(json!({"url": bad}).as_object().unwrap(), &services)
+                .await
+                .expect_err("non-reddit URL must be rejected");
+            assert!(
+                err.contains("INVALID_URL"),
+                "expected INVALID_URL for {bad}, got {err}"
+            );
+        }
         assert!(urls.lock().expect("lock").is_empty());
     }
 }

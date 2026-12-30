@@ -551,6 +551,9 @@ func TestV050ContractsAndParity(t *testing.T) {
 	if !(ErrorEnvelope{Code: "UPSTREAM_TIMEOUT"}).IsRetryable() {
 		t.Fatalf("expected UPSTREAM_TIMEOUT to be retryable")
 	}
+	if !(ErrorEnvelope{Code: "SNAPSHOT_STALE"}).IsRetryable() {
+		t.Fatalf("expected SNAPSHOT_STALE to be retryable")
+	}
 
 	// Trailing-JSON recovery in RunJSON (single-line and multi-line after log lines).
 	stdoutIdx := 0

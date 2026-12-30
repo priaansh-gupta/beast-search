@@ -89,6 +89,13 @@ pub enum PlatformDiagnostic {
         /// Error message.
         detail: String,
     },
+    /// Informational notice that an alternate zero-key fallback source served results.
+    FallbackUsed {
+        /// Platform or feed name.
+        platform: String,
+        /// Fallback description (e.g., `"served via PullPush zero-key index"`).
+        detail: String,
+    },
 }
 
 /// Summary demand/traction metrics aggregated over a list of trend or intent items.

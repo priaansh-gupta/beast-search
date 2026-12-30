@@ -380,6 +380,10 @@ pub fn run_auth_set(
     from_env: Option<String>,
     as_json: bool,
 ) -> Result<()> {
+    let canonical = match bs_core::auth::normalize_platform(&platform) {
+        Ok(p) => p,
+        Err(err) => return Err(emit_auth_error(err, as_json)),
+    };
     let secret =
         match read_secret_from_sources(from_stdin, from_env.as_deref(), io::stdin(), |name| {
             std::env::var(name).ok()
@@ -392,7 +396,7 @@ pub fn run_auth_set(
     let keyring = OsKeyring::new();
     match handle_auth_set(
         &auth_dir,
-        &platform,
+        &canonical,
         &secret,
         accept_tos,
         allow_plaintext_auth_file,

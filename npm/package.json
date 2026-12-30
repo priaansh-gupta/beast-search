@@ -1,6 +1,6 @@
 {
   "name": "@priaansh-gupta/beast-search",
-  "version": "0.5.0",
+  "version": "0.5.1",
   "mcpName": "io.github.priaansh-gupta/beast-search",
   "description": "Zero-key single-binary Rust web search, stealth fetch, research, and 1-tool MCP server (bs_run, 53 read-only actions).",
   "license": "AGPL-3.0-only",
@@ -11,9 +11,6 @@
   "homepage": "https://github.com/priaansh-gupta/beast-search#readme",
   "bugs": {
     "url": "https://github.com/priaansh-gupta/beast-search/issues"
-  },
-  "scripts": {
-    "postinstall": "node -e \"console.log('\\nBeast Search (bs) installed!\\nRun `bs install` to set up the plugin & MCP for Antigravity, Claude, Codex, Cursor, OpenCode, or VS Code Copilot.\\nRun `bs --help` for all commands.\\n')\""
   },
   "bin": {
     "bs": "bin/bs.js"
@@ -27,33 +24,26 @@
   },
   "keywords": [
     "web-search",
+    "search-engine",
     "mcp",
     "mcp-server",
     "model-context-protocol",
     "ai-agents",
-    "zero-api-key",
-    "stealth-fetch",
-    "deep-research",
+    "llm-tools",
     "web-scraping",
-    "crawler",
+    "web-crawler",
     "markdown",
-    "osint",
-    "seo-audit",
-    "local-first",
-    "rust",
-    "cli",
-    "zero-key",
-    "agent-tools",
     "html-to-markdown",
-    "aeo",
-    "geo",
-    "rss",
-    "markets",
-    "jobs",
-    "papers",
+    "pdf-to-markdown",
+    "deep-research",
+    "rag",
+    "cli",
+    "rust",
+    "local-first",
+    "privacy",
+    "open-source",
+    "developer-tools",
     "news",
-    "self-healing",
-    "security-scanner",
-    "rag"
+    "no-api-key"
   ]
 }

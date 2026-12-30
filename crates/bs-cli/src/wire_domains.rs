@@ -147,6 +147,9 @@ fn format_diagnostic(d: &PlatformDiagnostic) -> String {
         PlatformDiagnostic::SourceError { platform, detail } => {
             format!("warn [{platform}] {detail}")
         }
+        PlatformDiagnostic::FallbackUsed { platform, detail } => {
+            format!("info [{platform}] {detail}")
+        }
     }
 }
 

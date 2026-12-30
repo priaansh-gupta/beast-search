@@ -391,7 +391,8 @@ fn dedup_warnings_with_counts(warnings: Vec<PlatformDiagnostic>) -> Vec<Platform
             if count > 1 {
                 match &mut w {
                     PlatformDiagnostic::SourceError { detail, .. }
-                    | PlatformDiagnostic::SchemaChanged { detail, .. } => {
+                    | PlatformDiagnostic::SchemaChanged { detail, .. }
+                    | PlatformDiagnostic::FallbackUsed { detail, .. } => {
                         *detail = format!("{detail} (x{count})");
                     }
                     PlatformDiagnostic::AuthRequired { hint, .. }

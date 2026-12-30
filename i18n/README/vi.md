@@ -4,7 +4,7 @@
 
 <p align="center">
   <a href="https://github.com/priaansh-gupta/beast-search/actions/workflows/ci.yml"><img src="https://github.com/priaansh-gupta/beast-search/actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
-  <a href="https://github.com/priaansh-gupta/beast-search/releases"><img src="https://img.shields.io/github/v/release/priaansh-gupta/beast-search?label=release&color=c74d33" alt="Release v0.5.0" /></a>
+  <a href="https://github.com/priaansh-gupta/beast-search/releases"><img src="https://img.shields.io/github/v/release/priaansh-gupta/beast-search?label=release&color=c74d33" alt="Release v0.5.1" /></a>
   <img src="https://img.shields.io/badge/rust-1.101%2B-c74d33.svg" alt="Rust 1.101+" />
   <img src="https://img.shields.io/badge/crates-14%20pure%20safe%20Rust-1D1B1A.svg" alt="14 crate pure safe-Rust" />
   <img src="https://img.shields.io/badge/memory-~12%20MiB%20RSS-c7964d.svg" alt="~12 MiB RSS" />
@@ -16,7 +16,7 @@
 # Beast Search (`bs`)
 
 **Ngừng trả phí API theo từng lượt hoặc khởi chạy hàng gigabyte Chrome headless chỉ để tìm kiếm web.**
-**Một tệp nhị phân pure safe-Rust duy nhất (`v0.5.0`, MSRV `1.101`) cung cấp 40 quy trình tìm kiếm, nghiên cứu, thị trường và tình báo không cần API key dưới dạng CLI, máy chủ MCP 1 công cụ (`bs_run`, `readOnlyHint: true`, `53` action chuẩn) và SDK 4 ngôn ngữ.**
+**Một tệp nhị phân pure safe-Rust duy nhất (`v0.5.1`, MSRV `1.101`) cung cấp 40 quy trình tìm kiếm, nghiên cứu, thị trường và tình báo không cần API key dưới dạng CLI, máy chủ MCP 1 công cụ (`bs_run`, `readOnlyHint: true`, `53` action chuẩn) và SDK 4 ngôn ngữ.**
 
 Không cần Python, Node.js, Deno, Docker hay Chromium. Không yêu cầu API key bắt buộc. Khi cài đặt, `bs` thiết lập **runtime cục bộ đóng gói tùy chỉnh** (`static-embed` lập chỉ mục ngữ nghĩa trên thiết bị, `~29 MiB` lưu cache trên đĩa / `~3.7 MiB` nén trong bộ nhớ, xác minh toàn vẹn SHA-256) để việc lập chỉ mục ngữ nghĩa chạy **100% cục bộ trên CPU của bạn** với zero lời gọi đám mây và dự phòng ngoại tuyến linh hoạt. Trích xuất có cấu trúc (`compact-extract`) chạy các trình phân tích tất định pure-Rust tốc độ cao (`JSON-LD`, hydration blobs, bảng HTML, mật độ DOM, bộ trích xuất PDF/markup) mà không cần tải mô hình trích xuất nơ-ron.
 
@@ -191,11 +191,11 @@ Mọi tính năng đều đi kèm hướng dẫn trong **[`docs/README.md`](../.
 
 | Hệ sinh thái | Gói | Phù hợp nhất cho |
 | :--- | :--- | :--- |
-| **Rust** | `bs-sdk = "0.5.0"` ([hướng dẫn](../../docs/sdk.md)) | Builder có kiểu dữ liệu gốc, hook, webhook an toàn SSRF hoặc nhúng crate trực tiếp |
+| **Rust** | `bs-sdk = "0.5.1"` ([hướng dẫn](../../docs/sdk.md)) | Builder có kiểu dữ liệu gốc, hook, webhook an toàn SSRF hoặc nhúng crate trực tiếp |
 | **Python** | [`beast-search`](../../sdk/python/) (`pip install beast-search`) | Pipeline AI có kiểu dữ liệu và quy trình dữ liệu |
 | **Python CLI** | [`beast-search-cli`](../../packaging/pypi-cli/) (`uvx --from beast-search-cli bs`) | Trình khởi chạy binary xác minh SHA-256 (không cần Rust/Node) |
 | **TypeScript** | [`@priaansh-gupta/beast-search-sdk`](../../sdk/ts/) (`npm install @priaansh-gupta/beast-search-sdk`) | SDK ESM không phụ thuộc cho dịch vụ Node.js, ứng dụng web và chuỗi công cụ agent |
-| **Go** | [`github.com/priaansh-gupta/beast-search/sdk/go`](https://pkg.go.dev/github.com/priaansh-gupta/beast-search/sdk/go@v0.5.0) | Dịch vụ backend gọn nhẹ bọc quanh CLI `bs` cục bộ |
+| **Go** | [`github.com/priaansh-gupta/beast-search/sdk/go`](https://pkg.go.dev/github.com/priaansh-gupta/beast-search/sdk/go@v0.5.1) | Dịch vụ backend gọn nhẹ bọc quanh CLI `bs` cục bộ |
 | **npm CLI** | `@priaansh-gupta/beast-search` | Cài đặt tức thì với xác minh binary SHA-256 tự động (không cần Rust toolchain) |
 
 ---

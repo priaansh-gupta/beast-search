@@ -152,7 +152,7 @@ enabled_tools = ["search", "fetch"]
 
 - Installation requires zero API keys and makes zero network requests.
 - Existing unrelated MCP server entries in your JSON or TOML files are left intact.
-- Antigravity plugin installation copies `skills/` and `assets/bs-logo.png` when run from a repository checkout; otherwise it writes the embedded `plugin.json`, `hooks.json`, `rules/AGENTS.md`, and `mcp_config.json` (with no `agents/` directory).
+- Antigravity plugin installation writes the embedded `plugin.json`, `hooks/hooks.json`, `rules/beast-search.md`, `skills/beast-search/`, and `mcp_config.json` (with no `agents/` directory), and copies `sources/` and `assets/bs-logo.png` when run from a repository checkout.
 
 ### FAQ
 

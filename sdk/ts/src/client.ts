@@ -284,19 +284,35 @@ export function resolveBinary(options: ResolveBinaryOptions = {}): string {
     }
   }
 
-  const home = env.HOME ?? env.USERPROFILE ?? homedir();
-  const cached = findCachedBinary(home, exeName, exists, readdir);
-  if (cached) {
-    return cached;
+  const homeCandidates: string[] = [];
+  const rawHomes =
+    platform === "win32"
+      ? [env.USERPROFILE, env.HOME, homedir()]
+      : [env.HOME, env.USERPROFILE, homedir()];
+  for (const h of rawHomes) {
+    const trimmed = h?.trim();
+    if (trimmed && !homeCandidates.includes(trimmed)) {
+      homeCandidates.push(trimmed);
+    }
+  }
+  for (const home of homeCandidates) {
+    const cached = findCachedBinary(home, exeName, exists, readdir);
+    if (cached) {
+      return cached;
+    }
   }
 
-  const localDirs = [
-    join(home, ".local", "bin"),
-    join(home, ".cargo", "bin"),
-    ...(options.cwd ? [join(options.cwd, "target", "release")] : []),
-  ];
-  for (const dir of localDirs) {
-    const candidate = join(dir, exeName);
+  for (const home of homeCandidates) {
+    const localDirs = [join(home, ".local", "bin"), join(home, ".cargo", "bin")];
+    for (const dir of localDirs) {
+      const candidate = join(dir, exeName);
+      if (exists(candidate)) {
+        return candidate;
+      }
+    }
+  }
+  if (options.cwd) {
+    const candidate = join(options.cwd, "target", "release", exeName);
     if (exists(candidate)) {
       return candidate;
     }
@@ -1146,8 +1162,10 @@ export class BeastClient {
     return this.runJson<T>("media", args, opts.timeoutMs);
   }
 
-  news<T = JsonValue>(query: string, opts: NewsOptions = {}): Promise<T> {
-    const args = ["news", query];
+  news<T = JsonValue>(query?: string, opts: NewsOptions = {}): Promise<T> {
+    const args = ["news"];
+    const trimmed = query?.trim();
+    if (trimmed) args.push(trimmed);
     if (opts.country) args.push("--country", opts.country);
     if (opts.topic) args.push("--topic", opts.topic);
     this.appendContextFlags(args, opts);

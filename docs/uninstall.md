@@ -94,7 +94,7 @@ Verify removal:
 
 - **Sibling preservation:** Removes only the `beast-search` key from `mcpServers`, `servers`, `context_servers`, or `mcp`, and only `[mcp_servers.beast-search]` from `~/.codex/config.toml`.
 - **Symlink guard:** Refuses to traverse or delete a symlinked Antigravity plugin directory.
-- **Unrecognized directory guard:** Only removes `~/.gemini/config/plugins/beast-search` when it matches the `beast-search` slug and contains a recognized plugin marker (`plugin.json`, `mcp_config.json`, `hooks.json`, or `rules/AGENTS.md`).
+- **Unrecognized directory guard:** Only removes `~/.gemini/config/plugins/beast-search` when it matches the `beast-search` slug and contains a recognized plugin marker (`plugin.json`, `mcp_config.json`, `hooks/hooks.json`, `rules/beast-search.md`, or legacy v0.4.x markers `hooks.json` / `rules/AGENTS.md` kept for backwards compatibility).
 - **Malformed JSON protection:** Never overwrites a corrupt JSON config; returns an explicit error instead.
 - **Atomic writes:** Uses BOM-free UTF-8 atomic writes (`atomic_write_utf8`) with Windows rename retry backoff.
 - **Idempotency:** Running `bs uninstall --all -y` twice exits cleanly with `skipped` / not-installed status.

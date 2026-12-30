@@ -13,6 +13,7 @@ RETRYABLE_ERROR_CODES: frozenset[str] = frozenset(
         "UPSTREAM_TIMEOUT",
         "NETWORK_ERROR",
         "BATCH_TIMEOUT",
+        "SNAPSHOT_STALE",
     }
 )
 
@@ -35,7 +36,6 @@ NON_RETRYABLE_ERROR_CODES: frozenset[str] = frozenset(
         "AUTH_QUOTA_EXHAUSTED",
         "KEYRING_UNAVAILABLE",
         "UPSTREAM_SCHEMA_DRIFT",
-        "SNAPSHOT_STALE",
         "INTERNAL_ERROR",
     }
 )

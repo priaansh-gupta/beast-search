@@ -4,6 +4,51 @@ All notable changes to Beast Search (`bs`) are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.5.1] - 2026-12-31
+
+### Fixed
+This patch release fixes 36 bugs across setup, MCP, the CLI, and all 4 SDKs.
+
+- **Platforms, Installer & Hooks (9 fixes):**
+  - `opencode.json` now points to `rules/beast-search.md` instead of the removed `rules/AGENTS.md` (`PLT-01`).
+  - Removed the old `Lean`/`Discover`/`Full`/`Custom` MCP picker from `bs install-mcp` interactive setup and stopped overwriting legacy `mcp_mode`/`enabled_tools` config keys (`PLT-02`).
+  - `install-mcp` configs and CLI snippets now always emit `["mcp"]` without legacy `--mode`/`--tools` flags, printing a deprecation note on stderr only if a user passes `--mode` (`PLT-03`).
+  - `write_antigravity_plugin` now embeds `skills/beast-search/SKILL.md` and all 7 `references/*.md` files directly, checks against symlinks, and cleans up old `hooks.json`, `rules/AGENTS.md`, and legacy skill folders (`PLT-04`).
+  - `bs hook` auto-detection now recognizes OpenCode env vars and payload fields and returns `{"additionalContext": ...}` (`PLT-05`).
+  - `bs update` now refreshes already-installed `beast-search` client configs without touching sibling entries, with `BS_UPDATE_NO_SYNC` opt-out (`PLT-06`).
+  - Updated `.claude-plugin/plugin.json` and `.claude-plugin/marketplace.json` wording from "Zero-dependency Rust" to "Zero-key single-binary Rust" (`PLT-07`).
+  - Updated `docs/install-mcp.md` and `docs/uninstall.md` to reflect `hooks/hooks.json`, `rules/beast-search.md`, and legacy marker cleanup (`PLT-08`).
+  - Removed the `postinstall` banner script from `npm/package.json` so global installs stay quiet (`PLT-09`).
+- **MCP `bs_run` (11 fixes):**
+  - `skill_search` now accepts both `target` and `query` (`MCP-01`).
+  - `visas` now accepts both `country` and `query` (`MCP-02`).
+  - `git` `history_file` omits `?sha=` when no `git_ref` is given so GitHub uses the repo default branch, and `branch` is now an allowed `bs_run` parameter (`MCP-03`).
+  - `osint`/`hunter` now accepts `action` as a fallback alias for `kind` (`MCP-04`).
+  - `watch` now returns a clear `note` when `current_snapshot` is omitted and updates `help` docs to match (`MCP-05`).
+  - `reddit` now rejects non-Reddit URLs with `INVALID_URL` before fetching (`MCP-06`).
+  - `pkg` now accepts `query` as a fallback alias for `name` (`MCP-07`).
+  - `papers` now truncates combined results to the global `limit` after merging sources (`MCP-08`).
+  - `compact_action_schema` now reports accurate `number`, `integer`, and `boolean` types for `fonts` and `git` flags (`MCP-09`).
+  - Updated `markets` and `shop` help examples to inputs that return real results (`MCP-10`).
+  - Kept the empty `@` marker in redacted userinfo URL errors (like `http://@example.com/`) and updated old discover-mode hints to point to `bs_run(action="help")` (`MCP-11`).
+- **CLI (8 fixes):**
+  - `bs vuln --format sarif --json` and `bs vuln --sbom-file ... --json` now print one valid JSON `ErrorEnvelope` and exit 2 instead of two concatenated JSON objects (`CLI-01`, `CLI-02`).
+  - Scoped `InvalidSubcommand` suggestions to the active parent command so `bs watch list --json` no longer suggests `bs git` (`CLI-03`).
+  - Stripped inline JATS/XML/HTML tags and decoded basic XML entities in Crossref paper abstracts (`CLI-04`).
+  - Switched Reddit fallback success diagnostics (Arctic Shift, PullPush, dork) from `source_error` to a new `fallback_used` informational kind (`CLI-05`).
+  - `bs fetch --format html --raw` now keeps `<head>`, `<title>`, and `<script>` tags intact (`CLI-06`).
+  - `bs auth set` now validates the platform name first and returns `UNSUPPORTED_PLATFORM` right away (`CLI-07`).
+  - Clarified `bs markets [QUERY]` help text and empty-result warnings to state it filters the curated source registry (`CLI-08`).
+- **SDKs (8 fixes):**
+  - Rust `bs-sdk` `HookOptions` and `build_hook_args` now emit `--ide <ide>` and drop `--json` to match `bs hook --help` (`SDK-01`).
+  - Rust `bs-sdk` `default_cache_dirs()` now checks `USERPROFILE` before `HOME` on Windows (`SDK-02`).
+  - TypeScript `sdk/ts` `resolveBinary()` now checks `USERPROFILE` before `HOME`/`homedir()` on Windows (`SDK-03`).
+  - Rust `bs-sdk` `StdProcessRunner::run` now enforces `req.timeout_ms`, killing the child process and returning a timeout error when exceeded (`SDK-04`).
+  - Marked `SNAPSHOT_STALE` as retryable across TypeScript (`RETRYABLE_ERROR_CODES` / `isRetryable()`), Python, and Go SDKs to match Rust and MCP (`SDK-05`).
+  - Re-exported missing Tier-2 option interfaces from `sdk/ts/src/index.ts` and made `news()` accept `query?: string` (`SDK-06`).
+  - Added `branch`, `subpath`, `awesome`, and `limit` fields to Rust `bs-sdk` `GitOptions` (`SDK-07`).
+  - Python `BeastTimeoutError` now sets `code="TIMEOUT"`, and `doomscroll("")` populates `error_envelope` (`SDK-08`).
+
 ## [0.5.0] - 2026-12-30
 
 ### Added

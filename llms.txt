@@ -1,6 +1,6 @@
 # Beast Search (`bs`)
 
-> Zero-key, single-binary pure safe-Rust (`v0.5.0`, MSRV `1.101` / Rust `1.101.0`, Edition `2024`, `AGPL-3.0-only`) web search, stealth TLS fetcher, Markdown extractor, bounded crawler, zero-LLM deep research router, and **1-tool MCP server** (`bs_run`, `readOnlyHint: true`, **53** canonical read-only actions, `52` leaf `batch` actions, `markets` #53). Zero API credits, zero mandatory API keys, zero Node/Python/Chromium runtimes. Built across **14** pure-safe-Rust crates (`#![forbid(unsafe_code)]`, `0` `unsafe` blocks; `bs-news` merged into `bs-social::news`), **1** unified skill + **7** lazy `references/`, **10** real `ruzstd` Tier-A data packs (`636,640 B` / `15 MiB` cap), and **`6,414+` Rust tests** (`+ 71` Go/Py/TS = **`6,489`** unique automated tests).
+> Zero-key, single-binary pure safe-Rust (`v0.5.1`, MSRV `1.101` / Rust `1.101.0`, Edition `2024`, `AGPL-3.0-only`) web search, stealth TLS fetcher, Markdown extractor, bounded crawler, zero-LLM deep research router, and **1-tool MCP server** (`bs_run`, `readOnlyHint: true`, **53** canonical read-only actions, `52` leaf `batch` actions, `markets` #53). Zero API credits, zero mandatory API keys, zero Node/Python/Chromium runtimes. Built across **14** pure-safe-Rust crates (`#![forbid(unsafe_code)]`, `0` `unsafe` blocks; `bs-news` merged into `bs-social::news`), **1** unified skill + **7** lazy `references/`, **10** real `ruzstd` Tier-A data packs (`636,640 B` / `15 MiB` cap), and **`6,414+` Rust tests** (`+ 71` Go/Py/TS = **`6,489`** unique automated tests).
 
 - Repository: https://github.com/priaansh-gupta/beast-search
 - npm package: `@priaansh-gupta/beast-search`
@@ -30,19 +30,19 @@
 - [Benchmarks](BENCHMARKS.md): Cold-start, MCP latency, RSS, and HTML parse tables
 - [Installation Guide](INSTALLATION.md): `npx`, `npm`, `cargo`, static binaries, SHA-256 verification, Docker, HTTP MCP
 - [FAQ](FAQ.md): Answer-first Q&As across all domains and factual comparisons
-- [Upgrading Guide](UPGRADING.md): Migration notes for `v0.5.0` (`bs_run`, `14` crates, MSRV `1.101`)
+- [Upgrading Guide](UPGRADING.md): Migration notes for `v0.5.1` (`bs_run`, `14` crates, MSRV `1.101`)
 - [Governance](GOVERNANCE.md): Project governance and contribution model
 - [Maintainers](MAINTAINERS.md): Active maintainers and triage roles
 - [Security Policy](SECURITY.md): Vulnerability reporting, SSRF guard, sandbox, remote asset URLs & SHA-256 digests
 - [CLA](CLA.md): Contributor License Agreement and commercial dual-licensing inquiry path
 - [LICENSE](LICENSE): `AGPL-3.0-only` license text
-- [Changelog](CHANGELOG.md): Release history through `0.5.0`
+- [Changelog](CHANGELOG.md): Release history through `0.5.1`
 - [Config Schema](schema/beast-v1.json): JSON Schema for `config.toml`
 - [MCP Tool Schema](schema/bs_run_v050.json): JSON Schema for the 1-tool `bs_run` MCP interface (`53` actions)
 - [Full LLM Reference](llms-full.txt): Self-contained plain-Markdown mirror
 - [Docs Index](docs/README.md)
 
-## `v0.5.0` Platform & Operations Guides (`docs/`)
+## `v0.5.1` Platform & Operations Guides (`docs/`)
 
 - [auth.md](docs/auth.md): `bs auth` fail-closed OS keyring, **`source:<id>`** BYO custom-source credential scoping, redacted `Debug` output, and explicit AEAD plaintext fallback
 - [analytics.md](docs/analytics.md): `bs analytics` local usage store and optional read-only `GET`-only stats queries

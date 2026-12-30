@@ -5,7 +5,10 @@ import {
   BeastClient,
   BeastSearchError,
   CLI_TIMEOUT_GRACE_MS,
+  RETRYABLE_ERROR_CODES,
   binaryNameForPlatform,
+  isRetryable,
+  isRetryableErrorCode,
   parseErrorEnvelope,
   resolveBinary,
   resolveInvocation,
@@ -957,5 +960,57 @@ describe("BeastClient", () => {
       ],
     );
     assert.equal(status.last_error, null);
+  });
+
+  it("prefers USERPROFILE over HOME on win32 in resolveBinary", () => {
+    const resolved = resolveBinary({
+      env: {
+        PATH: "C:\\empty",
+        HOME: "C:\\fake-home",
+        USERPROFILE: "C:\\Users\\alice",
+      },
+      platform: "win32",
+      exists: (candidate) =>
+        candidate === "C:\\Users\\alice\\.cache\\beast-search\\v0.5.0\\bs.exe" ||
+        candidate === "C:\\fake-home\\.cache\\beast-search\\v0.5.0\\bs.exe",
+      readdir: () => ["v0.5.0"],
+    });
+    assert.equal(resolved, "C:\\Users\\alice\\.cache\\beast-search\\v0.5.0\\bs.exe");
+  });
+
+  it("classifies retryable error codes including SNAPSHOT_STALE via isRetryable", () => {
+    assert.ok(RETRYABLE_ERROR_CODES.includes("SNAPSHOT_STALE"));
+    assert.equal(isRetryableErrorCode("SNAPSHOT_STALE"), true);
+    assert.equal(isRetryableErrorCode("rate_limited"), true);
+    assert.equal(isRetryableErrorCode("INVALID_FLAG"), false);
+    assert.equal(isRetryable("SNAPSHOT_STALE"), true);
+    assert.equal(isRetryable("UNKNOWN_CODE"), false);
+    assert.equal(
+      isRetryable(new BeastSearchError({ error: "SNAPSHOT_STALE", code: "SNAPSHOT_STALE" })),
+      true,
+    );
+    assert.equal(
+      isRetryable(
+        new BeastSearchError({ error: "SNAPSHOT_STALE", code: "SNAPSHOT_STALE", retryable: false }),
+      ),
+      false,
+    );
+  });
+
+  it("supports optional query in news()", async () => {
+    const calls = [];
+    const client = new BeastClient({
+      binary: "/mock/bs",
+      runner: async ({ args }) => {
+        calls.push(args);
+        return { stdout: JSON.stringify({ ok: true }), stderr: "", exitCode: 0 };
+      },
+    });
+    await client.news(undefined, { country: "US", topic: "technology" });
+    await client.news("  rust  ", { limit: 3 });
+    assert.deepEqual(calls, [
+      ["news", "--country", "US", "--topic", "technology", "--json"],
+      ["news", "rust", "--limit", "3", "--json"],
+    ]);
   });
 });

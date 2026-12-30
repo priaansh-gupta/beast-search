@@ -1692,7 +1692,14 @@ pub fn route_markets(query: &MarketsQuery) -> MarketsReport {
         );
     }
     if sources.is_empty() {
-        warnings.push("No curated zero-key market sources matched the given filters.".to_owned());
+        if trimmed_query.is_empty() {
+            warnings
+                .push("No curated zero-key market sources matched the given filters.".to_owned());
+        } else {
+            warnings.push(format!(
+                "No curated zero-key market sources matched '{trimmed_query}'. The query argument filters the curated source registry (not a live ticker quote lookup); try omitting the query or filtering with --category equities / --country US."
+            ));
+        }
     }
 
     // Preserve deterministic ordering as curated in MARKET_SOURCES.

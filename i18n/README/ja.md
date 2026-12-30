@@ -4,7 +4,7 @@
 
 <p align="center">
   <a href="https://github.com/priaansh-gupta/beast-search/actions/workflows/ci.yml"><img src="https://github.com/priaansh-gupta/beast-search/actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
-  <a href="https://github.com/priaansh-gupta/beast-search/releases"><img src="https://img.shields.io/github/v/release/priaansh-gupta/beast-search?label=release&color=c74d33" alt="リリース v0.5.0" /></a>
+  <a href="https://github.com/priaansh-gupta/beast-search/releases"><img src="https://img.shields.io/github/v/release/priaansh-gupta/beast-search?label=release&color=c74d33" alt="リリース v0.5.1" /></a>
   <img src="https://img.shields.io/badge/rust-1.101%2B-c74d33.svg" alt="Rust 1.101+" />
   <img src="https://img.shields.io/badge/crates-14%20pure%20safe%20Rust-1D1B1A.svg" alt="14 純粋 safe-Rust クレート" />
   <img src="https://img.shields.io/badge/memory-~12%20MiB%20RSS-c7964d.svg" alt="~12 MiB RSS" />
@@ -16,7 +16,7 @@
 # Beast Search (`bs`)
 
 **Web検索のためだけにAPIの従量課金を払い続けたり、数GBのヘッドレスChromeを起動したりするのはもう終わりにしましょう。**
-**単一の純粋 safe-Rust バイナリ（`v0.5.0`、MSRV `1.101`）が、40のAPIキー不要な検索・リサーチ・マーケット・インテリジェンス・ワークフローを CLI・単一ツールMCPサーバー（`bs_run`、`readOnlyHint: true`、`53` 正規アクション）・4言語SDKとして提供します。**
+**単一の純粋 safe-Rust バイナリ（`v0.5.1`、MSRV `1.101`）が、40のAPIキー不要な検索・リサーチ・マーケット・インテリジェンス・ワークフローを CLI・単一ツールMCPサーバー（`bs_run`、`readOnlyHint: true`、`53` 正規アクション）・4言語SDKとして提供します。**
 
 Python・Node.js・Deno・Docker・Chromium は不要、必須のAPIキーはゼロです。インストール時に **カスタムパックされたローカルランタイム**（`static-embed` オンデバイス意味検索インデックス、ディスクキャッシュ約 `29 MiB` / パック約 `3.7 MiB`、SHA-256 整合性検証済み）をセットアップし、クラウド通信ゼロかつオフライン時にも滑らかにフォールバックしながら **CPU上で100%ローカル実行** します。構造化抽出（`compact-extract`）は、ニューラル抽出モデルのダウンロードなしで高速な純粋Rust決定論的パーサー（`JSON-LD`、ハイドレーションJSON、HTMLテーブル、DOM密度、PDF/マークアップ抽出）を実行します。
 
@@ -191,11 +191,11 @@ bs mcp --http --host 127.0.0.1 --port 8080 --auth-token "$BEAST_MCP_AUTH_TOKEN" 
 
 | エコシステム | パッケージ | 最適な用途 |
 | :--- | :--- | :--- |
-| **Rust** | `bs-sdk = "0.5.0"`（[ガイド](../../docs/sdk.md)） | ネイティブ型付きビルダー、フック、SSRF安全Webhook、クレート直接組込み |
+| **Rust** | `bs-sdk = "0.5.1"`（[ガイド](../../docs/sdk.md)） | ネイティブ型付きビルダー、フック、SSRF安全Webhook、クレート直接組込み |
 | **Python** | [`beast-search`](../../sdk/python/)（`pip install beast-search`） | 型付きAIパイプラインとデータワークフロー |
 | **Python CLI** | [`beast-search-cli`](../../packaging/pypi-cli/)（`uvx --from beast-search-cli bs`） | SHA-256検証済みバイナリランチャー（Rust/Node不要） |
 | **TypeScript** | [`@priaansh-gupta/beast-search-sdk`](../../sdk/ts/)（`npm install @priaansh-gupta/beast-search-sdk`） | Node.js・Webアプリ・エージェント向けの依存ゼロESM SDK |
-| **Go** | [`github.com/priaansh-gupta/beast-search/sdk/go`](https://pkg.go.dev/github.com/priaansh-gupta/beast-search/sdk/go@v0.5.0) | ローカル `bs` CLI をラップする軽量バックエンドサービス |
+| **Go** | [`github.com/priaansh-gupta/beast-search/sdk/go`](https://pkg.go.dev/github.com/priaansh-gupta/beast-search/sdk/go@v0.5.1) | ローカル `bs` CLI をラップする軽量バックエンドサービス |
 | **npm CLI** | `@priaansh-gupta/beast-search` | SHA-256自動検証付きの即時インストール（Rust環境不要） |
 
 ---

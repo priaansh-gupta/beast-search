@@ -9,7 +9,6 @@ use bs_core::error::{BeastError, Result};
 use clap::Parser;
 
 use crate::cli::{Cli, McpModeArg, dispatch};
-use crate::config::{AVAILABLE_TOOLS, BsConfig, ConfigMcpMode, DEFAULT_LEAN_TOOLS};
 use crate::install_mcp::{
     InstallReport, McpClient, inspect_interactive_clients, install_mcp_configs_for_clients,
 };
@@ -105,96 +104,20 @@ pub async fn run_repl() -> Result<()> {
     Ok(())
 }
 
-/// Interactive 3-step `bs install-mcp` wizard when run without flags in a TTY.
+/// Interactive `bs install-mcp` wizard when run without flags in a TTY.
+///
+/// In v0.5.0 the MCP server exposes 1 unified tool (`bs_run`, 53 read-only actions),
+/// so no legacy mode/tool picker is shown and `["mcp"]` is always registered.
 pub fn run_install_mcp_interactive(
     exe: &Path,
-    default_mode: McpModeArg,
+    _default_mode: McpModeArg,
 ) -> Result<Vec<InstallReport>> {
     print_banner();
+    eprintln!(
+        "{RUST_SAGE}MCP v0.5.0 exposes 1 unified tool (`bs_run`, 53 read-only actions) — registering `bs mcp` directly.{RESET}\n"
+    );
 
-    // Step 1: Choose Lean / Discover / Full / Custom
-    let default_idx = match default_mode {
-        McpModeArg::Lean => 0,
-        McpModeArg::Discover => 1,
-        McpModeArg::Full => 2,
-        McpModeArg::Custom => 3,
-    };
-    let mode_choice = select_one(
-        "Step 1/3 · Choose MCP tool exposure mode:",
-        vec![
-            SelectItem::new(
-                "lean",
-                "Lean",
-                "2 tools: search, fetch (<= 1,100 chars schema)",
-                false,
-            ),
-            SelectItem::new(
-                "discover",
-                "Discover",
-                "2-tool meta-router (search_tools + call_tool) -> all 32+ tools",
-                false,
-            ),
-            SelectItem::new(
-                "full",
-                "Full",
-                "All 32 tools (web, dev, design, social, jobs, books, hunter, batch)",
-                false,
-            ),
-            SelectItem::new(
-                "custom",
-                "Custom",
-                "Multi-select exact tools to enable",
-                false,
-            ),
-        ],
-        default_idx,
-    )?;
-
-    let (mode, config_mode, tools) = match mode_choice.as_str() {
-        "discover" => (McpModeArg::Discover, ConfigMcpMode::Full, Vec::new()),
-        "full" => (
-            McpModeArg::Full,
-            ConfigMcpMode::Full,
-            AVAILABLE_TOOLS
-                .iter()
-                .map(|(n, _)| (*n).to_string())
-                .collect::<Vec<_>>(),
-        ),
-        "custom" => {
-            // Step 2: Multi-select exact tools/domains
-            let existing = BsConfig::load().unwrap_or_default();
-            let tool_items: Vec<SelectItem> = AVAILABLE_TOOLS
-                .iter()
-                .map(|(name, desc)| {
-                    let checked = if existing.enabled_tools.is_empty() {
-                        DEFAULT_LEAN_TOOLS.contains(name)
-                    } else {
-                        existing.enabled_tools.iter().any(|t| t == name)
-                    };
-                    SelectItem::new(*name, *name, *desc, checked)
-                })
-                .collect();
-            let chosen = multi_select("Step 2/3 · Select MCP tools to enable:", tool_items)?;
-            (McpModeArg::Custom, ConfigMcpMode::Custom, chosen)
-        }
-        _ => (
-            McpModeArg::Lean,
-            ConfigMcpMode::Lean,
-            DEFAULT_LEAN_TOOLS
-                .iter()
-                .map(|s| (*s).to_string())
-                .collect::<Vec<_>>(),
-        ),
-    };
-
-    // Persist selection in config.toml (best-effort if config dir is writable)
-    if let Ok(mut cfg) = BsConfig::load() {
-        cfg.mcp_mode = config_mode;
-        cfg.enabled_tools = tools.clone();
-        let _ = cfg.save();
-    }
-
-    // Step 3: Multi-select installed coding IDEs/clients (with "Show all clients" toggle)
+    // Step 1/1: Multi-select installed coding IDEs/clients (with "Show all clients" toggle)
     let inspected = inspect_interactive_clients(None, None)?;
     let client_entries: Vec<FilterableItem> = inspected
         .iter()
@@ -213,11 +136,9 @@ pub fn run_install_mcp_interactive(
         .collect();
     let any_detected = client_entries.iter().any(|e| e.primary);
     let step_label = if !any_detected {
-        "Step 2/2 · No installed clients auto-detected — select target(s):"
-    } else if mode == McpModeArg::Custom {
-        "Step 3/3 · Select installed IDEs/clients to configure:"
+        "Step 1/1 · No installed clients auto-detected — select target(s):"
     } else {
-        "Step 2/2 · Select installed IDEs/clients to configure:"
+        "Step 1/1 · Select installed IDEs/clients to configure:"
     };
     let selected_ids = multi_select_filterable(step_label, client_entries)?;
     let selected_clients: Vec<McpClient> = inspected
@@ -230,7 +151,15 @@ pub fn run_install_mcp_interactive(
         return Ok(Vec::new());
     }
 
-    install_mcp_configs_for_clients(&selected_clients, exe, mode, &tools, false, None, None)
+    install_mcp_configs_for_clients(
+        &selected_clients,
+        exe,
+        McpModeArg::Lean,
+        &[],
+        false,
+        None,
+        None,
+    )
 }
 
 /// Interactive `bs uninstall` multi-select menu with explicit confirmation step.

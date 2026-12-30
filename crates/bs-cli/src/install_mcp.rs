@@ -13,6 +13,40 @@ use crate::cli::McpModeArg;
 const EMBEDDED_PLUGIN_JSON: &str = include_str!("../../../plugin.json");
 const EMBEDDED_RULES_MD: &str = include_str!("../../../rules/beast-search.md");
 const EMBEDDED_HOOKS_JSON: &str = include_str!("../../../hooks/hooks.json");
+const EMBEDDED_SKILL_FILES: &[(&str, &str)] = &[
+    (
+        "SKILL.md",
+        include_str!("../../../skills/beast-search/SKILL.md"),
+    ),
+    (
+        "references/academia-security.md",
+        include_str!("../../../skills/beast-search/references/academia-security.md"),
+    ),
+    (
+        "references/auth-safety.md",
+        include_str!("../../../skills/beast-search/references/auth-safety.md"),
+    ),
+    (
+        "references/business-life.md",
+        include_str!("../../../skills/beast-search/references/business-life.md"),
+    ),
+    (
+        "references/dev-design-audit.md",
+        include_str!("../../../skills/beast-search/references/dev-design-audit.md"),
+    ),
+    (
+        "references/local-analytics.md",
+        include_str!("../../../skills/beast-search/references/local-analytics.md"),
+    ),
+    (
+        "references/research-web.md",
+        include_str!("../../../skills/beast-search/references/research-web.md"),
+    ),
+    (
+        "references/social-media-news.md",
+        include_str!("../../../skills/beast-search/references/social-media-news.md"),
+    ),
+];
 
 /// Start marker wrapping the managed VS Code Copilot instruction block.
 pub(crate) const COPILOT_MARKER_START: &str = "<!-- beast-search:start -->";
@@ -248,19 +282,12 @@ pub fn install_mcp_configs_for_clients(
         .unwrap_or_else(|| home.clone());
 
     let clean_bin = normalize_native_binary_path(binary_path, Some(&home));
-    let owned_tools = tools.join(",");
-    let args: Vec<&str> = match mode {
-        McpModeArg::Lean => vec!["mcp"],
-        McpModeArg::Discover => vec!["mcp", "--mode", "discover"],
-        McpModeArg::Full => vec!["mcp", "--mode", "full"],
-        McpModeArg::Custom => {
-            if owned_tools.is_empty() {
-                vec!["mcp", "--mode", "custom"]
-            } else {
-                vec!["mcp", "--mode", "custom", "--tools", owned_tools.as_str()]
-            }
-        }
-    };
+    if mode != McpModeArg::Lean || !tools.is_empty() {
+        eprintln!(
+            "warning: --mode/--tools are deprecated in v0.5.0; registering unified `bs_run` (`bs mcp`)."
+        );
+    }
+    let args: Vec<&str> = vec!["mcp"];
 
     let mut reports = Vec::with_capacity(clients.len());
     for &client in clients {
@@ -484,21 +511,9 @@ pub fn should_run_interactive(yes_flag: bool, non_interactive_flag: bool) -> boo
 
 /// Returns a copy-paste JSON `mcpServers` config snippet for CLI-only / manual setups.
 #[must_use]
-pub fn cli_only_snippet(binary_path: &Path, mode: McpModeArg, tools: &[String]) -> String {
+pub fn cli_only_snippet(binary_path: &Path, _mode: McpModeArg, _tools: &[String]) -> String {
     let clean_bin = normalize_native_binary_path(binary_path, resolve_home_dir().as_deref());
-    let owned_tools = tools.join(",");
-    let args: Vec<&str> = match mode {
-        McpModeArg::Lean => vec!["mcp"],
-        McpModeArg::Discover => vec!["mcp", "--mode", "discover"],
-        McpModeArg::Full => vec!["mcp", "--mode", "full"],
-        McpModeArg::Custom => {
-            if owned_tools.is_empty() {
-                vec!["mcp", "--mode", "custom"]
-            } else {
-                vec!["mcp", "--mode", "custom", "--tools", owned_tools.as_str()]
-            }
-        }
-    };
+    let args: Vec<&str> = vec!["mcp"];
     let snippet = json!({
         "mcpServers": {
             "beast-search": {
@@ -540,10 +555,9 @@ pub fn summarize_install_changes(
         .or_else(resolve_appdata_dir)
         .unwrap_or_else(|| home.clone());
     let mode_tag = match mode {
-        McpModeArg::Lean => "lean [fewest tokens, 0 MB]",
-        McpModeArg::Discover => "discover [2-tool router, 0 MB]",
-        McpModeArg::Full => "full [all tools, higher context]",
-        McpModeArg::Custom => "custom [selected tools]",
+        McpModeArg::Lean | McpModeArg::Discover | McpModeArg::Full | McpModeArg::Custom => {
+            "bs_run [1 tool, 53 read-only actions, fewest tokens, 0 MB]"
+        }
     };
     let clean_bin = normalize_native_binary_path(binary_path, Some(&home));
     let mut lines = Vec::with_capacity(clients.len() + 1);
@@ -565,34 +579,14 @@ pub fn summarize_install_changes(
 
 /// Returns progressive-disclosure mode items for the guided installer (<= 4 rows).
 #[must_use]
-pub fn guided_install_mode_items(default_mode: McpModeArg) -> Vec<crate::tui::SelectItem> {
+pub fn guided_install_mode_items(_default_mode: McpModeArg) -> Vec<crate::tui::SelectItem> {
     use crate::tui::SelectItem;
-    vec![
-        SelectItem::new(
-            "lean",
-            "Lean (default)",
-            "Why ON: fastest start (search + fetch). Why OFF: hides specialized tools. [fewest tokens] [0 MB]",
-            default_mode == McpModeArg::Lean,
-        ),
-        SelectItem::new(
-            "discover",
-            "Discover",
-            "Why ON: 2-tool router exposes all domains on demand. Why OFF: 1 extra lookup step. [fewest tokens] [0 MB]",
-            default_mode == McpModeArg::Discover,
-        ),
-        SelectItem::new(
-            "full",
-            "Full",
-            "Why ON: every tool directly visible to the AI. Why OFF: uses more context tokens. [0 MB]",
-            default_mode == McpModeArg::Full,
-        ),
-        SelectItem::new(
-            "custom",
-            "Custom",
-            "Why ON: pick only the exact tools you need. Why OFF: 1 extra setup step. [0 MB]",
-            default_mode == McpModeArg::Custom,
-        ),
-    ]
+    vec![SelectItem::new(
+        "bs_run",
+        "Unified bs_run (default)",
+        "Why ON: 1 tool exposes all 53 read-only actions on demand. Why OFF: none — replaces legacy lean/discover/full/custom modes. [fewest tokens] [0 MB]",
+        true,
+    )]
 }
 
 pub(crate) fn read_json_object_strict(path: &Path) -> Result<Value> {
@@ -845,9 +839,66 @@ pub fn remove_copilot_instructions_block(path: &Path) -> Result<bool> {
     Ok(true)
 }
 
+fn is_recognized_beast_plugin_dir(plugin_dir: &Path) -> bool {
+    let ends_with_slug = plugin_dir
+        .file_name()
+        .and_then(|n| n.to_str())
+        .is_some_and(|n| n == "beast-search");
+    if !ends_with_slug {
+        return false;
+    }
+    plugin_dir.join("plugin.json").is_file()
+        || plugin_dir.join("mcp_config.json").is_file()
+        || plugin_dir.join("hooks").join("hooks.json").is_file()
+        || plugin_dir.join("rules").join("beast-search.md").is_file()
+        || plugin_dir.join("hooks.json").is_file()
+        || plugin_dir.join("rules").join("AGENTS.md").is_file()
+}
+
+fn prune_legacy_antigravity_files(plugin_dir: &Path) -> Result<()> {
+    if !is_recognized_beast_plugin_dir(plugin_dir) {
+        return Ok(());
+    }
+    for legacy in [
+        plugin_dir.join("hooks.json"),
+        plugin_dir.join("rules").join("AGENTS.md"),
+    ] {
+        if legacy.exists() {
+            let _ = std::fs::remove_file(&legacy);
+        }
+    }
+    let skills_dir = plugin_dir.join("skills");
+    if skills_dir.is_dir() {
+        for entry in std::fs::read_dir(&skills_dir)? {
+            let entry = entry?;
+            let file_type = entry.file_type()?;
+            if file_type.is_symlink() || !file_type.is_dir() {
+                continue;
+            }
+            if entry.file_name() != "beast-search" {
+                let _ = std::fs::remove_dir_all(entry.path());
+            }
+        }
+    }
+    Ok(())
+}
+
 fn write_antigravity_plugin(plugin_dir: &Path, binary_path: &Path, args: &[&str]) -> Result<()> {
+    if let Ok(meta) = std::fs::symlink_metadata(plugin_dir)
+        && meta.file_type().is_symlink()
+    {
+        return Err(BeastError::Config(format!(
+            "refusing to modify symlinked plugin directory: {}",
+            plugin_dir.display()
+        )));
+    }
+    let was_recognized = is_recognized_beast_plugin_dir(plugin_dir);
     std::fs::create_dir_all(plugin_dir.join("rules"))?;
     std::fs::create_dir_all(plugin_dir.join("hooks"))?;
+    if was_recognized {
+        prune_legacy_antigravity_files(plugin_dir)?;
+    }
+
     atomic_write_utf8(&plugin_dir.join("plugin.json"), EMBEDDED_PLUGIN_JSON)?;
     atomic_write_utf8(
         &plugin_dir.join("rules").join("beast-search.md"),
@@ -857,6 +908,10 @@ fn write_antigravity_plugin(plugin_dir: &Path, binary_path: &Path, args: &[&str]
         &plugin_dir.join("hooks").join("hooks.json"),
         EMBEDDED_HOOKS_JSON,
     )?;
+    let skill_root = plugin_dir.join("skills").join("beast-search");
+    for (rel_path, content) in EMBEDDED_SKILL_FILES {
+        atomic_write_utf8(&skill_root.join(rel_path), content)?;
+    }
     write_json_config(
         &plugin_dir.join("mcp_config.json"),
         "mcpServers",
@@ -864,12 +919,8 @@ fn write_antigravity_plugin(plugin_dir: &Path, binary_path: &Path, args: &[&str]
         args,
     )?;
 
-    // Copy skills/, sources/, and assets/bs-logo.png when invoked from a repository checkout.
+    // Copy sources/ and assets/bs-logo.png when invoked from a repository checkout.
     if let Ok(cwd) = std::env::current_dir() {
-        let src_skills = cwd.join("skills");
-        if src_skills.is_dir() {
-            copy_dir_recursive(&src_skills, &plugin_dir.join("skills"))?;
-        }
         let src_sources = cwd.join("sources");
         if src_sources.is_dir() {
             copy_dir_recursive(&src_sources, &plugin_dir.join("sources"))?;
@@ -1100,6 +1151,39 @@ mod tests {
         assert!(remove_copilot_instructions_block(&file).unwrap());
         assert!(!file.exists());
         assert!(file.parent().unwrap().is_dir());
+    }
+
+    #[test]
+    fn antigravity_plugin_embeds_skills_and_prunes_legacy_files() {
+        let tmp = tempfile::tempdir().unwrap();
+        let plugin_dir = tmp.path().join("beast-search");
+        // Seed legacy v0.4.x files and an old per-command skill folder.
+        std::fs::create_dir_all(plugin_dir.join("rules")).unwrap();
+        std::fs::create_dir_all(plugin_dir.join("skills").join("bs-search")).unwrap();
+        std::fs::write(plugin_dir.join("hooks.json"), "{}").unwrap();
+        std::fs::write(plugin_dir.join("rules").join("AGENTS.md"), "legacy").unwrap();
+        std::fs::write(
+            plugin_dir.join("skills").join("bs-search").join("SKILL.md"),
+            "legacy skill",
+        )
+        .unwrap();
+
+        write_antigravity_plugin(&plugin_dir, Path::new("/usr/local/bin/bs"), &["mcp"]).unwrap();
+
+        assert!(!plugin_dir.join("hooks.json").exists());
+        assert!(!plugin_dir.join("rules").join("AGENTS.md").exists());
+        assert!(!plugin_dir.join("skills").join("bs-search").exists());
+
+        assert!(plugin_dir.join("rules").join("beast-search.md").is_file());
+        assert!(plugin_dir.join("hooks").join("hooks.json").is_file());
+        for (rel_path, expected) in EMBEDDED_SKILL_FILES {
+            let full = plugin_dir
+                .join("skills")
+                .join("beast-search")
+                .join(rel_path);
+            assert!(full.is_file(), "missing embedded skill file: {rel_path}");
+            assert_eq!(std::fs::read_to_string(&full).unwrap(), *expected);
+        }
     }
 
     #[test]

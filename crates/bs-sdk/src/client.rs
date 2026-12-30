@@ -54,12 +54,64 @@ impl CommandRunner for StdProcessRunner {
     fn run(&self, binary: &Path, req: &CommandRequest) -> Result<RawProcessOutput, BeastSdkError> {
         validate_binary_path(binary)?;
         let start = Instant::now();
-        let output = Command::new(binary).args(&req.args).output()?;
+        let Some(timeout_ms) = req.timeout_ms else {
+            let output = Command::new(binary).args(&req.args).output()?;
+            let elapsed_ms = u64::try_from(start.elapsed().as_millis()).unwrap_or(u64::MAX);
+            return Ok(RawProcessOutput {
+                stdout: String::from_utf8_lossy(&output.stdout).into_owned(),
+                stderr: String::from_utf8_lossy(&output.stderr).into_owned(),
+                exit_code: output.status.code().unwrap_or(-1),
+                elapsed_ms,
+            });
+        };
+
+        let mut child = Command::new(binary)
+            .args(&req.args)
+            .stdout(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::piped())
+            .spawn()?;
+        let stdout_pipe = child.stdout.take();
+        let stderr_pipe = child.stderr.take();
+        let stdout_thread = std::thread::spawn(move || {
+            let mut buf = Vec::new();
+            if let Some(mut pipe) = stdout_pipe {
+                let _ = std::io::Read::read_to_end(&mut pipe, &mut buf);
+            }
+            buf
+        });
+        let stderr_thread = std::thread::spawn(move || {
+            let mut buf = Vec::new();
+            if let Some(mut pipe) = stderr_pipe {
+                let _ = std::io::Read::read_to_end(&mut pipe, &mut buf);
+            }
+            buf
+        });
+
+        let timeout = Duration::from_millis(timeout_ms);
+        let status = loop {
+            if let Some(status) = child.try_wait()? {
+                break status;
+            }
+            if start.elapsed() >= timeout {
+                let _ = child.kill();
+                let _ = child.wait();
+                let _ = stdout_thread.join();
+                let _ = stderr_thread.join();
+                return Err(BeastSdkError::Io(std::io::Error::new(
+                    std::io::ErrorKind::TimedOut,
+                    format!("command '{}' timed out after {}ms", req.command, timeout_ms),
+                )));
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        };
+
+        let stdout_bytes = stdout_thread.join().unwrap_or_default();
+        let stderr_bytes = stderr_thread.join().unwrap_or_default();
         let elapsed_ms = u64::try_from(start.elapsed().as_millis()).unwrap_or(u64::MAX);
         Ok(RawProcessOutput {
-            stdout: String::from_utf8_lossy(&output.stdout).into_owned(),
-            stderr: String::from_utf8_lossy(&output.stderr).into_owned(),
-            exit_code: output.status.code().unwrap_or(-1),
+            stdout: String::from_utf8_lossy(&stdout_bytes).into_owned(),
+            stderr: String::from_utf8_lossy(&stderr_bytes).into_owned(),
+            exit_code: status.code().unwrap_or(-1),
             elapsed_ms,
         })
     }
@@ -204,26 +256,47 @@ pub const fn binary_name_for_os(is_windows: bool) -> &'static str {
     if is_windows { "bs.exe" } else { "bs" }
 }
 
-/// Default local cache directories probed when `BS_BIN` and `PATH` do not yield `bs`.
-#[must_use]
-pub fn default_cache_dirs() -> Vec<PathBuf> {
+pub(crate) fn default_cache_dirs_with(
+    is_windows: bool,
+    home: Option<PathBuf>,
+    userprofile: Option<PathBuf>,
+    local_app_data: Option<PathBuf>,
+) -> Vec<PathBuf> {
     let mut dirs = Vec::new();
-    if let Some(home) = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE")) {
-        let h = PathBuf::from(home);
+    let ordered = if is_windows {
+        [userprofile, home]
+    } else {
+        [home, userprofile]
+    };
+    let mut seen_homes: Vec<PathBuf> = Vec::new();
+    for h in ordered.into_iter().flatten() {
+        if h.as_os_str().is_empty() || seen_homes.contains(&h) {
+            continue;
+        }
+        seen_homes.push(h.clone());
         dirs.push(h.join(".cache").join("beast-search"));
         dirs.push(h.join(".cache").join("beast-search").join("bin"));
         dirs.push(h.join(".beast-search").join("bin"));
         dirs.push(h.join(".cargo").join("bin"));
         dirs.push(h.join(".local").join("bin"));
     }
-    if let Some(local_app_data) = std::env::var_os("LOCALAPPDATA") {
-        dirs.push(
-            PathBuf::from(local_app_data)
-                .join("beast-search")
-                .join("bin"),
-        );
+    if let Some(lad) = local_app_data
+        && !lad.as_os_str().is_empty()
+    {
+        dirs.push(lad.join("beast-search").join("bin"));
     }
     dirs
+}
+
+/// Default local cache directories probed when `BS_BIN` and `PATH` do not yield `bs`.
+#[must_use]
+pub fn default_cache_dirs() -> Vec<PathBuf> {
+    default_cache_dirs_with(
+        cfg!(windows),
+        std::env::var_os("HOME").map(PathBuf::from),
+        std::env::var_os("USERPROFILE").map(PathBuf::from),
+        std::env::var_os("LOCALAPPDATA").map(PathBuf::from),
+    )
 }
 
 /// Resolves `bs` / `bs.exe` using explicit override, env var, `PATH`, and extra cache dirs.
@@ -1564,6 +1637,21 @@ pub fn build_git_args(opts: &GitOptions) -> Vec<String> {
         args.push("--search".into());
         args.push(reg.clone());
     }
+    if let Some(ref branch) = opts.branch {
+        args.push("--branch".into());
+        args.push(branch.clone());
+    }
+    if let Some(ref subpath) = opts.subpath {
+        args.push("--subpath".into());
+        args.push(subpath.clone());
+    }
+    if opts.awesome {
+        args.push("--awesome".into());
+    }
+    if let Some(limit) = opts.limit {
+        args.push("--limit".into());
+        args.push(limit.to_string());
+    }
     if opts.json {
         args.push("--json".into());
     }
@@ -2539,11 +2627,12 @@ pub fn build_sources_args(opts: &SourcesOptions) -> Vec<String> {
 #[must_use]
 pub fn build_hook_args(opts: &HookOptions) -> Vec<String> {
     let mut args = vec!["hook".to_string(), opts.action.clone()];
-    if let Some(ref target) = opts.target {
-        args.push(target.clone());
-    }
-    if opts.json {
-        args.push("--json".into());
+    if let Some(ide) = opts.ide.as_deref().or(opts.target.as_deref()) {
+        let trimmed = ide.trim();
+        if !trimmed.is_empty() {
+            args.push("--ide".into());
+            args.push(trimmed.to_string());
+        }
     }
     args
 }

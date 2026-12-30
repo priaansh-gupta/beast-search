@@ -227,6 +227,23 @@ pub fn suggest_subcommand(typo: &str) -> Option<&'static str> {
     suggest_closest(cleaned, KNOWN_SUBCOMMANDS, max_dist)
 }
 
+/// Returns known nested subcommands for top-level commands that define them.
+fn subcommand_children(parent: &str) -> Option<&'static [&'static str]> {
+    match parent.trim().to_ascii_lowercase().as_str() {
+        "watch" => Some(&["price", "page", "status"]),
+        _ => None,
+    }
+}
+
+/// Suggests the closest nested subcommand for a parent command (e.g. `watch`).
+#[must_use]
+pub fn suggest_nested_subcommand(parent: &str, typo: &str) -> Option<&'static str> {
+    let children = subcommand_children(parent)?;
+    let cleaned = typo.trim();
+    let max_dist = default_max_distance(cleaned.chars().count());
+    suggest_closest(cleaned, children, max_dist)
+}
+
 /// Suggests the closest CLI flag for a typo against global flags plus optional extras.
 #[must_use]
 pub fn suggest_flag(typo: &str, extra_flags: &[&str]) -> Option<String> {
@@ -606,6 +623,12 @@ pub fn suggest_from_clap_error_with_flags(
             trimmed = stripped.trim_start();
         }
         if let Some(tok) = extract_first_quoted(trimmed, "unrecognized subcommand '") {
+            if let Some(sub) = inferred_sub.as_deref()
+                && subcommand_children(sub).is_some()
+            {
+                return suggest_nested_subcommand(sub, &tok)
+                    .map(|s| format!("did you mean 'bs {sub} {s}'?"));
+            }
             return format_did_you_mean_subcommand(&tok);
         }
         if let Some(tok) = extract_first_quoted(trimmed, "unexpected argument '")
@@ -1680,7 +1703,21 @@ pub fn error_envelope_from_clap_error_for_args(
             .with_exit_code(exit_code);
             if let Some(tok) = extract_first_quoted(&why, "unrecognized subcommand '") {
                 env = env.with_field(tok.clone());
-                if let Some(suggested) = suggest_subcommand(&tok) {
+                if let Some(parent) = subcmd.as_deref()
+                    && subcommand_children(parent).is_some()
+                {
+                    if let Some(child) = suggest_nested_subcommand(parent, &tok) {
+                        env = env
+                            .with_did_you_mean(vec![format!("bs {parent} {child}")])
+                            .with_retry_example(format!("bs {parent} {child} --help"));
+                    } else {
+                        env = env
+                            .with_hint(format!(
+                                "Run 'bs {parent} --help' to list supported subcommands."
+                            ))
+                            .with_retry_example(format!("bs {parent} --help"));
+                    }
+                } else if let Some(suggested) = suggest_subcommand(&tok) {
                     env = env
                         .with_did_you_mean(vec![suggested.to_string()])
                         .with_retry_example(format!("bs {suggested} --help"));
@@ -2216,6 +2253,33 @@ mod tests {
         assert_eq!(
             auth_env.error.did_you_mean.as_deref(),
             Some(&["--from-env".to_string()][..])
+        );
+    }
+
+    #[test]
+    fn nested_watch_subcommand_suggestion_is_scoped() {
+        let err = clap::Error::raw(
+            ErrorKind::InvalidSubcommand,
+            "error: unrecognized subcommand 'list'\n\nUsage: bs watch <COMMAND>\n",
+        );
+        let env = error_envelope_from_clap_error_for_args(
+            &err,
+            &["bs".into(), "watch".into(), "list".into(), "--json".into()],
+        );
+        assert_eq!(env.error.did_you_mean, None);
+        assert_eq!(env.error.retry_example.as_deref(), Some("bs watch --help"));
+
+        let typo_err = clap::Error::raw(
+            ErrorKind::InvalidSubcommand,
+            "error: unrecognized subcommand 'pric'\n\nUsage: bs watch <COMMAND>\n",
+        );
+        let typo_env = error_envelope_from_clap_error_for_args(
+            &typo_err,
+            &["bs".into(), "watch".into(), "pric".into(), "--json".into()],
+        );
+        assert_eq!(
+            typo_env.error.did_you_mean.as_deref(),
+            Some(&["bs watch price".to_string()][..])
         );
     }
 }

@@ -534,7 +534,7 @@ pub async fn search_reddit_zero_key(
         if let Some(arctic_url) = build_arctic_posts_url(sub, author.as_deref(), keyword, limit) {
             let posts = fetch_archive_posts_leg(fetcher, arctic_url).await;
             if !posts.is_empty() {
-                warnings.push(PlatformDiagnostic::SourceError {
+                warnings.push(PlatformDiagnostic::FallbackUsed {
                     platform: "reddit".to_string(),
                     detail: "served via Arctic Shift zero-key index".to_string(),
                 });
@@ -561,7 +561,7 @@ pub async fn search_reddit_zero_key(
     let hedged_to_dork = tokio::select! {
         posts = &mut pullpush_fut => {
             if !posts.is_empty() {
-                warnings.push(PlatformDiagnostic::SourceError {
+                warnings.push(PlatformDiagnostic::FallbackUsed {
                     platform: "reddit".to_string(),
                     detail: "served via PullPush zero-key index".to_string(),
                 });
@@ -580,7 +580,7 @@ pub async fn search_reddit_zero_key(
         tokio::select! {
             posts = &mut pullpush_fut => {
                 if !posts.is_empty() {
-                    warnings.push(PlatformDiagnostic::SourceError {
+                    warnings.push(PlatformDiagnostic::FallbackUsed {
                         platform: "reddit".to_string(),
                         detail: "served via PullPush zero-key index".to_string(),
                     });
@@ -588,7 +588,7 @@ pub async fn search_reddit_zero_key(
                 }
                 match dork_fut.await {
                     DorkOutcome::Hits(dork_posts) => {
-                        warnings.push(PlatformDiagnostic::SourceError {
+                        warnings.push(PlatformDiagnostic::FallbackUsed {
                             platform: "reddit".to_string(),
                             detail: format!("served via search dork fallback ({dork_scope})"),
                         });
@@ -603,7 +603,7 @@ pub async fn search_reddit_zero_key(
             dork_outcome = &mut dork_fut => {
                 match dork_outcome {
                     DorkOutcome::Hits(dork_posts) => {
-                        warnings.push(PlatformDiagnostic::SourceError {
+                        warnings.push(PlatformDiagnostic::FallbackUsed {
                             platform: "reddit".to_string(),
                             detail: format!("served via hedged search dork fallback ({dork_scope})"),
                         });
@@ -616,7 +616,7 @@ pub async fn search_reddit_zero_key(
                 }
                 let posts = pullpush_fut.await;
                 if !posts.is_empty() {
-                    warnings.push(PlatformDiagnostic::SourceError {
+                    warnings.push(PlatformDiagnostic::FallbackUsed {
                         platform: "reddit".to_string(),
                         detail: "served via PullPush zero-key index".to_string(),
                     });
@@ -627,7 +627,7 @@ pub async fn search_reddit_zero_key(
     } else {
         match fetch_dork_posts_leg(fetcher, &dork_url, &dork_scope, limit).await {
             DorkOutcome::Hits(dork_posts) => {
-                warnings.push(PlatformDiagnostic::SourceError {
+                warnings.push(PlatformDiagnostic::FallbackUsed {
                     platform: "reddit".to_string(),
                     detail: format!("served via search dork fallback ({dork_scope})"),
                 });

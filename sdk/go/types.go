@@ -39,7 +39,7 @@ func (e ErrorEnvelope) IsRetryable() bool {
 		code = strings.ToUpper(strings.TrimSpace(e.Error))
 	}
 	switch code {
-	case "RATE_LIMITED", "UPSTREAM_TIMEOUT", "NETWORK_ERROR", "BATCH_TIMEOUT":
+	case "RATE_LIMITED", "UPSTREAM_TIMEOUT", "NETWORK_ERROR", "BATCH_TIMEOUT", "SNAPSHOT_STALE":
 		return true
 	default:
 		return false

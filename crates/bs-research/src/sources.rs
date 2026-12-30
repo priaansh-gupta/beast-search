@@ -777,9 +777,8 @@ pub fn parse_rxiv_json(body: &[u8], source_api: &str) -> Result<Vec<ScholarlyPap
         let abstract_text = item
             .get("abstract")
             .and_then(Value::as_str)
-            .unwrap_or("")
-            .trim()
-            .to_string();
+            .map(strip_inline_markup)
+            .unwrap_or_default();
         let date = item
             .get("date")
             .and_then(Value::as_str)
@@ -877,9 +876,8 @@ pub fn parse_crossref_json(body: &[u8]) -> Result<Vec<ScholarlyPaper>, String> {
         let abstract_text = item
             .get("abstract")
             .and_then(Value::as_str)
-            .unwrap_or("")
-            .trim()
-            .to_string();
+            .map(strip_inline_markup)
+            .unwrap_or_default();
         let (year, date) = extract_crossref_date(item);
         let license = item
             .get("license")
@@ -905,6 +903,27 @@ pub fn parse_crossref_json(body: &[u8]) -> Result<Vec<ScholarlyPaper>, String> {
         });
     }
     Ok(out)
+}
+
+fn strip_inline_markup(raw: &str) -> String {
+    let mut no_tags = String::with_capacity(raw.len());
+    let mut in_tag = false;
+    for ch in raw.chars() {
+        match ch {
+            '<' => in_tag = true,
+            '>' if in_tag => in_tag = false,
+            _ if !in_tag => no_tags.push(ch),
+            _ => {}
+        }
+    }
+    let decoded = no_tags
+        .replace("&amp;", "&")
+        .replace("&lt;", "<")
+        .replace("&gt;", ">")
+        .replace("&quot;", "\"")
+        .replace("&apos;", "'")
+        .replace("&#39;", "'");
+    decoded.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
 fn extract_crossref_date(item: &Value) -> (Option<u16>, Option<String>) {
@@ -1739,6 +1758,7 @@ mod tests {
             "message": {
                 "items": [{
                     "title": ["Deterministic Citation Ledgers"],
+                    "abstract": "<jats:p>We introduce <sc>ConLoc</sc> &amp; deterministic ledgers.</jats:p>",
                     "DOI": "10.1000/xyz123",
                     "URL": "https://doi.org/10.1000/xyz123",
                     "author": [{"given": "Grace", "family": "Hopper"}],
@@ -1751,6 +1771,10 @@ mod tests {
         assert_eq!(papers.len(), 1);
         assert_eq!(papers[0].source_api, "crossref");
         assert_eq!(papers[0].title, "Deterministic Citation Ledgers");
+        assert_eq!(
+            papers[0].abstract_text,
+            "We introduce ConLoc & deterministic ledgers."
+        );
         assert_eq!(papers[0].authors, vec!["Grace Hopper"]);
         assert_eq!(papers[0].published_year, Some(2025));
         assert_eq!(papers[0].published_date.as_deref(), Some("2025-11-03"));

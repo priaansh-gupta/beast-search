@@ -18,6 +18,7 @@ from .errors import (
     BeastOutputLimitError,
     BeastSearchError,
     BeastTimeoutError,
+    ErrorEnvelope,
 )
 from .hooks import HookEvent, HookManager, SdkHook
 
@@ -413,6 +414,7 @@ class BeastClient:
                 why="The subprocess did not complete before the configured timeout expired.",
                 suggestion="Increase client timeout or pass a larger per-call timeout= value.",
                 example="client.search('query', timeout=120.0)",
+                code="TIMEOUT",
                 command=arg_tuple,
             )
             self._hooks.emit_error(
@@ -1599,16 +1601,25 @@ class BeastClient:
         """Fetch curated doomscroll feed via ``bs doomscroll``."""
         trimmed = query.strip() if query is not None else ""
         if not trimmed:
-            raise BeastSearchError(
-                "INVALID_QUERY",
-                why="doomscroll query must not be empty or whitespace",
-                suggestion="Provide a non-empty topic or keyword.",
-                example='client.doomscroll("rust", limit=10)',
+            envelope = ErrorEnvelope(
                 code="INVALID_QUERY",
+                message="doomscroll query must not be empty or whitespace",
                 retryable=False,
                 hint="Provide a non-empty topic or keyword.",
                 retry_example='client.doomscroll("rust", limit=10)',
                 field="query",
+            )
+            raise BeastSearchError(
+                "INVALID_QUERY",
+                why=envelope.message,
+                suggestion=envelope.hint,
+                example=envelope.retry_example,
+                code=envelope.code,
+                retryable=envelope.retryable,
+                hint=envelope.hint,
+                retry_example=envelope.retry_example,
+                field=envelope.field,
+                error_envelope=envelope,
                 command=("doomscroll",),
             )
         args = ["doomscroll", trimmed, "--limit", str(limit), "--json"]

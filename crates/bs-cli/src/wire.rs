@@ -441,7 +441,7 @@ pub async fn run_fetch(
             resp.charset.as_deref(),
             extract_fmt,
             css,
-            true,
+            !raw,
             prune_mode,
             no_links,
             max_chars,

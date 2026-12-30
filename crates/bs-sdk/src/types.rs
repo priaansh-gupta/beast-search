@@ -659,6 +659,10 @@ pub struct GitOptions {
     pub reverse: bool,
     pub history_file: Option<String>,
     pub search_registry: Option<String>,
+    pub branch: Option<String>,
+    pub subpath: Option<String>,
+    pub awesome: bool,
+    pub limit: Option<usize>,
     pub json: bool,
 }
 
@@ -676,6 +680,10 @@ impl GitOptions {
             reverse: false,
             history_file: None,
             search_registry: None,
+            branch: None,
+            subpath: None,
+            awesome: false,
+            limit: None,
             json: false,
         }
     }
@@ -1112,20 +1120,25 @@ impl SourcesOptions {
     }
 }
 
-/// Options for `bs hook <action>`.
+/// Options for `bs hook <event>`.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct HookOptions {
     pub action: String,
+    /// Target IDE adapter (`antigravity`, `claude-code`, `cursor`, `codex`, `gemini`, `opencode`, `auto`).
+    pub ide: Option<String>,
+    /// Deprecated alias for `ide`; emitted as `--ide <value>` when `ide` is `None`.
     pub target: Option<String>,
+    /// Deprecated and ignored: `bs hook` does not accept `--json`.
     pub json: bool,
 }
 
 impl HookOptions {
-    /// Creates a minimal `bs hook <action>` options struct.
+    /// Creates a minimal `bs hook <event>` options struct.
     #[must_use]
     pub fn new(action: impl Into<String>) -> Self {
         Self {
             action: action.into(),
+            ide: None,
             target: None,
             json: false,
         }

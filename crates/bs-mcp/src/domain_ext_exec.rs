@@ -865,7 +865,9 @@ pub(crate) async fn run_pkg(
         .map_err(|e| e.to_string())?;
         return to_json(&res);
     }
-    let name = req_str(args, "name")?;
+    let name = opt_str(args, "name")
+        .or_else(|| opt_str(args, "query"))
+        .ok_or_else(|| "name or query must be a non-empty string".to_string())?;
     let eco_str = opt_str(args, "ecosystem")
         .or_else(|| opt_str(args, "registry"))
         .unwrap_or("crates");
@@ -900,9 +902,8 @@ pub(crate) async fn run_osint(
     args: &Map<String, Value>,
     services: &McpServices,
 ) -> Result<String, String> {
-    let action = opt_str(args, "action")
-        .unwrap_or("pivot")
-        .to_ascii_lowercase();
+    let explicit_action = opt_str(args, "kind").or_else(|| opt_str(args, "action"));
+    let action = explicit_action.unwrap_or("pivot").to_ascii_lowercase();
     let engine = OsintEngine::builtin().map_err(|e| e.to_string())?;
     let fetcher = Arc::new(ArcFetcher(Arc::clone(&services.fetcher)));
 
@@ -933,7 +934,6 @@ pub(crate) async fn run_osint(
     }
 
     let target = req_str(args, "target")?;
-    let explicit_action = opt_str(args, "action");
     let effective_action = if explicit_action.is_none() || action == "pivot" {
         let trimmed = target.trim();
         let looks_like_handle = trimmed.starts_with('@')
@@ -1690,7 +1690,9 @@ pub(crate) async fn run_visas(
 ) -> Result<String, String> {
     use bs_social::{VisaLookupQuery, VisaType, search_visas};
 
-    let country = req_str(args, "country")?;
+    let country = opt_str(args, "country")
+        .or_else(|| opt_str(args, "query"))
+        .ok_or_else(|| "country or query must be a non-empty string".to_string())?;
     let limit = args
         .get("limit")
         .map(|v| parse_limit_strict(Some(v), 100, 0, 100))
@@ -2036,6 +2038,7 @@ pub(crate) async fn run_watch(args: &Map<String, Value>) -> Result<String, Strin
             "changed": Value::Null,
             "previous_snapshot_bytes": prev.len(),
             "previous_snapshot_untrusted": wrapped_prev,
+            "note": "Pass current_snapshot alongside previous_snapshot to compute diff and changed boolean.",
         }));
     }
 
@@ -2147,7 +2150,9 @@ pub(crate) async fn run_skill_search(
         DiscoveryOptions, SkillTarget, discover_skills, inspect_mcp_json_file, inspect_skill_dir,
         inspect_skill_zip, load_pin_file, parse_target,
     };
-    let target = req_str(args, "target")?;
+    let target = opt_str(args, "target")
+        .or_else(|| opt_str(args, "query"))
+        .ok_or_else(|| "target or query must be a non-empty string".to_string())?;
     if opt_str(args, "pin").is_some() {
         return Err(
             "skill_search.pin is disabled in read-only MCP mode (use CLI `bs skill-search --pin <path>` to write pin snapshots)"
@@ -3843,5 +3848,80 @@ mod tests {
         assert!(sources.is_array());
         assert!(!sources.as_array().unwrap().is_empty());
         assert!(urls.lock().expect("lock").is_empty());
+    }
+
+    #[tokio::test]
+    async fn visas_skill_search_pkg_osint_and_watch_accept_documented_aliases() {
+        let urls = Arc::new(Mutex::new(Vec::new()));
+        let fetcher = Arc::new(RecordingFetcher {
+            urls: Arc::clone(&urls),
+            responder: |_| (200, "{}".to_string()),
+        });
+        let services = make_services(fetcher);
+
+        // MCP-02: visas accepts query as fallback for country (limit=0 avoids network).
+        let visas_raw = run_visas(
+            json!({"query": "JP", "limit": 0}).as_object().unwrap(),
+            &services,
+        )
+        .await
+        .expect("visas should accept query");
+        let visas_val: Value = serde_json::from_str(&visas_raw).unwrap();
+        assert_eq!(visas_val["country_iso2"], "JP");
+
+        // MCP-01: skill_search accepts query (passes missing-target check and fails cleanly on local root / pin).
+        let skill_err = run_skill_search(
+            json!({"query": "local.zip"}).as_object().unwrap(),
+            &services,
+            &[],
+        )
+        .await
+        .expect_err("skill_search should accept query and reach target handling");
+        assert!(
+            !skill_err.contains("target or query must be a non-empty string"),
+            "unexpected error: {skill_err}"
+        );
+
+        // MCP-07: pkg accepts query as fallback for name.
+        let pkg_err = run_pkg(
+            json!({"query": "serde", "ecosystem": "bogus"})
+                .as_object()
+                .unwrap(),
+            &services,
+            &[],
+        )
+        .await
+        .expect_err("pkg should accept query and validate ecosystem");
+        assert!(
+            !pkg_err.contains("name or query must be a non-empty string"),
+            "unexpected error: {pkg_err}"
+        );
+
+        // MCP-04: osint accepts kind as alias for action (ioc with limit=0 avoids network).
+        let osint_raw = run_osint(
+            json!({"kind": "ioc", "limit": 0}).as_object().unwrap(),
+            &services,
+        )
+        .await
+        .expect("osint should accept kind=ioc");
+        let osint_val: Value = serde_json::from_str(&osint_raw).unwrap();
+        assert_eq!(osint_val["count"], 0);
+
+        // MCP-05: watch without current_snapshot returns changed: null and a clear note.
+        let watch_raw = run_watch(
+            json!({"url": "https://example.com", "previous_snapshot": "old"})
+                .as_object()
+                .unwrap(),
+        )
+        .await
+        .expect("watch should succeed");
+        let watch_val: Value = serde_json::from_str(&watch_raw).unwrap();
+        assert!(watch_val["changed"].is_null());
+        assert!(
+            watch_val["note"]
+                .as_str()
+                .unwrap_or("")
+                .contains("current_snapshot")
+        );
     }
 }

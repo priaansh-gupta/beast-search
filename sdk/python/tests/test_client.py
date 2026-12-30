@@ -459,8 +459,9 @@ class TestHooksAndErrors(unittest.TestCase):
             raise subprocess.TimeoutExpired(cmd=argv, timeout=1.0)
 
         client = BeastClient(binary=self.fake_bin, timeout=1.0, runner=timeout_runner)
-        with self.assertRaises(BeastTimeoutError):
+        with self.assertRaises(BeastTimeoutError) as ctx:
             client.search("slow")
+        self.assertEqual(ctx.exception.code, "TIMEOUT")
 
     def test_output_limit_raises_error(self) -> None:
         client = BeastClient(
@@ -915,6 +916,23 @@ class TestWaveDAndEParity(unittest.TestCase):
             self.assertEqual(ctx.exception.code, "INVALID_QUERY")
             self.assertFalse(ctx.exception.is_retryable())
             self.assertEqual(ctx.exception.field, "query")
+            self.assertIsNotNone(ctx.exception.error_envelope)
+            assert ctx.exception.error_envelope is not None
+            self.assertEqual(ctx.exception.error_envelope.code, "INVALID_QUERY")
+            self.assertEqual(
+                ctx.exception.error_envelope.message,
+                "doomscroll query must not be empty or whitespace",
+            )
+            self.assertFalse(ctx.exception.error_envelope.retryable)
+            self.assertEqual(
+                ctx.exception.error_envelope.hint,
+                "Provide a non-empty topic or keyword.",
+            )
+            self.assertEqual(
+                ctx.exception.error_envelope.retry_example,
+                'client.doomscroll("rust", limit=10)',
+            )
+            self.assertEqual(ctx.exception.error_envelope.field, "query")
 
     def test_s4_nested_expected_schema_and_field(self) -> None:
         schema = {"type": "object", "required": ["query"]}
@@ -1026,6 +1044,8 @@ class TestWaveDAndEParity(unittest.TestCase):
         self.assertFalse(err.is_retryable())
 
     def test_retryable_classification(self) -> None:
+        self.assertIn("SNAPSHOT_STALE", RETRYABLE_ERROR_CODES)
+        self.assertTrue(is_retryable_error_code("SNAPSHOT_STALE"))
         for code in RETRYABLE_ERROR_CODES:
             self.assertTrue(is_retryable_error_code(code), code)
             err = BeastSearchError.from_process_output(

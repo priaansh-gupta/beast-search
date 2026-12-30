@@ -139,6 +139,8 @@ pub fn validate_git_ref(git_ref: &str) -> Result<String> {
 }
 
 /// Builds the public GitHub REST API commits URL for a single file.
+///
+/// Omits `&sha=` when `git_ref` is empty so GitHub uses the repository's default branch.
 #[must_use]
 pub fn github_file_commits_url(
     owner: &str,
@@ -148,8 +150,14 @@ pub fn github_file_commits_url(
     limit: usize,
 ) -> String {
     let enc_path: String = url::form_urlencoded::byte_serialize(file_path.as_bytes()).collect();
-    let enc_ref: String = url::form_urlencoded::byte_serialize(git_ref.as_bytes()).collect();
     let per_page = limit.clamp(1, MAX_HISTORY_LIMIT);
+    let trimmed_ref = git_ref.trim();
+    if trimmed_ref.is_empty() {
+        return format!(
+            "https://api.github.com/repos/{owner}/{repo}/commits?path={enc_path}&per_page={per_page}"
+        );
+    }
+    let enc_ref: String = url::form_urlencoded::byte_serialize(trimmed_ref.as_bytes()).collect();
     format!(
         "https://api.github.com/repos/{owner}/{repo}/commits?path={enc_path}&sha={enc_ref}&per_page={per_page}"
     )
@@ -285,8 +293,17 @@ pub async fn get_github_file_history(
 ) -> Result<FileHistoryReport> {
     let safe_path = validate_history_file_path(file_path)?;
     let max_count = clamp_history_limit(limit);
-    let resolved_ref = validate_git_ref(git_ref.unwrap_or(DEFAULT_HISTORY_REF))?;
-    let url = github_file_commits_url(owner, repo, &safe_path, &resolved_ref, max_count);
+    let explicit_ref = match git_ref.map(str::trim).filter(|r| !r.is_empty()) {
+        Some(r) => Some(validate_git_ref(r)?),
+        None => None,
+    };
+    let url = github_file_commits_url(
+        owner,
+        repo,
+        &safe_path,
+        explicit_ref.as_deref().unwrap_or(""),
+        max_count,
+    );
 
     let mut headers = vec![
         (
@@ -356,16 +373,22 @@ pub async fn get_github_file_history(
         })
         .collect();
 
+    let report_ref = explicit_ref.unwrap_or_else(|| "HEAD".to_string());
+    let githistory_ref = if report_ref == "HEAD" {
+        DEFAULT_HISTORY_REF
+    } else {
+        report_ref.as_str()
+    };
     Ok(FileHistoryReport {
         target: format!("{owner}/{repo}"),
         file_path: safe_path.clone(),
-        git_ref: resolved_ref.clone(),
+        git_ref: report_ref.clone(),
         source: "github".to_string(),
         commits,
         githistory_url: Some(githistory_url_for_repo(
             owner,
             repo,
-            &resolved_ref,
+            githistory_ref,
             &safe_path,
         )),
     })
@@ -503,6 +526,10 @@ mod tests {
             "https://api.github.com/repos/octocat/hello/commits?path=src%2Flib.rs&sha=main&per_page=100"
         );
         assert_eq!(
+            github_file_commits_url("octocat", "hello", "src/lib.rs", "", 5),
+            "https://api.github.com/repos/octocat/hello/commits?path=src%2Flib.rs&per_page=5"
+        );
+        assert_eq!(
             githistory_url_for_repo("octocat", "hello", "main", "src/lib.rs"),
             "https://github.githistory.xyz/octocat/hello/blob/main/src/lib.rs"
         );
@@ -531,7 +558,7 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(report.source, "github");
-        assert_eq!(report.git_ref, "main");
+        assert_eq!(report.git_ref, "HEAD");
         assert_eq!(
             report.githistory_url.as_deref(),
             Some("https://github.githistory.xyz/octocat/hello/blob/main/src/main.rs")

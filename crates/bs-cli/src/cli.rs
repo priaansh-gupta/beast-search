@@ -209,9 +209,9 @@ pub enum Commands {
         #[arg(long)]
         json: bool,
     },
-    /// Query global markets data (zero-key source routing with mandatory disclaimer).
+    /// Query curated zero-key global market data sources (with mandatory disclaimer).
     Markets {
-        /// Optional ticker, symbol, or market query.
+        /// Optional keyword filter matched against the curated source registry (not a live ticker quote lookup).
         query: Option<String>,
         /// Optional ISO country/jurisdiction code filter (e.g. `US`, `MY`, `GB`, `GLOBAL`).
         #[arg(long)]
@@ -4059,23 +4059,19 @@ async fn dispatch_inner(
             }
             let as_json = args.json || fmt == "sarif";
             if let Some(ref sbom_path) = args.sbom_file {
-                let payload = serde_json::json!({
-                    "error": {
-                        "code": "UNSUPPORTED",
-                        "message": format!(
+                if as_json {
+                    let env = bs_core::error_envelope::ErrorEnvelope::new(
+                        "UNSUPPORTED",
+                        format!(
                             "bs vuln --sbom-file ({}) is not yet supported; query by CVE, GHSA, or OSV ID instead",
                             sbom_path.display()
                         ),
-                        "hint": "Use `bs vuln CVE-2024-3094 --json` or `bs pkg --manifest Cargo.toml` for dependency audits."
-                    },
-                    "exit_code": 2,
-                });
-                if as_json {
-                    crate::wire::print_json_or_pretty(&payload, true, "");
-                    return Err(bs_core::error::BeastError::Config(format!(
-                        "unsupported: --sbom-file '{}' is not yet supported",
-                        sbom_path.display()
-                    )));
+                        false,
+                        "Use `bs vuln CVE-2024-3094 --json` or `bs pkg --manifest Cargo.toml` for dependency audits.",
+                    )
+                    .with_retry_example("bs vuln CVE-2024-3094 --json")
+                    .with_exit_code(2);
+                    return Err(bs_core::error::BeastError::Config(env.to_json_string()));
                 }
                 return Err(bs_core::error::BeastError::Config(format!(
                     "unsupported: --sbom-file '{}' is not yet supported; use `bs vuln <CVE|GHSA|OSV>` or `bs pkg --manifest <file>`",
@@ -4091,19 +4087,15 @@ async fn dispatch_inner(
                 return Err(bs_core::error::BeastError::SearchEmptyQuery);
             }
             if fmt == "sarif" {
-                let payload = serde_json::json!({
-                    "error": {
-                        "code": "UNSUPPORTED",
-                        "message": "SARIF output for `bs vuln` is not supported; use `--format json`",
-                        "example": format!("bs vuln {q} --format json")
-                    },
-                    "exit_code": 2,
-                });
-                crate::wire::print_json_or_pretty(&payload, true, "");
-                return Err(bs_core::error::BeastError::Config(
-                    "unsupported: --format sarif is not yet supported for `bs vuln`; use `--format json`"
-                        .to_string(),
-                ));
+                let env = bs_core::error_envelope::ErrorEnvelope::new(
+                    "UNSUPPORTED",
+                    "SARIF output for `bs vuln` is not supported; use `--format json`",
+                    false,
+                    format!("Re-run with `bs vuln {q} --format json`."),
+                )
+                .with_retry_example(format!("bs vuln {q} --format json"))
+                .with_exit_code(2);
+                return Err(bs_core::error::BeastError::Config(env.to_json_string()));
             }
             if args.limit == 0 {
                 let payload = serde_json::json!({
@@ -5219,5 +5211,24 @@ mod w0_error_envelope_tests {
         let p = Cli::try_parse_from(["bs", "analytics", "prune", "--older-than-secs", "3600"])
             .expect("analytics prune parses");
         assert!(!command_uses_json(&p.command));
+    }
+
+    #[test]
+    fn vuln_unsupported_json_error_emits_single_envelope_exit_2() {
+        let env = bs_core::error_envelope::ErrorEnvelope::new(
+            "UNSUPPORTED",
+            "SARIF output for `bs vuln` is not supported; use `--format json`",
+            false,
+            "Re-run with `bs vuln CVE-2024-3094 --format json`.",
+        )
+        .with_retry_example("bs vuln CVE-2024-3094 --format json")
+        .with_exit_code(2);
+        let err = BeastError::Config(env.to_json_string());
+        let rendered = format_cli_error(&err, true);
+        let parsed: serde_json::Value =
+            serde_json::from_str(&rendered).expect("single valid JSON object");
+        assert_eq!(parsed["error"]["code"], "UNSUPPORTED");
+        assert_eq!(parsed["exit_code"], 2);
+        assert_eq!(error_exit_code(&err), 2);
     }
 }

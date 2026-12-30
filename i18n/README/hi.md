@@ -4,7 +4,7 @@
 
 <p align="center">
   <a href="https://github.com/priaansh-gupta/beast-search/actions/workflows/ci.yml"><img src="https://github.com/priaansh-gupta/beast-search/actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
-  <a href="https://github.com/priaansh-gupta/beast-search/releases"><img src="https://img.shields.io/github/v/release/priaansh-gupta/beast-search?label=release&color=c74d33" alt="Release v0.5.0" /></a>
+  <a href="https://github.com/priaansh-gupta/beast-search/releases"><img src="https://img.shields.io/github/v/release/priaansh-gupta/beast-search?label=release&color=c74d33" alt="Release v0.5.1" /></a>
   <img src="https://img.shields.io/badge/rust-1.101%2B-c74d33.svg" alt="Rust 1.101+" />
   <img src="https://img.shields.io/badge/crates-14%20pure%20safe%20Rust-1D1B1A.svg" alt="14 pure safe-Rust crates" />
   <img src="https://img.shields.io/badge/memory-~12%20MiB%20RSS-c7964d.svg" alt="~12 MiB RSS" />
@@ -16,9 +16,9 @@
 # Beast Search (`bs`)
 
 **वेब खोज के लिए प्रति-क्रेडिट API शुल्क देना या गीगाबाइट हेडलेस Chrome चलाना बंद करें।**
-**एक शुद्ध सुरक्षित Rust बाइनरी (`v0.5.0`, MSRV `1.101`) देता है 40 ज़ीरो-की खोज, शोध, बाज़ार और इंटेलिजेंस वर्कफ़्लो: CLI, 1-टूल MCP सर्वर (`bs_run`, `readOnlyHint: true`, `53` कैनोनिकल एक्शन) और 4-भाषा SDK के रूप में।**
+**एक शुद्ध सुरक्षित Rust बाइनरी (`v0.5.1`, MSRV `1.101`) देता है 40 ज़ीरो-की खोज, शोध, बाज़ार और इंटेलिजेंस वर्कफ़्लो: CLI, 1-टूल MCP सर्वर (`bs_run`, `readOnlyHint: true`, `53` कैनोनिकल एक्शन) और 4-भाषा SDK के रूप में।**
 
-> *नोट: यह पृष्ठ **`v0.5.0`** (MSRV `1.101`, `14` crates, `53` `bs_run` एक्शन, `1` एकीकृत स्किल + `7` संदर्भ, `6,414` Rust / `6,489` कुल टेस्ट) रूट `README.md` के साथ सिंक किया गया है। यह भी देखें: [FAQ (500 प्रश्न)](../FAQ/hi.md)।*
+> *नोट: यह पृष्ठ **`v0.5.1`** (MSRV `1.101`, `14` crates, `53` `bs_run` एक्शन, `1` एकीकृत स्किल + `7` संदर्भ, `6,414` Rust / `6,489` कुल टेस्ट) रूट `README.md` के साथ सिंक किया गया है। यह भी देखें: [FAQ (500 प्रश्न)](../FAQ/hi.md)।*
 
 No Python, Node.js, Deno, Docker, or Chromium required. Zero mandatory API keys. On install, `bs` sets up its **custom-packed local runtime** (`static-embed` on-device semantic indexing, `~29 MiB` cached on disk / `~3.7 MiB` packed, integrity-verified SHA-256) so semantic indexing runs **100% locally on your CPU** with zero cloud calls and graceful offline fallback. Structured extraction (`compact-extract`) runs fast pure-Rust deterministic parsers (`JSON-LD`, hydration blobs, HTML tables, DOM density, PDF/markup extractors) with zero neural extraction download.
 
@@ -193,11 +193,11 @@ Every capability ships with a guide inside **[`docs/README.md`](../../docs/READM
 
 | Ecosystem | Package | Best For |
 | :--- | :--- | :--- |
-| **Rust** | `bs-sdk = "0.5.0"` ([guide](../../docs/sdk.md)) | Native typed builders, hooks, SSRF-safe webhooks, or direct crate embedding |
+| **Rust** | `bs-sdk = "0.5.1"` ([guide](../../docs/sdk.md)) | Native typed builders, hooks, SSRF-safe webhooks, or direct crate embedding |
 | **Python** | [`beast-search`](../../sdk/python/) (`pip install beast-search`) | Typed AI pipelines and data workflows |
 | **Python CLI** | [`beast-search-cli`](../../packaging/pypi-cli/) (`uvx --from beast-search-cli bs`) | SHA-256 verified binary launcher (zero Rust/Node required) |
 | **TypeScript** | [`@priaansh-gupta/beast-search-sdk`](../../sdk/ts/) (`npm install @priaansh-gupta/beast-search-sdk`) | Zero-dep ESM SDK for Node.js services, web apps, and agent toolchains |
-| **Go** | [`github.com/priaansh-gupta/beast-search/sdk/go`](https://pkg.go.dev/github.com/priaansh-gupta/beast-search/sdk/go@v0.5.0) | Lightweight backend services wrapping the local `bs` CLI |
+| **Go** | [`github.com/priaansh-gupta/beast-search/sdk/go`](https://pkg.go.dev/github.com/priaansh-gupta/beast-search/sdk/go@v0.5.1) | Lightweight backend services wrapping the local `bs` CLI |
 | **npm CLI** | `@priaansh-gupta/beast-search` | Instant install with automatic SHA-256 binary verification (no Rust toolchain needed) |
 
 ---

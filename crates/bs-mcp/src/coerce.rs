@@ -701,7 +701,7 @@ fn default_retry_hint(norm_tool: &str) -> &'static str {
             "Pass 'query' or 'url' (optional 'limit' 1..=50). Example: {\"query\":\"rust\",\"limit\":5}"
         }
         _ => {
-            "Check parameter names and types via tools/list (or search_tools in discover mode) and retry with valid JSON arguments."
+            "Check parameter names and types via bs_run(action=\"help\", query=\"<action>\") and retry with valid JSON arguments."
         }
     }
 }

@@ -4,7 +4,7 @@
 
 <p align="center">
   <a href="https://github.com/priaansh-gupta/beast-search/actions/workflows/ci.yml"><img src="https://github.com/priaansh-gupta/beast-search/actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
-  <a href="https://github.com/priaansh-gupta/beast-search/releases"><img src="https://img.shields.io/github/v/release/priaansh-gupta/beast-search?label=release&color=c74d33" alt="Релиз v0.5.0" /></a>
+  <a href="https://github.com/priaansh-gupta/beast-search/releases"><img src="https://img.shields.io/github/v/release/priaansh-gupta/beast-search?label=release&color=c74d33" alt="Релиз v0.5.1" /></a>
   <img src="https://img.shields.io/badge/rust-1.101%2B-c74d33.svg" alt="Rust 1.101+" />
   <img src="https://img.shields.io/badge/crates-14%20pure%20safe%20Rust-1D1B1A.svg" alt="14 крейтов на чистом безопасном Rust" />
   <img src="https://img.shields.io/badge/memory-~12%20MiB%20RSS-c7964d.svg" alt="~12 MiB RSS" />
@@ -16,7 +16,7 @@
 # Beast Search (`bs`)
 
 **Хватит платить за каждый запрос к API или поднимать гигабайты headless Chrome ради простого поиска в вебе.**
-**Один бинарник на чистом безопасном Rust (`v0.5.0`, MSRV `1.101`) объединяет 40 рабочих процессов без API-ключей для поиска, исследований, рынков и разведки, как CLI, 1-инструментный MCP-сервер (`bs_run`, `readOnlyHint: true`, `53` канонических действия) и SDK для 4 языков.**
+**Один бинарник на чистом безопасном Rust (`v0.5.1`, MSRV `1.101`) объединяет 40 рабочих процессов без API-ключей для поиска, исследований, рынков и разведки, как CLI, 1-инструментный MCP-сервер (`bs_run`, `readOnlyHint: true`, `53` канонических действия) и SDK для 4 языков.**
 
 Не требуются Python, Node.js, Deno, Docker или Chromium. Ноль обязательных API-ключей. При установке `bs` настраивает **локальную среду выполнения** (`static-embed` для семантической индексации на устройстве, `~29 MiB` в кэше на диске / `~3.7 MiB` в архиве, проверка целостности SHA-256), поэтому индексация выполняется **на 100% локально на CPU** без облачных вызовов и с корректным офлайн-откатом. Структурированное извлечение (`compact-extract`) использует быстрые детерминированные парсеры на чистом Rust (`JSON-LD`, hydration-блоки, HTML-таблицы, плотность DOM, извлекатели PDF/разметки) без загрузки нейросетевых моделей.
 
@@ -191,11 +191,11 @@ bs mcp --http --host 127.0.0.1 --port 8080 --auth-token "$BEAST_MCP_AUTH_TOKEN" 
 
 | Экосистема | Пакет | Для чего лучше всего |
 | :--- | :--- | :--- |
-| **Rust** | `bs-sdk = "0.5.0"` ([руководство](../../docs/sdk.md)) | Нативные типизированные билдеры, хуки, SSRF-безопасные вебхуки или прямое встраивание крейта |
+| **Rust** | `bs-sdk = "0.5.1"` ([руководство](../../docs/sdk.md)) | Нативные типизированные билдеры, хуки, SSRF-безопасные вебхуки или прямое встраивание крейта |
 | **Python** | [`beast-search`](../../sdk/python/) (`pip install beast-search`) | Типизированные ИИ-конвейеры и рабочие процессы данных |
 | **Python CLI** | [`beast-search-cli`](../../packaging/pypi-cli/) (`uvx --from beast-search-cli bs`) | Лаунчер бинарника с проверкой SHA-256 (без Rust и Node) |
 | **TypeScript** | [`@priaansh-gupta/beast-search-sdk`](../../sdk/ts/) (`npm install @priaansh-gupta/beast-search-sdk`) | ESM SDK без зависимостей для сервисов Node.js, веб-приложений и цепочек агентов |
-| **Go** | [`github.com/priaansh-gupta/beast-search/sdk/go`](https://pkg.go.dev/github.com/priaansh-gupta/beast-search/sdk/go@v0.5.0) | Лёгкие бэкенд-сервисы поверх локального CLI `bs` |
+| **Go** | [`github.com/priaansh-gupta/beast-search/sdk/go`](https://pkg.go.dev/github.com/priaansh-gupta/beast-search/sdk/go@v0.5.1) | Лёгкие бэкенд-сервисы поверх локального CLI `bs` |
 | **npm CLI** | `@priaansh-gupta/beast-search` | Мгновенная установка с автоматической проверкой SHA-256 бинарника (без тулчейна Rust) |
 
 ---

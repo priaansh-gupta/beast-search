@@ -2046,14 +2046,15 @@ mod tests {
 
         let _ = client
             .hook(&HookOptions {
-                action: "list".into(),
-                target: Some("search".into()),
+                action: "PreToolUse".into(),
+                ide: Some("antigravity".into()),
+                target: None,
                 json: true,
             })
             .expect("hook");
         assert_eq!(
             runner.last_request().args,
-            vec!["hook", "list", "search", "--json"]
+            vec!["hook", "PreToolUse", "--ide", "antigravity"]
         );
 
         let _ = client
@@ -2454,5 +2455,79 @@ mod tests {
                 "--json"
             ]
         );
+    }
+
+    #[test]
+    fn default_cache_dirs_prefers_userprofile_on_windows_and_probes_both() {
+        let win_dirs = crate::client::default_cache_dirs_with(
+            true,
+            Some(PathBuf::from("C:\\msys-home")),
+            Some(PathBuf::from("C:\\Users\\alice")),
+            None,
+        );
+        assert_eq!(
+            win_dirs[0],
+            PathBuf::from("C:\\Users\\alice")
+                .join(".cache")
+                .join("beast-search")
+        );
+        assert!(
+            win_dirs.contains(
+                &PathBuf::from("C:\\msys-home")
+                    .join(".cache")
+                    .join("beast-search")
+            )
+        );
+
+        let unix_dirs = crate::client::default_cache_dirs_with(
+            false,
+            Some(PathBuf::from("/home/alice")),
+            Some(PathBuf::from("/alt/alice")),
+            None,
+        );
+        assert_eq!(
+            unix_dirs[0],
+            PathBuf::from("/home/alice")
+                .join(".cache")
+                .join("beast-search")
+        );
+        assert!(
+            unix_dirs.contains(
+                &PathBuf::from("/alt/alice")
+                    .join(".cache")
+                    .join("beast-search")
+            )
+        );
+    }
+
+    #[test]
+    fn std_process_runner_enforces_timeout() {
+        let runner = StdProcessRunner;
+        #[cfg(windows)]
+        let (bin, args) = (
+            "powershell",
+            vec![
+                "-NoProfile".to_string(),
+                "-Command".to_string(),
+                "Start-Sleep -Seconds 5".to_string(),
+            ],
+        );
+        #[cfg(not(windows))]
+        let (bin, args) = ("sleep", vec!["5".to_string()]);
+
+        let req = CommandRequest {
+            command: "sleep-test".into(),
+            args,
+            timeout_ms: Some(150),
+        };
+        let err = runner
+            .run(std::path::Path::new(bin), &req)
+            .expect_err("command should time out");
+        match err {
+            BeastSdkError::Io(io_err) => {
+                assert_eq!(io_err.kind(), std::io::ErrorKind::TimedOut);
+            }
+            other => panic!("expected TimedOut io error, got {other:?}"),
+        }
     }
 }

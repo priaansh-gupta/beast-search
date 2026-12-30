@@ -1,10 +1,10 @@
 # Installing Beast Search (`bs`)
 
-**Beast Search (`bs`)** `v0.5.0` ships as a single standalone pure safe-Rust binary (`14` crates, `#![forbid(unsafe_code)]`, Rust `1.101.0` / MSRV `1.101`, `trim-paths = "object"`) with **zero mandatory API keys** and zero Python, Node.js, Deno, Docker, or Chromium runtime requirements. Pick the install method that fits your setup.
+**Beast Search (`bs`)** `v0.5.1` ships as a single standalone pure safe-Rust binary (`14` crates, `#![forbid(unsafe_code)]`, Rust `1.101.0` / MSRV `1.101`, `trim-paths = "object"`) with **zero mandatory API keys** and zero Python, Node.js, Deno, Docker, or Chromium runtime requirements. Pick the install method that fits your setup.
 
 ---
 
-## 1. Install via `npx`, `cargo install`, or Prebuilt `v0.5.0` Binaries
+## 1. Install via `npx`, `cargo install`, or Prebuilt `v0.5.1` Binaries
 
 ```bash
 # Run immediately via npx (Node.js >= 18, no Rust toolchain required)
@@ -40,7 +40,7 @@ Static release archives and SHA-256 checksums are published on the [GitHub Relea
 ### Linux / macOS Download & SHA-256 Verification
 
 ```bash
-VERSION="v0.5.0"
+VERSION="v0.5.1"
 TARGET="x86_64-unknown-linux-musl"
 BASE_URL="https://github.com/priaansh-gupta/beast-search/releases/download/${VERSION}"
 
@@ -59,7 +59,7 @@ bs --version
 ### Windows (PowerShell) Download & SHA-256 Verification
 
 ```powershell
-$Version = "v0.5.0"
+$Version = "v0.5.1"
 $BaseUrl = "https://github.com/priaansh-gupta/beast-search/releases/download/$Version"
 Invoke-WebRequest -Uri "$BaseUrl/bs-x86_64-pc-windows-msvc.zip" -OutFile "bs-x86_64-pc-windows-msvc.zip"
 Invoke-WebRequest -Uri "$BaseUrl/bs-x86_64-pc-windows-msvc.zip.sha256" -OutFile "bs-x86_64-pc-windows-msvc.zip.sha256"
@@ -154,11 +154,11 @@ docker run --rm -p 127.0.0.1:8080:8080 --read-only --cap-drop ALL --memory 64m \
 
 | Ecosystem | Install / Reference | Notes |
 | :--- | :--- | :--- |
-| **Rust SDK** | `bs-sdk = "0.5.0"` | Native crate embedding (`crates/bs-sdk/`) |
+| **Rust SDK** | `bs-sdk = "0.5.1"` | Native crate embedding (`crates/bs-sdk/`) |
 | **Python SDK** | `pip install beast-search` | Zero-dep typed wrapper (`sdk/python/`) |
 | **Python CLI** | `pip install beast-search-cli` / `uvx --from beast-search-cli bs` | SHA-256 verified binary launcher (`packaging/pypi-cli/`) |
 | **TypeScript SDK** | `npm install @priaansh-gupta/beast-search-sdk` | Zero-dep ESM SDK (`sdk/ts/`) |
-| **Go SDK** | `go get github.com/priaansh-gupta/beast-search/sdk/go@v0.5.0` | Indexed on `pkg.go.dev` once `sdk/go/v0.5.0` tag is pushed |
+| **Go SDK** | `go get github.com/priaansh-gupta/beast-search/sdk/go@v0.5.1` | Indexed on `pkg.go.dev` once `sdk/go/v0.5.1` tag is pushed |
 | **Homebrew (macOS/Linux)** | `brew install priaansh-gupta/search/beast-search` | Official tap: [`priaansh-gupta/homebrew-search`](https://github.com/priaansh-gupta/homebrew-search) |
 | **Scoop (Windows)** | `scoop bucket add search https://github.com/priaansh-gupta/search-scoop` then `scoop install beast-search` | Official bucket: [`priaansh-gupta/search-scoop`](https://github.com/priaansh-gupta/search-scoop) |
 | **winget / AUR** | `packaging/{winget,aur}/` | Release templates updated post-tag |
@@ -209,7 +209,7 @@ Supported `--client` values: `antigravity`, `claude`, `claude-code`, `claude-des
 
 ### 1-Tool MCP Server (`bs_run`)
 
-`v0.5.0` exposes a **single read-only MCP tool**:
+`v0.5.1` exposes a **single read-only MCP tool**:
 
 - **`bs_run`** (`readOnlyHint: true`, `destructiveHint: false`, `idempotentHint: true`), routes all **53** canonical read-only actions (`52` leaf `batch` actions, `markets` #53). Zero user-facing MCP server `--mode` or `--tools` flags; zero `bs_config`.
 
@@ -240,7 +240,7 @@ bs mcp --http \
 
 All 4 SDKs wrap the same local `bs` capabilities:
 
-- **Rust:** Add `bs-sdk = "0.5.0"` to `Cargo.toml` (see [`docs/sdk.md`](docs/sdk.md)).
+- **Rust:** Add `bs-sdk = "0.5.1"` to `Cargo.toml` (see [`docs/sdk.md`](docs/sdk.md)).
 - **Python:** Install from [`sdk/python/`](sdk/python/) (`pip install ./sdk/python`).
 - **TypeScript:** Install from [`sdk/ts/`](sdk/ts/) (`@priaansh-gupta/beast-search-sdk`).
 - **Go:** Import from [`sdk/go/`](sdk/go/).

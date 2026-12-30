@@ -310,14 +310,28 @@ fn build_git_args_all_flags() {
         reverse: false,
         history_file: None,
         search_registry: Some("github".into()),
+        branch: Some("main".into()),
+        subpath: Some("tokio/src".into()),
+        awesome: true,
+        limit: Some(7),
         json: true,
     };
     let args = build_git_args(&opts);
     assert_eq!(&args[..3], ["git", "tokio-rs/tokio", "readme"]);
-    for flag in ["--ingest", "--compress", "--diagram", "--wiki", "--json"] {
+    for flag in [
+        "--ingest",
+        "--compress",
+        "--diagram",
+        "--wiki",
+        "--awesome",
+        "--json",
+    ] {
         assert!(args.contains(&flag.to_string()));
     }
     assert!(args.windows(2).any(|w| w == ["--search", "github"]));
+    assert!(args.windows(2).any(|w| w == ["--branch", "main"]));
+    assert!(args.windows(2).any(|w| w == ["--subpath", "tokio/src"]));
+    assert!(args.windows(2).any(|w| w == ["--limit", "7"]));
 }
 
 // ---------------------------------------------------------------------------
@@ -1076,11 +1090,21 @@ fn build_auth_analytics_sources_hook_markets_args() {
     );
     assert_eq!(
         build_hook_args(&HookOptions {
-            action: "test".into(),
-            target: Some("pre".into()),
+            action: "PreToolUse".into(),
+            ide: Some("claude-code".into()),
+            target: Some("ignored".into()),
             json: true
         }),
-        vec!["hook", "test", "pre", "--json"]
+        vec!["hook", "PreToolUse", "--ide", "claude-code"]
+    );
+    assert_eq!(
+        build_hook_args(&HookOptions {
+            action: "SessionStart".into(),
+            ide: None,
+            target: Some("auto".into()),
+            json: true
+        }),
+        vec!["hook", "SessionStart", "--ide", "auto"]
     );
     assert_eq!(
         build_markets_args(&MarketsOptions {
