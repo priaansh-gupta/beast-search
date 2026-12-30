@@ -655,12 +655,17 @@ mod tests {
             std::path::PathBuf::from("/usr/local/bin/bs")
         );
 
-        let win_localappdata =
-            Path::new(r"C:\Users\alice\AppData\Local\beast-search\v0.5.1\bs.exe");
-        assert_eq!(
-            target_install_path(win_localappdata, "v0.5.2"),
-            std::path::PathBuf::from(r"C:\Users\alice\AppData\Local\beast-search\v0.5.2\bs.exe")
-        );
+        #[cfg(windows)]
+        {
+            let win_localappdata =
+                Path::new(r"C:\Users\alice\AppData\Local\beast-search\v0.5.1\bs.exe");
+            assert_eq!(
+                target_install_path(win_localappdata, "v0.5.2"),
+                std::path::PathBuf::from(
+                    r"C:\Users\alice\AppData\Local\beast-search\v0.5.2\bs.exe"
+                )
+            );
+        }
     }
 
     #[test]
