@@ -484,7 +484,14 @@ pub fn read_current_pointer(models_dir: &Path, asset: &str) -> Result<Option<Cur
     let path = current_pointer_path(models_dir, asset)?;
     let raw = match std::fs::read_to_string(&path) {
         Ok(content) => content,
-        Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(err)
+            if matches!(
+                err.kind(),
+                std::io::ErrorKind::NotFound | std::io::ErrorKind::NotADirectory
+            ) =>
+        {
+            return Ok(None);
+        }
         Err(err) => return Err(err.into()),
     };
     let parsed: CurrentAssetPointer = serde_json::from_str(&raw).map_err(|e| {

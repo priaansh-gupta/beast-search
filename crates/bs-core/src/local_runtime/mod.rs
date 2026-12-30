@@ -593,10 +593,21 @@ fn probe_current_pointer(
     cache_dir: &Path,
     asset_dir: &str,
 ) -> Result<Option<(String, bool)>, String> {
-    let pointer_path = cache_dir.join(asset_dir).join(CURRENT_POINTER_FILENAME);
+    let slot_dir = cache_dir.join(asset_dir);
+    if !slot_dir.is_dir() {
+        return Ok(None);
+    }
+    let pointer_path = slot_dir.join(CURRENT_POINTER_FILENAME);
     let raw = match std::fs::read_to_string(&pointer_path) {
         Ok(content) => content,
-        Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(err)
+            if matches!(
+                err.kind(),
+                std::io::ErrorKind::NotFound | std::io::ErrorKind::NotADirectory
+            ) =>
+        {
+            return Ok(None);
+        }
         Err(err) => {
             return Err(format!(
                 "failed to read asset pointer '{}': {err}",
