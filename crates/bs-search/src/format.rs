@@ -260,7 +260,7 @@ pub fn validate_query(query: &str) -> Result<String> {
     Ok(trimmed.to_string())
 }
 
-/// Collapses whitespace runs and truncates to [`MAX_SNIPPET`] characters with `"…"`.
+/// Collapses whitespace runs, strips JATS/medRxiv inline markup, and truncates to [`MAX_SNIPPET`] characters with `"…"`.
 ///
 /// # Examples
 ///
@@ -271,8 +271,9 @@ pub fn validate_query(query: &str) -> Result<String> {
 /// ```
 #[must_use]
 pub fn clean_snippet(text: &str) -> String {
+    let stripped = strip_jats_and_entities(text);
     let mut collapsed = String::new();
-    for word in text.split_whitespace() {
+    for word in stripped.split_whitespace() {
         if !collapsed.is_empty() {
             collapsed.push(' ');
         }
@@ -287,6 +288,52 @@ pub fn clean_snippet(text: &str) -> String {
     } else {
         collapsed
     }
+}
+
+fn strip_jats_and_entities(text: &str) -> String {
+    let mut no_tags = String::with_capacity(text.len());
+    let bytes = text.as_bytes();
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'<'
+            && i + 1 < bytes.len()
+            && (bytes[i + 1].is_ascii_alphabetic() || bytes[i + 1] == b'/')
+            && let Some(rel_end) = text[i..].find('>')
+        {
+            i += rel_end + 1;
+            continue;
+        }
+        if let Some(ch) = text[i..].chars().next() {
+            no_tags.push(ch);
+            i += ch.len_utf8();
+        } else {
+            break;
+        }
+    }
+
+    no_tags
+        .replace("O_ST_ABS", " ")
+        .replace("C_ST_ABS", " ")
+        .replace("O_ST_SEC", " ")
+        .replace("C_ST_SEC", " ")
+        .replace("[&ge;]", "≥")
+        .replace("[&le;]", "≤")
+        .replace("[&lt;]", "<")
+        .replace("[&gt;]", ">")
+        .replace("[&amp;]", "&")
+        .replace("[&plusmn;]", "±")
+        .replace("[&times;]", "×")
+        .replace("[&ndash;]", "–")
+        .replace("[&mdash;]", "—")
+        .replace("&ge;", "≥")
+        .replace("&le;", "≤")
+        .replace("&amp;", "&")
+        .replace("&lt;", "<")
+        .replace("&gt;", ">")
+        .replace("&quot;", "\"")
+        .replace("&apos;", "'")
+        .replace("&#39;", "'")
+        .replace("&nbsp;", " ")
 }
 
 /// Formats a [`SearchResult`] into compact plain-text presentation.
@@ -482,5 +529,17 @@ mod tests {
             info_card.source_url.as_deref(),
             Some("https://www.rust-lang.org/")
         );
+    }
+
+    #[test]
+    fn clean_snippet_strips_jats_and_medrxiv_markup() {
+        let raw = "  O_ST_ABS <jats:p>Patients aged [&ge;] 18 in <sc>Cohort A</sc> (n < 5) &amp; control.</jats:p> C_ST_ABS  ";
+        let cleaned = clean_snippet(raw);
+        assert_eq!(cleaned, "Patients aged ≥ 18 in Cohort A (n < 5) & control.");
+        assert!(!cleaned.contains("<sc>"));
+        assert!(!cleaned.contains("</sc>"));
+        assert!(!cleaned.contains("[&ge;]"));
+        assert!(!cleaned.contains("O_ST_ABS"));
+        assert!(!cleaned.contains("C_ST_ABS"));
     }
 }

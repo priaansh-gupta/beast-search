@@ -283,6 +283,7 @@ pub(crate) fn default_cache_dirs_with(
     if let Some(lad) = local_app_data
         && !lad.as_os_str().is_empty()
     {
+        dirs.push(lad.join("beast-search"));
         dirs.push(lad.join("beast-search").join("bin"));
     }
     dirs

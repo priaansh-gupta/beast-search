@@ -4,9 +4,8 @@
 
 <p align="center">
   <a href="https://github.com/priaansh-gupta/beast-search/actions/workflows/ci.yml"><img src="https://github.com/priaansh-gupta/beast-search/actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
-  <a href="https://github.com/priaansh-gupta/beast-search/releases"><img src="https://img.shields.io/github/v/release/priaansh-gupta/beast-search?label=release&color=c74d33" alt="Rilis v0.5.1" /></a>
+  <a href="https://github.com/priaansh-gupta/beast-search/releases"><img src="https://img.shields.io/github/v/release/priaansh-gupta/beast-search?label=release&color=c74d33" alt="Rilis v0.5.2" /></a>
   <img src="https://img.shields.io/badge/rust-1.101%2B-c74d33.svg" alt="Rust 1.101+" />
-  <img src="https://img.shields.io/badge/crates-14%20pure%20safe%20Rust-1D1B1A.svg" alt="14 crate pure safe-Rust" />
   <img src="https://img.shields.io/badge/memory-~12%20MiB%20RSS-c7964d.svg" alt="~12 MiB RSS" />
   <img src="https://img.shields.io/badge/MCP-1%20tool%20%2F%2053%20actions-c7964d.svg" alt="MCP 1-alat bs_run (53 aksi)" />
   <a href="../../docs/README.md"><img src="https://img.shields.io/badge/docs-68%20guides-839794.svg" alt="68 panduan" /></a>
@@ -16,7 +15,7 @@
 # Beast Search (`bs`)
 
 **Berhenti membayar biaya API per kredit atau menjalankan Chrome headless bergigabyte hanya untuk mencari di web.**
-**Satu biner pure safe-Rust (`v0.5.1`, MSRV `1.101`) menghadirkan 40 alur kerja pencarian, riset, pasar, dan intelijen tanpa API key sebagai CLI, server MCP 1-alat (`bs_run`, `readOnlyHint: true`, `53` aksi kanonik), dan SDK 4 bahasa.**
+**Satu biner pure safe-Rust (`v0.5.2`, MSRV `1.101`) menghadirkan 40 alur kerja pencarian, riset, pasar, dan intelijen tanpa API key sebagai CLI, server MCP 1-alat (`bs_run`, `readOnlyHint: true`, `53` aksi kanonik), dan SDK 4 bahasa.**
 
 Tanpa Python, Node.js, Deno, Docker, atau Chromium. Tanpa API key wajib. Saat instalasi, `bs` menyiapkan **runtime lokal terkemas khusus** (`static-embed` untuk pengindeksan semantik di perangkat, `~29 MiB` di cache disk / `~3.7 MiB` terkompresi, terverifikasi SHA-256) sehingga pengindeksan semantik berjalan **100% lokal di CPU Anda** tanpa panggilan cloud dan dengan fallback offline yang halus. Ekstraksi terstruktur (`compact-extract`) memakai parser deterministik pure-Rust yang cepat (`JSON-LD`, blob hidrasi, tabel HTML, kepadatan DOM, ekstraktor PDF/markup) tanpa unduhan model ekstraksi neural.
 
@@ -191,11 +190,11 @@ Setiap kemampuan dilengkapi panduan di dalam **[`docs/README.md`](../../docs/REA
 
 | Ekosistem | Paket | Cocok Untuk |
 | :--- | :--- | :--- |
-| **Rust** | `bs-sdk = "0.5.1"` ([panduan](../../docs/sdk.md)) | Builder bertipe native, hook, webhook aman SSRF, atau penyematan crate langsung |
+| **Rust** | `bs-sdk = "0.5.2"` ([panduan](../../docs/sdk.md)) | Builder bertipe native, hook, webhook aman SSRF, atau penyematan crate langsung |
 | **Python** | [`beast-search`](../../sdk/python/) (`pip install beast-search`) | Pipeline AI bertipe dan alur kerja data |
 | **Python CLI** | [`beast-search-cli`](../../packaging/pypi-cli/) (`uvx --from beast-search-cli bs`) | Peluncur biner terverifikasi SHA-256 (tanpa Rust/Node) |
 | **TypeScript** | [`@priaansh-gupta/beast-search-sdk`](../../sdk/ts/) (`npm install @priaansh-gupta/beast-search-sdk`) | SDK ESM tanpa dependensi untuk layanan Node.js, web app, dan toolchain agen |
-| **Go** | [`github.com/priaansh-gupta/beast-search/sdk/go`](https://pkg.go.dev/github.com/priaansh-gupta/beast-search/sdk/go@v0.5.1) | Layanan backend ringan yang membungkus CLI `bs` lokal |
+| **Go** | [`github.com/priaansh-gupta/beast-search/sdk/go`](https://pkg.go.dev/github.com/priaansh-gupta/beast-search/sdk/go@v0.5.2) | Layanan backend ringan yang membungkus CLI `bs` lokal |
 | **npm CLI** | `@priaansh-gupta/beast-search` | Instalasi instan dengan verifikasi biner SHA-256 otomatis (tanpa toolchain Rust) |
 
 ---

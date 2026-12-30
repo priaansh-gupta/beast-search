@@ -18,7 +18,7 @@ default = []
 adaptive = ["dep:redb"]
 
 [dependencies]
-bs-core = { version = "0.5.1", path = "../bs-core" }
+bs-core = { version = "0.5.2", path = "../bs-core" }
 cssparser = "0.38"
 dom_smoothie.workspace = true
 ego-tree = "0.11"

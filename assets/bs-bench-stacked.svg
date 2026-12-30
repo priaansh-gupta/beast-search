@@ -1,8 +1,8 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 640" width="100%" role="img" aria-label="Beast Search v0.5.0 Stacked PGO Benchmark Comparison">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 640" width="100%" role="img" aria-label="Beast Search v0.5 Stacked PGO Benchmark Comparison">
   <rect width="720" height="640" rx="14" fill="#1D1B1A"/>
   <rect x="1" y="1" width="718" height="638" rx="13" fill="none" stroke="#3d322e" stroke-width="1.5"/>
 
-  <text x="26" y="38" fill="#f5efe8" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif" font-size="19.5" font-weight="700">Beast Search (bs) v0.5.0 — Benchmark Summary (PGO)</text>
+  <text x="26" y="38" fill="#f5efe8" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif" font-size="19.5" font-weight="700">Beast Search (bs) v0.5 — Benchmark Summary (PGO)</text>
   <text x="26" y="60" fill="#b8aba0" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="11.4">53.74 ms med start · 0.18 ms bs_run p50 · 11.71 MiB RSS · 0.10% 1k-req drift</text>
 
   <!-- Section 1: Bot-Protected Pages (%) -->
@@ -81,7 +81,7 @@
   <!-- Section 3: Status note -->
   <g transform="translate(24, 550)">
     <rect width="672" height="64" rx="10" fill="#241e1c" stroke="#3d322e" stroke-width="1.2"/>
-    <text x="18" y="25" fill="#f5efe8" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif" font-size="12.5" font-weight="700">v0.5.0 PGO (benchmarks/v0.5.0.json):</text>
+    <text x="18" y="25" fill="#f5efe8" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif" font-size="12.5" font-weight="700">v0.5 PGO (benchmarks/v0.5.0.json):</text>
     <text x="292" y="25" fill="#a3b8b5" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="11.5" font-weight="700">0.18 ms p50 / 0.31 ms p95</text>
     <text x="488" y="25" fill="#b8aba0" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="11.0">(1 tool, 53 actions, 0 errs)</text>
     <text x="18" y="48" fill="#9a8d82" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="10.8">44.74 MiB binary · 55.86 ms status --json · Fresh IP: 30/30 search · 43/61 bots (med 1.33s / p95 3.84s).</text>

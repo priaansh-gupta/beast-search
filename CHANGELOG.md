@@ -4,6 +4,20 @@ All notable changes to Beast Search (`bs`) are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.5.2] - 2026-12-31
+
+### Added
+- **Active Hook Interception & IDE Wiring:** Added `HookMode` (`nudge` default, `redirect` hard-deny, `off`) via `BS_HOOK_MODE` and `BS_HOOK_BYPASS=1` opt-out in `bs hook`. Intercepts built-in web tools, competing web MCPs, and raw `curl`/`wget`/`Invoke-WebRequest`/`iwr` calls to public URLs while allowlisting `bs_run`, `bs`, local code tools, and localhost/private IPs. Wired `PreToolUse` in `hooks/hooks.json`, `beforeShellExecution`/`beforeMCPExecution` in Cursor (`~/.cursor/hooks.json`), and `BeforeTool` in Gemini (`~/.gemini/settings.json`).
+
+### Changed
+- **Unified Installer & Launcher Cache Discovery (`UPD-01`, `SDK-N1`):** Updated `npm/bin/bs.js`, `packaging/pypi-cli/beast_search_cli/__main__.py`, `mcpb/server/bs.js`, and all 4 SDKs (Rust, Python, TypeScript, Go) to discover the newest cached `v*` binary across `~/.cache/beast-search` and `%LOCALAPPDATA%\beast-search` on Windows. Updated `bs update` to detect managed package installs (Homebrew, Scoop, Winget, AUR, Docker) and report exact upgrade commands.
+- **Docs, Badges & Assets (`DOC-N1`):** Updated `docs/install-mcp.md` (removed deprecated `--mode`/`--tools` flags) and `docs/hooks.md` (documented `HookMode`, `BS_HOOK_BYPASS=1`, and OpenCode). Removed the crate count badge from `README.md` and 19 `i18n/README/*.md` files, and standardized `assets/*.svg` version labels to `v0.5`.
+
+### Fixed
+- **CLI & Hooks (`CLI-04`, `CLI-06`, `CLI-N1`, `HOOK-01`):** Stripped JATS/XML tags and `O_ST_ABS`/`C_ST_ABS` markers from research/search snippets (`CLI-04`), preserved `<head>`, `<title>`, `<meta>`, `<style>`, `<script>`, and `<!doctype html>` under `bs fetch --format html --raw` (`CLI-06`), replaced the nonexistent `bs doctor` hint with `bs status` (`CLI-N1`), and stripped leading UTF-8 BOM bytes before parsing JSON in `bs hook` (`HOOK-01`).
+- **MCP `bs_run` (`MCP-N1`..`MCP-N6`):** Mapped `query` to `target` for `docs` and `osint` (`MCP-N1`), validated YouTube hosts and stripped CLI-only flags from `youtube`/`doomscroll` warnings (`MCP-N2`), aligned `colors` and `git` help schemas (`MCP-N3`), rejected invalid `params_json` types for `fonts`, `git`, and `audit` (`MCP-N4`), updated `Fix:`/`retry_example` strings to valid `bs_run` JSON with canonical action names (`MCP-N5`), and added SSRF validation to `watch` (`MCP-N6`).
+- **Security, Packaging & Release (`SEC-N1`, `VER-N1`, `REL-01`):** Added `.sha256` verification and atomic extraction to `mcpb/server/bs.js` (`SEC-N1`), synced `sdk/python/beast_search/__init__.py` `__version__` (`VER-N1`), and pinned `mcp-publisher` in `.github/workflows/release.yml` with curl retries (`REL-01`).
+
 ## [0.5.1] - 2026-12-31
 
 ### Fixed

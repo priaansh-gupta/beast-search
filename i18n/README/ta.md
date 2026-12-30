@@ -4,9 +4,8 @@
 
 <p align="center">
   <a href="https://github.com/priaansh-gupta/beast-search/actions/workflows/ci.yml"><img src="https://github.com/priaansh-gupta/beast-search/actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
-  <a href="https://github.com/priaansh-gupta/beast-search/releases"><img src="https://img.shields.io/github/v/release/priaansh-gupta/beast-search?label=release&color=c74d33" alt="Release v0.5.1" /></a>
+  <a href="https://github.com/priaansh-gupta/beast-search/releases"><img src="https://img.shields.io/github/v/release/priaansh-gupta/beast-search?label=release&color=c74d33" alt="Release v0.5.2" /></a>
   <img src="https://img.shields.io/badge/rust-1.101%2B-c74d33.svg" alt="Rust 1.101+" />
-  <img src="https://img.shields.io/badge/crates-14%20pure%20safe%20Rust-1D1B1A.svg" alt="14 pure safe-Rust crates" />
   <img src="https://img.shields.io/badge/memory-~12%20MiB%20RSS-c7964d.svg" alt="~12 MiB RSS" />
   <img src="https://img.shields.io/badge/MCP-1%20tool%20%2F%2053%20actions-c7964d.svg" alt="1-tool MCP bs_run (53 actions)" />
   <a href="../../docs/README.md"><img src="https://img.shields.io/badge/docs-68%20guides-839794.svg" alt="68 guides" /></a>
@@ -16,7 +15,7 @@
 # Beast Search (`bs`)
 
 **இணையத்தில் தேடுவதற்காக ஒவ்வொரு கோரிக்கைக்கும் API கட்டணம் செலுத்துவதையும் ஜிகாபைட் அளவுள்ள headless Chrome உலாவிகளை இயக்குவதையும் நிறுத்துங்கள்.**
-**ஒரே ஒரு தூய safe-Rust பைனரி (`v0.5.1`, MSRV `1.101`) 40 API விசை இல்லாத தேடல், ஆராய்ச்சி, சந்தை மற்றும் நுண்ணறிவுப் பணிப்பாய்வுகளை ஒரு CLI ஆகவும், 1-கருவி MCP சேவையகமாகவும் (`bs_run`, `readOnlyHint: true`, `53` அதிகாரப்பூர்வ actions), மற்றும் 4-மொழி SDK ஆகவும் வழங்குகிறது.**
+**ஒரே ஒரு தூய safe-Rust பைனரி (`v0.5.2`, MSRV `1.101`) 40 API விசை இல்லாத தேடல், ஆராய்ச்சி, சந்தை மற்றும் நுண்ணறிவுப் பணிப்பாய்வுகளை ஒரு CLI ஆகவும், 1-கருவி MCP சேவையகமாகவும் (`bs_run`, `readOnlyHint: true`, `53` அதிகாரப்பூர்வ actions), மற்றும் 4-மொழி SDK ஆகவும் வழங்குகிறது.**
 
 Python, Node.js, Deno, Docker அல்லது Chromium எதுவும் தேவையில்லை. கட்டாய API விசைகள் இல்லை. நிறுவும்போது, `bs` அதன் **தனிப்பயனாகப் பொதி செய்யப்பட்ட உள்ளூர் இயக்கச் சூழலை** (`static-embed` சாதனத்தில் இயங்கும் சொற்பொருள் குறியீட்டாக்கம், வட்டில் `~29 MiB` / பொதி செய்யப்பட்டது `~3.7 MiB`, SHA-256 சரிபார்க்கப்பட்டது) அமைக்கிறது; இதனால் சொற்பொருள் குறியீட்டாக்கம் எந்த கிளவுட் அழைப்புகளும் இல்லாமல் **100% உங்கள் CPU இல் உள்ளூரில்** இயங்கி ஆஃப்லைனில் பாதுகாப்பாகப் பின்னடைகிறது. கட்டமைக்கப்பட்ட பிரித்தெடுத்தல் (`compact-extract`) நரம்பியல் மாடல் பதிவிறக்கம் எதுவுமின்றி வேகமான தூய-Rust உறுதியான பாகுபடுத்திகளை (`JSON-LD`, hydration blobs, HTML அட்டவணைகள், DOM அடர்த்தி, PDF/markup பிரித்தெடுப்பிகள்) இயக்குகிறது.
 
@@ -191,11 +190,11 @@ bs mcp --http --host 127.0.0.1 --port 8080 --auth-token "$BEAST_MCP_AUTH_TOKEN" 
 
 | சுற்றுச்சூழல் | தொகுப்பு | சிறந்த பயன்பாடு |
 | :--- | :--- | :--- |
-| **Rust** | `bs-sdk = "0.5.1"` ([வழிகாட்டி](../../docs/sdk.md)) | இயல்பு டைப் செய்யப்பட்ட பில்டர்கள், கொக்கிகள், SSRF-பாதுகாப்பான webhookகள் அல்லது நேரடி crate இணைப்பு |
+| **Rust** | `bs-sdk = "0.5.2"` ([வழிகாட்டி](../../docs/sdk.md)) | இயல்பு டைப் செய்யப்பட்ட பில்டர்கள், கொக்கிகள், SSRF-பாதுகாப்பான webhookகள் அல்லது நேரடி crate இணைப்பு |
 | **Python** | [`beast-search`](../../sdk/python/) (`pip install beast-search`) | டைப் செய்யப்பட்ட AI குழாய்கள் மற்றும் தரவுப் பணிப்பாய்வுகள் |
 | **Python CLI** | [`beast-search-cli`](../../packaging/pypi-cli/) (`uvx --from beast-search-cli bs`) | SHA-256 சரிபார்க்கப்பட்ட பைனரி துவக்கி (Rust/Node தேவையில்லை) |
 | **TypeScript** | [`@priaansh-gupta/beast-search-sdk`](../../sdk/ts/) (`npm install @priaansh-gupta/beast-search-sdk`) | Node.js சேவைகள், இணையப் பயன்பாடுகள் மற்றும் ஏஜெண்ட் கருவிகளுக்கான சார்பு-இல்லாத ESM SDK |
-| **Go** | [`github.com/priaansh-gupta/beast-search/sdk/go`](https://pkg.go.dev/github.com/priaansh-gupta/beast-search/sdk/go@v0.5.1) | உள்ளூர் `bs` CLI-ஐப் பயன்படுத்தும் இலகுரக backend சேவைகள் |
+| **Go** | [`github.com/priaansh-gupta/beast-search/sdk/go`](https://pkg.go.dev/github.com/priaansh-gupta/beast-search/sdk/go@v0.5.2) | உள்ளூர் `bs` CLI-ஐப் பயன்படுத்தும் இலகுரக backend சேவைகள் |
 | **npm CLI** | `@priaansh-gupta/beast-search` | தானியங்கி SHA-256 பைனரி சரிபார்ப்புடன் உடனடி நிறுவல் (Rust toolchain தேவையில்லை) |
 
 ---

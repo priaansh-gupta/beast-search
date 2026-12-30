@@ -93,8 +93,7 @@ def _version_sort_key(name: str) -> tuple[int, tuple[int, ...], str]:
     return (0, (0, 0, 0), name)
 
 
-def _find_cached_binaries(home_dir: Path, exe_name: str) -> list[Path]:
-    cache_root = home_dir / ".cache" / "beast-search"
+def _find_cached_binaries_in_root(cache_root: Path, exe_name: str) -> list[Path]:
     if not cache_root.is_dir():
         return []
     try:
@@ -103,6 +102,10 @@ def _find_cached_binaries(home_dir: Path, exe_name: str) -> list[Path]:
         return []
     entries.sort(key=lambda p: _version_sort_key(p.name), reverse=True)
     return [entry / exe_name for entry in entries]
+
+
+def _find_cached_binaries(home_dir: Path, exe_name: str) -> list[Path]:
+    return _find_cached_binaries_in_root(home_dir / ".cache" / "beast-search", exe_name)
 
 
 def _find_npm_js_shim(shim_path: Path) -> Path | None:
@@ -161,6 +164,7 @@ def _default_local_bin_candidates(
         if home_dir != user_profile:
             candidates.extend(_find_cached_binaries(home_dir, "bs.exe"))
         if local_app_data:
+            candidates.extend(_find_cached_binaries_in_root(Path(local_app_data) / "beast-search", "bs.exe"))
             candidates.append(Path(local_app_data) / "Programs" / "beast-search" / "bs.exe")
             candidates.append(Path(local_app_data) / "beast-search" / "bs.exe")
         candidates.extend(

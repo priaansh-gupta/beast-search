@@ -4,9 +4,8 @@
 
 <p align="center">
   <a href="https://github.com/priaansh-gupta/beast-search/actions/workflows/ci.yml"><img src="https://github.com/priaansh-gupta/beast-search/actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
-  <a href="https://github.com/priaansh-gupta/beast-search/releases"><img src="https://img.shields.io/github/v/release/priaansh-gupta/beast-search?label=release&color=c74d33" alt="Release v0.5.1" /></a>
+  <a href="https://github.com/priaansh-gupta/beast-search/releases"><img src="https://img.shields.io/github/v/release/priaansh-gupta/beast-search?label=release&color=c74d33" alt="Release v0.5.2" /></a>
   <img src="https://img.shields.io/badge/rust-1.101%2B-c74d33.svg" alt="Rust 1.101+" />
-  <img src="https://img.shields.io/badge/crates-14%20pure%20safe%20Rust-1D1B1A.svg" alt="14 saf güvenli Rust crate" />
   <img src="https://img.shields.io/badge/memory-~12%20MiB%20RSS-c7964d.svg" alt="~12 MiB RSS" />
   <img src="https://img.shields.io/badge/MCP-1%20tool%20%2F%2053%20actions-c7964d.svg" alt="1 araçlı MCP bs_run (53 eylem)" />
   <a href="../../docs/README.md"><img src="https://img.shields.io/badge/docs-68%20guides-839794.svg" alt="68 rehber" /></a>
@@ -16,7 +15,7 @@
 # Beast Search (`bs`)
 
 **Sadece web'de arama yapmak için kredi başına API ücreti ödemeyi veya gigabaytlarca headless Chrome çalıştırmayı bırakın.**
-**Tek bir saf güvenli Rust ikili dosyası (`v0.5.1`, MSRV `1.101`), 40 adet API anahtarsız arama, araştırma, piyasa ve istihbarat iş akışını CLI, 1 araçlı MCP sunucusu (`bs_run`, `readOnlyHint: true`, `53` kanonik eylem) ve 4 dilli SDK olarak sunar.**
+**Tek bir saf güvenli Rust ikili dosyası (`v0.5.2`, MSRV `1.101`), 40 adet API anahtarsız arama, araştırma, piyasa ve istihbarat iş akışını CLI, 1 araçlı MCP sunucusu (`bs_run`, `readOnlyHint: true`, `53` kanonik eylem) ve 4 dilli SDK olarak sunar.**
 
 Python, Node.js, Deno, Docker veya Chromium gerekmez. Zorunlu API anahtarı yoktur. Kurulum sırasında `bs`, **özel paketlenmiş yerel çalışma zamanını** (`static-embed` cihaz içi anlamsal indeksleme, diskte önbelleğe alınmış `~29 MiB` / paketlenmiş `~3.7 MiB`, SHA-256 bütünlük doğrulamalı) ayarlar; böylece anlamsal indeksleme sıfır bulut çağrısı ve sorunsuz çevrimdışı geri dönüşle **CPU'nuzda %100 yerel olarak** çalışır. Yapılandırılmış çıkarım (`compact-extract`), sıfır sinirsel çıkarım indirmesiyle hızlı saf Rust deterministik ayrıştırıcılarını (`JSON-LD`, hidrasyon blokları, HTML tabloları, DOM yoğunluğu, PDF/biçimlendirme çıkarıcıları) çalıştırır.
 
@@ -191,11 +190,11 @@ Her yetenek, **[`docs/README.md`](../../docs/README.md)** (`68` Markdown doküma
 
 | Ekosistem | Paket | En Uygun Olduğu Alan |
 | :--- | :--- | :--- |
-| **Rust** | `bs-sdk = "0.5.1"` ([rehber](../../docs/sdk.md)) | Yerel tipli oluşturucular, kancalar, SSRF korumalı webhook'lar veya doğrudan crate gömme |
+| **Rust** | `bs-sdk = "0.5.2"` ([rehber](../../docs/sdk.md)) | Yerel tipli oluşturucular, kancalar, SSRF korumalı webhook'lar veya doğrudan crate gömme |
 | **Python** | [`beast-search`](../../sdk/python/) (`pip install beast-search`) | Tipli yapay zekâ hatları ve veri iş akışları |
 | **Python CLI** | [`beast-search-cli`](../../packaging/pypi-cli/) (`uvx --from beast-search-cli bs`) | SHA-256 doğrulamalı ikili dosya başlatıcı (sıfır Rust/Node gerekir) |
 | **TypeScript** | [`@priaansh-gupta/beast-search-sdk`](../../sdk/ts/) (`npm install @priaansh-gupta/beast-search-sdk`) | Node.js servisleri, web uygulamaları ve ajan araç zincirleri için bağımlılıksız ESM SDK |
-| **Go** | [`github.com/priaansh-gupta/beast-search/sdk/go`](https://pkg.go.dev/github.com/priaansh-gupta/beast-search/sdk/go@v0.5.1) | Yerel `bs` CLI'ını saran hafif arka uç servisleri |
+| **Go** | [`github.com/priaansh-gupta/beast-search/sdk/go`](https://pkg.go.dev/github.com/priaansh-gupta/beast-search/sdk/go@v0.5.2) | Yerel `bs` CLI'ını saran hafif arka uç servisleri |
 | **npm CLI** | `@priaansh-gupta/beast-search` | Otomatik SHA-256 ikili dosya doğrulamasıyla anında kurulum (Rust araç zinciri gerekmez) |
 
 ---

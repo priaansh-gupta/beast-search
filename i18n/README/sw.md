@@ -4,9 +4,8 @@
 
 <p align="center">
   <a href="https://github.com/priaansh-gupta/beast-search/actions/workflows/ci.yml"><img src="https://github.com/priaansh-gupta/beast-search/actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
-  <a href="https://github.com/priaansh-gupta/beast-search/releases"><img src="https://img.shields.io/github/v/release/priaansh-gupta/beast-search?label=release&color=c74d33" alt="Release v0.5.1" /></a>
+  <a href="https://github.com/priaansh-gupta/beast-search/releases"><img src="https://img.shields.io/github/v/release/priaansh-gupta/beast-search?label=release&color=c74d33" alt="Release v0.5.2" /></a>
   <img src="https://img.shields.io/badge/rust-1.101%2B-c74d33.svg" alt="Rust 1.101+" />
-  <img src="https://img.shields.io/badge/crates-14%20pure%20safe%20Rust-1D1B1A.svg" alt="14 pure safe-Rust crates" />
   <img src="https://img.shields.io/badge/memory-~12%20MiB%20RSS-c7964d.svg" alt="~12 MiB RSS" />
   <img src="https://img.shields.io/badge/MCP-1%20tool%20%2F%2053%20actions-c7964d.svg" alt="1-tool MCP bs_run (53 actions)" />
   <a href="../../docs/README.md"><img src="https://img.shields.io/badge/docs-68%20guides-839794.svg" alt="68 guides" /></a>
@@ -16,7 +15,7 @@
 # Beast Search (`bs`)
 
 **Acha kulipa ada za API kwa kila ombi au kuendesha gigabaiti za Chrome isiyo na kichwa (headless) ili tu kutafuta kwenye wavuti.**
-**Binari moja safi ya Rust salama (`v0.5.1`, MSRV `1.101`) inakupa mtiririko wa kazi 40 wa utafutaji, utafiti, masoko na ujasusi bila funguo za API kama CLI, seva ya MCP ya zana 1 (`bs_run`, `readOnlyHint: true`, vitendo `53` rasmi), na SDK ya lugha 4.**
+**Binari moja safi ya Rust salama (`v0.5.2`, MSRV `1.101`) inakupa mtiririko wa kazi 40 wa utafutaji, utafiti, masoko na ujasusi bila funguo za API kama CLI, seva ya MCP ya zana 1 (`bs_run`, `readOnlyHint: true`, vitendo `53` rasmi), na SDK ya lugha 4.**
 
 Haihitaji Python, Node.js, Deno, Docker, wala Chromium. Zero funguo za API za lazima. Wakati wa usakinishaji, `bs` huweka **runtime yake ya ndani iliyofungashwa maalum** (`static-embed` kwa ufahirisi wa kisemantiki kwenye kifaa, `~29 MiB` kwenye diski / `~3.7 MiB` iliyobanwa, iliyothibitishwa kwa SHA-256) ili ufahirisi wa kisemantiki ufanyike **100% ndani kwenye CPU yako** bila maombi yoyote ya wingu na urejeshaji salama nje ya mtandao. Utoaji uliopangwa (`compact-extract`) huendesha vichanganuzi vya kasi vya Rust salama (`JSON-LD`, hydration blobs, majedwali ya HTML, msongamano wa DOM, vitoaji vya PDF/markup) bila kupakua modeli yoyote ya neva ya utoaji.
 
@@ -191,11 +190,11 @@ Kila uwezo unakuja na mwongozo ndani ya **[`docs/README.md`](../../docs/README.m
 
 | Mfumo Ikolojia | Kifurushi | Bora Kwa |
 | :--- | :--- | :--- |
-| **Rust** | `bs-sdk = "0.5.1"` ([mwongozo](../../docs/sdk.md)) | Wajenzi asilia wenye aina, ndoano, webhook salama za SSRF, au kupachika crate moja kwa moja |
+| **Rust** | `bs-sdk = "0.5.2"` ([mwongozo](../../docs/sdk.md)) | Wajenzi asilia wenye aina, ndoano, webhook salama za SSRF, au kupachika crate moja kwa moja |
 | **Python** | [`beast-search`](../../sdk/python/) (`pip install beast-search`) | Mabomba ya AI yenye aina na mtiririko wa data |
 | **Python CLI** | [`beast-search-cli`](../../packaging/pypi-cli/) (`uvx --from beast-search-cli bs`) | Kizindua cha binari kilichothibitishwa na SHA-256 (haihitaji Rust/Node) |
 | **TypeScript** | [`@priaansh-gupta/beast-search-sdk`](../../sdk/ts/) (`npm install @priaansh-gupta/beast-search-sdk`) | SDK ya ESM bila vitegemezi kwa huduma za Node.js, programu za wavuti na zana za ajenti |
-| **Go** | [`github.com/priaansh-gupta/beast-search/sdk/go`](https://pkg.go.dev/github.com/priaansh-gupta/beast-search/sdk/go@v0.5.1) | Huduma nyepesi za backend zinazofunika CLI ya ndani ya `bs` |
+| **Go** | [`github.com/priaansh-gupta/beast-search/sdk/go`](https://pkg.go.dev/github.com/priaansh-gupta/beast-search/sdk/go@v0.5.2) | Huduma nyepesi za backend zinazofunika CLI ya ndani ya `bs` |
 | **npm CLI** | `@priaansh-gupta/beast-search` | Usakinishaji wa papo hapo na uthibitishaji wa moja kwa moja wa SHA-256 (haihitaji Rust toolchain) |
 
 ---

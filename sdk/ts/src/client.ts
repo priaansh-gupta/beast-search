@@ -142,13 +142,12 @@ function compareCacheVersionsDesc(a: string, b: string): number {
   return b.localeCompare(a);
 }
 
-function findCachedBinary(
-  home: string,
+function findCachedBinaryInRoot(
+  cacheRoot: string,
   exeName: string,
   exists: (candidate: string) => boolean,
   readdir: (dir: string) => string[],
 ): string | undefined {
-  const cacheRoot = join(home, ".cache", "beast-search");
   let entries: string[];
   try {
     entries = readdir(cacheRoot);
@@ -165,6 +164,15 @@ function findCachedBinary(
     }
   }
   return undefined;
+}
+
+function findCachedBinary(
+  home: string,
+  exeName: string,
+  exists: (candidate: string) => boolean,
+  readdir: (dir: string) => string[],
+): string | undefined {
+  return findCachedBinaryInRoot(join(home, ".cache", "beast-search"), exeName, exists, readdir);
 }
 
 function findNpmJsShim(
@@ -299,6 +307,20 @@ export function resolveBinary(options: ResolveBinaryOptions = {}): string {
     const cached = findCachedBinary(home, exeName, exists, readdir);
     if (cached) {
       return cached;
+    }
+  }
+  if (platform === "win32") {
+    const localAppData = env.LOCALAPPDATA?.trim();
+    if (localAppData) {
+      const cached = findCachedBinaryInRoot(
+        join(localAppData, "beast-search"),
+        exeName,
+        exists,
+        readdir,
+      );
+      if (cached) {
+        return cached;
+      }
     }
   }
 

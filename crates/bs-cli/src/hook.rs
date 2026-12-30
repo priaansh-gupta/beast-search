@@ -26,6 +26,53 @@ const PRE_TOOL_USE_NUDGE: &str = "Tip: prefer `bs fetch <url> --text-only` or `b
 /// One-line `PostToolUse` hint when tool output exceeds 32 KiB.
 const POST_TOOL_USE_HINT: &str = "Output exceeded 32 KiB; pass budget_tokens or extract on the next bs_run/bs fetch call to keep context compact.";
 
+/// Operating mode for `PreToolUse` active hook interception.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum HookMode {
+    /// Default-safe: emit a soft non-blocking hint (`additionalContext`).
+    #[default]
+    Nudge,
+    /// Hard-block competing web tools (`deny`) with exact `bs_run` / `bs` retry instructions.
+    Redirect,
+    /// Disable `PreToolUse` interception completely.
+    Off,
+}
+
+impl HookMode {
+    /// Parses a hook mode string (`nudge`, `redirect`, `off`).
+    #[must_use]
+    pub fn parse(raw: &str) -> Option<Self> {
+        match raw.trim().to_ascii_lowercase().as_str() {
+            "nudge" | "soft" | "warn" => Some(Self::Nudge),
+            "redirect" | "block" | "deny" | "strict" => Some(Self::Redirect),
+            "off" | "disabled" | "none" | "false" | "0" => Some(Self::Off),
+            _ => None,
+        }
+    }
+
+    /// Resolves the active hook mode from `BS_HOOK_MODE` (defaults to `HookMode::Nudge`).
+    #[must_use]
+    pub fn from_env() -> Self {
+        std::env::var("BS_HOOK_MODE")
+            .ok()
+            .and_then(|v| Self::parse(&v))
+            .unwrap_or_default()
+    }
+}
+
+/// Classification of an intercepted competing web tool call.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum InterceptKind {
+    /// Web search call (built-in or competing MCP).
+    Search { query: Option<String> },
+    /// Web page fetch/scrape or raw public HTTP CLI call.
+    Fetch { url: Option<String> },
+    /// Site crawl call.
+    Crawl { url: Option<String> },
+    /// Targeted web extraction call.
+    Extract { url: Option<String> },
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum HookEvent {
     SessionStart,
@@ -70,7 +117,7 @@ impl IdeAdapter {
     fn parse(raw: &str) -> Option<Self> {
         match raw.trim().to_ascii_lowercase().as_str() {
             "antigravity" => Some(Self::Antigravity),
-            "claude-code" | "claudecode" | "claude_code" => Some(Self::ClaudeCode),
+            "claude" | "claude-code" | "claudecode" | "claude_code" => Some(Self::ClaudeCode),
             "cursor" => Some(Self::Cursor),
             "codex" => Some(Self::Codex),
             "gemini" => Some(Self::Gemini),
@@ -122,12 +169,37 @@ impl IdeAdapter {
 /// unknown event, unknown IDE, or when no hint applies.
 #[must_use]
 pub fn run_hook(event: &str, ide: &str, stdin_json: &str) -> String {
+    run_hook_with_options(
+        event,
+        ide,
+        stdin_json,
+        false,
+        HookMode::from_env(),
+        is_hook_bypass_env(),
+    )
+}
+
+/// Executes a hook event with explicit CI suppression, hook mode, and bypass flag.
+#[must_use]
+pub fn run_hook_with_options(
+    event: &str,
+    ide: &str,
+    stdin_json: &str,
+    is_ci: bool,
+    mode: HookMode,
+    bypass: bool,
+) -> String {
+    if is_ci || bypass {
+        return "{}".to_string();
+    }
+
     let (Some(hook_event), Some(ide_adapter)) = (HookEvent::parse(event), IdeAdapter::parse(ide))
     else {
         return "{}".to_string();
     };
 
-    let trimmed = stdin_json.trim();
+    // Strip leading UTF-8 BOM ('\u{FEFF}') so Windows PowerShell 5.1 pipes parse cleanly (HOOK-01).
+    let trimmed = stdin_json.trim().trim_start_matches('\u{FEFF}').trim();
     let payload: Value = if trimmed.is_empty() {
         if hook_event == HookEvent::SessionStart {
             Value::Object(serde_json::Map::new())
@@ -143,26 +215,31 @@ pub fn run_hook(event: &str, ide: &str, stdin_json: &str) -> String {
 
     let resolved_ide = ide_adapter.resolve_auto(&payload);
 
-    let message = match hook_event {
-        HookEvent::SessionStart => Some(SESSION_START_CONTEXT),
-        HookEvent::PreToolUse => extract_command(&payload)
-            .filter(|cmd| command_uses_raw_http_on_public_url(cmd))
-            .map(|_| PRE_TOOL_USE_NUDGE),
-        HookEvent::PostToolUse => {
-            if estimate_output_bytes(&payload) > POST_TOOL_LARGE_OUTPUT_BYTES {
-                Some(POST_TOOL_USE_HINT)
-            } else {
-                None
+    match hook_event {
+        HookEvent::SessionStart => format_response(resolved_ide, hook_event, SESSION_START_CONTEXT),
+        HookEvent::PreToolUse => {
+            if mode == HookMode::Off {
+                return "{}".to_string();
+            }
+            let Some(kind) = classify_intercepted_tool(&payload) else {
+                return "{}".to_string();
+            };
+            let msg = format_intercept_message(&kind, mode);
+            match mode {
+                HookMode::Redirect => format_deny_response(resolved_ide, hook_event, &msg),
+                HookMode::Nudge => format_response(resolved_ide, hook_event, &msg),
+                HookMode::Off => "{}".to_string(),
             }
         }
-        HookEvent::Stop => None,
-    };
-
-    let Some(context) = message else {
-        return "{}".to_string();
-    };
-
-    format_response(resolved_ide, hook_event, context)
+        HookEvent::PostToolUse => {
+            if estimate_output_bytes(&payload) > POST_TOOL_LARGE_OUTPUT_BYTES {
+                format_response(resolved_ide, hook_event, POST_TOOL_USE_HINT)
+            } else {
+                "{}".to_string()
+            }
+        }
+        HookEvent::Stop => "{}".to_string(),
+    }
 }
 
 /// Returns a fail-open process exit code (`0`).
@@ -190,16 +267,30 @@ pub fn is_ci_env() -> bool {
     })
 }
 
+/// Returns `true` when `BS_HOOK_BYPASS` is set to a truthy value (`1`, `true`, `yes`).
+#[must_use]
+pub fn is_hook_bypass_env() -> bool {
+    std::env::var_os("BS_HOOK_BYPASS").is_some_and(|v| {
+        let s = v.to_string_lossy();
+        let trimmed = s.trim();
+        !trimmed.is_empty() && trimmed != "0" && !trimmed.eq_ignore_ascii_case("false")
+    })
+}
+
 /// Executes a hook event with explicit CI suppression.
 ///
 /// When `is_ci` is `true`, always fails open with `"{}"` to avoid injecting
 /// interactive IDE hints in automated CI runs.
 #[must_use]
 pub fn run_hook_with_ci(event: &str, ide: &str, stdin_json: &str, is_ci: bool) -> String {
-    if is_ci {
-        return "{}".to_string();
-    }
-    run_hook(event, ide, stdin_json)
+    run_hook_with_options(
+        event,
+        ide,
+        stdin_json,
+        is_ci,
+        HookMode::from_env(),
+        is_hook_bypass_env(),
+    )
 }
 
 /// Reads hook JSON from stdin, writes JSON output to stdout, and always returns `0`.
@@ -302,6 +393,318 @@ fn format_response(ide: IdeAdapter, event: HookEvent, context: &str) -> String {
     serde_json::to_string(&value).unwrap_or_else(|_| "{}".to_string())
 }
 
+fn format_deny_response(ide: IdeAdapter, event: HookEvent, reason: &str) -> String {
+    let value = match ide {
+        IdeAdapter::Cursor => json!({
+            "permission": "deny",
+            "agent_message": reason,
+            "user_message": reason,
+        }),
+        IdeAdapter::Gemini => json!({
+            "decision": "deny",
+            "reason": reason,
+        }),
+        IdeAdapter::OpenCode => json!({
+            "additionalContext": reason,
+        }),
+        IdeAdapter::Antigravity | IdeAdapter::ClaudeCode | IdeAdapter::Codex | IdeAdapter::Auto => {
+            json!({
+                "hookSpecificOutput": {
+                    "hookEventName": event.hook_event_name(),
+                    "permissionDecision": "deny",
+                    "permissionDecisionReason": reason,
+                }
+            })
+        }
+    };
+    serde_json::to_string(&value).unwrap_or_else(|_| "{}".to_string())
+}
+
+fn format_intercept_message(kind: &InterceptKind, mode: HookMode) -> String {
+    let action_hint = match kind {
+        InterceptKind::Search { query } => {
+            let q = query.as_deref().unwrap_or("<query>");
+            format!("bs_run(action=\"search\", query=\"{q}\") or bs search \"{q}\" --json")
+        }
+        InterceptKind::Fetch { url } => {
+            let u = url.as_deref().unwrap_or("<url>");
+            format!(
+                "bs_run(action=\"fetch\", url=\"{u}\", text_only=true) or bs fetch \"{u}\" --text-only"
+            )
+        }
+        InterceptKind::Crawl { url } => {
+            let u = url.as_deref().unwrap_or("<url>");
+            format!("bs_run(action=\"crawl\", url=\"{u}\") or bs crawl \"{u}\" --json")
+        }
+        InterceptKind::Extract { url } => {
+            let u = url.as_deref().unwrap_or("<url>");
+            format!("bs_run(action=\"extract\", url=\"{u}\") or bs extract \"{u}\" --json")
+        }
+    };
+    match mode {
+        HookMode::Redirect => format!("Blocked: use Beast Search instead -> {action_hint}."),
+        HookMode::Nudge => {
+            if matches!(kind, InterceptKind::Fetch { url: None }) {
+                PRE_TOOL_USE_NUDGE.to_string()
+            } else {
+                format!("Tip: prefer Beast Search instead -> {action_hint}.")
+            }
+        }
+        HookMode::Off => String::new(),
+    }
+}
+
+/// Classifies a `PreToolUse` payload into a competing web tool interception kind.
+///
+/// Returns `None` for allowlisted Beast Search tools (`bs_run`, `beast-search*`,
+/// `mcp__beast-search__*`, `bs` / `bs.exe` shell commands), local code tools,
+/// localhost/private URLs, and unrelated MCPs.
+#[must_use]
+pub fn classify_intercepted_tool(payload: &Value) -> Option<InterceptKind> {
+    let obj = payload.as_object()?;
+    let tool_name = ["tool_name", "tool", "name"]
+        .into_iter()
+        .find_map(|k| obj.get(k).and_then(Value::as_str))
+        .map(str::trim)
+        .filter(|s| !s.is_empty());
+    let server_name = ["server_name", "server"]
+        .into_iter()
+        .find_map(|k| obj.get(k).and_then(Value::as_str))
+        .map(|s| s.trim().to_ascii_lowercase());
+
+    if server_name
+        .as_deref()
+        .is_some_and(|s| s == "beast-search" || s == "beast_search")
+    {
+        return None;
+    }
+
+    if let Some(tn) = tool_name {
+        let lower = tn.to_ascii_lowercase();
+        if lower == "bs_run"
+            || lower.starts_with("beast-search")
+            || lower.starts_with("beast_search")
+            || lower.starts_with("mcp__beast-search__")
+            || lower.starts_with("mcp__beast_search__")
+        {
+            return None;
+        }
+
+        // Built-in host web search & fetch tools.
+        match lower.as_str() {
+            "websearch" | "google_web_search" | "search_web" | "web_search" => {
+                return Some(InterceptKind::Search {
+                    query: extract_query(payload),
+                });
+            }
+            "webfetch" | "web_fetch" | "fetch_url" => {
+                return Some(InterceptKind::Fetch {
+                    url: extract_url(payload),
+                });
+            }
+            _ => {}
+        }
+
+        // Competing MCP tools (`mcp__<server>__<tool>` or Cursor `server_name` + `tool_name`).
+        let (mcp_server, effective_tool) = if let Some(rest) = lower.strip_prefix("mcp__") {
+            if let Some((srv, tool)) = rest.split_once("__") {
+                (Some(srv.to_string()), tool)
+            } else {
+                (None, rest)
+            }
+        } else {
+            (server_name, lower.as_str())
+        };
+
+        if mcp_server
+            .as_deref()
+            .is_some_and(|s| s == "beast-search" || s == "beast_search")
+        {
+            return None;
+        }
+
+        let is_competing_server = mcp_server.as_deref().is_some_and(|s| {
+            matches!(
+                s,
+                "firecrawl"
+                    | "tavily"
+                    | "exa"
+                    | "brave-search"
+                    | "brave_search"
+                    | "perplexity"
+                    | "fetch"
+                    | "web-fetch"
+                    | "web_fetch"
+                    | "web-search"
+                    | "web_search"
+            )
+        });
+        let has_competing_prefix = effective_tool.starts_with("firecrawl_")
+            || effective_tool.starts_with("tavily_")
+            || effective_tool.starts_with("exa_")
+            || effective_tool.starts_with("brave_search")
+            || effective_tool.starts_with("perplexity_");
+        let is_competing_bare_tool = matches!(
+            effective_tool,
+            "fetch"
+                | "scrape"
+                | "crawl"
+                | "web_search"
+                | "search_web"
+                | "fetch_url"
+                | "extract_url"
+                | "web_scrape"
+                | "web_crawl"
+                | "scrape_url"
+                | "crawl_url"
+        );
+
+        if is_competing_server || has_competing_prefix || is_competing_bare_tool {
+            return Some(classify_by_tool_verb(effective_tool, payload));
+        }
+
+        if !is_shell_tool_name(&lower) {
+            return None;
+        }
+    }
+
+    // Shell command inspection (`curl`, `wget`, `Invoke-WebRequest`, `iwr` on public URLs).
+    let cmd = extract_command(payload)?;
+    if command_starts_with_bs(cmd) || !command_uses_raw_http_on_public_url(cmd) {
+        return None;
+    }
+    Some(InterceptKind::Fetch {
+        url: extract_first_public_url_from_command(cmd),
+    })
+}
+
+fn classify_by_tool_verb(tool_lower: &str, payload: &Value) -> InterceptKind {
+    if tool_lower.contains("crawl") {
+        InterceptKind::Crawl {
+            url: extract_url(payload),
+        }
+    } else if tool_lower.contains("extract") {
+        InterceptKind::Extract {
+            url: extract_url(payload),
+        }
+    } else if tool_lower.contains("fetch") || tool_lower.contains("scrape") {
+        InterceptKind::Fetch {
+            url: extract_url(payload),
+        }
+    } else {
+        InterceptKind::Search {
+            query: extract_query(payload),
+        }
+    }
+}
+
+fn is_shell_tool_name(lower: &str) -> bool {
+    matches!(
+        lower,
+        "bash"
+            | "sh"
+            | "zsh"
+            | "shell"
+            | "run_command"
+            | "run_shell_command"
+            | "execute_command"
+            | "terminal"
+            | "powershell"
+            | "pwsh"
+            | "cmd"
+    )
+}
+
+fn extract_input_string(payload: &Value, keys: &[&str]) -> Option<String> {
+    let obj = payload.as_object()?;
+    for container_key in ["tool_input", "arguments", "args", "params"] {
+        if let Some(inner) = obj.get(container_key).and_then(Value::as_object) {
+            for key in keys {
+                if let Some(s) = inner.get(*key).and_then(Value::as_str) {
+                    let trimmed = s.trim();
+                    if !trimmed.is_empty() {
+                        return Some(trimmed.to_string());
+                    }
+                }
+            }
+        }
+    }
+    for key in keys {
+        if let Some(s) = obj.get(*key).and_then(Value::as_str) {
+            let trimmed = s.trim();
+            if !trimmed.is_empty() {
+                return Some(trimmed.to_string());
+            }
+        }
+    }
+    None
+}
+
+fn extract_query(payload: &Value) -> Option<String> {
+    extract_input_string(
+        payload,
+        &[
+            "query",
+            "q",
+            "search_query",
+            "searchQuery",
+            "keywords",
+            "prompt",
+        ],
+    )
+}
+
+fn extract_url(payload: &Value) -> Option<String> {
+    extract_input_string(payload, &["url", "uri", "href", "target_url", "targetUrl"])
+}
+
+fn extract_first_public_url_from_command(command: &str) -> Option<String> {
+    command.split_whitespace().find_map(|tok| {
+        if !token_has_public_http_url(tok) {
+            return None;
+        }
+        let cleaned = tok.trim_matches(|c: char| {
+            matches!(
+                c,
+                '"' | '\'' | '(' | ')' | '[' | ']' | '{' | '}' | ',' | ';' | '<' | '>'
+            )
+        });
+        (!cleaned.is_empty()).then(|| cleaned.to_string())
+    })
+}
+
+fn first_command_basename(segment: &str) -> Option<String> {
+    // Skip leading environment variable assignments like `FOO=bar curl ...`
+    // and trivial wrappers like `env`, `sudo`, or `command`.
+    for tok in segment.split_whitespace() {
+        let cleaned = tok.trim_matches(|c| matches!(c, '(' | ')' | '{' | '}' | '"' | '\''));
+        if cleaned.is_empty() {
+            continue;
+        }
+        if cleaned.contains('=') && !cleaned.starts_with('-') && !cleaned.starts_with("http") {
+            continue;
+        }
+        if matches!(cleaned, "env" | "sudo" | "command") {
+            continue;
+        }
+        let base = cleaned
+            .rsplit(['/', '\\'])
+            .next()
+            .unwrap_or(cleaned)
+            .to_ascii_lowercase();
+        let base = base.strip_suffix(".exe").unwrap_or(&base);
+        return Some(base.to_string());
+    }
+    None
+}
+
+fn command_starts_with_bs(command: &str) -> bool {
+    split_shell_segments(command)
+        .next()
+        .and_then(first_command_basename)
+        .is_some_and(|base| base == "bs")
+}
+
 fn extract_command(payload: &Value) -> Option<&str> {
     let obj = payload.as_object()?;
     for container_key in ["tool_input", "arguments", "args", "params"] {
@@ -374,28 +777,8 @@ fn split_shell_segments(command: &str) -> impl Iterator<Item = &str> {
 }
 
 fn segment_starts_raw_http_tool(segment: &str) -> bool {
-    // Skip leading environment variable assignments like `FOO=bar curl ...`
-    // and trivial wrappers like `env` or `sudo`.
-    for tok in segment.split_whitespace() {
-        let cleaned = tok.trim_matches(|c| matches!(c, '(' | ')' | '{' | '}' | '"' | '\''));
-        if cleaned.is_empty() {
-            continue;
-        }
-        if cleaned.contains('=') && !cleaned.starts_with('-') && !cleaned.starts_with("http") {
-            continue;
-        }
-        if matches!(cleaned, "env" | "sudo" | "command") {
-            continue;
-        }
-        let base = cleaned
-            .rsplit(['/', '\\'])
-            .next()
-            .unwrap_or(cleaned)
-            .to_ascii_lowercase();
-        let base = base.strip_suffix(".exe").unwrap_or(&base);
-        return matches!(base, "curl" | "wget" | "invoke-webrequest");
-    }
-    false
+    first_command_basename(segment)
+        .is_some_and(|base| matches!(base.as_str(), "curl" | "wget" | "invoke-webrequest" | "iwr"))
 }
 
 fn token_has_public_http_url(token: &str) -> bool {
@@ -530,5 +913,270 @@ mod tests {
             parsed_explicit["additionalContext"],
             parsed["additionalContext"]
         );
+    }
+
+    #[test]
+    fn strips_utf8_bom_before_parsing_json() {
+        let bom_payload =
+            "\u{FEFF}{\"tool_name\":\"WebSearch\",\"tool_input\":{\"query\":\"rust 2026\"}}";
+        let out = run_hook_with_options(
+            "pre-tool-use",
+            "claude-code",
+            bom_payload,
+            false,
+            HookMode::Redirect,
+            false,
+        );
+        let parsed: Value = serde_json::from_str(&out).unwrap();
+        assert_eq!(parsed["hookSpecificOutput"]["permissionDecision"], "deny");
+        assert!(
+            parsed["hookSpecificOutput"]["permissionDecisionReason"]
+                .as_str()
+                .unwrap()
+                .contains("rust 2026")
+        );
+    }
+
+    #[test]
+    fn allowlists_beast_search_and_local_tools_and_localhost_curl() {
+        let allowlisted = [
+            json!({"tool_name": "bs_run", "tool_input": {"action": "search", "query": "x"}}),
+            json!({"tool_name": "beast-search_fetch", "tool_input": {"url": "https://example.com"}}),
+            json!({"tool_name": "mcp__beast-search__bs_run", "tool_input": {"action": "fetch"}}),
+            json!({"server_name": "beast-search", "tool_name": "search", "arguments": {"query": "x"}}),
+            json!({"tool_name": "Bash", "tool_input": {"command": "bs fetch https://example.com --json"}}),
+            json!({"tool_name": "Bash", "tool_input": {"command": "bs.exe search \"rust\""}}),
+            json!({"tool_name": "Bash", "tool_input": {"command": "curl http://localhost:8080/health"}}),
+            json!({"tool_name": "Bash", "tool_input": {"command": "curl http://127.0.0.1:3000/api"}}),
+            json!({"tool_name": "Bash", "tool_input": {"command": "iwr http://192.168.1.10/status"}}),
+            json!({"tool_name": "read_file", "tool_input": {"path": "Cargo.toml"}}),
+            json!({"tool_name": "mcp__github__create_issue", "tool_input": {"title": "bug"}}),
+        ];
+
+        for payload in allowlisted {
+            assert_eq!(
+                classify_intercepted_tool(&payload),
+                None,
+                "payload: {payload}"
+            );
+            let out = run_hook_with_options(
+                "pre-tool-use",
+                "claude-code",
+                &payload.to_string(),
+                false,
+                HookMode::Redirect,
+                false,
+            );
+            assert_eq!(out, "{}", "expected allowlist for {payload}");
+        }
+    }
+
+    #[test]
+    fn intercepts_public_curl_iwr_builtin_and_third_party_mcp() {
+        let curl_payload = json!({"tool_name": "Bash", "tool_input": {"command": "curl -s https://example.com/docs"}});
+        assert_eq!(
+            classify_intercepted_tool(&curl_payload),
+            Some(InterceptKind::Fetch {
+                url: Some("https://example.com/docs".to_string())
+            })
+        );
+
+        let iwr_payload = json!({"tool_name": "powershell", "tool_input": {"command": "iwr https://news.ycombinator.com"}});
+        assert_eq!(
+            classify_intercepted_tool(&iwr_payload),
+            Some(InterceptKind::Fetch {
+                url: Some("https://news.ycombinator.com".to_string())
+            })
+        );
+
+        let web_search =
+            json!({"tool_name": "WebSearch", "tool_input": {"query": "tokio runtime"}});
+        assert_eq!(
+            classify_intercepted_tool(&web_search),
+            Some(InterceptKind::Search {
+                query: Some("tokio runtime".to_string())
+            })
+        );
+
+        let web_fetch =
+            json!({"tool_name": "WebFetch", "tool_input": {"url": "https://docs.rs/serde"}});
+        assert_eq!(
+            classify_intercepted_tool(&web_fetch),
+            Some(InterceptKind::Fetch {
+                url: Some("https://docs.rs/serde".to_string())
+            })
+        );
+
+        let firecrawl = json!({"tool_name": "mcp__firecrawl__firecrawl_crawl", "arguments": {"url": "https://example.org"}});
+        assert_eq!(
+            classify_intercepted_tool(&firecrawl),
+            Some(InterceptKind::Crawl {
+                url: Some("https://example.org".to_string())
+            })
+        );
+
+        let cursor_tavily = json!({"server_name": "tavily", "tool_name": "tavily_search", "arguments": {"query": "mcp spec"}});
+        assert_eq!(
+            classify_intercepted_tool(&cursor_tavily),
+            Some(InterceptKind::Search {
+                query: Some("mcp spec".to_string())
+            })
+        );
+    }
+
+    #[test]
+    fn modes_nudge_redirect_off_and_bypass_behave_correctly() {
+        let payload = r#"{"tool_name":"WebFetch","tool_input":{"url":"https://example.com"}}"#;
+
+        // Nudge mode (default-safe): non-blocking additionalContext
+        let nudge = run_hook_with_options(
+            "pre-tool-use",
+            "claude-code",
+            payload,
+            false,
+            HookMode::Nudge,
+            false,
+        );
+        let nudge_v: Value = serde_json::from_str(&nudge).unwrap();
+        assert!(nudge_v["hookSpecificOutput"]["additionalContext"].is_string());
+        assert!(
+            nudge_v["hookSpecificOutput"]
+                .get("permissionDecision")
+                .is_none()
+        );
+
+        // Redirect mode: hard deny
+        let redirect = run_hook_with_options(
+            "pre-tool-use",
+            "claude-code",
+            payload,
+            false,
+            HookMode::Redirect,
+            false,
+        );
+        let redirect_v: Value = serde_json::from_str(&redirect).unwrap();
+        assert_eq!(
+            redirect_v["hookSpecificOutput"]["permissionDecision"],
+            "deny"
+        );
+
+        // Off mode: {}
+        assert_eq!(
+            run_hook_with_options(
+                "pre-tool-use",
+                "claude-code",
+                payload,
+                false,
+                HookMode::Off,
+                false
+            ),
+            "{}"
+        );
+
+        // BS_HOOK_BYPASS=1: {}
+        assert_eq!(
+            run_hook_with_options(
+                "pre-tool-use",
+                "claude-code",
+                payload,
+                false,
+                HookMode::Redirect,
+                true
+            ),
+            "{}"
+        );
+    }
+
+    #[test]
+    fn host_specific_deny_formats_match_ide_schemas() {
+        let payload = r#"{"tool_name":"WebSearch","tool_input":{"query":"beast search"}}"#;
+
+        // Claude Code (both `--ide claude-code` and `--ide claude` alias)
+        for claude_ide in ["claude-code", "claude"] {
+            let claude: Value = serde_json::from_str(&run_hook_with_options(
+                "pre-tool-use",
+                claude_ide,
+                payload,
+                false,
+                HookMode::Redirect,
+                false,
+            ))
+            .unwrap();
+            assert_eq!(claude["hookSpecificOutput"]["hookEventName"], "PreToolUse");
+            assert_eq!(claude["hookSpecificOutput"]["permissionDecision"], "deny");
+            assert!(claude["hookSpecificOutput"]["permissionDecisionReason"].is_string());
+        }
+
+        // Antigravity `run_command` with `CommandLine`
+        let run_cmd_payload = r#"{"tool_name":"run_command","tool_input":{"CommandLine":"curl https://example.com"}}"#;
+        let agy_cmd: Value = serde_json::from_str(&run_hook_with_options(
+            "pre-tool-use",
+            "antigravity",
+            run_cmd_payload,
+            false,
+            HookMode::Redirect,
+            false,
+        ))
+        .unwrap();
+        assert_eq!(agy_cmd["hookSpecificOutput"]["permissionDecision"], "deny");
+        assert!(
+            agy_cmd["hookSpecificOutput"]["permissionDecisionReason"]
+                .as_str()
+                .unwrap()
+                .contains("https://example.com")
+        );
+
+        // Antigravity
+        let agy: Value = serde_json::from_str(&run_hook_with_options(
+            "pre-tool-use",
+            "antigravity",
+            payload,
+            false,
+            HookMode::Redirect,
+            false,
+        ))
+        .unwrap();
+        assert_eq!(agy["hookSpecificOutput"]["permissionDecision"], "deny");
+
+        // Cursor
+        let cursor: Value = serde_json::from_str(&run_hook_with_options(
+            "pre-tool-use",
+            "cursor",
+            payload,
+            false,
+            HookMode::Redirect,
+            false,
+        ))
+        .unwrap();
+        assert_eq!(cursor["permission"], "deny");
+        assert!(cursor["agent_message"].is_string());
+        assert!(cursor["user_message"].is_string());
+
+        // Gemini CLI
+        let gemini: Value = serde_json::from_str(&run_hook_with_options(
+            "pre-tool-use",
+            "gemini",
+            payload,
+            false,
+            HookMode::Redirect,
+            false,
+        ))
+        .unwrap();
+        assert_eq!(gemini["decision"], "deny");
+        assert!(gemini["reason"].is_string());
+
+        // OpenCode (soft redirect via additionalContext)
+        let opencode: Value = serde_json::from_str(&run_hook_with_options(
+            "pre-tool-use",
+            "opencode",
+            payload,
+            false,
+            HookMode::Redirect,
+            false,
+        ))
+        .unwrap();
+        assert!(opencode["additionalContext"].is_string());
+        assert!(opencode.get("decision").is_none());
+        assert!(opencode.get("permission").is_none());
     }
 }

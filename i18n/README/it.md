@@ -4,9 +4,8 @@
 
 <p align="center">
   <a href="https://github.com/priaansh-gupta/beast-search/actions/workflows/ci.yml"><img src="https://github.com/priaansh-gupta/beast-search/actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
-  <a href="https://github.com/priaansh-gupta/beast-search/releases"><img src="https://img.shields.io/github/v/release/priaansh-gupta/beast-search?label=release&color=c74d33" alt="Rilascio v0.5.1" /></a>
+  <a href="https://github.com/priaansh-gupta/beast-search/releases"><img src="https://img.shields.io/github/v/release/priaansh-gupta/beast-search?label=release&color=c74d33" alt="Rilascio v0.5.2" /></a>
   <img src="https://img.shields.io/badge/rust-1.101%2B-c74d33.svg" alt="Rust 1.101+" />
-  <img src="https://img.shields.io/badge/crates-14%20pure%20safe%20Rust-1D1B1A.svg" alt="14 crate pure safe-Rust" />
   <img src="https://img.shields.io/badge/memory-~12%20MiB%20RSS-c7964d.svg" alt="~12 MiB RSS" />
   <img src="https://img.shields.io/badge/MCP-1%20tool%20%2F%2053%20actions-c7964d.svg" alt="MCP 1 strumento bs_run (53 azioni)" />
   <a href="../../docs/README.md"><img src="https://img.shields.io/badge/docs-68%20guides-839794.svg" alt="68 guide" /></a>
@@ -16,7 +15,7 @@
 # Beast Search (`bs`)
 
 **Smetti di pagare tariffe API a credito o di avviare gigabyte di Chrome headless solo per cercare sul web.**
-**Un unico binario pure safe-Rust (`v0.5.1`, MSRV `1.101`) offre 40 flussi di ricerca, approfondimento, mercati e intelligence senza chiavi API come CLI, server MCP a 1 strumento (`bs_run`, `readOnlyHint: true`, `53` azioni canoniche) e SDK in 4 linguaggi.**
+**Un unico binario pure safe-Rust (`v0.5.2`, MSRV `1.101`) offre 40 flussi di ricerca, approfondimento, mercati e intelligence senza chiavi API come CLI, server MCP a 1 strumento (`bs_run`, `readOnlyHint: true`, `53` azioni canoniche) e SDK in 4 linguaggi.**
 
 Nessun bisogno di Python, Node.js, Deno, Docker o Chromium. Zero chiavi API obbligatorie. Durante l'installazione, `bs` configura il suo **runtime locale compatto** (`static-embed` per indicizzazione semantica su dispositivo, `~29 MiB` in cache / `~3.7 MiB` compresso, verificato SHA-256) così l'indicizzazione gira **100% localmente sulla tua CPU** senza chiamate cloud e con fallback offline fluido. L'estrazione strutturata (`compact-extract`) usa parser deterministici pure-Rust rapidi (`JSON-LD`, blob di idratazione, tabelle HTML, densità DOM, estrattori PDF/markup) senza alcun download di modelli neurali di estrazione.
 
@@ -191,11 +190,11 @@ Ogni funzionalità dispone di una guida in **[`docs/README.md`](../../docs/READM
 
 | Ecosistema | Pacchetto | Ideale per |
 | :--- | :--- | :--- |
-| **Rust** | `bs-sdk = "0.5.1"` ([guida](../../docs/sdk.md)) | Builder tipizzati nativi, hook, webhook sicuri SSRF o integrazione diretta dei crate |
+| **Rust** | `bs-sdk = "0.5.2"` ([guida](../../docs/sdk.md)) | Builder tipizzati nativi, hook, webhook sicuri SSRF o integrazione diretta dei crate |
 | **Python** | [`beast-search`](../../sdk/python/) (`pip install beast-search`) | Pipeline AI tipizzate e flussi dati |
 | **Python CLI** | [`beast-search-cli`](../../packaging/pypi-cli/) (`uvx --from beast-search-cli bs`) | Launcher binario verificato SHA-256 (senza Rust/Node) |
 | **TypeScript** | [`@priaansh-gupta/beast-search-sdk`](../../sdk/ts/) (`npm install @priaansh-gupta/beast-search-sdk`) | SDK ESM zero-dipendenze per Node.js, web app e toolchain per agenti |
-| **Go** | [`github.com/priaansh-gupta/beast-search/sdk/go`](https://pkg.go.dev/github.com/priaansh-gupta/beast-search/sdk/go@v0.5.1) | Servizi backend leggeri che incapsulano la CLI locale `bs` |
+| **Go** | [`github.com/priaansh-gupta/beast-search/sdk/go`](https://pkg.go.dev/github.com/priaansh-gupta/beast-search/sdk/go@v0.5.2) | Servizi backend leggeri che incapsulano la CLI locale `bs` |
 | **npm CLI** | `@priaansh-gupta/beast-search` | Installazione istantanea con verifica automatica SHA-256 (senza toolchain Rust) |
 
 ---

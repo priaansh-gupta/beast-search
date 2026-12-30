@@ -1,6 +1,6 @@
 # Installing Beast Search MCP (`bs install` / `bs install-mcp`)
 
-`bs install` (alias `bs install-mcp`) auto-detects up to 12 supported AI IDEs and CLIs, backs up existing config files as `.bak`, and registers the native `bs` binary atomically without overwriting sibling MCP servers. Run it without flags in a terminal for the interactive 3-step wizard, or pass `--client`, `--mode`, `--tools`, `--dry-run`, or `-y` for scripted setups.
+`bs install` (alias `bs install-mcp`) auto-detects up to 12 supported AI IDEs and CLIs, backs up existing config files as `.bak`, and registers the native `bs` binary atomically without overwriting sibling MCP servers. Run it without flags in a terminal for the interactive wizard, or pass `--client`, `--dry-run`, or `-y` for scripted setups. Each client is configured to run `bs mcp`, which exposes the single `bs_run` tool.
 
 ## Part 1: Marketing Overview
 
@@ -25,7 +25,7 @@ Who it's for:
 flowchart LR
     A["bs install (CLI)"] --> B["resolve_native_binary_path"]
     B --> C{"Interactive TTY & no flags?"}
-    C -- Yes --> D["3-Step Wizard (mode -> tools -> clients)"]
+    C -- Yes --> D["Interactive Wizard (clients)"]
     C -- No --> E["detect_clients or --client"]
     D --> F["backup (*.bak)"]
     E --> F
@@ -53,26 +53,24 @@ bs install-mcp [OPTIONS]
 | `--client <CLIENT>` | auto-detect | Target one client: `antigravity`, `claude`, `claude-code`, `claude-desktop`, `cursor`, `codex`, `gemini`, `vscode`, `windsurf`, `cline`, `zed`, `opencode`. |
 | `--dry-run` | `false` | Print intended config changes without writing any files. |
 | `-y`, `--yes` | `false` | Skip interactive prompts and configure all detected clients. |
-| `--mode <MODE>` | `lean` | MCP tool mode to register: `lean`, `discover`, `full`, or `custom`. |
-| `--tools <LIST>` | none | Comma-separated enabled MCP tools (implies `--mode custom`). |
 
 Common examples:
 
 ```bash
-# Interactive 3-step wizard (TTY only)
+# Interactive wizard (TTY only)
 bs install
 
 # Preview auto-detected clients without modifying files
 bs install --dry-run
 
-# Non-interactive install for all detected clients in discover mode
-bs install -y --mode discover
+# Non-interactive install for all detected clients
+bs install -y
 
-# Configure Cursor with a custom subset of tools
-bs install-mcp --client cursor --tools search,fetch,docs,pkg,research
+# Configure Cursor
+bs install-mcp --client cursor
 
 # Install Antigravity plugin bundle
-bs install --client antigravity --mode lean
+bs install --client antigravity
 ```
 
 ### Supported Clients & Config Paths
@@ -103,7 +101,7 @@ Standard JSON clients (`mcpServers`):
   "mcpServers": {
     "beast-search": {
       "command": "/usr/local/bin/bs",
-      "args": ["mcp", "--mode", "discover"]
+      "args": ["mcp"]
     }
   }
 }
@@ -129,15 +127,6 @@ Codex (`~/.codex/config.toml`):
 [mcp_servers.beast-search]
 command = "/usr/local/bin/bs"
 args = ["mcp"]
-```
-
-### `config.toml` Toggles
-
-When you use the interactive 3-step wizard, your chosen mode and tool list are persisted (best-effort) to `config.toml`:
-
-```toml
-mcp_mode = "lean"
-enabled_tools = ["search", "fetch"]
 ```
 
 ### Safety, Backup & Self-Healing Rules

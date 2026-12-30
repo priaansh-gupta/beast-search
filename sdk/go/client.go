@@ -160,11 +160,10 @@ func parseCacheVersion(name string) ([3]int, bool) {
 	return v, true
 }
 
-func findCachedBinary(home, exeName string, exists func(string) bool, readDir func(string) []string) string {
-	if home == "" || exists == nil || readDir == nil {
+func findCachedBinaryInRoot(cacheRoot, exeName string, exists func(string) bool, readDir func(string) []string) string {
+	if cacheRoot == "" || exists == nil || readDir == nil {
 		return ""
 	}
-	cacheRoot := filepath.Join(home, ".cache", "beast-search")
 	entries := readDir(cacheRoot)
 	if len(entries) == 0 {
 		return ""
@@ -196,6 +195,13 @@ func findCachedBinary(home, exeName string, exists func(string) bool, readDir fu
 		}
 	}
 	return ""
+}
+
+func findCachedBinary(home, exeName string, exists func(string) bool, readDir func(string) []string) string {
+	if home == "" || exists == nil || readDir == nil {
+		return ""
+	}
+	return findCachedBinaryInRoot(filepath.Join(home, ".cache", "beast-search"), exeName, exists, readDir)
 }
 
 func findNPMJSShim(shimPath string, exists func(string) bool) string {
@@ -351,6 +357,13 @@ func resolveInvocation(
 	if home, err := os.UserHomeDir(); err == nil && home != "" {
 		if cached := findCachedBinary(home, exeName, exists, readDir); cached != "" {
 			return cached, nil, nil
+		}
+		if isWin {
+			if localAppData := strings.TrimSpace(os.Getenv("LOCALAPPDATA")); localAppData != "" {
+				if cached := findCachedBinaryInRoot(filepath.Join(localAppData, "beast-search"), exeName, exists, readDir); cached != "" {
+					return cached, nil, nil
+				}
+			}
 		}
 		if exists != nil {
 			candidates := []string{

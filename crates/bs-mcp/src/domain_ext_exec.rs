@@ -693,7 +693,10 @@ pub(crate) async fn run_docs(
     args: &Map<String, Value>,
     services: &McpServices,
 ) -> Result<String, String> {
-    let raw_target = req_str(args, "target")?;
+    let has_explicit_target = opt_str(args, "target").is_some();
+    let raw_target = opt_str(args, "target")
+        .or_else(|| opt_str(args, "query"))
+        .ok_or_else(|| "target (or query) must be a non-empty string".to_string())?;
     let eco = match opt_str(args, "ecosystem") {
         None => None,
         Some(raw_eco) => Some(parse_doc_ecosystem(raw_eco).ok_or_else(|| {
@@ -701,7 +704,7 @@ pub(crate) async fn run_docs(
                 "ecosystem",
                 raw_eco,
                 &["docsrs", "mdn", "pypi", "npm", "go", "rfc"],
-                r#"{"action":"docs","target":"tokio","ecosystem":"docsrs"}"#,
+                r#"{"action":"docs","params_json":"{\"target\":\"tokio\",\"ecosystem\":\"docsrs\"}"}"#,
             )
         })?),
     };
@@ -720,7 +723,11 @@ pub(crate) async fn run_docs(
     } else {
         raw_target.to_string()
     };
-    let query = opt_str(args, "query").unwrap_or("");
+    let query = if has_explicit_target {
+        opt_str(args, "query").unwrap_or("")
+    } else {
+        ""
+    };
     let mut req = DocsRequest::new(target, query);
     req.version = opt_str(args, "version").map(str::to_string);
     req.ecosystem = eco;
@@ -933,7 +940,9 @@ pub(crate) async fn run_osint(
         return to_json(&res);
     }
 
-    let target = req_str(args, "target")?;
+    let target = opt_str(args, "target")
+        .or_else(|| opt_str(args, "query"))
+        .ok_or_else(|| "target (or query) must be a non-empty string".to_string())?;
     let effective_action = if explicit_action.is_none() || action == "pivot" {
         let trimmed = target.trim();
         let looks_like_handle = trimmed.starts_with('@')
@@ -1121,6 +1130,21 @@ pub(crate) async fn run_ui(args: &Map<String, Value>) -> Result<String, String> 
     to_json(&search_ui(&req))
 }
 
+fn parse_fonts_base_px(args: &Map<String, Value>) -> Result<f64, String> {
+    match args.get("base_px") {
+        None | Some(Value::Null) => Ok(16.0),
+        Some(v) => {
+            let px = v.as_f64().ok_or_else(|| {
+                "INVALID_ARGS: base_px must be a positive finite number".to_string()
+            })?;
+            if !px.is_finite() || px <= 0.0 {
+                return Err("INVALID_ARGS: base_px must be a positive finite number".to_string());
+            }
+            Ok(px)
+        }
+    }
+}
+
 pub(crate) async fn run_fonts(
     args: &Map<String, Value>,
     services: &McpServices,
@@ -1130,7 +1154,7 @@ pub(crate) async fn run_fonts(
         .and_then(Value::as_bool)
         .unwrap_or(false)
     {
-        let body_px = args.get("base_px").and_then(Value::as_f64).unwrap_or(16.0);
+        let body_px = parse_fonts_base_px(args)?;
         let line_height = args
             .get("line_height")
             .and_then(Value::as_f64)
@@ -1159,7 +1183,7 @@ pub(crate) async fn run_fonts(
         || args.get("ratio").is_some()
         || args.get("base_px").is_some()
     {
-        let base_px = args.get("base_px").and_then(Value::as_f64).unwrap_or(16.0);
+        let base_px = parse_fonts_base_px(args)?;
         let raw_ratio = opt_str(args, "ratio").unwrap_or("major-third");
         let ratio = bs_dev::fonts::TypeScaleRatio::parse_loose(raw_ratio).ok_or_else(|| {
             format!(
@@ -1984,6 +2008,14 @@ pub(crate) async fn run_watch(args: &Map<String, Value>) -> Result<String, Strin
         }
     }
 
+    let validated_url = if let Some(raw_url) = opt_str(args, "url") {
+        let parsed = bs_core::ssrf::validate_public_http_url(raw_url)
+            .map_err(|e| format!("SSRF_BLOCKED: invalid watch url '{raw_url}': {e}"))?;
+        Some(parsed.as_str().to_string())
+    } else {
+        None
+    };
+
     if let Some(prev_val) = args.get("previous_snapshot")
         && !prev_val.is_null()
     {
@@ -1997,7 +2029,7 @@ pub(crate) async fn run_watch(args: &Map<String, Value>) -> Result<String, Strin
             ));
         }
         let wrapped_prev = bs_core::compact::delimit_untrusted("watch.previous_snapshot", prev);
-        let url = opt_str(args, "url");
+        let url = validated_url.as_deref();
         if let Some(curr_val) = args.get("current_snapshot")
             && !curr_val.is_null()
         {
@@ -3923,5 +3955,64 @@ mod tests {
                 .unwrap_or("")
                 .contains("current_snapshot")
         );
+    }
+
+    #[tokio::test]
+    async fn docs_osint_query_fallback_fonts_base_px_and_watch_ssrf_validation() {
+        let urls = Arc::new(Mutex::new(Vec::new()));
+        let fetcher = Arc::new(RecordingFetcher {
+            urls: Arc::clone(&urls),
+            responder: |_| (404, String::new()),
+        });
+        let services = make_services(fetcher);
+
+        // MCP-N1: docs maps query -> target when target is omitted (cache_only fails on missing cache, not missing target).
+        let docs_err = run_docs(
+            json!({"query": "tokio", "ecosystem": "bogus"})
+                .as_object()
+                .unwrap(),
+            &services,
+        )
+        .await
+        .expect_err("docs should map query -> target and reach ecosystem validation");
+        assert!(
+            docs_err.contains("ecosystem"),
+            "unexpected docs error: {docs_err}"
+        );
+
+        // MCP-N1: osint maps query -> target when target is omitted.
+        let osint_err = run_osint(
+            json!({"action": "bogus", "query": "example.com"})
+                .as_object()
+                .unwrap(),
+            &services,
+        )
+        .await
+        .expect_err("osint should map query -> target and reach action validation");
+        assert!(
+            !osint_err.contains("must be a non-empty string"),
+            "unexpected osint error: {osint_err}"
+        );
+
+        // MCP-N4: fonts rejects invalid base_px types/values.
+        for bad in [json!("16"), json!(0), json!(-4.0)] {
+            let err = run_fonts(
+                json!({"scale": true, "base_px": bad}).as_object().unwrap(),
+                &services,
+            )
+            .await
+            .expect_err("invalid base_px must fail");
+            assert!(err.contains("INVALID_ARGS"), "got: {err}");
+        }
+
+        // MCP-N6: watch rejects SSRF/non-public URLs.
+        let watch_err = run_watch(
+            json!({"url": "http://127.0.0.1:8080/admin"})
+                .as_object()
+                .unwrap(),
+        )
+        .await
+        .expect_err("watch must reject loopback URL");
+        assert!(watch_err.contains("SSRF_BLOCKED"), "got: {watch_err}");
     }
 }

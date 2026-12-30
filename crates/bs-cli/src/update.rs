@@ -128,10 +128,17 @@ pub async fn run_update_with_sync(
     };
 
     let exe_path = std::env::current_exe()?;
+    if let Some(managed) = detect_managed_install(&exe_path) {
+        return Err(BeastError::Config(format!(
+            "`bs` is managed by {} at '{}'. Run `{}` to upgrade.",
+            managed.manager,
+            exe_path.display(),
+            managed.upgrade_cmd
+        )));
+    }
     let target_path = target_install_path(&exe_path, &latest_tag);
-    if target_path != exe_path
-        && let Some(parent) = target_path.parent()
-    {
+    let is_wrapper_cache = target_path != exe_path;
+    if is_wrapper_cache && let Some(parent) = target_path.parent() {
         std::fs::create_dir_all(parent)?;
     }
     replace_executable(&target_path, &new_binary)?;
@@ -156,6 +163,7 @@ pub async fn run_update_with_sync(
             "latest_tag": latest_tag,
             "updated": true,
             "path": target_path,
+            "wrapper_cache_install": is_wrapper_cache,
             "synced_clients": synced_names,
         });
         println!(
@@ -163,7 +171,14 @@ pub async fn run_update_with_sync(
             serde_json::to_string_pretty(&payload).unwrap_or_default()
         );
     } else {
-        println!("Updated bs: v{current} -> {latest_tag}");
+        if is_wrapper_cache {
+            println!(
+                "Updated cached wrapper binary: v{current} -> {latest_tag} ({})",
+                target_path.display()
+            );
+        } else {
+            println!("Updated bs: v{current} -> {latest_tag}");
+        }
         if !synced_clients.is_empty() {
             let names: Vec<String> = synced_clients.iter().map(ToString::to_string).collect();
             println!("Synced existing IDE install(s): {}", names.join(", "));
@@ -223,6 +238,61 @@ where
     Ok(())
 }
 
+struct ManagedInstall {
+    manager: &'static str,
+    upgrade_cmd: &'static str,
+}
+
+fn detect_managed_install(exe_path: &Path) -> Option<ManagedInstall> {
+    detect_managed_install_with(
+        exe_path,
+        cfg!(target_os = "linux"),
+        Path::new("/.dockerenv").exists(),
+    )
+}
+
+fn detect_managed_install_with(
+    exe_path: &Path,
+    is_linux: bool,
+    has_dockerenv: bool,
+) -> Option<ManagedInstall> {
+    if is_linux && has_dockerenv {
+        return Some(ManagedInstall {
+            manager: "Docker",
+            upgrade_cmd: "docker pull ghcr.io/priaansh-gupta/beast-search:latest",
+        });
+    }
+    let normalized = exe_path
+        .to_string_lossy()
+        .replace('\\', "/")
+        .to_ascii_lowercase();
+    if normalized.contains("/cellar/beast-search/") {
+        return Some(ManagedInstall {
+            manager: "Homebrew",
+            upgrade_cmd: "brew upgrade beast-search",
+        });
+    }
+    if normalized.contains("/scoop/apps/beast-search/") {
+        return Some(ManagedInstall {
+            manager: "Scoop",
+            upgrade_cmd: "scoop update beast-search",
+        });
+    }
+    if normalized.contains("/microsoft/winget/packages/") || normalized.contains("/winget/links/") {
+        return Some(ManagedInstall {
+            manager: "Winget",
+            upgrade_cmd: "winget upgrade priaansh-gupta.beast-search",
+        });
+    }
+    if is_linux && normalized == "/usr/bin/bs" {
+        return Some(ManagedInstall {
+            manager: "system package manager (AUR)",
+            upgrade_cmd: "paru -Syu beast-search",
+        });
+    }
+    None
+}
+
 fn target_install_path(current_exe: &Path, latest_tag: &str) -> std::path::PathBuf {
     let Some(version_dir) = current_exe.parent() else {
         return current_exe.to_path_buf();
@@ -240,7 +310,9 @@ fn target_install_path(current_exe: &Path, latest_tag: &str) -> std::path::PathB
     let is_version_dir = version_dir
         .file_name()
         .and_then(|n| n.to_str())
-        .is_some_and(|n| n.starts_with('v') && n.as_bytes().get(1).is_some_and(u8::is_ascii_digit));
+        .is_some_and(|n| {
+            n.starts_with(['v', 'V']) && n.as_bytes().get(1).is_some_and(u8::is_ascii_digit)
+        });
     if is_cache_root && is_version_dir {
         cache_root.join(latest_tag).join(exe_name)
     } else {
@@ -581,6 +653,64 @@ mod tests {
         assert_eq!(
             target_install_path(system_bin, "v0.4.9"),
             std::path::PathBuf::from("/usr/local/bin/bs")
+        );
+
+        let win_localappdata =
+            Path::new(r"C:\Users\alice\AppData\Local\beast-search\v0.5.1\bs.exe");
+        assert_eq!(
+            target_install_path(win_localappdata, "v0.5.2"),
+            std::path::PathBuf::from(r"C:\Users\alice\AppData\Local\beast-search\v0.5.2\bs.exe")
+        );
+    }
+
+    #[test]
+    fn detects_managed_package_installs() {
+        assert_eq!(
+            detect_managed_install_with(
+                Path::new("/opt/homebrew/Cellar/beast-search/0.5.1/bin/bs"),
+                false,
+                false
+            )
+            .map(|m| m.upgrade_cmd),
+            Some("brew upgrade beast-search")
+        );
+        assert_eq!(
+            detect_managed_install_with(
+                Path::new(r"C:\Users\alice\scoop\apps\beast-search\current\bs.exe"),
+                false,
+                false
+            )
+            .map(|m| m.upgrade_cmd),
+            Some("scoop update beast-search")
+        );
+        assert_eq!(
+            detect_managed_install_with(
+                Path::new(
+                    r"C:\Users\alice\AppData\Local\Microsoft\WinGet\Packages\priaansh-gupta.beast-search_Microsoft.Winget.Source\bs.exe"
+                ),
+                false,
+                false
+            )
+            .map(|m| m.upgrade_cmd),
+            Some("winget upgrade priaansh-gupta.beast-search")
+        );
+        assert_eq!(
+            detect_managed_install_with(Path::new("/usr/bin/bs"), true, false)
+                .map(|m| m.upgrade_cmd),
+            Some("paru -Syu beast-search")
+        );
+        assert_eq!(
+            detect_managed_install_with(Path::new("/usr/local/bin/bs"), true, true)
+                .map(|m| m.upgrade_cmd),
+            Some("docker pull ghcr.io/priaansh-gupta/beast-search:latest")
+        );
+        assert!(
+            detect_managed_install_with(
+                Path::new("/home/alice/.cache/beast-search/v0.5.1/bs"),
+                true,
+                false
+            )
+            .is_none()
         );
     }
 

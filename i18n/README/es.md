@@ -4,9 +4,8 @@
 
 <p align="center">
   <a href="https://github.com/priaansh-gupta/beast-search/actions/workflows/ci.yml"><img src="https://github.com/priaansh-gupta/beast-search/actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
-  <a href="https://github.com/priaansh-gupta/beast-search/releases"><img src="https://img.shields.io/github/v/release/priaansh-gupta/beast-search?label=release&color=c74d33" alt="Release v0.5.1" /></a>
+  <a href="https://github.com/priaansh-gupta/beast-search/releases"><img src="https://img.shields.io/github/v/release/priaansh-gupta/beast-search?label=release&color=c74d33" alt="Release v0.5.2" /></a>
   <img src="https://img.shields.io/badge/rust-1.101%2B-c74d33.svg" alt="Rust 1.101+" />
-  <img src="https://img.shields.io/badge/crates-14%20pure%20safe%20Rust-1D1B1A.svg" alt="14 pure safe-Rust crates" />
   <img src="https://img.shields.io/badge/memory-~12%20MiB%20RSS-c7964d.svg" alt="~12 MiB RSS" />
   <img src="https://img.shields.io/badge/MCP-1%20tool%20%2F%2053%20actions-c7964d.svg" alt="1-tool MCP bs_run (53 actions)" />
   <a href="../../docs/README.md"><img src="https://img.shields.io/badge/docs-68%20guides-839794.svg" alt="68 guides" /></a>
@@ -16,9 +15,9 @@
 # Beast Search (`bs`)
 
 **Deja de pagar tarifas API por crédito o levantar gigabytes de Chrome sin cabeza solo para buscar en la web.**
-**Un único binario Rust seguro (`v0.5.1`, MSRV `1.101`) ofrece 40 flujos sin claves API para búsqueda, investigación, mercados e inteligencia como CLI, servidor MCP de 1 herramienta (`bs_run`, `readOnlyHint: true`, `53` acciones canónicas) y SDK en 4 idiomas.**
+**Un único binario Rust seguro (`v0.5.2`, MSRV `1.101`) ofrece 40 flujos sin claves API para búsqueda, investigación, mercados e inteligencia como CLI, servidor MCP de 1 herramienta (`bs_run`, `readOnlyHint: true`, `53` acciones canónicas) y SDK en 4 idiomas.**
 
-> *Nota: Esta página está sincronizada con el `README.md` principal de **`v0.5.1`** (MSRV `1.101`, `14` crates, `53` acciones de `bs_run`, `1` skill unificada + `7` referencias, `6,414` pruebas Rust / `6,489` totales). Consulta también [FAQ (500 preguntas)](../FAQ/es.md).*
+> *Nota: Esta página está sincronizada con el `README.md` principal de **`v0.5.2`** (MSRV `1.101`, `14` crates, `53` acciones de `bs_run`, `1` skill unificada + `7` referencias, `6,414` pruebas Rust / `6,489` totales). Consulta también [FAQ (500 preguntas)](../FAQ/es.md).*
 
 No Python, Node.js, Deno, Docker, or Chromium required. Zero mandatory API keys. On install, `bs` sets up its **custom-packed local runtime** (`static-embed` on-device semantic indexing, `~29 MiB` cached on disk / `~3.7 MiB` packed, integrity-verified SHA-256) so semantic indexing runs **100% locally on your CPU** with zero cloud calls and graceful offline fallback. Structured extraction (`compact-extract`) runs fast pure-Rust deterministic parsers (`JSON-LD`, hydration blobs, HTML tables, DOM density, PDF/markup extractors) with zero neural extraction download.
 
@@ -193,11 +192,11 @@ Every capability ships with a guide inside **[`docs/README.md`](../../docs/READM
 
 | Ecosystem | Package | Best For |
 | :--- | :--- | :--- |
-| **Rust** | `bs-sdk = "0.5.1"` ([guide](../../docs/sdk.md)) | Native typed builders, hooks, SSRF-safe webhooks, or direct crate embedding |
+| **Rust** | `bs-sdk = "0.5.2"` ([guide](../../docs/sdk.md)) | Native typed builders, hooks, SSRF-safe webhooks, or direct crate embedding |
 | **Python** | [`beast-search`](../../sdk/python/) (`pip install beast-search`) | Typed AI pipelines and data workflows |
 | **Python CLI** | [`beast-search-cli`](../../packaging/pypi-cli/) (`uvx --from beast-search-cli bs`) | SHA-256 verified binary launcher (zero Rust/Node required) |
 | **TypeScript** | [`@priaansh-gupta/beast-search-sdk`](../../sdk/ts/) (`npm install @priaansh-gupta/beast-search-sdk`) | Zero-dep ESM SDK for Node.js services, web apps, and agent toolchains |
-| **Go** | [`github.com/priaansh-gupta/beast-search/sdk/go`](https://pkg.go.dev/github.com/priaansh-gupta/beast-search/sdk/go@v0.5.1) | Lightweight backend services wrapping the local `bs` CLI |
+| **Go** | [`github.com/priaansh-gupta/beast-search/sdk/go`](https://pkg.go.dev/github.com/priaansh-gupta/beast-search/sdk/go@v0.5.2) | Lightweight backend services wrapping the local `bs` CLI |
 | **npm CLI** | `@priaansh-gupta/beast-search` | Instant install with automatic SHA-256 binary verification (no Rust toolchain needed) |
 
 ---

@@ -273,7 +273,7 @@ fn extract_document_inner(
                     }
                 }
             }
-            render_clean_html_nodes(doc, &roots, scratch)
+            render_clean_html_nodes(doc, &roots, options.prune_mode == PruneMode::None, scratch)
         }
     };
 
@@ -949,6 +949,41 @@ mod tests {
         let page = BeastExtractor::new().extract(html, &opts).unwrap();
         assert_eq!(page.text, "# Example Domain");
         assert_eq!(page.title, "Example Domain");
+    }
+
+    #[test]
+    fn html_format_raw_preserves_doctype_head_and_assets_while_clean_drops_them() {
+        let html = br#"<!doctype html><html><head><title>Raw Title</title><meta name="description" content="desc"><style>body{color:red}</style><script>if (a < b && c) console.log(1);</script></head><body><p>Hello</p></body></html>"#;
+
+        let mut clean_opts = ExtractOptions::markdown("https://example.com/");
+        clean_opts.format = bs_core::traits::ExtractFormat::Html;
+        clean_opts.prune_mode = bs_core::traits::PruneMode::Balanced;
+        let clean_page = BeastExtractor::new().extract(html, &clean_opts).unwrap();
+        assert!(!clean_page.text.contains("<!doctype html>"));
+        assert!(!clean_page.text.contains("<head>"));
+        assert!(!clean_page.text.contains("<style>"));
+        assert!(!clean_page.text.contains("<script>"));
+        assert!(clean_page.text.contains("<p>Hello</p>"));
+
+        let mut raw_opts = ExtractOptions::markdown("https://example.com/");
+        raw_opts.format = bs_core::traits::ExtractFormat::Html;
+        raw_opts.prune_mode = bs_core::traits::PruneMode::None;
+        let raw_page = BeastExtractor::new().extract(html, &raw_opts).unwrap();
+        assert!(raw_page.text.contains("<!doctype html>"));
+        assert!(raw_page.text.contains("<head>"));
+        assert!(raw_page.text.contains("<title>Raw Title</title>"));
+        assert!(
+            raw_page
+                .text
+                .contains("<meta name=\"description\" content=\"desc\">")
+        );
+        assert!(raw_page.text.contains("<style>body{color:red}</style>"));
+        assert!(
+            raw_page
+                .text
+                .contains("<script>if (a < b && c) console.log(1);</script>")
+        );
+        assert!(raw_page.text.contains("<p>Hello</p>"));
     }
 
     #[test]

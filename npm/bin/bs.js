@@ -19,15 +19,95 @@ const TARGETS = {
   "darwin:x64": { target: "x86_64-apple-darwin", ext: "", archive: "tar.gz" },
 };
 
+function parseSemver(raw) {
+  const m = /^v?(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?$/i.exec(raw.trim());
+  if (!m) {
+    return null;
+  }
+  const pre = m[4] ? m[4].split(".") : null;
+  if (pre && pre.some((id) => id.length === 0)) {
+    return null;
+  }
+  return {
+    major: Number(m[1]),
+    minor: Number(m[2]),
+    patch: Number(m[3]),
+    pre,
+  };
+}
+
+function compareSemver(a, b) {
+  if (a.major !== b.major) return a.major - b.major;
+  if (a.minor !== b.minor) return a.minor - b.minor;
+  if (a.patch !== b.patch) return a.patch - b.patch;
+  if (!a.pre && !b.pre) return 0;
+  if (!a.pre) return 1;
+  if (!b.pre) return -1;
+  const len = Math.max(a.pre.length, b.pre.length);
+  for (let i = 0; i < len; i += 1) {
+    if (i >= a.pre.length) return -1;
+    if (i >= b.pre.length) return 1;
+    const ia = a.pre[i];
+    const ib = b.pre[i];
+    const na = /^\d+$/.test(ia);
+    const nb = /^\d+$/.test(ib);
+    if (na && nb) {
+      const diff = Number(ia) - Number(ib);
+      if (diff !== 0) return diff;
+    } else if (na !== nb) {
+      return na ? -1 : 1;
+    } else if (ia !== ib) {
+      return ia < ib ? -1 : 1;
+    }
+  }
+  return 0;
+}
+
+function getCacheRoots() {
+  const roots = [path.join(os.homedir(), ".cache", "beast-search")];
+  if (process.platform === "win32") {
+    const localAppData = process.env.LOCALAPPDATA || path.join(os.homedir(), "AppData", "Local");
+    const winRoot = path.join(localAppData, "beast-search");
+    if (!roots.includes(winRoot)) {
+      roots.push(winRoot);
+    }
+  }
+  return roots;
+}
+
 function resolveLocalBinary(binName) {
   const envPath = process.env.BS_BINARY_PATH;
   if (envPath && fs.existsSync(envPath)) {
     return envPath;
   }
-  const cacheDir = path.join(os.homedir(), ".cache", "beast-search", `v${pkg.version}`);
-  const cached = path.join(cacheDir, binName);
-  if (fs.existsSync(cached)) {
-    return cached;
+  const minVer = parseSemver(pkg.version);
+  let best = null;
+  for (const root of getCacheRoots()) {
+    let entries;
+    try {
+      entries = fs.readdirSync(root, { withFileTypes: true });
+    } catch {
+      continue;
+    }
+    for (const entry of entries) {
+      if (!entry.isDirectory() || !entry.name.toLowerCase().startsWith("v")) {
+        continue;
+      }
+      const ver = parseSemver(entry.name);
+      if (!ver || (minVer && compareSemver(ver, minVer) < 0)) {
+        continue;
+      }
+      const candidate = path.join(root, entry.name, binName);
+      if (!fs.existsSync(candidate)) {
+        continue;
+      }
+      if (!best || compareSemver(ver, best.ver) > 0) {
+        best = { ver, path: candidate };
+      }
+    }
+  }
+  if (best) {
+    return best.path;
   }
   return null;
 }

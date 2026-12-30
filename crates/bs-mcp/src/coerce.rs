@@ -591,57 +591,57 @@ pub(crate) fn format_self_healing_error(tool_name: &str, raw_error: &str) -> Str
     let (why, fix) = if lower.contains("refresh") && lower.contains("cache_only") {
         (
             "Both 'refresh: true' (force network) and 'cache_only: true' (forbid network) were set.",
-            "Set at most one of 'refresh' or 'cache_only' to true. Example: {\"target\":\"tokio\",\"cache_only\":true} or {\"target\":\"tokio\",\"refresh\":true}",
+            "Set at most one of 'refresh' or 'cache_only' to true. Example: {\"action\":\"docs\",\"params_json\":\"{\\\"target\\\":\\\"tokio\\\",\\\"cache_only\\\":true}\"}",
         )
     } else if lower.contains("invalid country code") || lower.contains("iso-3166") {
         (
             "The 'country' parameter is not a valid 2-letter ISO-3166 alpha-2 code.",
-            "Use a 2-letter uppercase code such as US, IN, GB, UK, DE, CA, AU, or omit 'country'. Example: {\"query\":\"rust engineer\",\"country\":\"US\"}",
+            "Use a 2-letter uppercase code such as US, IN, GB, UK, DE, CA, AU, or omit 'country'. Example: {\"action\":\"jobs\",\"query\":\"rust engineer\",\"params_json\":\"{\\\"country\\\":\\\"US\\\"}\"}",
         )
     } else if lower.contains("inverted date range") {
         (
             "The 'from' start date is later than the 'to' end date.",
-            "Pass ISO dates (YYYY-MM-DD) with from <= to. Example: {\"query\":\"rust async\",\"from\":\"2025-01-01\",\"to\":\"2025-12-31\"}",
+            "Pass ISO dates (YYYY-MM-DD) with from <= to. Example: {\"action\":\"research\",\"query\":\"rust async\",\"params_json\":\"{\\\"from\\\":\\\"2025-01-01\\\",\\\"to\\\":\\\"2025-12-31\\\"}\"}",
         )
     } else if lower.contains("invalid 'from' date") || lower.contains("invalid 'to' date") {
         (
             "Date bounds must use strict ISO-8601 calendar format YYYY-MM-DD.",
-            "Format dates as YYYY-MM-DD (month 01-12, day 01-31). Example: {\"query\":\"rust async\",\"from\":\"2025-01-01\",\"to\":\"2025-06-30\"}",
+            "Format dates as YYYY-MM-DD (month 01-12, day 01-31). Example: {\"action\":\"research\",\"query\":\"rust async\",\"params_json\":\"{\\\"from\\\":\\\"2025-01-01\\\",\\\"to\\\":\\\"2025-06-30\\\"}\"}",
         )
     } else if lower.contains("ratio") {
         (
             "The 'ratio' parameter must be a finite number in the inclusive range 0.0..=1.0.",
-            "Pass a float between 0.0 and 1.0. Example: {\"action\":\"mix\",\"a\":\"#ff0000\",\"b\":\"#0000ff\",\"ratio\":0.5}",
+            "Pass a float between 0.0 and 1.0. Example: {\"action\":\"colors\",\"params_json\":\"{\\\"action\\\":\\\"mix\\\",\\\"a\\\":\\\"#ff0000\\\",\\\"b\\\":\\\"#0000ff\\\",\\\"ratio\\\":0.5}\"}",
         )
     } else if lower.contains("max_tokens") {
         (
             "The 'max_tokens' parameter must be a positive integer.",
-            "Pass a positive number such as 1000 or 4000. Example: {\"target\":\"serde\",\"max_tokens\":2000}",
+            "Pass a positive number such as 1000 or 4000. Example: {\"action\":\"docs\",\"params_json\":\"{\\\"target\\\":\\\"serde\\\",\\\"max_tokens\\\":2000}\"}",
         )
     } else if lower.contains("unsupported osint action") {
         (
             "The provided 'action' is not supported by 'osint'.",
-            "Use one of: handle, rdap, subdomains, tech, pivot, ioc, check_url, check_ip, check_hash. Example: {\"action\":\"pivot\",\"target\":\"example.com\"}",
+            "Use one of: handle, rdap, subdomains, tech, pivot, ioc, check_url, check_ip, check_hash. Example: {\"action\":\"osint\",\"params_json\":\"{\\\"action\\\":\\\"pivot\\\",\\\"target\\\":\\\"example.com\\\"}\"}",
         )
     } else if lower.contains("unsupported colors action") {
         (
             "The provided 'action' is not supported by 'colors'.",
-            "Use one of: convert, contrast, diff, harmony, mix, lightness, palette. Example: {\"action\":\"contrast\",\"a\":\"#111827\",\"b\":\"#ffffff\"}",
+            "Use one of: convert, contrast, diff, harmony, mix, lightness, palette. Example: {\"action\":\"colors\",\"params_json\":\"{\\\"action\\\":\\\"contrast\\\",\\\"a\\\":\\\"#111827\\\",\\\"b\\\":\\\"#ffffff\\\"}\"}",
         )
     } else if lower.contains("unsupported dataset source") {
         (
             "The provided 'source' is not supported by 'dataset'.",
-            "Use one of: huggingface, zenodo, openml, worldbank, owid, datagov. Example: {\"query\":\"climate\",\"source\":\"zenodo\",\"limit\":5}",
+            "Use one of: huggingface, zenodo, openml, worldbank, owid, datagov. Example: {\"action\":\"dataset\",\"query\":\"climate\",\"params_json\":\"{\\\"source\\\":\\\"zenodo\\\"}\",\"limit\":5}",
         )
     } else if lower.contains("unsupported package ecosystem") {
         (
             "The provided 'ecosystem' is not supported by 'pkg'.",
-            "Use one of: crates, npm, pypi, go, maven, nuget, rubygems, packagist, hex, pub, cocoapods, homebrew. Example: {\"name\":\"serde\",\"ecosystem\":\"crates\"}",
+            "Use one of: crates, npm, pypi, go, maven, nuget, rubygems, packagist, hex, pub, cocoapods, homebrew. Example: {\"action\":\"pkg\",\"params_json\":\"{\\\"name\\\":\\\"serde\\\",\\\"ecosystem\\\":\\\"crates\\\"}\"}",
         )
     } else if lower.contains("sources must be an array") {
         (
             "The 'sources' parameter must be an array of strings (or a comma-separated string).",
-            "Pass strings such as [\"hn\",\"reddit\"] or \"hn,reddit\". Example: {\"query\":\"rust\",\"sources\":[\"hn\",\"reddit\"]}",
+            "Pass strings such as [\"hn\",\"reddit\"] or \"hn,reddit\". Example: {\"action\":\"news\",\"query\":\"rust\",\"params_json\":\"{\\\"sources\\\":[\\\"hn\\\",\\\"reddit\\\"]}\"}",
         )
     } else if lower.contains("must be a non-empty string")
         || lower.contains("empty query")
@@ -665,40 +665,40 @@ pub(crate) fn format_self_healing_error(tool_name: &str, raw_error: &str) -> Str
 fn default_retry_hint(norm_tool: &str) -> &'static str {
     match norm_tool {
         "search" => {
-            "Pass non-empty 'query' (optional 'limit' 1..=25). Example: {\"query\":\"rust async\",\"limit\":5}"
+            "Pass non-empty 'query' (optional 'limit' 1..=25). Example: {\"action\":\"search\",\"query\":\"rust async\",\"limit\":5}"
         }
         "fetch" => {
-            "Pass absolute http/https 'url' (optional 'offset' >= 0). Example: {\"url\":\"https://example.com\"}"
+            "Pass absolute http/https 'url' (optional 'offset' >= 0). Example: {\"action\":\"fetch\",\"url\":\"https://example.com\"}"
         }
         "jobs" => {
-            "Pass 'query' or 'company' (optional ISO-3166 alpha-2 'country'). Example: {\"query\":\"rust\",\"country\":\"US\",\"limit\":10}"
+            "Pass 'query' or 'company' (optional ISO-3166 alpha-2 'country'). Example: {\"action\":\"jobs\",\"query\":\"rust\",\"params_json\":\"{\\\"country\\\":\\\"US\\\"}\",\"limit\":10}"
         }
         "research" => {
-            "Pass 'query' (optional 'depth' 1..=3, 'from'/'to' YYYY-MM-DD). Example: {\"query\":\"webassembly\",\"depth\":1}"
+            "Pass 'query' (optional 'depth' 1..=3, 'from'/'to' YYYY-MM-DD). Example: {\"action\":\"research\",\"query\":\"webassembly\",\"params_json\":\"{\\\"depth\\\":1}\"}"
         }
         "docs" => {
-            "Pass 'target' (optional 'ecosystem', 'refresh' OR 'cache_only'). Example: {\"target\":\"tokio\",\"ecosystem\":\"docsrs\"}"
+            "Pass 'target' (optional 'ecosystem', 'refresh' OR 'cache_only'). Example: {\"action\":\"docs\",\"params_json\":\"{\\\"target\\\":\\\"tokio\\\",\\\"ecosystem\\\":\\\"docsrs\\\"}\"}"
         }
         "dataset" => {
-            "Pass 'query' (optional 'source', 'limit' 1..=25). Example: {\"query\":\"climate\",\"source\":\"zenodo\"}"
+            "Pass 'query' (optional 'source', 'limit' 1..=25). Example: {\"action\":\"dataset\",\"query\":\"climate\",\"params_json\":\"{\\\"source\\\":\\\"zenodo\\\"}\"}"
         }
         "pkg" => {
-            "Pass 'name' (optional 'ecosystem') or 'manifest'. Example: {\"name\":\"serde\",\"ecosystem\":\"crates\"}"
+            "Pass 'name' (optional 'ecosystem') or 'manifest'. Example: {\"action\":\"pkg\",\"params_json\":\"{\\\"name\\\":\\\"serde\\\",\\\"ecosystem\\\":\\\"crates\\\"}\"}"
         }
         "osint" => {
-            "Pass 'action' and 'target'. Example: {\"action\":\"rdap\",\"target\":\"example.com\"}"
+            "Pass 'action' and 'target'. Example: {\"action\":\"osint\",\"params_json\":\"{\\\"action\\\":\\\"rdap\\\",\\\"target\\\":\\\"example.com\\\"}\"}"
         }
         "colors" => {
-            "Pass 'action' and color string(s) 'a'/'b'. Example: {\"action\":\"convert\",\"a\":\"#3b82f6\"}"
+            "Pass 'action' and color string(s) 'a'/'b'. Example: {\"action\":\"colors\",\"params_json\":\"{\\\"action\\\":\\\"convert\\\",\\\"a\\\":\\\"#3b82f6\\\"}\"}"
         }
         "books" => {
-            "Pass 'query' (optional 'sources' array, 'limit' 1..=50). Example: {\"query\":\"distributed systems\",\"limit\":5}"
+            "Pass 'query' (optional 'sources' array, 'limit' 1..=50). Example: {\"action\":\"books\",\"query\":\"distributed systems\",\"limit\":5}"
         }
         "news" => {
-            "Pass 'query' or 'topic' (optional 'sources' array). Example: {\"query\":\"rust\",\"sources\":[\"hn\"]}"
+            "Pass 'query' or 'topic' (optional 'sources' array). Example: {\"action\":\"news\",\"query\":\"rust\",\"params_json\":\"{\\\"sources\\\":[\\\"hn\\\"]}\"}"
         }
         "reddit" => {
-            "Pass 'query' or 'url' (optional 'limit' 1..=50). Example: {\"query\":\"rust\",\"limit\":5}"
+            "Pass 'query' or 'url' (optional 'limit' 1..=50). Example: {\"action\":\"reddit\",\"query\":\"rust\",\"limit\":5}"
         }
         _ => {
             "Check parameter names and types via bs_run(action=\"help\", query=\"<action>\") and retry with valid JSON arguments."

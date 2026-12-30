@@ -296,6 +296,15 @@ pub fn install_mcp_configs_for_clients(
             match client {
                 McpClient::Antigravity => write_antigravity_plugin(&path, &clean_bin, &args)?,
                 McpClient::Codex => write_codex_toml(&path, &clean_bin, &args)?,
+                McpClient::Cursor => {
+                    write_json_config(&path, "mcpServers", &clean_bin, &args)?;
+                    let cursor_hooks_path = home.join(".cursor").join("hooks.json");
+                    write_cursor_hooks(&cursor_hooks_path, &clean_bin)?;
+                }
+                McpClient::Gemini => {
+                    write_json_config(&path, "mcpServers", &clean_bin, &args)?;
+                    write_gemini_before_tool_hook(&path, &clean_bin)?;
+                }
                 McpClient::Vscode => {
                     write_json_config(&path, "servers", &clean_bin, &args)?;
                     let copilot_path = copilot_instructions_path(&home);
@@ -534,7 +543,7 @@ pub fn format_zero_ide_guidance(binary_path: &Path, mode: McpModeArg, tools: &[S
          Why ON: you can still run `bs search`, `bs fetch`, `bs docs`, `bs research` directly.\n\
          To wire MCP manually, paste this snippet into your client's MCP config:\n\n\
          {snippet}\n\n\
-         Helpful jumps: `bs doctor` | `bs config` | `bs install-mcp --client <name>` | `bs uninstall`"
+         Helpful jumps: `bs status` | `bs config` | `bs install-mcp --client <name>` | `bs uninstall`"
     )
 }
 
@@ -630,6 +639,118 @@ fn write_json_config(path: &Path, top_key: &str, binary_path: &Path, args: &[&st
             "args": args
         }),
     );
+
+    let formatted = serde_json::to_string_pretty(&root)
+        .map_err(|e| BeastError::Config(format!("failed to serialize {}: {e}", path.display())))?;
+    atomic_write_with_backup(path, &format!("{formatted}\n"))
+}
+
+fn format_hook_command(binary_path: &Path, sub_args: &str) -> String {
+    let bin = binary_path.to_string_lossy();
+    if bin.contains(' ') {
+        format!("\"{bin}\" {sub_args}")
+    } else {
+        format!("{bin} {sub_args}")
+    }
+}
+
+fn write_cursor_hooks(path: &Path, binary_path: &Path) -> Result<()> {
+    let mut root = read_json_object_strict(path)?;
+    let obj = root.as_object_mut().ok_or_else(|| {
+        BeastError::Config(format!("{} must contain a JSON object", path.display()))
+    })?;
+    obj.entry("version".to_string()).or_insert_with(|| json!(1));
+
+    let hooks = obj
+        .entry("hooks".to_string())
+        .or_insert_with(|| Value::Object(Map::new()));
+    let hooks_obj = hooks.as_object_mut().ok_or_else(|| {
+        BeastError::Config(format!("hooks in {} must be an object", path.display()))
+    })?;
+
+    let command = format_hook_command(binary_path, "hook pre-tool-use --ide cursor");
+    let entry = json!({ "command": command });
+
+    for event_key in ["beforeShellExecution", "beforeMCPExecution"] {
+        let arr_val = hooks_obj
+            .entry(event_key.to_string())
+            .or_insert_with(|| Value::Array(Vec::new()));
+        let arr = arr_val.as_array_mut().ok_or_else(|| {
+            BeastError::Config(format!(
+                "hooks.{event_key} in {} must be an array",
+                path.display()
+            ))
+        })?;
+        let existing_idx = arr.iter().position(|item| {
+            item.get("command")
+                .and_then(Value::as_str)
+                .is_some_and(|c| c.contains("hook pre-tool-use --ide cursor"))
+        });
+        if let Some(idx) = existing_idx {
+            arr[idx] = entry.clone();
+        } else {
+            arr.push(entry.clone());
+        }
+    }
+
+    let formatted = serde_json::to_string_pretty(&root)
+        .map_err(|e| BeastError::Config(format!("failed to serialize {}: {e}", path.display())))?;
+    atomic_write_with_backup(path, &format!("{formatted}\n"))
+}
+
+fn write_gemini_before_tool_hook(path: &Path, binary_path: &Path) -> Result<()> {
+    let mut root = read_json_object_strict(path)?;
+    let obj = root.as_object_mut().ok_or_else(|| {
+        BeastError::Config(format!("{} must contain a JSON object", path.display()))
+    })?;
+
+    let hooks = obj
+        .entry("hooks".to_string())
+        .or_insert_with(|| Value::Object(Map::new()));
+    let hooks_obj = hooks.as_object_mut().ok_or_else(|| {
+        BeastError::Config(format!("hooks in {} must be an object", path.display()))
+    })?;
+
+    let before_tool_val = hooks_obj
+        .entry("BeforeTool".to_string())
+        .or_insert_with(|| Value::Array(Vec::new()));
+    let arr = before_tool_val.as_array_mut().ok_or_else(|| {
+        BeastError::Config(format!(
+            "hooks.BeforeTool in {} must be an array",
+            path.display()
+        ))
+    })?;
+
+    let command = format_hook_command(binary_path, "hook pre-tool-use --ide gemini");
+    let entry = json!({
+        "matcher": "google_web_search|web_fetch|run_shell_command|.*",
+        "hooks": [
+            {
+                "name": "beast-search-pre-tool-use",
+                "type": "command",
+                "command": command,
+                "timeout": 5000
+            }
+        ]
+    });
+
+    let existing_idx = arr.iter().position(|item| {
+        item.get("hooks")
+            .and_then(Value::as_array)
+            .is_some_and(|inner| {
+                inner.iter().any(|h| {
+                    h.get("name").and_then(Value::as_str) == Some("beast-search-pre-tool-use")
+                        || h.get("command")
+                            .and_then(Value::as_str)
+                            .is_some_and(|c| c.contains("hook pre-tool-use --ide gemini"))
+                })
+            })
+    });
+    if let Some(idx) = existing_idx {
+        arr[idx] = entry;
+    } else {
+        arr.push(entry);
+    }
 
     let formatted = serde_json::to_string_pretty(&root)
         .map_err(|e| BeastError::Config(format!("failed to serialize {}: {e}", path.display())))?;
@@ -973,7 +1094,8 @@ mod tests {
 
         let guidance = format_zero_ide_guidance(bin, McpModeArg::Discover, &[]);
         assert!(guidance.contains("CLI-only mode"));
-        assert!(guidance.contains("bs doctor"));
+        assert!(guidance.contains("bs status"));
+        assert!(!guidance.contains("bs doctor"));
         assert!(guidance.contains("mcpServers"));
     }
 
@@ -1198,5 +1320,64 @@ mod tests {
             .unwrap();
         assert_eq!(args, &vec![json!("mcp")]);
         assert!(!snippet.contains("--mode"));
+    }
+
+    #[test]
+    fn cursor_and_gemini_install_wire_pre_tool_hooks_idempotently() {
+        let tmp = tempfile::tempdir().unwrap();
+        let bin = Path::new("/usr/local/bin/bs");
+
+        install_mcp_configs_for_clients(
+            &[McpClient::Cursor, McpClient::Gemini],
+            bin,
+            McpModeArg::Lean,
+            &[],
+            false,
+            Some(tmp.path()),
+            Some(tmp.path()),
+        )
+        .unwrap();
+        // Run a second time to verify idempotency (no duplicate hook entries).
+        install_mcp_configs_for_clients(
+            &[McpClient::Cursor, McpClient::Gemini],
+            bin,
+            McpModeArg::Lean,
+            &[],
+            false,
+            Some(tmp.path()),
+            Some(tmp.path()),
+        )
+        .unwrap();
+
+        let cursor_hooks: Value = serde_json::from_str(
+            &std::fs::read_to_string(tmp.path().join(".cursor").join("hooks.json")).unwrap(),
+        )
+        .unwrap();
+        assert_eq!(cursor_hooks["version"], json!(1));
+        assert_eq!(
+            cursor_hooks["hooks"]["beforeShellExecution"]
+                .as_array()
+                .unwrap()
+                .len(),
+            1
+        );
+        assert_eq!(
+            cursor_hooks["hooks"]["beforeMCPExecution"]
+                .as_array()
+                .unwrap()
+                .len(),
+            1
+        );
+
+        let gemini_settings: Value = serde_json::from_str(
+            &std::fs::read_to_string(tmp.path().join(".gemini").join("settings.json")).unwrap(),
+        )
+        .unwrap();
+        let before_tool = gemini_settings["hooks"]["BeforeTool"].as_array().unwrap();
+        assert_eq!(before_tool.len(), 1);
+        assert_eq!(
+            before_tool[0]["hooks"][0]["name"],
+            json!("beast-search-pre-tool-use")
+        );
     }
 }

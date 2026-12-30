@@ -19,7 +19,7 @@ from .errors import (
 )
 from .hooks import BaseHook, CallbackHook, HookEvent, HookManager, SdkHook
 
-__version__ = "0.5.0"
+__version__ = "0.5.2"
 
 __all__ = [
     "BeastBinaryNotFoundError",

@@ -468,6 +468,7 @@ fn lookup_action_spec(action: &str) -> Option<ActionSpec> {
             summary: "Ingest repos, build rebuild prompts, inspect file history, generate Mermaid diagrams/wikis, or search registries.",
             required: &[],
             optional: &[
+                "action",
                 "target",
                 "query",
                 "ecosystem",
@@ -558,8 +559,8 @@ fn lookup_action_spec(action: &str) -> Option<ActionSpec> {
         },
         "colors" => ActionSpec {
             summary: "Convert, diff, mix, check WCAG contrast, and generate color palettes.",
-            required: &["a"],
-            optional: &["b", "ratio", "kind"],
+            required: &["action", "a"],
+            optional: &["b", "ratio"],
             conflicts: "ratio must be finite in 0.0..=1.0.",
             example1: r##"{"action":"colors","params_json":"{\"action\":\"contrast\",\"a\":\"#111827\",\"b\":\"#ffffff\"}"}"##,
             example2: r##"{"action":"colors","params_json":"{\"action\":\"mix\",\"a\":\"#ff0000\",\"b\":\"#0000ff\",\"ratio\":0.5}"}"##,
@@ -610,7 +611,7 @@ fn lookup_action_spec(action: &str) -> Option<ActionSpec> {
             optional: &["platform", "text_only", "limit"],
             conflicts: "platform in x|linkedin|insta|tiktok|facebook.",
             example1: r#"{"action":"social","query":"rustlang","params_json":"{\"platform\":\"x\",\"limit\":5}"}"#,
-            example2: r#"{"action":"x","query":"tokio rs","limit":5}"#,
+            example2: r#"{"action":"social","query":"tokio rs","params_json":"{\"platform\":\"x\",\"limit\":5}"}"#,
         },
         "doomscroll" => ActionSpec {
             summary: "Concurrent multi-platform trend radar across Reddit, News, YouTube, GitHub, X.",
@@ -794,7 +795,7 @@ fn lookup_action_spec(action: &str) -> Option<ActionSpec> {
             optional: &["kind", "query"],
             conflicts: "kind (or action) in handle|rdap|subdomains|tech|pivot|ioc|check_url|check_ip|check_hash.",
             example1: r#"{"action":"osint","params_json":"{\"kind\":\"rdap\",\"target\":\"example.com\"}"}"#,
-            example2: r#"{"action":"hunter","params_json":"{\"kind\":\"pivot\",\"target\":\"example.com\"}"}"#,
+            example2: r#"{"action":"osint","params_json":"{\"kind\":\"pivot\",\"target\":\"example.com\"}"}"#,
         },
         "vuln" => ActionSpec {
             summary: "Search CVEs, NVD, CISA KEV, EPSS, OSV, and GHSA advisories (aliases: cve, sec).",
@@ -802,7 +803,7 @@ fn lookup_action_spec(action: &str) -> Option<ActionSpec> {
             optional: &["limit"],
             conflicts: "Read-only defensive advisory lookup.",
             example1: r#"{"action":"vuln","query":"CVE-2024-3094"}"#,
-            example2: r#"{"action":"cve","query":"openssl","limit":5}"#,
+            example2: r#"{"action":"vuln","query":"openssl","limit":5}"#,
         },
         "site_check" => ActionSpec {
             summary: "Inspect HTTP security headers, HSTS/CSP, TLS, DoH DNS, SPF/DMARC, URLhaus.",
@@ -810,7 +811,7 @@ fn lookup_action_spec(action: &str) -> Option<ActionSpec> {
             optional: &["format"],
             conflicts: "Public domains only; SSRF guard enforced.",
             example1: r#"{"action":"site_check","url":"https://example.com"}"#,
-            example2: r#"{"action":"site-check","url":"https://example.com","format":"json"}"#,
+            example2: r#"{"action":"site_check","url":"https://example.com","params_json":"{\"format\":\"json\"}"}"#,
         },
         "skill_search" => ActionSpec {
             summary: "Search and audit agent skills & MCP servers (aliases: mcp_search, skill).",
@@ -818,7 +819,7 @@ fn lookup_action_spec(action: &str) -> Option<ActionSpec> {
             optional: &["query", "target", "limit"],
             conflicts: "Provide query or target. Read-only catalog & prompt-injection/pinning check.",
             example1: r#"{"action":"skill_search","query":"postgres mcp","limit":5}"#,
-            example2: r#"{"action":"mcp_search","query":"code review","limit":5}"#,
+            example2: r#"{"action":"skill_search","query":"code review","limit":5}"#,
         },
         "local" => ActionSpec {
             summary: "Read-only search over configured allow_local_roots (alias: files).",
@@ -835,7 +836,7 @@ fn lookup_action_spec(action: &str) -> Option<ActionSpec> {
             ],
             conflicts: "Excluded under BS_POLICY_PROFILE=read-only; returns LOCAL_ROOT_DENIED if roots empty.",
             example1: r#"{"action":"local","query":"timeout","params_json":"{\"mode\":\"bm25\",\"limit\":10}"}"#,
-            example2: r#"{"action":"files","params_json":"{\"all_drives\":true}"}"#,
+            example2: r#"{"action":"local","params_json":"{\"all_drives\":true}"}"#,
         },
         "analytics" => ActionSpec {
             summary: "Read-only query over local/configured Beast Search usage analytics.",

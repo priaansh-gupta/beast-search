@@ -747,9 +747,8 @@ pub fn parse_rxiv_json(body: &[u8], source_api: &str) -> Result<Vec<ScholarlyPap
         let title = item
             .get("title")
             .and_then(Value::as_str)
-            .unwrap_or("")
-            .trim()
-            .to_string();
+            .map(strip_inline_markup)
+            .unwrap_or_default();
         if title.is_empty() {
             continue;
         }
@@ -907,22 +906,47 @@ pub fn parse_crossref_json(body: &[u8]) -> Result<Vec<ScholarlyPaper>, String> {
 
 fn strip_inline_markup(raw: &str) -> String {
     let mut no_tags = String::with_capacity(raw.len());
-    let mut in_tag = false;
-    for ch in raw.chars() {
-        match ch {
-            '<' => in_tag = true,
-            '>' if in_tag => in_tag = false,
-            _ if !in_tag => no_tags.push(ch),
-            _ => {}
+    let bytes = raw.as_bytes();
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'<'
+            && i + 1 < bytes.len()
+            && (bytes[i + 1].is_ascii_alphabetic() || bytes[i + 1] == b'/')
+            && let Some(rel_end) = raw[i..].find('>')
+        {
+            i += rel_end + 1;
+            continue;
+        }
+        if let Some(ch) = raw[i..].chars().next() {
+            no_tags.push(ch);
+            i += ch.len_utf8();
+        } else {
+            break;
         }
     }
     let decoded = no_tags
+        .replace("O_ST_ABS", " ")
+        .replace("C_ST_ABS", " ")
+        .replace("O_ST_SEC", " ")
+        .replace("C_ST_SEC", " ")
+        .replace("[&ge;]", "≥")
+        .replace("[&le;]", "≤")
+        .replace("[&lt;]", "<")
+        .replace("[&gt;]", ">")
+        .replace("[&amp;]", "&")
+        .replace("[&plusmn;]", "±")
+        .replace("[&times;]", "×")
+        .replace("[&ndash;]", "–")
+        .replace("[&mdash;]", "—")
+        .replace("&ge;", "≥")
+        .replace("&le;", "≤")
         .replace("&amp;", "&")
         .replace("&lt;", "<")
         .replace("&gt;", ">")
         .replace("&quot;", "\"")
         .replace("&apos;", "'")
-        .replace("&#39;", "'");
+        .replace("&#39;", "'")
+        .replace("&nbsp;", " ");
     decoded.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
@@ -1782,5 +1806,29 @@ mod tests {
             papers[0].license.as_deref(),
             Some("https://creativecommons.org/licenses/by/4.0/")
         );
+    }
+
+    #[test]
+    fn parse_rxiv_json_strips_medrxiv_jats_markup_and_abstract_markers() {
+        let payload = br#"{
+            "collection": [{
+                "title": "<sc>SARS-CoV-2</sc> Incidence &amp; Risk",
+                "authors": "Jane Doe",
+                "abstract": "O_ST_ABS<jats:title>Background</jats:title><jats:p>Patients aged [&ge;] 18 years with <sc>COVID-19</sc> (a < 5) showed [&le;] 2% risk.</jats:p>C_ST_ABS",
+                "doi": "10.1101/2026.02.01.000001",
+                "date": "2026-02-01"
+            }]
+        }"#;
+        let papers = parse_rxiv_json(payload, "medrxiv").expect("parse medrxiv");
+        assert_eq!(papers.len(), 1);
+        assert_eq!(papers[0].title, "SARS-CoV-2 Incidence & Risk");
+        assert_eq!(
+            papers[0].abstract_text,
+            "BackgroundPatients aged ≥ 18 years with COVID-19 (a < 5) showed ≤ 2% risk."
+        );
+        assert!(!papers[0].abstract_text.contains("<sc>"));
+        assert!(!papers[0].abstract_text.contains("[&ge;]"));
+        assert!(!papers[0].abstract_text.contains("O_ST_ABS"));
+        assert!(!papers[0].abstract_text.contains("C_ST_ABS"));
     }
 }

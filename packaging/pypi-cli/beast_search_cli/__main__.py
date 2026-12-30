@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import os
 import platform
+import re
 import shutil
 import stat
 import subprocess
@@ -19,6 +20,7 @@ from . import __version__
 
 REPO = "priaansh-gupta/beast-search"
 BASE_URL = f"https://github.com/{REPO}/releases/download/v{__version__}"
+_SEMVER_RE = re.compile(r"^v?(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?$", re.IGNORECASE)
 
 
 def _target_asset() -> tuple[str, str, str]:
@@ -44,6 +46,60 @@ def _target_asset() -> tuple[str, str, str]:
     raise SystemExit(f"beast-search-cli: unsupported OS: {sys_name}")
 
 
+def _parse_semver(raw: str) -> tuple[int, int, int, int, tuple[tuple[int, int | str], ...]] | None:
+    match = _SEMVER_RE.match(raw.strip())
+    if not match:
+        return None
+    major, minor, patch = int(match.group(1)), int(match.group(2)), int(match.group(3))
+    pre_raw = match.group(4)
+    if not pre_raw:
+        return (major, minor, patch, 1, ())
+    parts = pre_raw.split(".")
+    if any(not part for part in parts):
+        return None
+    pre_key = tuple((0, int(part)) if part.isdigit() else (1, part) for part in parts)
+    return (major, minor, patch, 0, pre_key)
+
+
+def _cache_roots() -> list[Path]:
+    roots: list[Path] = []
+    home_cache = Path.home() / ".cache" / "beast-search"
+    xdg_cache = Path(os.environ.get("XDG_CACHE_HOME", Path.home() / ".cache")) / "beast-search"
+    for candidate in (xdg_cache, home_cache):
+        if candidate not in roots:
+            roots.append(candidate)
+    if os.name == "nt":
+        local_app_data = Path(os.environ.get("LOCALAPPDATA", Path.home() / "AppData" / "Local"))
+        win_root = local_app_data / "beast-search"
+        if win_root not in roots:
+            roots.append(win_root)
+    return roots
+
+
+def _resolve_cached_binary(bin_name: str) -> Path | None:
+    min_ver = _parse_semver(__version__)
+    best: tuple[tuple[int, int, int, int, tuple[tuple[int, int | str], ...]], Path] | None = None
+    for root in _cache_roots():
+        if not root.is_dir():
+            continue
+        try:
+            entries = list(root.iterdir())
+        except OSError:
+            continue
+        for entry in entries:
+            if not entry.is_dir() or not entry.name.lower().startswith("v"):
+                continue
+            ver = _parse_semver(entry.name)
+            if ver is None or (min_ver is not None and ver < min_ver):
+                continue
+            candidate = entry / bin_name
+            if not candidate.is_file():
+                continue
+            if best is None or ver > best[0]:
+                best = (ver, candidate)
+    return best[1] if best is not None else None
+
+
 def _cache_dir() -> Path:
     if os.name == "nt":
         base = Path(os.environ.get("LOCALAPPDATA", Path.home() / "AppData" / "Local"))
@@ -62,6 +118,9 @@ def _sha256_file(path: Path) -> str:
 
 def _download_binary() -> Path:
     target, ext, bin_name = _target_asset()
+    existing = _resolve_cached_binary(bin_name)
+    if existing is not None:
+        return existing
     cache = _cache_dir()
     dest = cache / bin_name
     if dest.is_file():

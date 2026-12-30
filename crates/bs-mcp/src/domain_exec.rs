@@ -393,6 +393,80 @@ async fn fetch_subreddit_listing(
     })
 }
 
+fn validate_youtube_url_host(raw: &str) -> Result<(), String> {
+    let trimmed = raw.trim();
+    if !(trimmed.starts_with("http://")
+        || trimmed.starts_with("https://")
+        || trimmed.contains("://"))
+    {
+        return Ok(());
+    }
+    let parsed = url::Url::parse(trimmed).map_err(|_| {
+        serde_json::json!({
+            "code": "INVALID_URL",
+            "error": format!("invalid YouTube URL: '{trimmed}'"),
+            "hint": "Pass a valid YouTube URL (https://www.youtube.com/watch?v=... or https://youtu.be/...) or 11-character video ID."
+        })
+        .to_string()
+    })?;
+    let host = parsed
+        .host_str()
+        .unwrap_or("")
+        .trim_end_matches('.')
+        .to_ascii_lowercase();
+    if !(host == "youtube.com" || host.ends_with(".youtube.com") || host == "youtu.be") {
+        return Err(serde_json::json!({
+            "code": "INVALID_URL",
+            "error": format!(
+                "expected a YouTube host (youtube.com, *.youtube.com, or youtu.be), got '{host}'"
+            ),
+            "hint": "Pass a valid YouTube URL (https://www.youtube.com/watch?v=... or https://youtu.be/...) or 11-character video ID."
+        })
+        .to_string());
+    }
+    Ok(())
+}
+
+fn strip_cli_flag_warnings(warnings: &mut Vec<String>) {
+    warnings.retain(|w| {
+        !w.contains("--stt-sidecar")
+            && !w.contains("--media-sidecar")
+            && !w.contains("--oauth-token")
+    });
+}
+
+fn sanitize_cli_flags_in_text(text: &mut String) {
+    if text.contains("--oauth-token")
+        || text.contains("--stt-sidecar")
+        || text.contains("--media-sidecar")
+    {
+        *text = text
+            .replace("--oauth-token / ", "")
+            .replace("use --oauth-token", "use BS_REDDIT_OAUTH")
+            .replace("--oauth-token", "")
+            .replace("--stt-sidecar or --media-sidecar", "local media/STT")
+            .replace("--stt-sidecar", "")
+            .replace("--media-sidecar", "");
+    }
+}
+
+fn strip_cli_flag_diagnostics(warnings: &mut [bs_social::PlatformDiagnostic]) {
+    for diag in warnings.iter_mut() {
+        match diag {
+            bs_social::PlatformDiagnostic::AuthRequired { hint, .. }
+            | bs_social::PlatformDiagnostic::CdpRequired { hint, .. } => {
+                sanitize_cli_flags_in_text(hint);
+            }
+            bs_social::PlatformDiagnostic::SchemaChanged { detail, .. }
+            | bs_social::PlatformDiagnostic::SourceError { detail, .. }
+            | bs_social::PlatformDiagnostic::FallbackUsed { detail, .. } => {
+                sanitize_cli_flags_in_text(detail);
+            }
+            bs_social::PlatformDiagnostic::RateLimited { .. } => {}
+        }
+    }
+}
+
 pub(crate) async fn run_youtube(
     args: &Map<String, Value>,
     services: &McpServices,
@@ -443,6 +517,7 @@ pub(crate) async fn run_youtube(
     }
     let svc = SocialService::new(Arc::clone(&services.fetcher));
     if let Some(video) = opt_str(args, "video").or_else(|| opt_str(args, "url")) {
+        validate_youtube_url_host(video)?;
         if bs_social::youtube::extract_post_id(video).is_some() {
             let res =
                 bs_social::youtube::fetch_community_post(Arc::clone(&services.fetcher), video)
@@ -456,11 +531,7 @@ pub(crate) async fn run_youtube(
             .youtube_transcript(video, lang, quote)
             .await
             .map_err(|e| e.to_string())?;
-        if media_sidecar {
-            transcript
-                .warnings
-                .retain(|w| !w.contains("--media-sidecar"));
-        }
+        strip_cli_flag_warnings(&mut transcript.warnings);
         return to_json(&transcript);
     }
     if let Some(channel_id) = opt_str(args, "channel_id") {
@@ -475,6 +546,7 @@ pub(crate) async fn run_youtube(
         return to_json(&videos);
     }
     let query = req_str(args, "query")?;
+    validate_youtube_url_host(query)?;
     if bs_social::youtube::extract_post_id(query).is_some() {
         let res = bs_social::youtube::fetch_community_post(Arc::clone(&services.fetcher), query)
             .await
@@ -504,7 +576,8 @@ pub(crate) async fn run_youtube(
     if limit == 0 {
         return to_json(&empty_social_response::<bs_social::YouTubeVideo>(query));
     }
-    let res = svc.youtube(query, limit).await.map_err(|e| e.to_string())?;
+    let mut res = svc.youtube(query, limit).await.map_err(|e| e.to_string())?;
+    strip_cli_flag_diagnostics(&mut res.warnings);
     to_json(&res)
 }
 
@@ -554,7 +627,8 @@ pub(crate) async fn run_doomscroll(
         .and_then(Value::as_bool)
         .unwrap_or(false);
     let svc = SocialService::new(Arc::clone(&services.fetcher));
-    let res = svc.doomscroll(q).await.map_err(|e| e.to_string())?;
+    let mut res = svc.doomscroll(q).await.map_err(|e| e.to_string())?;
+    strip_cli_flag_diagnostics(&mut res.warnings);
     to_json(&res)
 }
 
@@ -627,6 +701,7 @@ pub(crate) async fn run_media(
     services: &McpServices,
 ) -> Result<String, String> {
     let query = req_str(args, "query")?;
+    validate_youtube_url_host(query)?;
     let mut q = MediaQuery::new(query);
     if let Some(k) = opt_str(args, "kind") {
         q.kind = match k.to_ascii_lowercase().as_str() {
@@ -678,6 +753,7 @@ pub(crate) async fn run_papers(
     services: &McpServices,
 ) -> Result<String, String> {
     let query = req_str(args, "query")?;
+    validate_youtube_url_host(query)?;
     let mut q = PaperQuery::new(query);
     if let Some(arr) = args.get("sources").and_then(Value::as_array) {
         let mut parsed_sources = Vec::with_capacity(arr.len());
@@ -727,6 +803,7 @@ pub(crate) async fn run_startups(
     };
 
     let query = req_str(args, "query")?;
+    validate_youtube_url_host(query)?;
     let mode = opt_str(args, "mode")
         .unwrap_or("launches")
         .to_ascii_lowercase();
@@ -890,6 +967,7 @@ pub(crate) async fn run_social(
         }
     };
     let query = req_str(args, "query")?;
+    validate_youtube_url_host(query)?;
     let normalized = if platform == PlatformKind::X {
         if let Some(handle) = query.strip_prefix('@')
             && !handle.is_empty()
@@ -1117,10 +1195,11 @@ pub(crate) async fn run_git(
                 .get("anatomy")
                 .and_then(Value::as_bool)
                 .unwrap_or(false);
-            let reverse = args
-                .get("reverse")
-                .and_then(Value::as_bool)
-                .unwrap_or(false);
+            let reverse = match args.get("reverse") {
+                None | Some(Value::Null) => false,
+                Some(Value::Bool(b)) => *b,
+                Some(_) => return Err("INVALID_ARGS: reverse must be a boolean".to_string()),
+            };
             let history_file = opt_str(args, "history_file");
             let target =
                 resolve_mcp_git_target(raw_target, services, allow_local_roots, "git.ingest")
@@ -1191,6 +1270,7 @@ pub(crate) async fn run_git(
         }
         "search" => {
             let query = req_str(args, "query")?;
+            validate_youtube_url_host(query)?;
             let ecosystem = match opt_str(args, "ecosystem")
                 .unwrap_or("github")
                 .to_ascii_lowercase()
@@ -1224,6 +1304,7 @@ pub(crate) async fn run_git(
         }
         "awesome" => {
             let query = req_str(args, "query")?;
+            validate_youtube_url_host(query)?;
             let category = opt_str(args, "category");
             let limit = parse_limit_strict(args.get("limit"), DEFAULT_LIMIT, 0, 50)?;
             if limit == 0 {
@@ -1361,8 +1442,20 @@ pub(crate) async fn run_audit(
         let report = bs_dev::audit::check_a11y(&sel);
         return to_json(&report);
     }
+    if let Some(fmt_val) = args.get("format")
+        && !fmt_val.is_null()
+    {
+        let fmt_str = fmt_val
+            .as_str()
+            .ok_or_else(|| "INVALID_ARGS: format must be a string (json or sarif)".to_string())?;
+        if !fmt_str.eq_ignore_ascii_case("json") && !fmt_str.eq_ignore_ascii_case("sarif") {
+            return Err(format!(
+                "INVALID_ARGS: unsupported audit format '{fmt_str}': expected json or sarif"
+            ));
+        }
+    }
     let mut req = AuditRequest::new(url);
-    req.max_graph_pages = parse_number(args.get("max_graph_pages"), 0).min(50);
+    req.max_graph_pages = parse_limit_strict(args.get("max_graph_pages"), 0, 0, 50)?;
     let svc = DevService::new(Arc::clone(&services.fetcher));
     let res = svc.audit_site(&req).await.map_err(|e| e.to_string())?;
     if keywords {
@@ -2087,6 +2180,82 @@ mod tests {
                 "expected INVALID_URL for {bad}, got {err}"
             );
         }
+        assert!(urls.lock().expect("lock").is_empty());
+    }
+
+    #[tokio::test]
+    async fn youtube_rejects_non_youtube_urls_and_strips_cli_flag_warnings() {
+        let urls = Arc::new(Mutex::new(Vec::new()));
+        let fetcher = Arc::new(RecordingFetcher {
+            urls: Arc::clone(&urls),
+            responder: |_| (500, String::new()),
+        });
+        let services = make_services(fetcher);
+
+        for bad in [
+            "https://example.com/watch?v=dQw4w9WgXcQ",
+            "https://evilyoutube.com/watch?v=dQw4w9WgXcQ",
+            "http://127.0.0.1/watch?v=dQw4w9WgXcQ",
+        ] {
+            let err = run_youtube(json!({"url": bad}).as_object().unwrap(), &services)
+                .await
+                .expect_err("non-youtube URL must be rejected");
+            assert!(
+                err.contains("INVALID_URL"),
+                "expected INVALID_URL for {bad}, got {err}"
+            );
+        }
+        assert!(urls.lock().expect("lock").is_empty());
+
+        let mut warnings = vec![
+            "Use --stt-sidecar for local transcription".to_string(),
+            "Pass --media-sidecar to enable media".to_string(),
+            "Pass --oauth-token for authenticated doomscroll".to_string(),
+            "Regular rate limit notice".to_string(),
+        ];
+        strip_cli_flag_warnings(&mut warnings);
+        assert_eq!(warnings, vec!["Regular rate limit notice"]);
+    }
+
+    #[tokio::test]
+    async fn git_and_audit_reject_invalid_param_types_and_values() {
+        let urls = Arc::new(Mutex::new(Vec::new()));
+        let fetcher = Arc::new(RecordingFetcher {
+            urls: Arc::clone(&urls),
+            responder: |_| (500, String::new()),
+        });
+        let services = make_services(fetcher);
+
+        let git_err = run_git(
+            json!({"action": "ingest", "target": "owner/repo", "reverse": "yes"})
+                .as_object()
+                .unwrap(),
+            &services,
+            &[],
+        )
+        .await
+        .expect_err("non-bool reverse must fail");
+        assert!(git_err.contains("INVALID_ARGS"));
+
+        let fmt_err = run_audit(
+            json!({"url": "https://example.com", "format": "xml"})
+                .as_object()
+                .unwrap(),
+            &services,
+        )
+        .await
+        .expect_err("invalid audit format must fail");
+        assert!(fmt_err.contains("INVALID_ARGS"));
+
+        let mgp_err = run_audit(
+            json!({"url": "https://example.com", "max_graph_pages": -1})
+                .as_object()
+                .unwrap(),
+            &services,
+        )
+        .await
+        .expect_err("negative max_graph_pages must fail");
+        assert!(mgp_err.contains("invalid limit"));
         assert!(urls.lock().expect("lock").is_empty());
     }
 }

@@ -11,6 +11,18 @@
           }
         ]
       }
+    ],
+    "PreToolUse": [
+      {
+        "matcher": "WebSearch|WebFetch|search_web|fetch_url|google_web_search|web_fetch|Bash|run_command|run_shell_command|Shell|PowerShell|mcp__.*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bs hook pre-tool-use --ide auto",
+            "timeout": 5
+          }
+        ]
+      }
     ]
   }
 }

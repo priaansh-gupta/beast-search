@@ -4,9 +4,8 @@
 
 <p align="center">
   <a href="https://github.com/priaansh-gupta/beast-search/actions/workflows/ci.yml"><img src="https://github.com/priaansh-gupta/beast-search/actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
-  <a href="https://github.com/priaansh-gupta/beast-search/releases"><img src="https://img.shields.io/github/v/release/priaansh-gupta/beast-search?label=release&color=c74d33" alt="ریلیز v0.5.1" /></a>
+  <a href="https://github.com/priaansh-gupta/beast-search/releases"><img src="https://img.shields.io/github/v/release/priaansh-gupta/beast-search?label=release&color=c74d33" alt="ریلیز v0.5.2" /></a>
   <img src="https://img.shields.io/badge/rust-1.101%2B-c74d33.svg" alt="Rust 1.101+" />
-  <img src="https://img.shields.io/badge/crates-14%20pure%20safe%20Rust-1D1B1A.svg" alt="14 پیور سیف-Rust کریٹس" />
   <img src="https://img.shields.io/badge/memory-~12%20MiB%20RSS-c7964d.svg" alt="~12 MiB RSS" />
   <img src="https://img.shields.io/badge/MCP-1%20tool%20%2F%2053%20actions-c7964d.svg" alt="1-tool MCP bs_run (53 ایکشنز)" />
   <a href="../../docs/README.md"><img src="https://img.shields.io/badge/docs-68%20guides-839794.svg" alt="68 گائیڈز" /></a>
@@ -16,7 +15,7 @@
 # Beast Search (`bs`)
 
 **صرف ویب سرچ کرنے کے لیے فی کریڈٹ API فیس دینا یا گیگا بائٹس ہیڈلیس Chrome چلانا بند کریں۔**
-**ایک پیور سیف-Rust بائنری (`v0.5.1`، MSRV `1.101`) آپ کو 40 زیرو-کی سرچ، ریسرچ، مارکیٹ اور انٹیلیجنس ورک فلو فراہم کرتی ہے: CLI، 1-tool MCP سرور (`bs_run`، `readOnlyHint: true`، `53` کینونیکل ایکشنز)، اور 4 زبانوں کے SDK کے طور پر۔**
+**ایک پیور سیف-Rust بائنری (`v0.5.2`، MSRV `1.101`) آپ کو 40 زیرو-کی سرچ، ریسرچ، مارکیٹ اور انٹیلیجنس ورک فلو فراہم کرتی ہے: CLI، 1-tool MCP سرور (`bs_run`، `readOnlyHint: true`، `53` کینونیکل ایکشنز)، اور 4 زبانوں کے SDK کے طور پر۔**
 
 Python، Node.js، Deno، Docker، یا Chromium کی ضرورت نہیں۔ کوئی لازمی API کلید نہیں۔ انسٹال ہونے پر `bs` اپنا **کسٹم پیکڈ لوکل رن ٹائم** (`static-embed` آن ڈیوائس سیمیٹک انڈیکسنگ، ڈسک پر `~29 MiB` کیش / `~3.7 MiB` پیکڈ، SHA-256 تصدیق شدہ) سیٹ اپ کرتا ہے تاکہ سیمیٹک انڈیکسنگ **100% لوکل طور پر آپ کے CPU پر** بغیر کسی کلاؤڈ کال اور ہموار آف لائن فال بیک کے ساتھ چلے۔ اسٹرکچرڈ ایکسٹریکشن (`compact-extract`) تیز پیور-Rust ڈیٹرمینسٹک پارسر (`JSON-LD`، ہائیڈریشن بلابز، HTML ٹیبلز، DOM ڈینسٹی، PDF/مارک اپ ایکسٹریکٹرز) چلاتا ہے بغیر کسی نیورل ایکسٹریکشن ڈاؤن لوڈ کے۔
 
@@ -191,11 +190,11 @@ bs mcp --http --host 127.0.0.1 --port 8080 --auth-token "$BEAST_MCP_AUTH_TOKEN" 
 
 | ایکوسسٹم | پیکیج | بہترین استعمال |
 | :--- | :--- | :--- |
-| **Rust** | `bs-sdk = "0.5.1"` ([گائیڈ](../../docs/sdk.md)) | نیٹو ٹائپڈ بلڈرز، ہکس، SSRF-محفوظ ویب ہکس یا براہِ راست کریٹ ایمبیڈنگ |
+| **Rust** | `bs-sdk = "0.5.2"` ([گائیڈ](../../docs/sdk.md)) | نیٹو ٹائپڈ بلڈرز، ہکس، SSRF-محفوظ ویب ہکس یا براہِ راست کریٹ ایمبیڈنگ |
 | **Python** | [`beast-search`](../../sdk/python/) (`pip install beast-search`) | ٹائپڈ AI پائپ لائنز اور ڈیٹا ورک فلوز |
 | **Python CLI** | [`beast-search-cli`](../../packaging/pypi-cli/) (`uvx --from beast-search-cli bs`) | SHA-256 تصدیق شدہ بائنری لانچر (بغیر Rust/Node کے) |
 | **TypeScript** | [`@priaansh-gupta/beast-search-sdk`](../../sdk/ts/) (`npm install @priaansh-gupta/beast-search-sdk`) | Node.js سروسز، ویب ایپس اور ایجنٹ ٹول چینز کے لیے زیرو-ڈیپ ESM SDK |
-| **Go** | [`github.com/priaansh-gupta/beast-search/sdk/go`](https://pkg.go.dev/github.com/priaansh-gupta/beast-search/sdk/go@v0.5.1) | ہلکی بیک اینڈ سروسز جو لوکل `bs` CLI کو ریپ کرتی ہیں |
+| **Go** | [`github.com/priaansh-gupta/beast-search/sdk/go`](https://pkg.go.dev/github.com/priaansh-gupta/beast-search/sdk/go@v0.5.2) | ہلکی بیک اینڈ سروسز جو لوکل `bs` CLI کو ریپ کرتی ہیں |
 | **npm CLI** | `@priaansh-gupta/beast-search` | خودکار SHA-256 بائنری تصدیق کے ساتھ فوری انسٹال (Rust ٹول چین ضروری نہیں) |
 
 ---

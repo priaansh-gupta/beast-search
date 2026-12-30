@@ -516,6 +516,7 @@ pub(crate) fn render_plain_text_nodes(
 pub(crate) fn render_clean_html_nodes(
     doc: &Document,
     roots: &[NodeId],
+    raw: bool,
     scratch: &mut String,
 ) -> String {
     enum HtmlFrame<'a> {
@@ -534,9 +535,25 @@ pub(crate) fn render_clean_html_nodes(
     while let Some(frame) = stack.pop() {
         match frame {
             HtmlFrame::Enter(node) => match node.value() {
-                DomNode::Text(t) => push_escaped_html(t, scratch),
+                DomNode::Doctype => {
+                    if raw {
+                        scratch.push_str("<!doctype html>");
+                    }
+                }
+                DomNode::Text(t) => {
+                    let in_raw_text = raw
+                        && node
+                            .parent()
+                            .and_then(|p| p.value().as_element())
+                            .is_some_and(|el| matches!(el.tag(), "script" | "style"));
+                    if in_raw_text {
+                        scratch.push_str(t);
+                    } else {
+                        push_escaped_html(t, scratch);
+                    }
+                }
                 DomNode::Element(el) => {
-                    if !is_shown(el) {
+                    if !raw && !is_shown(el) {
                         continue;
                     }
                     let tag = el.tag();

@@ -3,7 +3,7 @@
   "name": "io.github.priaansh-gupta/beast-search",
   "title": "Beast Search (bs)",
   "description": "Free private Rust web search, scraping, markdown & research MCP server (53 actions, no API key).",
-  "version": "0.5.1",
+  "version": "0.5.2",
   "icons": [
     {
       "src": "https://raw.githubusercontent.com/priaansh-gupta/beast-search/main/assets/bs-logo.svg",
@@ -28,7 +28,7 @@
     {
       "registryType": "npm",
       "identifier": "@priaansh-gupta/beast-search",
-      "version": "0.5.1",
+      "version": "0.5.2",
       "transport": {
         "type": "stdio"
       }
