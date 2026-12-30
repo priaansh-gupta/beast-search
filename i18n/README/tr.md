@@ -68,7 +68,7 @@ Nihai LLVM PGO `bs 0.5.0` kıyaslama sayıları [`benchmarks/v0.5.0.json`](../..
 | Metrik | Doğrulanmış `v0.5.0` Sonucu | Ayrıntı |
 | :--- | :--- | :--- |
 | **Çalışma alanı ve araç zinciri** | **`14` saf güvenli Rust crate** | MSRV **`1.101`** (Rust `1.101.0`, Edition `2024`, `trim-paths = "object"`) |
-| **Otomatik testler** | **`5,099` Rust (+ `53` doc) + `71` Go/Py/TS = `5,170`** | `0` başarısız, `0` yoksayıldı |
+| **Otomatik testler** | **`6,414` Rust (+ `53` doc) + `75` Go/Py/TS = `6,489`** | `0` başarısız, `0` yoksayıldı |
 | **Güvenlik ve lisanslar** | **`0` CVE · `cargo deny` çıkış `0`** | `#![forbid(unsafe_code)]`, `96` doğrulanmış clone-ledger girdisi |
 | **Veri paketleri (`ruzstd`)** | **`10` Tier-A paketi (`636,640 B`)** | `15 MiB` sınırına göre sıkıştırılmış (`%4.05`) |
 | **MCP `bs_run` (200 çağrı)** | **`0.18 ms` `p50` / `0.31 ms` `p95`** | `1` araç (`53` eylem), `11.71 MiB` RSS, `0` hata |

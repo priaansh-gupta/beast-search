@@ -18,7 +18,7 @@ Beast Search (`bs`) is a single-binary pure safe-Rust CLI, SDK, and Model Contex
 | :--- | :--- | :--- |
 | **Toolchain & MSRV** | Rust `1.101.0` (MSRV `1.101`) | Edition `2024`, `trim-paths = "object"` in `[profile.release]`, `#[optimize(size/speed)]` |
 | **Workspace crates** | **`14` pure-safe-Rust crates** | `#![forbid(unsafe_code)]`, `0` `unsafe` blocks, `0` new mandatory C FFI (`bs-news` merged into `bs-social::news`) |
-| **Automated tests** | **`5,170` unique passing tests** | **`5,099`** Rust nextest (`53` doc-tests) + **`71`** SDK tests (`11` Go, `35` Python, `25` TypeScript); `0` failed, `0` ignored |
+| **Automated tests** | **`6,489` unique passing tests** | **`6,414`** Rust nextest (`53` doc-tests) + **`71`** SDK tests (`11` Go, `35` Python, `25` TypeScript); `0` failed, `0` ignored |
 | **MCP interface (`bs_run`)** | **`1` tool (`53` actions)** | `readOnlyHint: true`, `destructiveHint: false`, `idempotentHint: true`, `52` leaf `batch` actions, `markets` #53 |
 | **MCP latency (`200` offline calls)** | `0.18 ms` `p50` / `0.31 ms` `p95` | `11.71 MiB` RSS after `200` calls, `0.10%` 1k-req drift, `0` errors (`benchmarks/v0.5.0.json`) |
 | **Cold start & `status --json`** | `53.74 ms` / `55.86 ms` median | `MAD 3.83 ms` / `4.46 ms` (`benchmarks/v0.5.0.json`, `15` interleaved runs) |

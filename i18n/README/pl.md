@@ -68,7 +68,7 @@ Końcowe wyniki LLVM PGO `bs 0.5.0` znajdują się w [`benchmarks/v0.5.0.json`](
 | Metryka | Zweryfikowany wynik `v0.5.0` | Szczegóły |
 | :--- | :--- | :--- |
 | **Workspace i toolchain** | **`14` crate'ów pure safe-Rust** | MSRV **`1.101`** (Rust `1.101.0`, Edition `2024`, `trim-paths = "object"`) |
-| **Testy automatyczne** | **`5,099` Rust (+ `53` doc) + `71` Go/Py/TS = `5,170`** | `0` niepowodzeń, `0` pominiętych |
+| **Testy automatyczne** | **`6,414` Rust (+ `53` doc) + `75` Go/Py/TS = `6,489`** | `0` niepowodzeń, `0` pominiętych |
 | **Bezpieczeństwo i licencje** | **`0` CVE · `cargo deny` exit `0`** | `#![forbid(unsafe_code)]`, `96` zweryfikowanych wpisów clone-ledger |
 | **Pakiety danych (`ruzstd`)** | **`10` pakietów Tier-A (`636,640 B`)** | Rozmiar skompresowany vs limit `15 MiB` (`4.05%`) |
 | **MCP `bs_run` (200 wywołań)** | **`0.18 ms` `p50` / `0.31 ms` `p95`** | `1` narzędzie (`53` akcje), `11.71 MiB` RSS, `0` błędów |

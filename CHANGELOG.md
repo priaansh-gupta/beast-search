@@ -12,7 +12,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - **New CLI & platform capabilities:** Added `bs status --json` (7-field `RuntimeAssetsStatus`), `bs auth` (fail-closed OS keyring with opt-in `chacha20poly1305` `auth.enc`), `bs hook` (native Rust lifecycle hooks), and `bs analytics` (`redb` local usage store + read-only `GET`-only stats).
 - **Pure-Rust data & parser upgrades:** Added `10` real **`ruzstd`** Tier-A data packs (`636,640 B` / `15 MiB` cap), streaming `quick-xml`, `feed-rs`, `jaq-core`/`jaq-std`/`jaq-json` (AST-allowlisted sandbox), `dom_smoothie`, `pdf_oxide` (no C FFI), `grep-searcher`/`grep-regex`, and `serde-sarif` export.
 - **Unified agent skill:** Consolidated `31` legacy skill folders into **`1` unified skill** (`skills/beast-search/SKILL.md`) with **`7` lazy-loaded references**.
-- **Rust `1.101.0` & verification gates:** Upgraded workspace to **MSRV `1.101`** (Edition `2024`, `trim-paths = "object"` in `[profile.release]`), **`5,099` Rust tests (`+ 53` doc-tests) + `71` Go/Py/TS tests = `5,170` unique automated tests**, `cargo audit` **`0` vulnerabilities**, `cargo deny` exit `0`, and **`96` verified 14-column clone-ledger entries**.
+- **Rust `1.101.0` & verification gates:** Upgraded workspace to **MSRV `1.101`** (Edition `2024`, `trim-paths = "object"` in `[profile.release]`), **`6,414` Rust tests (`+ 53` doc-tests) + `75` Go/Py/TS tests = `6,489` unique automated tests**, `cargo audit` **`0` vulnerabilities**, `cargo deny` exit `0`, and **`96` verified 14-column clone-ledger entries**.
 
 ### Changed
 - **Workspace consolidation (`15` → `14` crates):** Merged `bs-news` into `bs-social::news` across all 14 pure-safe-Rust crates (`#![forbid(unsafe_code)]`).

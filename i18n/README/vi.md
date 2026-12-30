@@ -68,7 +68,7 @@ Các số liệu benchmark LLVM PGO cuối cùng cho `bs 0.5.0` được theo d�
 | Chỉ số | Kết quả `v0.5.0` đã xác minh | Chi tiết |
 | :--- | :--- | :--- |
 | **Workspace & toolchain** | **`14` crate pure safe-Rust** | MSRV **`1.101`** (Rust `1.101.0`, Edition `2024`, `trim-paths = "object"`) |
-| **Kiểm thử tự động** | **`5,099` Rust (+ `53` doc) + `71` Go/Py/TS = `5,170`** | `0` lỗi, `0` bỏ qua |
+| **Kiểm thử tự động** | **`6,414` Rust (+ `53` doc) + `75` Go/Py/TS = `6,489`** | `0` lỗi, `0` bỏ qua |
 | **Bảo mật & giấy phép** | **`0` CVE · `cargo deny` mã thoát `0`** | `#![forbid(unsafe_code)]`, `96` mục clone-ledger đã xác minh |
 | **Gói dữ liệu (`ruzstd`)** | **`10` gói Tier-A (`636,640 B`)** | Nén so với giới hạn `15 MiB` (`4.05%`) |
 | **MCP `bs_run` (200 lượt gọi)** | **`0.18 ms` `p50` / `0.31 ms` `p95`** | `1` công cụ (`53` actions), `11.71 MiB` RSS, `0` lỗi |

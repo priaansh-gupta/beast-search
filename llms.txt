@@ -1,6 +1,6 @@
 # Beast Search (`bs`)
 
-> Zero-key, single-binary pure safe-Rust (`v0.5.0`, MSRV `1.101` / Rust `1.101.0`, Edition `2024`, `AGPL-3.0-only`) web search, stealth TLS fetcher, Markdown extractor, bounded crawler, zero-LLM deep research router, and **1-tool MCP server** (`bs_run`, `readOnlyHint: true`, **53** canonical read-only actions, `52` leaf `batch` actions, `markets` #53). Zero API credits, zero mandatory API keys, zero Node/Python/Chromium runtimes. Built across **14** pure-safe-Rust crates (`#![forbid(unsafe_code)]`, `0` `unsafe` blocks; `bs-news` merged into `bs-social::news`), **1** unified skill + **7** lazy `references/`, **10** real `ruzstd` Tier-A data packs (`636,640 B` / `15 MiB` cap), and **`5,099+` Rust tests** (`+ 71` Go/Py/TS = **`5,170`** unique automated tests).
+> Zero-key, single-binary pure safe-Rust (`v0.5.0`, MSRV `1.101` / Rust `1.101.0`, Edition `2024`, `AGPL-3.0-only`) web search, stealth TLS fetcher, Markdown extractor, bounded crawler, zero-LLM deep research router, and **1-tool MCP server** (`bs_run`, `readOnlyHint: true`, **53** canonical read-only actions, `52` leaf `batch` actions, `markets` #53). Zero API credits, zero mandatory API keys, zero Node/Python/Chromium runtimes. Built across **14** pure-safe-Rust crates (`#![forbid(unsafe_code)]`, `0` `unsafe` blocks; `bs-news` merged into `bs-social::news`), **1** unified skill + **7** lazy `references/`, **10** real `ruzstd` Tier-A data packs (`636,640 B` / `15 MiB` cap), and **`6,414+` Rust tests** (`+ 71` Go/Py/TS = **`6,489`** unique automated tests).
 
 - Repository: https://github.com/priaansh-gupta/beast-search
 - npm package: `@priaansh-gupta/beast-search`
@@ -13,7 +13,7 @@
 ## Verified `v0.5.0` Facts & Engineering Posture
 
 - **Toolchain & Workspace:** Rust `1.101.0` (MSRV `1.101`, Edition `2024`, `trim-paths = "object"` in `[profile.release]`), **14** pure-safe-Rust crates (`#![forbid(unsafe_code)]`, `0` `unsafe` blocks, `0` new mandatory C FFI).
-- **Automated Tests:** `5,099` unique Rust tests (`53` doc-tests) + `71` SDK tests (`11` Go, `35` Python, `25` TypeScript) = **`5,170` total** (`0` failing, `0` ignored).
+- **Automated Tests:** `6,414` unique Rust tests (`53` doc-tests) + `75` SDK tests (`12` Go, `36` Python, `27` TypeScript) = **`6,489` total** (`0` failing, `0` ignored).
 - **1-Tool MCP Server (`bs_run`):** `readOnlyHint: true`, `destructiveHint: false`, `idempotentHint: true`, **53** canonical read-only actions (`52` leaf `batch` actions, `markets` #53), strict JSON Schema (`strict: true`), spill-file truncation hints, and **self-healing `ErrorEnvelope`** (`code`, `message`, `retryable`, `did_you_mean`, `retry_example`, `hint`).
 - **Highlighted Workflows:** **BYO custom sources + `bs auth` (`source:<id>`)** for adding your own authenticated/private endpoints cleanly via OS keyring; **self-healing `ErrorEnvelope`** for automatic agent recovery; plus **`markets`** (#53 macro/trade indicators), **`jobs`** (pure-Rust ATS parsers & CSV), **`papers`** (arXiv/OpenAlex/Europe PMC/BibTeX), **`academia`** (universities, scholarships, tests, exchanges), **`news`** (streaming RSS/Atom/OPML 2.0), and **`osint`/`hunter`** (passive recon, RDAP, CT, IOC, `site_check`, `vuln`).
 - **On-Device Intelligence (`local_runtime`):**

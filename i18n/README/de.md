@@ -18,7 +18,7 @@
 **Schluss mit Pro-Credit-API-Gebühren oder gigabytegroßen Headless-Chrome-Instanzen für einfache Websuchen.**
 **Ein einziges sicheres Pure-Rust-Binary (`v0.5.0`, MSRV `1.101`) bietet 40 Zero-Key-Workflows für Suche, Recherche, Märkte und Analyse als CLI, 1-Tool-MCP-Server (`bs_run`, `readOnlyHint: true`, `53` kanonische Aktionen) und 4-Sprachen-SDK.**
 
-> *Hinweis: Diese Seite ist mit der Root-`README.md` für **`v0.5.0`** (MSRV `1.101`, `14` Crates, `53` `bs_run`-Aktionen, `1` einheitlicher Skill + `7` Referenzen, `5,099` Rust- / `5,170` Gesamt-Tests) synchronisiert. Siehe auch [FAQ (500 Einträge)](../FAQ/de.md).*
+> *Hinweis: Diese Seite ist mit der Root-`README.md` für **`v0.5.0`** (MSRV `1.101`, `14` Crates, `53` `bs_run`-Aktionen, `1` einheitlicher Skill + `7` Referenzen, `6,414` Rust- / `6,489` Gesamt-Tests) synchronisiert. Siehe auch [FAQ (500 Einträge)](../FAQ/de.md).*
 
 No Python, Node.js, Deno, Docker, or Chromium required. Zero mandatory API keys. On install, `bs` sets up its **custom-packed local runtime** (`static-embed` on-device semantic indexing, `~29 MiB` cached on disk / `~3.7 MiB` packed, integrity-verified SHA-256) so semantic indexing runs **100% locally on your CPU** with zero cloud calls and graceful offline fallback. Structured extraction (`compact-extract`) runs fast pure-Rust deterministic parsers (`JSON-LD`, hydration blobs, HTML tables, DOM density, PDF/markup extractors) with zero neural extraction download.
 
@@ -70,7 +70,7 @@ Final LLVM PGO `bs 0.5.0` benchmark numbers are tracked in [`benchmarks/v0.5.0.j
 | Metric | Verified `v0.5.0` Result | Detail |
 | :--- | :--- | :--- |
 | **Workspace & toolchain** | **`14` pure safe-Rust crates** | MSRV **`1.101`** (Rust `1.101.0`, Edition `2024`, `trim-paths = "object"`) |
-| **Automated tests** | **`5,099` Rust (+ `53` doc) + `71` Go/Py/TS = `5,170`** | `0` failing, `0` ignored |
+| **Automated tests** | **`6,414` Rust (+ `53` doc) + `75` Go/Py/TS = `6,489`** | `0` failing, `0` ignored |
 | **Security & licenses** | **`0` CVEs · `cargo deny` exit `0`** | `#![forbid(unsafe_code)]`, `96` verified clone-ledger entries |
 | **Data packs (`ruzstd`)** | **`10` Tier-A packs (`636,640 B`)** | Compressed against `15 MiB` cap (`4.05%`) |
 | **MCP `bs_run` (200 calls)** | **`0.18 ms` `p50` / `0.31 ms` `p95`** | `1` tool (`53` actions), `11.71 MiB` RSS, `0` errors |

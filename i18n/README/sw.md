@@ -68,7 +68,7 @@ Nambari za mwisho za kipimo za LLVM PGO `bs 0.5.0` zinafuatiliwa katika [`benchm
 | Kipimo | Matokeo Yaliyothibitishwa `v0.5.0` | Maelezo |
 | :--- | :--- | :--- |
 | **Workspace na zana** | **crate `14` safi za Rust salama** | MSRV **`1.101`** (Rust `1.101.0`, Edition `2024`, `trim-paths = "object"`) |
-| **Majaribio ya kiotomatiki** | **`5,099` Rust (+ `53` doc) + `71` Go/Py/TS = `5,170`** | `0` yameshindwa, `0` yamepuuzwa |
+| **Majaribio ya kiotomatiki** | **`6,414` Rust (+ `53` doc) + `75` Go/Py/TS = `6,489`** | `0` yameshindwa, `0` yamepuuzwa |
 | **Usalama na leseni** | **`0` CVE · `cargo deny` exit `0`** | `#![forbid(unsafe_code)]`, maingizo `96` yaliyothibitishwa ya clone-ledger |
 | **Vifurushi vya data (`ruzstd`)** | **Vifurushi `10` vya Tier-A (`636,640 B`)** | Vimebanwa dhidi ya kikomo cha `15 MiB` (`4.05%`) |
 | **MCP `bs_run` (maombi 200)** | **`0.18 ms` `p50` / `0.31 ms` `p95`** | Zana `1` (vitendo `53`), `11.71 MiB` RSS, makosa `0` |

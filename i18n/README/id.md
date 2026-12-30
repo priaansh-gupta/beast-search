@@ -68,7 +68,7 @@ Angka benchmark akhir LLVM PGO `bs 0.5.0` dicatat di [`benchmarks/v0.5.0.json`](
 | Metrik | Hasil Terverifikasi `v0.5.0` | Detail |
 | :--- | :--- | :--- |
 | **Workspace & toolchain** | **`14` crate pure safe-Rust** | MSRV **`1.101`** (Rust `1.101.0`, Edition `2024`, `trim-paths = "object"`) |
-| **Pengujian otomatis** | **`5,099` Rust (+ `53` doc) + `71` Go/Py/TS = `5,170`** | `0` gagal, `0` diabaikan |
+| **Pengujian otomatis** | **`6,414` Rust (+ `53` doc) + `75` Go/Py/TS = `6,489`** | `0` gagal, `0` diabaikan |
 | **Keamanan & lisensi** | **`0` CVE · `cargo deny` exit `0`** | `#![forbid(unsafe_code)]`, `96` entri clone-ledger terverifikasi |
 | **Paket data (`ruzstd`)** | **`10` paket Tier-A (`636,640 B`)** | Terkompresi terhadap batas `15 MiB` (`4.05%`) |
 | **MCP `bs_run` (200 panggilan)** | **`0.18 ms` `p50` / `0.31 ms` `p95`** | `1` alat (`53` aksi), `11.71 MiB` RSS, `0` galat |

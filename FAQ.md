@@ -72,7 +72,7 @@ The repository ships **68** Markdown guides indexed from [docs/README.md](docs/R
 
 ### How many automated tests verify `v0.5.0`?
 
-Beast Search `v0.5.0` is verified by **5,099** Rust tests (plus **53** doc tests) and **71** Go/Python/TypeScript SDK tests, totaling **5,170** automated tests with `0` failures and `0` ignored tests. Coverage includes unit tests, the 53-action `bs_run` contract matrix, `assert_cmd` CLI checks, `wiremock` HTTP fault injection, `proptest` property tests, and `insta` golden snapshots.
+Beast Search `v0.5.0` is verified by **6,414** Rust tests (plus **53** doc tests) and **75** Go/Python/TypeScript SDK tests, totaling **6,489** automated tests with `0` failures and `0` ignored tests. Coverage includes unit tests, the 53-action `bs_run` contract matrix, `assert_cmd` CLI checks, `wiremock` HTTP fault injection, `proptest` property tests, and `insta` golden snapshots.
 
 ### What is the fastest way to verify my `bs` installation works offline?
 
@@ -1694,7 +1694,7 @@ The workspace requires **MSRV `1.101`** (`rustc 1.101.0`, Edition `2024`). Upgra
 
 ### How many automated tests verify Beast Search `v0.5.0`?
 
-The `v0.5.0` verification suite passes **`5,099` Rust tests** (`+ 53` doc-tests) plus **`71` Go/Python/TypeScript SDK tests**, totaling **`5,170`** automated checks with `0` failing and `0` `#[ignore]`d tests.
+The `v0.5.0` verification suite passes **`6,414` Rust tests** (`+ 53` doc-tests) plus **`75` Go/Python/TypeScript SDK tests**, totaling **`6,489`** automated checks with `0` failing and `0` `#[ignore]`d tests.
 
 ### How are the `71` non-Rust SDK tests distributed?
 
@@ -1702,7 +1702,7 @@ The Go, Python, and TypeScript SDK suites collectively run `71` contract, builde
 
 ### Why are `proptest` cases counted as one test function rather than 256?
 
-Each `proptest!` block runs `256` randomized inputs in PR CI (and `1,000` in nightly), but Beast Search's anti-padding audit counts each `proptest!` function as **1** real test. That ensures the `5,099` Rust test count reflects genuine, distinct coverage rather than inflated iteration multipliers.
+Each `proptest!` block runs `256` randomized inputs in PR CI (and `1,000` in nightly), but Beast Search's anti-padding audit counts each `proptest!` function as **1** real test. That ensures the `6,414` Rust test count reflects genuine, distinct coverage rather than inflated iteration multipliers.
 
 ### What role do `insta` golden snapshots play in `bs-extract`?
 
@@ -1722,7 +1722,7 @@ The `fuzz/` workspace contains **`7` fuzz targets** exercising untrusted parsers
 
 ### Why does Beast Search run `cargo-nextest` in CI and local verification?
 
-`cargo-nextest` executes each Rust test in an isolated process with parallel scheduling, catching accidental global-state coupling, speeding up the `5,099`-test suite, and producing clear failure summaries.
+`cargo-nextest` executes each Rust test in an isolated process with parallel scheduling, catching accidental global-state coupling, speeding up the `6,414`-test suite, and producing clear failure summaries.
 
 ### How do I run the full Rust test suite locally?
 
@@ -1990,7 +1990,7 @@ Day-to-day bug fixes, tests, and docs land via standard pull requests once revie
 
 ### What core technical invariants must every accepted PR preserve?
 
-Accepted PRs preserve `#![forbid(unsafe_code)]` across all 14 workspace crates and `bs-cli/src/main.rs` (`MSRV 1.101`, Edition `2024`, `trim-paths = "object"`), fail-closed security defaults (`allow_local_roots = []`, fail-closed `bs auth`), the 1-tool `bs_run` MCP surface (`53` actions), and empirical verification (`5,099` Rust + `53` doc + `71` Go/Py/TS = `5,170` tests).
+Accepted PRs preserve `#![forbid(unsafe_code)]` across all 14 workspace crates and `bs-cli/src/main.rs` (`MSRV 1.101`, Edition `2024`, `trim-paths = "object"`), fail-closed security defaults (`allow_local_roots = []`, fail-closed `bs auth`), the 1-tool `bs_run` MCP surface (`53` actions), and empirical verification (`6,414` Rust + `53` doc + `75` Go/Py/TS = `6,489` tests).
 
 ### Where should I report bugs, feature requests, or documentation typos?
 
@@ -2022,7 +2022,7 @@ Yes. Accepted contributions are recognized in Git history and release notes insi
 
 ### Does Beast Search require any proprietary accounts or paid services to contribute?
 
-No. Because Beast Search is zero-key, pure safe Rust, and backed by `5,170` offline deterministic tests, you can build, test, fuzz-check, and verify pull requests locally without buying any API keys or cloud credits.
+No. Because Beast Search is zero-key, pure safe Rust, and backed by `6,489` offline deterministic tests, you can build, test, fuzz-check, and verify pull requests locally without buying any API keys or cloud credits.
 
 ### How can I stay updated on new `bs` releases and benchmarks?
 

@@ -14,7 +14,7 @@ Empirical release benchmarks and verification posture for **Beast Search (`bs`)*
 | Gate / Artifact | Result | Notes |
 | :--- | :--- | :--- |
 | **Workspace crates** | **`14` pure-safe-Rust crates** | `#![forbid(unsafe_code)]`, Edition `2024`, MSRV `1.101` (`bs-news` merged into `bs-social::news`) |
-| **Automated test suite** | **`5,099` Rust tests (`+ 53` doc-tests) + `71` Go/Py/TS = `5,170` total** | `0` failing, `0` ignored |
+| **Automated test suite** | **`6,414` Rust tests (`+ 53` doc-tests) + `75` Go/Py/TS = `6,489` total** | `0` failing, `0` ignored |
 | **Dependency security (`cargo audit`)** | **`0` vulnerabilities** | Pure-Rust `ruzstd`, `ed25519-dalek`, `chacha20poly1305`, `jaq-core`, `quick-xml`, `serde-sarif` |
 | **License & graph policy (`cargo deny`)** | **Exit `0`** | `AGPL-3.0-only` compatible; zero new mandatory C FFI |
 | **Tier-A `ruzstd` data packs** | **`10` packs · `636,640 B`** | Compressed against `15,728,640 B` (`15 MiB`) cap (`4.05%`) |

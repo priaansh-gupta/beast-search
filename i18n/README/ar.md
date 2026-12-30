@@ -20,7 +20,7 @@
 **توقف عن دفع رسوم API لكل رصيد أو تشغيل غيغابايتات من Chrome بدون واجهة فقط للبحث في الويب.**
 **ملف تنفيذي واحد نقي وآمن بلغة Rust (`v0.5.0`، MSRV `1.101`) يقدّم 40 مسار عمل بدون مفاتيح API للبحث والاستخراج والبحث العميق والأسواق كـ CLI وخادم MCP بأداة واحدة (`bs_run`، `readOnlyHint: true`، `53` إجراءً قياسياً) وSDK بـ 4 لغات.**
 
-> *ملاحظة: هذه الصفحة متزامنة مع `README.md` للإصدار **`v0.5.0`** (MSRV `1.101`، `14` crates، `53` إجراءً في `bs_run`، مهارة موحّدة `1` + `7` مراجع، `5,099` اختبار Rust / `5,170` إجمالاً). راجع أيضاً [الأسئلة الشائعة (500 سؤال)](../FAQ/ar.md).*
+> *ملاحظة: هذه الصفحة متزامنة مع `README.md` للإصدار **`v0.5.0`** (MSRV `1.101`، `14` crates، `53` إجراءً في `bs_run`، مهارة موحّدة `1` + `7` مراجع، `6,414` اختبار Rust / `6,489` إجمالاً). راجع أيضاً [الأسئلة الشائعة (500 سؤال)](../FAQ/ar.md).*
 
 No Python, Node.js, Deno, Docker, or Chromium required. Zero mandatory API keys. On install, `bs` sets up its **custom-packed local runtime** (`static-embed` on-device semantic indexing, `~29 MiB` cached on disk / `~3.7 MiB` packed, integrity-verified SHA-256) so semantic indexing runs **100% locally on your CPU** with zero cloud calls and graceful offline fallback. Structured extraction (`compact-extract`) runs fast pure-Rust deterministic parsers (`JSON-LD`, hydration blobs, HTML tables, DOM density, PDF/markup extractors) with zero neural extraction download.
 
@@ -72,7 +72,7 @@ Final LLVM PGO `bs 0.5.0` benchmark numbers are tracked in [`benchmarks/v0.5.0.j
 | Metric | Verified `v0.5.0` Result | Detail |
 | :--- | :--- | :--- |
 | **Workspace & toolchain** | **`14` pure safe-Rust crates** | MSRV **`1.101`** (Rust `1.101.0`, Edition `2024`, `trim-paths = "object"`) |
-| **Automated tests** | **`5,099` Rust (+ `53` doc) + `71` Go/Py/TS = `5,170`** | `0` failing, `0` ignored |
+| **Automated tests** | **`6,414` Rust (+ `53` doc) + `75` Go/Py/TS = `6,489`** | `0` failing, `0` ignored |
 | **Security & licenses** | **`0` CVEs · `cargo deny` exit `0`** | `#![forbid(unsafe_code)]`, `96` verified clone-ledger entries |
 | **Data packs (`ruzstd`)** | **`10` Tier-A packs (`636,640 B`)** | Compressed against `15 MiB` cap (`4.05%`) |
 | **MCP `bs_run` (200 calls)** | **`0.18 ms` `p50` / `0.31 ms` `p95`** | `1` tool (`53` actions), `11.71 MiB` RSS, `0` errors |
