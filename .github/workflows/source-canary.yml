@@ -1,0 +1,87 @@
+name: Source Canary
+
+on:
+  workflow_dispatch:
+  schedule:
+    # Every Monday at 04:23 UTC
+    - cron: "23 4 * * 1"
+
+permissions:
+  contents: read
+
+jobs:
+  verify-pack-licenses:
+    name: Verify pack manifest licenses & pins
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Validate Tier-A pack SPDX licenses and commit pins
+        run: |
+          python - <<'PY'
+          import re, sys, tomllib
+          from pathlib import Path
+          allowed = {"CC0-1.0", "Unlicense", "US-Gov-PD"}
+          pin_re = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+@[0-9a-fA-F]{7,40}$")
+          data = tomllib.loads(Path("sources/pack_manifest.toml").read_text(encoding="utf-8"))
+          errors = []
+          count = 0
+          for key in ("packs", "pack", "sources", "entries"):
+              val = data.get(key)
+              items = val if isinstance(val, list) else (list(val.values()) if isinstance(val, dict) else [])
+              for idx, entry in enumerate(items):
+                  if not isinstance(entry, dict):
+                      continue
+                  if str(entry.get("tier", "")).strip().lower() not in {"a", "tier-a", "tier_a", "tier a"}:
+                      continue
+                  count += 1
+                  name = entry.get("name") or entry.get("id") or f"{key}[{idx}]"
+                  pin = (entry.get("pin") or entry.get("repo") or entry.get("source") or entry.get("upstream") or entry.get("ref") or "").strip()
+                  spdx = str(entry.get("spdx") or entry.get("spdx_id") or entry.get("license") or "").strip()
+                  if not pin_re.match(pin):
+                      errors.append(f"{name}: invalid pin {pin!r}")
+                  if spdx not in allowed:
+                      errors.append(f"{name}: disallowed SPDX {spdx!r}")
+          if errors:
+              print("\n".join(errors), file=sys.stderr)
+              sys.exit(1)
+          print(f"OK: verified {count} Tier-A packs in sources/pack_manifest.toml")
+          PY
+
+  live-source-probes:
+    name: Non-blocking live source probes
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Probe representative public source endpoints
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -u
+          endpoints=(
+            "https://hacker-news.firebaseio.com/v0/topstories.json"
+            "https://export.arxiv.org/api/query?search_query=all:rust&max_results=1"
+            "https://api.openalex.org/works?per-page=1"
+            "https://api.github.com/zen"
+          )
+          failures=0
+          for url in "${endpoints[@]}"; do
+            code="$(curl -sSL -o /dev/null -w '%{http_code}' --max-time 10 --retry 1 "$url" || echo '000')"
+            if [[ "$code" =~ ^2[0-9][0-9]$ ]]; then
+              echo "OK   [$code] $url"
+            else
+              echo "::warning::Probe non-2xx [$code] $url"
+              failures=$((failures + 1))
+            fi
+          done
+          echo "Completed ${#endpoints[@]} live probes (${failures} warning(s))."
+          if [ "$failures" -gt 0 ]; then
+            exit 1
+          fi

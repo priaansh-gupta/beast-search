@@ -1,10 +1,10 @@
 # News & Economic Calendar (`bs news`)
 
-Beast Search (`bs news`) aggregates tech and global headlines across **258 verified RSS/Atom feeds in 33 countries**, plus Hacker News, Lobsters, Product Hunt, Dev.to, Hashnode, Google News RSS, custom feeds, and the Forex Factory economic calendar—with zero API keys.
+Beast Search (`bs news`) aggregates tech and global headlines across **258 verified RSS/Atom feeds in 33 countries**, plus Hacker News, Lobsters, Product Hunt, Dev.to, Hashnode, Google News RSS, custom feeds, and the Forex Factory economic calendar, with zero API keys.
 
 Back to [Docs Index](README.md) · [Doomscroll](doomscroll.md) · [Intent](intent.md) · [Communities](communities.md)
 
-## Part 1 — Marketing Overview
+## Part 1: Marketing Overview
 
 Keeping up with engineering news, local headlines, and macro events usually means juggling five aggregator sites, an RSS reader, and a financial calendar cluttered with ads. Paid news APIs charge per request for feeds that are already published freely as RSS or JSON.
 
@@ -19,7 +19,7 @@ Developers, founders, macro analysts, and AI research agents use `bs news` for z
 
 ---
 
-## Part 2 — Technical Reference
+## Part 2: Technical Reference
 
 ### Architecture (`v0.2.0`)
 
@@ -60,14 +60,14 @@ bs news [QUERY] [OPTIONS]
 
 Global flags (`--text-only`, `--max-chars`, `--budget-tokens`) also apply.
 
-### `v0.4.0` News Intelligence (`bs-news`)
+### News Intelligence (`bs-social`)
 
-In `v0.4.0`, `bs news` expands beyond RSS/Atom with zero-key intelligence feeds:
+`bs news` expands beyond RSS/Atom with zero-key intelligence feeds (merged into `bs-social` in `v0.5.0`):
 
-- **global news feeds** — Geopolitical and global situation headline aggregation patterns.
-- **real-time headlines** — Real-time multi-source breaking-news feeds.
-- **trend detection** — Cross-source trending topic detection and ranking heuristics.
-- **GDELT** — Zero-key global event and news tone feed integration.
+- **global news feeds**: Geopolitical and global situation headline aggregation patterns.
+- **real-time headlines**: Real-time multi-source breaking-news feeds.
+- **trend detection**: Cross-source trending topic detection and ranking heuristics.
+- **GDELT**: Zero-key global event and news tone feed integration.
 - **258 live-verified RSS/Atom feeds** across **32 countries** plus global topics (`ai`, `business`, `crypto`, `finance`, `forex`, `health`, `markets`, `science`, `sports`, `technology`, `world`), adding verified coverage for `CH`, `NL`, `SE`, `SG`, `KR`, and forex/central-bank feeds.
 - **OPML 2.0 import** lets teams bring existing feed bundles into local workflows.
 
@@ -82,7 +82,7 @@ bs news --feed https://blog.rust-lang.org/feed.xml --limit 5
 
 ### MCP Tool
 
-Tool name: `news` (available in `full` — 43 tools, `custom`, and `discover` — 2 tools modes).
+Action name: `news` (via 1-tool `bs_run`, `53` canonical actions).
 
 **Request:**
 

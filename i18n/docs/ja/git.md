@@ -1,8 +1,10 @@
 # Git インテリジェンス (`bs git`)
 
+> <!-- v0.5.0-sync -->**`v0.5.0` 同期メモ:** MSRV `1.101`・`14` 純粋 safe-Rust クレート・`bs_run` 単一ツール MCP（`53` 正規アクション、`markets` #53）・`1` 統合スキル + `7` リファレンス・`5,099` Rust / `5,170` 合計テストに対応。最新の英語正本は [docs/README.md](../../../docs/README.md) を参照してください。
+
 `bs git` は、API キー不要・マルチフォージ対応の **Git インテリジェンス** CLI 兼 **`codebase pagerank architecture map rust cli`** です。公開リポジトリやローカルディレクトリから、LLM 向けダイジェスト (`--ingest`、`--compress`)、Mermaid モジュール図 (`--diagram`)、モジュール Wiki (`--wiki`)、4 層 Personalized PageRank アーキテクチャマップ (`--arch`)、容量見積もり付き純 Rust システム設計 ADR (`--advise`) を生成します。
 
-[ドキュメント一覧](README.md) · [ドキュメント検索](docs.md) · [パッケージ](pkg.md)
+[ドキュメント一覧](../../../docs/README.md) · [ドキュメント検索](../../../docs/docs.md) · [パッケージ](../../../docs/pkg.md)
 
 ## パート 1 — 製品概要
 
@@ -144,4 +146,4 @@ ansi = true
 **`--compress` はコードの動作や識別子を変更しますか？**
 いいえ。構文構造を保ったままコメントと不要な空行だけを削除し、トークン消費量を減らします。
 
-[ドキュメント一覧](README.md)
+[ドキュメント一覧](../../../docs/README.md)

@@ -3,6 +3,7 @@
 
 pub mod json_feeds;
 pub mod linkedin_guest;
+pub mod regional;
 pub mod xml_hn_feeds;
 
 use std::sync::Arc;

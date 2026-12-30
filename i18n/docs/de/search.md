@@ -153,4 +153,4 @@ Bis zu 5 Anfragen pro Befehl mit 1 bis 20 Ergebnissen pro Anfrage.
 **Wie grenze ich Ergebnisse auf eine einzelne Website ein?**
 Verwenden Sie `site:example.com` in Ihrer CLI-Anfrage oder übergeben Sie `"scope": "example.com"` im MCP-Tool `search`.
 
-Zurück zum [Dokumentationsindex](README.md).
+Zurück zum [Dokumentationsindex](../../../docs/README.md).

@@ -15,6 +15,17 @@ Tags:
   - search
   - scraper
   - rust
+  - mcp-server
+  - web-search
+  - ai-agents
+  - zero-api-key
+  - local-first
+  - html-to-markdown
+  - deep-research
+  - crawler
+  - osint
+  - seo-audit
+  - rss
 Installers:
   - Architecture: x64
     InstallerType: zip

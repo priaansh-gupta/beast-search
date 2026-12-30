@@ -7,6 +7,10 @@ use std::sync::OnceLock;
 use bs_core::overlay::{OverlayDiagnostic, OverlayEntry, load_overlay_dir, resolve_sources_dir};
 use serde::{Deserialize, Serialize};
 
+pub use crate::design::references::{
+    DesignReference, curated_design_references, lookup_design_reference, shadcn_component_url,
+};
+
 const UI_CATALOG_JSON: &str = include_str!("../../data/ui_catalog.json");
 
 static UI_CATALOG: OnceLock<UiCatalog> = OnceLock::new();
@@ -221,6 +225,7 @@ pub struct UiSearchResult {
 /// Missing directories yield zero diagnostics. Malformed entries or SSRF-rejected URLs emit
 /// warnings and are skipped without aborting.
 #[must_use]
+#[optimize(size)]
 pub fn load_ui_catalog_from_dir(dir: Option<&Path>) -> (UiCatalog, Vec<OverlayDiagnostic>) {
     let mut catalog: UiCatalog =
         serde_json::from_str(UI_CATALOG_JSON).expect("embedded ui_catalog.json must be valid JSON");

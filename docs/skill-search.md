@@ -4,11 +4,11 @@
 
 Back to [Docs Index](README.md) · [Hunter](hunter.md) · [APIs](apis.md)
 
-## Part 1 — Marketing Overview
+## Part 1: Marketing Overview
 
 AI agent skills and MCP servers are powerful, which also makes them a tempting supply-chain target. A single markdown file or tool manifest can hide prompt-injection instructions, invisible Unicode characters, credential-stealing commands, or silently mutated updates after you install it.
 
-`bs skill-search` acts as an open-source security scanner for AI agent skills and MCP tool definitions. It inspects skill files strictly as text—never executing scripts—and returns a clear risk score, a plain verdict, and exact line-level evidence. Save a tamper-evident fingerprint once, then re-verify later to catch silent drift ("rug pulls").
+`bs skill-search` acts as an open-source security scanner for AI agent skills and MCP tool definitions. It inspects skill files strictly as text, never executing scripts, and returns a clear risk score, a plain verdict, and exact line-level evidence. Save a tamper-evident fingerprint once, then re-verify later to catch silent drift ("rug pulls").
 
 **Who uses `bs skill-search`:**
 - **Security engineers** auditing third-party agent extensions before approving them for production use.
@@ -17,7 +17,7 @@ AI agent skills and MCP servers are powerful, which also makes them a tempting s
 
 ---
 
-## Part 2 — Technical Reference
+## Part 2: Technical Reference
 
 ### Architecture (`v0.2.0`)
 
@@ -93,7 +93,7 @@ bs skill-search ./my-skill --verify-pin my-skill.pin.json
 
 ### MCP Tool
 
-Tool name: `skill_search` (available in `full` — 43 tools, `custom`, and `discover` — 2 tools modes).
+Tool name: `skill_search` (available in `full`, 43 tools, `custom`, and `discover`, 2 tools modes).
 
 **Request:**
 

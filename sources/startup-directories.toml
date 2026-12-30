@@ -1,0 +1,172 @@
+# Beast Search declarative zero-key startup launch directories registry.
+# License: AGPL-3.0-only
+#
+# All entries are public startup launch platforms, community feeds, or open
+# directories requiring zero mandatory API keys.
+
+schema_version = 2
+domain = "startup-directories"
+disclaimer = "Public startup launch directory metadata only. Submission guidelines and eligibility policies are controlled by each destination platform."
+disable = []
+
+[[sources]]
+id = "places-to-post-your-startup"
+name = "Places To Post Your Startup Catalog"
+region = "global"
+country = "GLOBAL"
+kind = "directory"
+category = "launch-lists"
+format = "text"
+parser_kind = "text"
+auth = "none"
+license = "CC0-1.0"
+tier = "A-ruzstd"
+enabled = true
+ttl_secs = 604800
+etag_enabled = true
+url = "https://github.com/mmccaff/PlacesToPostYourStartup"
+attribution_url = "https://github.com/mmccaff/PlacesToPostYourStartup"
+notes = "Curated list of startup launch directories and founder communities under CC0-1.0."
+
+[[sources]]
+id = "hacker-news-show"
+name = "Hacker News Show HN API"
+region = "global"
+country = "GLOBAL"
+kind = "launch-feed"
+category = "communities"
+format = "json"
+parser_kind = "json"
+auth = "none"
+license = "MIT"
+tier = "C-live-api"
+enabled = true
+ttl_secs = 900
+etag_enabled = true
+url = "https://hn.algolia.com/api/v1/search_by_date?tags=show_hn"
+query_url = "https://hn.algolia.com/api/v1/search_by_date?tags=show_hn&query={query}&hitsPerPage={limit}"
+attribution_url = "https://hn.algolia.com/api"
+notes = "Public Show HN product launch posts indexed by Algolia."
+
+[[sources]]
+id = "hacker-news-launches-rss"
+name = "Show HN RSS Feed"
+region = "global"
+country = "GLOBAL"
+kind = "launch-feed"
+category = "communities"
+format = "rss"
+parser_kind = "rss"
+auth = "none"
+license = "CC0-1.0"
+tier = "C-live-api"
+enabled = true
+ttl_secs = 900
+etag_enabled = true
+url = "https://hnrss.org/show"
+xml_url = "https://hnrss.org/show"
+html_url = "https://news.ycombinator.com/show"
+attribution_url = "https://hnrss.org/"
+notes = "Public RSS feed for new Show HN software and startup launches."
+
+[[sources]]
+id = "product-hunt-feed"
+name = "Product Hunt Public Atom Feed"
+region = "global"
+country = "GLOBAL"
+kind = "launch-feed"
+category = "directories"
+format = "atom"
+parser_kind = "atom"
+auth = "none"
+license = "Custom-Public"
+tier = "C-live-api"
+enabled = true
+ttl_secs = 1800
+etag_enabled = true
+url = "https://www.producthunt.com/feed"
+xml_url = "https://www.producthunt.com/feed"
+html_url = "https://www.producthunt.com/"
+attribution_url = "https://www.producthunt.com/"
+notes = "Public Atom feed of daily product launches on Product Hunt."
+
+[[sources]]
+id = "yc-companies-oss"
+name = "Y Combinator Public Companies Index"
+region = "global"
+country = "GLOBAL"
+kind = "company-directory"
+category = "directories"
+format = "json"
+parser_kind = "json"
+auth = "none"
+license = "MIT"
+tier = "B-runtime"
+enabled = true
+ttl_secs = 86400
+etag_enabled = true
+url = "https://yc-oss.github.io/api/companies/all.json"
+refresh_url = "https://yc-oss.github.io/api/companies/all.json"
+attribution_url = "https://github.com/yc-oss/api"
+notes = "Runtime-cached JSON index of publicly listed Y Combinator startups."
+
+[[sources]]
+id = "github-public-repos"
+name = "GitHub Public Repository Search"
+region = "global"
+country = "GLOBAL"
+kind = "oss-directory"
+category = "open-source"
+format = "json"
+parser_kind = "json"
+auth = "none"
+license = "Custom-Public"
+tier = "C-live-api"
+enabled = true
+ttl_secs = 1800
+etag_enabled = true
+url = "https://api.github.com/search/repositories"
+query_url = "https://api.github.com/search/repositories?q={query}&per_page={limit}"
+attribution_url = "https://docs.github.com/en/rest/search/search"
+notes = "Zero-key rate-limited GitHub repository search API for open-source launches."
+
+[[sources]]
+id = "devto-showdev"
+name = "Dev.to Showdev Articles API"
+region = "global"
+country = "GLOBAL"
+kind = "launch-feed"
+category = "communities"
+format = "json"
+parser_kind = "json"
+auth = "none"
+license = "Custom-Public"
+tier = "C-live-api"
+enabled = true
+ttl_secs = 1800
+etag_enabled = true
+url = "https://dev.to/api/articles?tag=showdev"
+query_url = "https://dev.to/api/articles?tag=showdev&per_page={limit}"
+attribution_url = "https://developers.forem.com/api"
+notes = "Public developer-built project launches tagged showdev on Dev.to."
+
+[[sources]]
+id = "reddit-startups-rss"
+name = "r/startups Public Atom Feed"
+region = "global"
+country = "GLOBAL"
+kind = "community-feed"
+category = "communities"
+format = "atom"
+parser_kind = "atom"
+auth = "none"
+license = "Custom-Public"
+tier = "C-live-api"
+enabled = true
+ttl_secs = 1800
+etag_enabled = true
+url = "https://www.reddit.com/r/startups/.rss"
+xml_url = "https://www.reddit.com/r/startups/.rss"
+html_url = "https://www.reddit.com/r/startups/"
+attribution_url = "https://www.reddit.com/r/startups/"
+notes = "Public Atom feed of discussions from the r/startups founder community."

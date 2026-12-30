@@ -309,6 +309,12 @@ pub struct ResearchConfig {
     /// MinHash / 5-shingle Jaccard similarity threshold for dropping syndicated duplicates.
     #[serde(default = "default_dedup_threshold")]
     pub dedup_threshold: f64,
+    /// When `true`, skips all network fetches (CAG/CRAG `--offline` local-only mode).
+    #[serde(default)]
+    pub offline: bool,
+    /// Optional strict ISO cutoff (`YYYY-MM-DD`): retains only documents with `published_date < target_date`.
+    #[serde(default)]
+    pub target_date: Option<String>,
 }
 
 const fn default_mmr_lambda() -> f64 {
@@ -340,6 +346,8 @@ impl Default for ResearchConfig {
             idf_mode: IdfMode::Adaptive,
             mmr_lambda: DEFAULT_MMR_LAMBDA,
             dedup_threshold: DEFAULT_DEDUP_THRESHOLD,
+            offline: false,
+            target_date: None,
         }
     }
 }
@@ -380,4 +388,60 @@ pub struct ResearchDossier {
     pub follow_up_queries: Vec<String>,
     /// Rendered Markdown dossier with inline `[1]..[N]` citations.
     pub summary_markdown: String,
+}
+
+/// Typed discussion comment attached to a primary document candidate.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct Comment {
+    /// Optional upstream comment identifier used for exact deduplication.
+    #[serde(default)]
+    pub id: Option<String>,
+    /// Optional author handle or display name.
+    #[serde(default)]
+    pub author: Option<String>,
+    /// Comment body text.
+    pub body: String,
+}
+
+/// Immutable per-run metrics snapshot for a single research execution.
+///
+/// Always constructed locally per run with zero global mutable counters.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct ResearchRunMetrics {
+    /// Total decomposed and expanded queries executed in the run.
+    pub queries_executed: usize,
+    /// Total raw candidate documents collected across all sources.
+    pub candidates_collected: usize,
+    /// Number of unique sources retained after RRF fusion and capping.
+    pub sources_selected: usize,
+    /// Number of near-duplicate candidates dropped during dedup.
+    pub duplicates_dropped: usize,
+    /// Number of compressed passages packed inside the token budget.
+    pub passages_packed: usize,
+    /// Estimated tokens consumed by the packed passages.
+    pub tokens_used: usize,
+    /// Configured token budget ceiling.
+    pub token_budget: usize,
+    /// Non-fatal warnings recorded for this run.
+    pub warnings_count: usize,
+    /// Wall-clock duration in milliseconds.
+    pub elapsed_ms: u64,
+}
+
+impl ResearchRunMetrics {
+    /// Builds an immutable [`ResearchRunMetrics`] snapshot from a completed [`ResearchDossier`].
+    #[must_use]
+    pub fn from_dossier(dossier: &ResearchDossier, duplicates_dropped: usize) -> Self {
+        Self {
+            queries_executed: dossier.angles.len(),
+            candidates_collected: dossier.total_candidates,
+            sources_selected: dossier.selected_sources,
+            duplicates_dropped,
+            passages_packed: dossier.passages.len(),
+            tokens_used: dossier.tokens_used,
+            token_budget: dossier.token_budget,
+            warnings_count: dossier.warnings.len(),
+            elapsed_ms: dossier.elapsed_ms,
+        }
+    }
 }

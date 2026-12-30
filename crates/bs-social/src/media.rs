@@ -218,6 +218,35 @@ pub const fn optional_media_env_vars() -> &'static [OptionalMediaEnvSpec] {
     OPTIONAL_MEDIA_ENV_SPECS
 }
 
+/// Normalizes common Creative Commons and open-source license labels into canonical short codes.
+#[must_use]
+pub fn normalize_media_license(raw: &str) -> String {
+    let trimmed = raw.trim().to_ascii_lowercase();
+    if trimmed.is_empty() {
+        return "unknown".to_string();
+    }
+    let compact = trimmed.replace(['_', ' '], "-");
+    if compact.starts_with("cc0") || compact.contains("public-domain") || compact == "pdm" {
+        "cc0".to_string()
+    } else if compact.starts_with("cc-by-nc-sa") || compact == "by-nc-sa" {
+        "by-nc-sa".to_string()
+    } else if compact.starts_with("cc-by-nc-nd") || compact == "by-nc-nd" {
+        "by-nc-nd".to_string()
+    } else if compact.starts_with("cc-by-nc") || compact == "by-nc" {
+        "by-nc".to_string()
+    } else if compact.starts_with("cc-by-nd") || compact == "by-nd" {
+        "by-nd".to_string()
+    } else if compact.starts_with("cc-by-sa") || compact == "by-sa" {
+        "by-sa".to_string()
+    } else if compact.starts_with("cc-by") || compact == "by" {
+        "by".to_string()
+    } else if compact.starts_with("apache-2") || compact == "apache" {
+        "apache-2.0".to_string()
+    } else {
+        compact
+    }
+}
+
 impl MediaSource {
     /// Default built-in zero-key media sources.
     ///
@@ -1264,5 +1293,16 @@ mod tests {
                 .iter()
                 .any(|(id, _)| *id == FREESOUND_OPTIONAL_SOURCE_HINT)
         );
+    }
+
+    #[test]
+    fn normalize_media_license_maps_common_labels() {
+        assert_eq!(normalize_media_license("CC0 1.0"), "cc0");
+        assert_eq!(normalize_media_license("Public Domain Mark"), "cc0");
+        assert_eq!(normalize_media_license("CC BY 4.0"), "by");
+        assert_eq!(normalize_media_license("CC BY-SA 4.0"), "by-sa");
+        assert_eq!(normalize_media_license("CC BY-NC 4.0"), "by-nc");
+        assert_eq!(normalize_media_license("Apache 2.0"), "apache-2.0");
+        assert_eq!(normalize_media_license("   "), "unknown");
     }
 }

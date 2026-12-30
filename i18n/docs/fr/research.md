@@ -112,7 +112,7 @@ Exemple d'enveloppe d'erreur autoréparatrice (`--json`) :
 
 ### FAQ
 
-**`bs research` nécessite-t-il une clé OpenAI ou Anthropic ?**
+**`bs research` nécessite-t-il une clé LLM API ?**
 Non. Il effectue localement l'expansion de requêtes sans LLM, le classement RRF et la compression BM25.
 
 **Quelles sources académiques interroge-t-il par défaut ?**
@@ -121,4 +121,4 @@ arXiv, Europe PMC et OpenAlex. Passez `--no-academic` (ou `"academic": false` en
 **Comment limiter le nombre de résultats provenant du même site web ?**
 Utilisez `--per-domain 2` (ou `1` pour une diversité maximale de domaines).
 
-Retour à l'[Index de la documentation](README.md).
+Retour à l'[Index de la documentation](../../../docs/README.md).

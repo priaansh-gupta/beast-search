@@ -352,6 +352,55 @@ fn extract_topic_tokens(text: &str) -> HashSet<String> {
         .collect()
 }
 
+/// Deterministic zero-dependency Jaccard similarity over normalized topic tokens.
+#[must_use]
+pub fn token_jaccard_similarity(a: &str, b: &str) -> f64 {
+    let ta = extract_topic_tokens(a);
+    let tb = extract_topic_tokens(b);
+    if ta.is_empty() && tb.is_empty() {
+        return 0.0;
+    }
+    let shared = ta.intersection(&tb).count();
+    let union = ta.union(&tb).count().max(1);
+    (shared as f64) / (union as f64)
+}
+
+/// Deterministic token-overlap / Jaccard trend clustering fallback returning groups of input indices.
+#[must_use]
+pub fn cluster_trend_labels_jaccard(
+    labels: &[&str],
+    min_jaccard: f64,
+    min_overlap: usize,
+) -> Vec<Vec<usize>> {
+    let token_sets: Vec<HashSet<String>> = labels.iter().map(|s| extract_topic_tokens(s)).collect();
+    let mut clusters: Vec<(Vec<usize>, HashSet<String>)> = Vec::new();
+
+    for (idx, tokens) in token_sets.into_iter().enumerate() {
+        let mut best: Option<(usize, f64)> = None;
+        for (c_idx, (_, c_tokens)) in clusters.iter().enumerate() {
+            let shared = tokens.intersection(c_tokens).count();
+            if shared == 0 {
+                continue;
+            }
+            let union = tokens.union(c_tokens).count().max(1);
+            let jaccard = (shared as f64) / (union as f64);
+            if (shared >= min_overlap.max(1) || jaccard >= min_jaccard)
+                && best.is_none_or(|(_, score)| jaccard > score)
+            {
+                best = Some((c_idx, jaccard));
+            }
+        }
+        if let Some((c_idx, _)) = best {
+            clusters[c_idx].0.push(idx);
+            clusters[c_idx].1.extend(tokens);
+        } else {
+            clusters.push((vec![idx], tokens));
+        }
+    }
+
+    clusters.into_iter().map(|(idxs, _)| idxs).collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -438,5 +487,21 @@ mod tests {
             tag_buyer_stage("Reading a tutorial about Rust lifetimes."),
             BuyerStage::Neutral
         );
+    }
+
+    #[test]
+    fn jaccard_trend_clustering_fallback_is_deterministic() {
+        let sim =
+            token_jaccard_similarity("Rust async runtime benchmark", "Tokio rust async benchmark");
+        assert!(sim >= 0.6, "expected high jaccard similarity, got {sim}");
+        assert_eq!(token_jaccard_similarity("", ""), 0.0);
+
+        let labels = [
+            "Rust async runtime release",
+            "Tokio async runtime notes",
+            "PostgreSQL vacuum tuning guide",
+        ];
+        let clusters = cluster_trend_labels_jaccard(&labels, 0.34, 2);
+        assert_eq!(clusters, vec![vec![0, 1], vec![2]]);
     }
 }

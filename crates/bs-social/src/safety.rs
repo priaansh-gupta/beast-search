@@ -26,9 +26,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::types::{PlatformDiagnostic, SocialError, SocialResult};
-use crate::util::{
-    api_get, elapsed_ms, encode_param, fetch_text, parse_feed_entries, truncate_chars,
-};
+use crate::util::{api_get, elapsed_ms, encode_param, fetch_text, truncate_chars};
 
 /// Mandatory non-medical / non-financial-advice disclaimer on every [`SafetyReport`].
 pub const SAFETY_DISCLAIMER: &str = "Informational public safety data only. This output is NOT medical, legal, or financial advice. Always consult a qualified healthcare professional, manufacturer recall notice, or official regulator before taking action.";
@@ -536,6 +534,121 @@ pub fn list_safety_sources(
                 .is_none_or(|cc| entry.country.eq_ignore_ascii_case(cc))
         })
         .collect()
+}
+
+/// Curated additional zero-key international consumer, food, and medical safety endpoints.
+pub const GLOBAL_SAFETY_ENDPOINTS: &[SafetySourceEntry] = &[
+    SafetySourceEntry {
+        id: "nz-medsafe-alerts",
+        name: "New Zealand Medsafe Safety Alerts",
+        region: SafetyRegion::Oceania,
+        country: "NZ",
+        kind: SafetyCategory::DrugRecall,
+        format: "rss",
+        url: "https://www.medsafe.govt.nz/hot/RSS/rss.xml",
+        zero_key: true,
+    },
+    SafetySourceEntry {
+        id: "nz-mpi-food-recalls",
+        name: "New Zealand MPI Food Recalls",
+        region: SafetyRegion::Oceania,
+        country: "NZ",
+        kind: SafetyCategory::FoodRecall,
+        format: "rss",
+        url: "https://www.mpi.govt.nz/news/rss-feeds/",
+        zero_key: true,
+    },
+    SafetySourceEntry {
+        id: "fr-rappelconso",
+        name: "France RappelConso Public Product Recalls",
+        region: SafetyRegion::Europe,
+        country: "FR",
+        kind: SafetyCategory::ProductRecall,
+        format: "json",
+        url: "https://data.economie.gouv.fr/api/explore/v2.1/catalog/datasets/rappelconso0/records",
+        zero_key: true,
+    },
+    SafetySourceEntry {
+        id: "de-lebensmittelwarnung",
+        name: "Germany Lebensmittelwarnung Food Alerts",
+        region: SafetyRegion::Europe,
+        country: "DE",
+        kind: SafetyCategory::FoodRecall,
+        format: "rss",
+        url: "https://www.lebensmittelwarnung.de/",
+        zero_key: true,
+    },
+    SafetySourceEntry {
+        id: "ie-fsai-alerts",
+        name: "Ireland FSAI Food Alerts",
+        region: SafetyRegion::Europe,
+        country: "IE",
+        kind: SafetyCategory::FoodRecall,
+        format: "rss",
+        url: "https://www.fsai.ie/news-and-alerts/food-alerts",
+        zero_key: true,
+    },
+    SafetySourceEntry {
+        id: "ch-blv-recalls",
+        name: "Switzerland FSVO/BLV Public Recalls",
+        region: SafetyRegion::Europe,
+        country: "CH",
+        kind: SafetyCategory::FoodRecall,
+        format: "rss",
+        url: "https://www.blv.admin.ch/blv/en/home/lebensmittel-und-ernaehrung/rueckrufe-und-oeffentliche-warnungen.html",
+        zero_key: true,
+    },
+    SafetySourceEntry {
+        id: "br-anvisa-alerts",
+        name: "Brazil ANVISA Health & Safety Alerts",
+        region: SafetyRegion::Americas,
+        country: "BR",
+        kind: SafetyCategory::DrugRecall,
+        format: "rss",
+        url: "https://www.gov.br/anvisa/pt-br/assuntos/fiscalizacao-e-monitoramento/notificacoes",
+        zero_key: true,
+    },
+    SafetySourceEntry {
+        id: "kr-mfds-recalls",
+        name: "South Korea MFDS Food & Drug Safety",
+        region: SafetyRegion::Asia,
+        country: "KR",
+        kind: SafetyCategory::DrugRecall,
+        format: "rss",
+        url: "https://www.mfds.go.kr/eng/index.do",
+        zero_key: true,
+    },
+];
+
+/// Lists additional global zero-key safety endpoints filtered by optional region and/or country.
+#[must_use]
+pub fn list_global_safety_endpoints(
+    region: Option<SafetyRegion>,
+    country: Option<&str>,
+) -> Vec<&'static SafetySourceEntry> {
+    let norm_country = country
+        .map(str::trim)
+        .filter(|c| !c.is_empty())
+        .map(|c| normalize_safety_country(c).unwrap_or_else(|| c.to_ascii_uppercase()));
+    GLOBAL_SAFETY_ENDPOINTS
+        .iter()
+        .filter(|entry| region.is_none_or(|r| entry.region == r))
+        .filter(|entry| {
+            norm_country
+                .as_deref()
+                .is_none_or(|cc| entry.country.eq_ignore_ascii_case(cc))
+        })
+        .collect()
+}
+
+/// Returns total curated zero-key consumer safety endpoints across primary and global registries.
+#[must_use]
+pub fn zero_key_safety_endpoint_count() -> usize {
+    SAFETY_SOURCE_REGISTRY.iter().filter(|e| e.zero_key).count()
+        + GLOBAL_SAFETY_ENDPOINTS
+            .iter()
+            .filter(|e| e.zero_key)
+            .count()
 }
 
 /// Category of safety / recall / consumer-health lookup.
@@ -1244,8 +1357,54 @@ pub fn build_cpsc_recall_url(query: &str) -> String {
     )
 }
 
+/// Returns `true` when a response body from a JSON endpoint begins with HTML markup
+/// (e.g. a cached HTTP `200 OK` error, challenge, or maintenance page).
+fn looks_like_html_body(body: &str) -> bool {
+    let trimmed = body.trim_start_matches('\u{feff}').trim_start();
+    let prefix: String = trimmed.chars().take(64).collect();
+    let lower = prefix.to_ascii_lowercase();
+    lower.starts_with("<!doctype html")
+        || lower.starts_with("<html")
+        || lower.starts_with("<head")
+        || lower.starts_with("<body")
+        || lower.starts_with("<title")
+        || lower.starts_with("<div")
+        || lower.starts_with("<script")
+        || lower.starts_with("<!--")
+}
+
+/// Guards JSON-claiming safety endpoints (`cpsc`, `nhtsa`) against cached HTTP `200 OK`
+/// HTML error, challenge, or maintenance pages before attempting JSON deserialization.
+fn reject_html_for_json_api(body: &str, source_name: &str) -> SocialResult<()> {
+    if !looks_like_html_body(body) {
+        return Ok(());
+    }
+    let lower = body.to_ascii_lowercase();
+    let kind = if lower.contains("cloudflare")
+        || lower.contains("captcha")
+        || lower.contains("challenge")
+        || lower.contains("just a moment")
+    {
+        "challenge/bot-protection"
+    } else if lower.contains("maintenance")
+        || lower.contains("temporarily unavailable")
+        || lower.contains("service unavailable")
+    {
+        "maintenance"
+    } else {
+        "error/interstitial"
+    };
+    Err(SocialError::SchemaChanged {
+        platform: source_name.to_string(),
+        detail: format!(
+            "expected JSON but received HTML {kind} page (possible cached HTTP 200 OK error or WAF response)"
+        ),
+    })
+}
+
 /// Parses a US CPSC SaferProducts Recall JSON array.
 pub fn parse_cpsc_recall_json(json: &str, limit: usize) -> SocialResult<Vec<SafetyRecord>> {
+    reject_html_for_json_api(json, "cpsc")?;
     let arr: Vec<Value> = serde_json::from_str(json).map_err(|e| SocialError::Parse {
         source_name: "cpsc".to_string(),
         detail: e.to_string(),
@@ -1311,6 +1470,7 @@ pub fn build_nhtsa_recalls_url(make: &str, model: &str, model_year: u16) -> Stri
 
 /// Parses a US NHTSA recalls JSON response.
 pub fn parse_nhtsa_recalls_json(json: &str, limit: usize) -> SocialResult<Vec<SafetyRecord>> {
+    reject_html_for_json_api(json, "nhtsa")?;
     let val: Value = serde_json::from_str(json).map_err(|e| SocialError::Parse {
         source_name: "nhtsa".to_string(),
         detail: e.to_string(),
@@ -1849,7 +2009,8 @@ pub fn parse_safety_feed_xml(
     let needle = query_filter
         .map(|q| q.trim().to_ascii_lowercase())
         .filter(|q| !q.is_empty());
-    parse_feed_entries(xml, source_name)
+    crate::news_feeds::parse_feed_entries_rs(xml, source_name)
+        .unwrap_or_default()
         .into_iter()
         .filter(|entry| {
             let Some(ref q) = needle else { return true };
@@ -2881,5 +3042,98 @@ mod tests {
         .await;
         assert!(items.is_empty());
         assert!(warning.is_none());
+    }
+
+    #[test]
+    fn cpsc_and_nhtsa_parsers_reject_cached_200_html_pages() {
+        let html_maintenance = "\u{feff}  <!DOCTYPE html><html><body><h1>Scheduled Maintenance</h1><p>Temporarily unavailable.</p></body></html>";
+        let html_challenge = "<html><head><title>Just a moment...</title></head><body>Cloudflare challenge</body></html>";
+        let html_error = "<html><body><h1>502 Bad Gateway</h1></body></html>";
+
+        for (body, expected_kind) in [
+            (html_maintenance, "maintenance"),
+            (html_challenge, "challenge/bot-protection"),
+            (html_error, "error/interstitial"),
+        ] {
+            let cpsc_err = parse_cpsc_recall_json(body, 5).expect_err("cpsc must reject HTML");
+            assert!(
+                matches!(&cpsc_err, SocialError::SchemaChanged { platform, detail } if platform == "cpsc" && detail.contains(expected_kind) && detail.contains("HTML")),
+                "unexpected cpsc error: {cpsc_err:?}"
+            );
+
+            let nhtsa_err = parse_nhtsa_recalls_json(body, 5).expect_err("nhtsa must reject HTML");
+            assert!(
+                matches!(&nhtsa_err, SocialError::SchemaChanged { platform, detail } if platform == "nhtsa" && detail.contains(expected_kind) && detail.contains("HTML")),
+                "unexpected nhtsa error: {nhtsa_err:?}"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn search_safety_cpsc_and_nhtsa_emit_diagnostic_on_cached_200_html() {
+        let mock: Arc<dyn Fetcher> = Arc::new(
+            MockFetcher::new()
+                .with_status(
+                    "saferproducts.gov",
+                    200,
+                    "text/html",
+                    "<!DOCTYPE html><html><body>Service Unavailable - Maintenance</body></html>",
+                )
+                .with_status(
+                    "api.nhtsa.gov",
+                    200,
+                    "text/html",
+                    "<html><head><title>Just a moment...</title></head><body>challenge</body></html>",
+                ),
+        );
+
+        let cpsc_report = search_safety(
+            Arc::clone(&mock),
+            SafetyQuery::new("heater", SafetyCategory::ProductRecall),
+        )
+        .await
+        .expect("cpsc report");
+        assert!(cpsc_report.items.is_empty());
+        assert_eq!(cpsc_report.disclaimer, SAFETY_DISCLAIMER);
+        assert_eq!(cpsc_report.warnings.len(), 1);
+        assert!(matches!(
+            &cpsc_report.warnings[0],
+            PlatformDiagnostic::SchemaChanged { platform, detail }
+                if platform == "cpsc" && detail.contains("HTML") && detail.contains("maintenance")
+        ));
+
+        let nhtsa_report = search_safety(
+            mock,
+            SafetyQuery::new("honda civic", SafetyCategory::VehicleRecall)
+                .with_model_year(Some(2022)),
+        )
+        .await
+        .expect("nhtsa report");
+        assert!(nhtsa_report.items.is_empty());
+        assert_eq!(nhtsa_report.disclaimer, SAFETY_DISCLAIMER);
+        assert_eq!(nhtsa_report.warnings.len(), 1);
+        assert!(matches!(
+            &nhtsa_report.warnings[0],
+            PlatformDiagnostic::SchemaChanged { platform, detail }
+                if platform == "nhtsa" && detail.contains("HTML") && detail.contains("challenge")
+        ));
+    }
+
+    #[test]
+    fn global_safety_endpoints_expand_zero_key_international_coverage() {
+        let all = list_global_safety_endpoints(None, None);
+        assert!(all.len() >= 8);
+        assert!(
+            all.iter()
+                .all(|e| e.zero_key && e.url.starts_with("https://"))
+        );
+        assert_eq!(
+            zero_key_safety_endpoint_count(),
+            SAFETY_SOURCE_REGISTRY.len() + all.len()
+        );
+        assert!(!list_global_safety_endpoints(Some(SafetyRegion::Oceania), Some("NZ")).is_empty());
+        assert!(!list_global_safety_endpoints(Some(SafetyRegion::Europe), Some("FR")).is_empty());
+        assert!(!list_global_safety_endpoints(Some(SafetyRegion::Americas), Some("BR")).is_empty());
+        assert!(!list_global_safety_endpoints(Some(SafetyRegion::Asia), Some("KR")).is_empty());
     }
 }

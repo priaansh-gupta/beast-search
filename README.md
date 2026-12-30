@@ -1,24 +1,24 @@
 <p align="center">
-  <img src="assets/bs-banner.svg" alt="Beast Search (bs) — Zero-key Rust web search, stealth fetch, deep research, shopping & coupons, Identity Lookup, and MCP server" width="100%" />
+  <img src="assets/bs-banner.svg" alt="Beast Search (bs), Zero-key Rust web search, stealth fetch, deep research, shopping & coupons, Identity Lookup, and 1-tool MCP server" width="100%" />
 </p>
 
 <p align="center">
   <a href="https://github.com/priaansh-gupta/beast-search/actions/workflows/ci.yml"><img src="https://github.com/priaansh-gupta/beast-search/actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
-  <a href="https://github.com/priaansh-gupta/beast-search/releases"><img src="https://img.shields.io/github/v/release/priaansh-gupta/beast-search?label=release&color=c74d33" alt="Release v0.4.9" /></a>
-  <img src="https://img.shields.io/badge/rust-1.98%2B-c74d33.svg" alt="Rust 1.98+" />
-  <img src="https://img.shields.io/badge/binary-27.77%20MiB-1D1B1A.svg" alt="Binary 27.77 MiB" />
-  <img src="https://img.shields.io/badge/unsafe-0%20blocks-c7964d.svg" alt="0 unsafe blocks" />
-  <img src="https://img.shields.io/badge/MCP-47%20tools-c7964d.svg" alt="MCP 47 tools" />
-  <a href="docs/README.md"><img src="https://img.shields.io/badge/docs-63%20guides-839794.svg" alt="63 guides" /></a>
+  <a href="https://github.com/priaansh-gupta/beast-search/releases"><img src="https://img.shields.io/github/v/release/priaansh-gupta/beast-search?label=release&color=c74d33" alt="Release v0.5.0" /></a>
+  <img src="https://img.shields.io/badge/rust-1.101%2B-c74d33.svg" alt="Rust 1.101+" />
+  <img src="https://img.shields.io/badge/crates-14%20pure%20safe%20Rust-1D1B1A.svg" alt="14 pure safe-Rust crates" />
+  <img src="https://img.shields.io/badge/memory-~12%20MiB%20RSS-c7964d.svg" alt="~12 MiB RSS" />
+  <img src="https://img.shields.io/badge/MCP-1%20tool%20%2F%2053%20actions-c7964d.svg" alt="1-tool MCP bs_run (53 actions)" />
+  <a href="docs/README.md"><img src="https://img.shields.io/badge/docs-68%20guides-839794.svg" alt="68 guides" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-AGPL--3.0--only-839794.svg" alt="License: AGPL-3.0-only" /></a>
 </p>
 
 # Beast Search (`bs`)
 
 **Stop paying per-credit API fees or spinning up gigabytes of headless Chrome just to search the web.**
-**One 27.77 MiB Rust binary gives you 40 zero-key search, research, shopping, and intelligence workflows — ready as an AI Agent Plugin, a standalone CLI, and a multi-language SDK.**
+**One pure safe-Rust binary (`v0.5.0`, MSRV `1.101`) delivers 40 zero-key search, research, market, and intelligence workflows as a CLI, a 1-tool MCP server (`bs_run`, `readOnlyHint: true`, `53` canonical actions), and a 4-language SDK.**
 
-No Python, Node.js, Deno, Docker, or Chromium required.
+No Python, Node.js, Deno, Docker, or Chromium required. Zero mandatory API keys. On install, `bs` sets up its **custom-packed local runtime** (`static-embed` on-device semantic indexing, `~29 MiB` cached on disk / `~3.7 MiB` packed, integrity-verified SHA-256) so semantic indexing runs **100% locally on your CPU** with zero cloud calls and graceful offline fallback. Structured extraction (`compact-extract`) runs fast pure-Rust deterministic parsers (`JSON-LD`, hydration blobs, HTML tables, DOM density, PDF/markup extractors) with zero neural extraction download.
 
 ```bash
 npx @priaansh-gupta/beast-search
@@ -26,7 +26,7 @@ npx @priaansh-gupta/beast-search
 
 *Runs immediately and launches the interactive `bs install` setup. See [all install options](#quick-install--connect-your-ai-agent) for Homebrew, Scoop, Cargo, Python (`uvx`), and Docker.*
 
-**[Quick Install](#quick-install--connect-your-ai-agent)** · **[Features](FEATURES.md)** · **[Docs (63 Guides)](docs/README.md)** · **[Benchmarks](BENCHMARKS.md)** · **[FAQ](FAQ.md)** · **[SDKs](#sdks--packages)** · **[Security & License](#security-privacy--licensing)**
+**[Quick Install](#quick-install--connect-your-ai-agent)** · **[Features](FEATURES.md)** · **[Docs (68 Guides)](docs/README.md)** · **[Benchmarks](BENCHMARKS.md)** · **[FAQ](FAQ.md)** · **[SDKs](#sdks--packages)** · **[Security & License](#security-privacy--licensing)**
 
 ---
 
@@ -38,52 +38,52 @@ npx @priaansh-gupta/beast-search
 
 | Core Web, AI, Dev & Design | Ecosystems, Discovery & Everyday Life |
 | :--- | :--- |
-| **Web Search** — Clean, ranked results across multiple search engines with zero API keys | **Startups, Investors & Grants** — Track new launches, active funding, investor filings, and non-dilutive grants |
-| **Stealth Fetch** — Read modern, protected web pages cleanly without bloated browser memory | **Lead Finder** — Surface ethical B2B/B2C public company and community buying signals |
-| **Smart Extract** — Turn cluttered pages, PDFs, docs, and sheets into Markdown | **Events, Vendors & Sponsors** — Find venues, local vendors, public communities, and past event sponsors |
-| **Document Index** — Zero-embedding Section Tree section trees, boilerplate scoring, and clean table extraction | **Shopping & Coupons** — Compare products worldwide, check currency-adjusted prices, and find honest deals |
-| **Site Crawl & Map** — Discover an entire site's structure, sitemaps, and key pages in seconds | **Legal & Finance** — Search official legislation, regulations, case law, and public filings across 7 jurisdictions |
-| **Deep Research** — Get structured, cited briefs built from corroborated sources and fresh results | **Consumer Safety** — Check global recalls, drug labels, pricing, and food scores across 26 sources |
-| **Batch & Recipes** — Chain multi-step research DAGs with 10 ready-to-run `recipes/*.json` workflow presets | **APIs & Free Tiers** — Browse curated public APIs and build a zero-cost starter stack for any project |
-| **Price & Page Watch** — Track all-time-low prices, restock flips, and JSONPath/CSS page diffs locally | **Customizability** — Add your own feeds, directories, and preferences without risking built-in defaults |
-| **Vision, OCR & Embeddings**\* — Optional local add-ons that read images and save AI tokens | **Jobs & ATS** — 120 pure-Rust ATS parsers, 399 multi-board specs, JSON-LD, zero-LLM facets & `bs jobs --analyze` |
-| **Skill Search** — Discover agent skills and scan them for risks before they touch your setup | **Web & Identity Check** — Passive `bs hunter --site` (headers, TLS, DoH DNS, blocklists) + footprints |
-| **Live Docs** — Pull up-to-date framework, library, and language docs without stale guesses | **Universities & Scholarships** — Compare global schools, scholarships, entrance exams, and exchange programs |
-| **Open Datasets** — Cross-source reranker, HF licenses & preview, plus heuristic quality heuristics | **Papers, Books & Patents** — arXiv, bioRxiv, medRxiv, Crossref, BibTeX/RIS & provenance ledgers |
-| **Packages, CVE & Security** — `bs vuln`/`cve`/`sec` (NVD 2.0, KEV, EPSS, OSV, GHSA, MITRE) + static rules | **News & Trends** — Follow global and local news, economic calendars, and rising community topics |
-| **Security Scanner** — Passive static secret secret rules, OWASP links, PR diff-gating & triage schemas | **Media, Music & Sound** — Find free images, videos, icons, tracks, lyrics, radio, and sound effects |
-| **Git Intelligence** — `bs git --anatomy`, fingerprint cache, and `estimated_tokens_saved` receipts | **Reddit & Discord** — Surface real discussions, pain points, and active public servers |
-| **SEO, GEO & AEO** — Spot ranking gaps, AI-readiness issues, keywords, and accessibility fixes | **X & Threads** — Track public conversations, updates, and discussions across microblogs |
-| **Design Systems** — Capture colors, spacing, and tokens from live sites into ready-to-use specs | **YouTube, TikTok & IG** — Shorts/embed/live IDs, `oEmbed`, `json3`/`srv3`, optional `--media-sidecar` |
-| **UI & Themes** — Pick from curated component libraries, theme presets, and conversion patterns | **Travel, Visas & Maps** — Explore official government visa guides and rich local place discovery |
-| **Fonts & Colors** — Explore open fonts, build fluid type scales, and check accessible palettes | **File Search** — Inspect local files safely for duplicates, metadata, threats, and past AI chats |
-| **Intent & Pain Points** — Surface buyer-intent discussions, complaints, and comparisons with sentiment scoring | **MCP & Agent SDKs** — 47 MCP tools across `lean`/`discover`/`full` modes plus Rust, Python, TS & Go SDKs |
-
-*\*Optional **Vision, OCR & Embeddings** hooks are off by default, include zero bundled model weights, and fall back cleanly when not configured.*
+| **Web Search**: Clean, ranked results across multiple search engines with zero API keys | **Startups, Investors & Grants**, Track new launches, active funding, investor filings, and non-dilutive grants |
+| **Stealth Fetch**: Read modern, protected web pages cleanly without bloated browser memory | **Lead Finder**, Surface ethical B2B/B2C public company and community buying signals |
+| **Smart Extract**: Turn cluttered pages, PDFs, docs, and sheets into Markdown | **Events, Vendors & Sponsors**, Find venues, local vendors, public communities, and past event sponsors |
+| **Document Index**: Zero-embedding section trees, boilerplate scoring, and clean table extraction | **Shopping & Coupons**, Compare products worldwide, check currency-adjusted prices, and find honest deals |
+| **Site Crawl & Map**: Discover an entire site's structure, sitemaps, and key pages in seconds | **Legal & Finance**, Search official legislation, regulations, case law, and public filings across 7 jurisdictions |
+| **Deep Research**: Get structured, cited briefs built from corroborated sources and fresh results | **Consumer Safety**, Check global recalls, drug labels, pricing, and food scores across 26 sources |
+| **Multi-Step Workflows**: Chain 32-step DAG workflows with 10 ready-to-run `recipes/*.json` presets | **APIs, Free Tiers & Alternatives**: Browse curated public APIs and build a zero-cost starter stack for any project |
+| **Price & Page Watch**: Track all-time-low prices, restock flips, and JSONPath/CSS page diffs locally | **Global Markets, Trade & Crypto**, Read-only macro, trade, and market indicators (`markets` #53) with mandatory disclaimer |
+| **On-Device Intelligence**: `static-embed` CPU semantic indexing (`~29 MiB` cached) + deterministic structured extraction | **Jobs & Hiring**, Pure-Rust ATS parsers, multi-board specs, JSON-LD, zero-LLM facets & `bs jobs --analyze` |
+| **Skill Search**: Discover agent skills and scan them for risks before they touch your setup | **Web & Identity Check**, Passive `bs hunter --site` (headers, TLS, DoH DNS, blocklists) + footprints |
+| **Live Docs**: Pull up-to-date framework, library, and language docs without stale guesses | **Universities & Scholarships**, Compare global schools, scholarships, entrance exams, and exchange programs |
+| **Open Datasets**: Cross-source reranker, HF licenses & preview, plus heuristic quality checks | **Papers, Books & Patents**, arXiv, bioRxiv, medRxiv, Crossref, BibTeX/RIS & provenance ledgers |
+| **Package Safety & Bugs**: `bs vuln`/`cve`/`sec` (NVD 2.0, KEV, EPSS, OSV, GHSA, MITRE) + SARIF export | **News & Trends**, Streaming RSS/Atom feeds via `quick-xml`/`feed-rs` (`bs-social::news`), calendars & trends |
+| **Security Scanner**: Passive static secret rules, OWASP links, PR diff-gating & triage schemas | **Media, Music & Sound**, Find free images, videos, icons, tracks, lyrics, radio, and sound effects |
+| **Git Intelligence**: `bs git --anatomy`, PageRank maps, ADR advice, `--reverse`, `--history`, and `estimated_tokens_saved` receipts | **Reddit & Discord**, Surface real discussions, pain points, and active public servers |
+| **SEO, GEO & AEO**: Spot ranking gaps, AI-readiness issues, keywords, and accessibility fixes | **X & Threads**, Track public conversations, updates, and discussions across microblogs |
+| **Design Systems**: Capture colors, spacing, and tokens from live sites into ready-to-use specs | **YouTube, TikTok & IG**, Shorts/embed/live IDs, `oEmbed`, captions & optional `--media-sidecar` |
+| **UI & Themes**: Pick from curated component libraries, theme presets, and conversion patterns | **Travel, Visas & Maps**, Explore official government visa guides and rich local place discovery |
+| **Fonts & Colors**: Explore open fonts, build fluid type scales, and check accessible palettes | **File Search**, Inspect local files safely with `grep-searcher`, duplicates, metadata, threats & AI chats |
+| **Intent & Pain Points**: Surface buyer-intent discussions, complaints, and comparisons with sentiment scoring | **Analytics & Monitoring**, `bs status --json`, `bs analytics` (`redb`), `bs hook`, and weekly source canaries |
 
 ---
 
-## Benchmarks
+## Benchmarks & Verified `v0.5.0` Facts
 
-All numbers below are from the verified **`v0.4.0`** release build. Full 61-site breakdown and reproducible commands: [`BENCHMARKS.md`](BENCHMARKS.md).
+Final LLVM PGO `bs 0.5.0` benchmark numbers are tracked in [`benchmarks/v0.5.0.json`](benchmarks/v0.5.0.json) and [`BENCHMARKS.md`](BENCHMARKS.md).
 
-| Metric | Verified `v0.4.0` Result | Detail |
+| Metric | Verified `v0.5.0` Result | Detail |
 | :--- | :--- | :--- |
-| **Binary size** | **`27.774 MiB`** (`29,123,072` B) | Stripped single executable (`bs 0.4.0`) |
-| **Warm startup** | **`93.57 ms`** median | 3 warm runs (`86.45`–`130.43 ms`) |
-| **Live search (30 queries)** | **`30 / 30` (`100.0%`)** | `0.6729 s` med, `0.9598 s` p95, `20.28 MiB` RSS |
-| **Bot-protected fetch (61 sites)** | **`44 / 61` (`72.13%`)** | `1.1136 s` med, `3.2257 s` p95, `36.47 MiB` RSS |
-| **HTML parse (`bs_5000`)** | **`1.1084 ms`** avg | **`34.0×`** faster than `37.70 ms` Python BS4 + html5lib |
-| **Tests & safety** | **`918` passed / `0` failed / `0` ignored** | `0` `unsafe` blocks, `0` clippy warnings |
+| **Workspace & toolchain** | **`14` pure safe-Rust crates** | MSRV **`1.101`** (Rust `1.101.0`, Edition `2024`, `trim-paths = "object"`) |
+| **Automated tests** | **`5,099` Rust (+ `53` doc) + `71` Go/Py/TS = `5,170`** | `0` failing, `0` ignored |
+| **Security & licenses** | **`0` CVEs · `cargo deny` exit `0`** | `#![forbid(unsafe_code)]`, `96` verified clone-ledger entries |
+| **Data packs (`ruzstd`)** | **`10` Tier-A packs (`636,640 B`)** | Compressed against `15 MiB` cap (`4.05%`) |
+| **MCP `bs_run` (200 calls)** | **`0.18 ms` `p50` / `0.31 ms` `p95`** | `1` tool (`53` actions, `4,745` B min), `11.71 MiB` RSS, `0` errors |
+| **Cold start & binary (PGO `v0.5.0`)** | **`53.74 ms` median (`--version`)** | `55.86 ms` `status --json`, `44.74 MiB` (`46,909,440` B), `0.10%` 1k-req drift |
+| **Live suites (fresh IP)** | **`30/30` search · `43/61` bots (`70.49%`)** | Bots med `1.33 s` / p95 `3.84 s`, Peak RSS `37.27 MiB`; `Akamai` 8/8, `PerimeterX` 6/6, `Anubis` 3/3, `AWS WAF` 3/3 (`29/30` pre-oracle-sync) |
 
 <p align="center">
   <picture>
     <source media="(max-width: 720px)" srcset="assets/bs-bench-stacked.svg" />
-    <img src="assets/bs-bench.svg" alt="Beast Search v0.4.0 Benchmark Comparison" width="100%" />
+    <img src="assets/bs-bench.svg" alt="Beast Search v0.5.0 Benchmark Comparison" width="100%" />
   </picture>
 </p>
 
-### How It Compares
+<!-- sanitize:comparison-start -->
+### When to Pair / How It Compares
 
 Factual positioning across common open-source and hosted workflows:
 
@@ -91,19 +91,18 @@ Factual positioning across common open-source and hosted workflows:
 | :--- | :--- | :--- |
 | **URL-to-Markdown & Crawling** | Single local Rust binary, zero per-credit fees, no Docker required | Hosted APIs (e.g., Firecrawl) trade local execution for managed cloud queues |
 | **Agent Search & Cited Research** | Zero-key multi-engine search and 4-stage cited research briefs | API-first search tools (e.g., Tavily, Exa, Perplexity) offer managed indexes and LLM synthesis |
-| **Protected Page Fetching** | Lightweight TLS impersonation and sandboxed JS (`41.42 MiB` Peak RSS) | Headless browsers (e.g., Crawl4AI, Playwright) run full Chromium for heavy client-side apps |
+| **Protected Page Fetching** | Lightweight TLS impersonation and sandboxed JS | Headless browsers (e.g., Crawl4AI, Playwright) run full Chromium for heavy client-side apps |
 | **Self-Hosted Meta-Search** | Built-in engines in one binary, plus optional custom SearXNG support | Hosted SearXNG provides a multi-user web UI and pluggable Python server via Docker |
 | **Identity Lookup** | Handles, domains, tech stacks, RDAP, CT, and IOC checks in one command | Dedicated tools (e.g., Sherlock, Maigret, Findomain) focus deeply on single recon tasks |
 | **SEO, GEO & AEO Audits** | Public-signal keyword discovery, page audits, and accessibility checks | Commercial suites (e.g., DataForSEO, Ahrefs) add proprietary clickstream and backlink graphs |
 | **Agent Skill Security** | Static scanning and tamper-detection pinning before install | Enterprise scanners (e.g., Snyk Agent Scan, SkillSpector) integrate with policy dashboards |
+<!-- sanitize:comparison-end -->
 
 ---
 
 ## Quick Install & Connect Your AI Agent
 
 ### 1. Install the CLI
-
-Pick **one** method below — each block copies cleanly on its own.
 
 **npm (Node.js ≥ 18):**
 
@@ -145,6 +144,7 @@ docker run --rm -i --read-only --cap-drop ALL --memory 64m ghcr.io/priaansh-gupt
 
 Run `bs install` (or `bs install --dry-run`) to configure installed clients without touching sibling MCP servers. Remove anytime with `bs uninstall`.
 
+<!-- sanitize:comparison-start -->
 | IDE / Agent | Setup |
 | :--- | :--- |
 | **Google Antigravity** | `bs install --client antigravity` |
@@ -154,16 +154,13 @@ Run `bs install` (or `bs install --dry-run`) to configure installed clients with
 | **Cursor** | `bs install --client cursor` |
 | **OpenCode / VS Code / Gemini CLI** | `bs install --client opencode` / `vscode` / `gemini` |
 | **Windsurf, Cline, Zed** | `bs install` (interactive multi-select TUI) |
+<!-- sanitize:comparison-end -->
 
-### 3. Choose Your MCP Mode
+### 3. Run the 1-Tool MCP Server (`bs_run`)
 
 ```bash
-bs mcp --mode lean                         # Default: search + fetch (2 tools)
-bs mcp --mode discover                     # Meta-router over all 47 tools
-bs mcp --mode full --compact-schemas       # All 47 tools compressed
-bs mcp --mode full                         # Full 47-tool catalog
-bs mcp --mode custom --tools search,fetch,research,git
-bs mcp --http --host 127.0.0.1 --port 8080 --auth-token "$BEAST_MCP_AUTH_TOKEN"
+bs mcp                                                                            # stdio: 1 tool (bs_run, 53 actions)
+bs mcp --http --host 127.0.0.1 --port 8080 --auth-token "$BEAST_MCP_AUTH_TOKEN"  # Streamable HTTP /mcp
 ```
 
 Every error returns a structured self-healing envelope (`code`, `message`, `retryable`, `did_you_mean`, `retry_example`, `hint`) so both humans and AI agents recover cleanly on the next try.
@@ -173,49 +170,46 @@ Every error returns a structured self-healing envelope (`code`, `message`, `retr
 ## Architecture
 
 <p align="center">
-  <img src="assets/bs-architecture.svg" alt="Beast Search 15-crate Rust workspace architecture" width="100%" />
+  <img src="assets/bs-architecture.svg" alt="Beast Search 14-crate pure safe-Rust workspace architecture" width="100%" />
 </p>
 
 ---
 
 ## Feature Catalog & Docs
 
-Every capability ships with its own **Marketing Overview**, **Technical Reference**, **Mermaid architecture diagram**, and copy-paste CLI/MCP examples inside **[`docs/README.md`](docs/README.md)** (`63` guides):
+Every capability ships with a guide inside **[`docs/README.md`](docs/README.md)** (`68` Markdown docs):
 
 | Category | Guides | Key Workflows |
 | :--- | :---: | :--- |
 | **Core Web, Research & Config** | `12` | Web search, stealth fetch, Markdown extraction, site crawl & map, batch DAGs, workflow recipes (`recipes/*.json`), deep research, custom overlays, SDKs |
 | **Developer, Security & Design** | `11` | Live docs, git architecture, package audits, skill security, Identity Lookup, SEO/GEO/AEO audits, design systems, UI, fonts, colors, APIs & free tiers |
-| **Data, Commerce & Discovery** | `30` | Shopping & coupons, Lead Finder (`prospects`), legal search (`legal`), Consumer Safety (`safety`), jobs, startups, investors, grants, sponsors, universities & scholarships, travel & visas, papers, books, patents, datasets, news, communities, music & SFX, media, maps, and social platforms |
-| **Local Files, MCP & Ops** | `9` | Read-only file intel, price/restock/page-diff watch (`watch`), AI session history, MCP server modes, agent skills, installer, benchmarks, self-update, interactive shell |
+| **Data, Markets, Commerce & Discovery** | `31` | Shopping & coupons, Lead Finder (`prospects`), legal search (`legal`), Consumer Safety (`safety`), global markets (`markets` #53), jobs, startups, investors, grants, sponsors, universities & scholarships, travel & visas, papers, books, patents, datasets, news, communities, music & SFX, media, maps, and social platforms |
+| **Local Files, MCP, Operations & Platform** | `14` | Read-only file intel, watch, AI sessions, 1-tool `bs_run` MCP, unified skill (`1` + `7` refs), installer, benchmarks, self-update, shell, [`auth`](docs/auth.md), [`analytics`](docs/analytics.md), [`hooks`](docs/hooks.md), [`runtime`](docs/runtime.md), [`monitoring`](docs/monitoring.md) |
 
 ---
 
 ## SDKs & Packages
 
-Embed Beast Search directly inside your own apps, agents, or CI pipelines — same binary, typed clients, zero vendor lock-in:
-
 | Ecosystem | Package | Best For |
 | :--- | :--- | :--- |
-| **Rust** | `bs-sdk = "0.4.9"` ([guide](docs/sdk.md)) | Native typed builders, hooks, SSRF-safe webhooks, or direct crate embedding |
-| **Python** | [`beast-search`](sdk/python/) (`pip install beast-search`) | Typed AI pipelines, data workflows, and optional local sidecar configuration |
+| **Rust** | `bs-sdk = "0.5.0"` ([guide](docs/sdk.md)) | Native typed builders, hooks, SSRF-safe webhooks, or direct crate embedding |
+| **Python** | [`beast-search`](sdk/python/) (`pip install beast-search`) | Typed AI pipelines and data workflows |
 | **Python CLI** | [`beast-search-cli`](packaging/pypi-cli/) (`uvx --from beast-search-cli bs`) | SHA-256 verified binary launcher (zero Rust/Node required) |
 | **TypeScript** | [`@priaansh-gupta/beast-search-sdk`](sdk/ts/) (`npm install @priaansh-gupta/beast-search-sdk`) | Zero-dep ESM SDK for Node.js services, web apps, and agent toolchains |
-| **Go** | [`github.com/priaansh-gupta/beast-search/sdk/go`](https://pkg.go.dev/github.com/priaansh-gupta/beast-search/sdk/go@v0.4.9) | Lightweight backend services wrapping the local `bs` CLI |
+| **Go** | [`github.com/priaansh-gupta/beast-search/sdk/go`](https://pkg.go.dev/github.com/priaansh-gupta/beast-search/sdk/go@v0.5.0) | Lightweight backend services wrapping the local `bs` CLI |
 | **npm CLI** | `@priaansh-gupta/beast-search` | Instant install with automatic SHA-256 binary verification (no Rust toolchain needed) |
 
 ---
 
 ## Security, Privacy & Licensing
 
-- **Memory & Dependency Safety:** `#![forbid(unsafe_code)]` across all 15 workspace crates and `bs-cli/src/main.rs` (`0` `unsafe {` blocks); `cargo-audit` runs in CI (`security-deep.yml`, see [`SECURITY.md`](SECURITY.md)).
+- **Memory & Dependency Safety:** `#![forbid(unsafe_code)]` across all `14` workspace crates and `bs-cli/src/main.rs` (`0` `unsafe {` blocks); `cargo audit` **`0` vulnerabilities**, `cargo deny` exit `0` (see [`SECURITY.md`](SECURITY.md)).
+- **Fail-Closed Defaults:** `allow_local_roots = []` across every local-path MCP action with per-tool `batch` taint blocking; fail-closed `bs auth` OS keyring (`KEYRING_UNAVAILABLE` unless explicit `--accept-tos --allow-plaintext-auth-file`).
 - **SSRF & DNS Pinning:** Rejects non-HTTP(S) schemes, credentials, `localhost`, private/loopback/link-local/CGNAT/ULA IPv4 & IPv6, NAT64, and 6to4; pins validated IPs and re-checks every redirect (`MAX_REDIRECTS = 5`).
 - **Offline QuickJS-NG Sandbox:** `16 MiB` heap, `256 KiB` stack, `5s` interrupt; zero filesystem, network, process, or env access.
 - **Anti-Spoofing Official Visa Guard:** `bs visas` restricts portals to verified official government domains and avoids hardcoded stale fees.
-- **Read-Only `bs local`:** Fail-closed in MCP unless `allow_local_roots` is explicitly configured; blocks `.git`, `.ssh`, `.env*`, and credential files.
-- **Optional Social-Only BYOK:** Secrets are redacted in `Debug` logs, unset `${...}` templates fall back to anonymous mode, and personal browser profiles are never read or automated.
 - **License:** Published under **[`AGPL-3.0-only`](LICENSE)**. A **Commercial Dual License** is available for organizations that cannot adopt `AGPL-3.0-only` (see [`CLA.md`](CLA.md)).
 
 ---
 
-[Contributing](CONTRIBUTING.md) · [Code of Conduct](CODE_OF_CONDUCT.md) · [Security Policy](SECURITY.md) · [Accessibility](ACCESSIBILITY.md) · [FAQ](FAQ.md) · [Changelog](CHANGELOG.md) · [CLA](CLA.md) · [LLM Index](llms.txt) · [Full LLM Reference](llms-full.txt)
+[Contributing](CONTRIBUTING.md) · [Code of Conduct](CODE_OF_CONDUCT.md) · [Governance](GOVERNANCE.md) · [Maintainers](MAINTAINERS.md) · [Security Policy](SECURITY.md) · [Accessibility](ACCESSIBILITY.md) · [Upgrading](UPGRADING.md) · [FAQ](FAQ.md) · [Changelog](CHANGELOG.md) · [CLA](CLA.md) · [LLM Index](llms.txt) · [Full LLM Reference](llms-full.txt)

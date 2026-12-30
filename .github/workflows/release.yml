@@ -48,6 +48,7 @@ jobs:
       - name: Install Rust target
         uses: dtolnay/rust-toolchain@stable
         with:
+          toolchain: "1.101.0"
           targets: ${{ matrix.target }}
 
       - name: Cache Cargo registry & target
@@ -251,8 +252,6 @@ jobs:
           registry-url: "https://registry.npmjs.org"
       - name: Publish npm wrapper
         working-directory: npm
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
         run: npm publish --provenance --access public
 
   crates:
@@ -266,6 +265,8 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: "1.101.0"
       - uses: rust-lang/crates-io-auth-action@v1
         id: auth
       - name: Publish workspace crates
@@ -273,16 +274,60 @@ jobs:
           CARGO_REGISTRY_TOKEN: ${{ steps.auth.outputs.token }}
         run: |
           VERSION="${GITHUB_REF_NAME#v}"
+          wait_for_crate() {
+            local pkg="$1"
+            local ver="$2"
+            local lower len index_path url body
+            local deadline=$(( SECONDS + 180 ))
+            local delay=2
+            local max_delay=15
+
+            lower=$(printf '%s' "$pkg" | tr '[:upper:]' '[:lower:]')
+            len=${#lower}
+            case "$len" in
+              1) index_path="1/${lower}" ;;
+              2) index_path="2/${lower}" ;;
+              3) index_path="3/${lower:0:1}/${lower}" ;;
+              *) index_path="${lower:0:2}/${lower:2:2}/${lower}" ;;
+            esac
+            url="https://index.crates.io/${index_path}"
+
+            while [ "$SECONDS" -lt "$deadline" ]; do
+              if body=$(curl -fsSL --max-time 10 \
+                -H "User-Agent: beast-search-release (https://github.com/${GITHUB_REPOSITORY})" \
+                "$url" 2>/dev/null); then
+                case "$body" in
+                  *"\"vers\":\"${ver}\""*)
+                    echo "Confirmed ${pkg} ${ver} is live on crates.io index."
+                    return 0
+                    ;;
+                esac
+              fi
+              remaining=$(( deadline - SECONDS ))
+              if [ "$remaining" -le 0 ]; then
+                break
+              fi
+              sleep_s=$delay
+              if [ "$sleep_s" -gt "$remaining" ]; then
+                sleep_s=$remaining
+              fi
+              echo "Waiting ${sleep_s}s for ${pkg} ${ver} on crates.io index..."
+              sleep "$sleep_s"
+              delay=$(( delay * 2 ))
+              if [ "$delay" -gt "$max_delay" ]; then
+                delay=$max_delay
+              fi
+            done
+
+            echo "::error::Timed out waiting for ${pkg} ${ver} to appear on crates.io index (${url})."
+            return 1
+          }
+
           # Publish all 14 existing crates in dependency order first.
           for pkg in bs-core bs-extract bs-challenge bs-crawl bs-search bs-social bs-dev bs-local bs-jobs bs-research bs-osint bs-sdk bs-mcp bs-cli; do
             cargo publish -p "$pkg" --no-verify
-            if [ "$pkg" != "bs-cli" ]; then
-              sleep 15
-            fi
+            wait_for_crate "$pkg" "$VERSION"
           done
-          # Publish new bs-news crate last so a missing Trusted Publishing link never blocks the 14 core crates.
-          sleep 15
-          cargo publish -p bs-news --no-verify || echo "::warning::bs-news failed to publish — publish manually once and enable Trusted Publishing for release.yml on crates.io."
 
   npm-sdk:
     name: Publish TypeScript SDK to npm
@@ -300,8 +345,6 @@ jobs:
           registry-url: "https://registry.npmjs.org"
       - name: Publish @priaansh-gupta/beast-search-sdk
         working-directory: sdk/ts
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
         run: npm publish --provenance --access public
 
   pypi:

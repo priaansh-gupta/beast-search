@@ -98,4 +98,4 @@ Beispiel für eine selbstheilende Fehlerhülle (`--json`):
 **Warum ist `crawl` nicht als MCP-Tool verfügbar?**
 Das Crawlen von Hunderten Seiten kann Minuten dauern. Nutzen Sie in MCP-Sitzungen `map` zum Entdecken von URLs und `fetch_batch` zum gezielten Lesen der benötigten Seiten.
 
-Zurück zum [Dokumentationsindex](README.md).
+Zurück zum [Dokumentationsindex](../../../docs/README.md).

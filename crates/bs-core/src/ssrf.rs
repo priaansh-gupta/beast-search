@@ -77,12 +77,95 @@ pub fn redact_url(raw: &str) -> String {
     without_frag_query.to_string()
 }
 
+/// Redacts embedded userinfo (`user:pass@`), fragments, and specific secret query
+/// parameter values (case-insensitive) from a URL while preserving non-secret query
+/// parameters for safe diagnostic output.
+///
+/// Falls back to full [`redact_url`] if `raw` cannot be parsed as a valid URL.
+#[must_use]
+pub fn redact_url_with_params(raw: &str, secret_params: &[&str]) -> String {
+    let trimmed = raw.trim();
+    let Ok(mut parsed) = Url::parse(trimmed) else {
+        return redact_url(trimmed);
+    };
+    let has_userinfo = !parsed.username().is_empty() || parsed.password().is_some();
+    let _ = parsed.set_username("");
+    let _ = parsed.set_password(None);
+    parsed.set_fragment(None);
+
+    let redacted_pairs: Option<Vec<(String, String)>> = parsed.query().map(|_| {
+        parsed
+            .query_pairs()
+            .map(|(k, v)| {
+                let is_secret = secret_params
+                    .iter()
+                    .any(|p| !p.is_empty() && k.eq_ignore_ascii_case(p));
+                if is_secret {
+                    (k.into_owned(), "<redacted>".to_string())
+                } else {
+                    (k.into_owned(), v.into_owned())
+                }
+            })
+            .collect()
+    });
+
+    if let Some(pairs) = redacted_pairs {
+        let mut ser = parsed.query_pairs_mut();
+        ser.clear();
+        for (k, v) in pairs {
+            ser.append_pair(&k, &v);
+        }
+    }
+
+    let rendered = parsed.to_string();
+    if has_userinfo && let Some(scheme_end) = rendered.find("://") {
+        let (scheme, rest) = rendered.split_at(scheme_end + 3);
+        return format!("{scheme}***@{rest}");
+    }
+    rendered
+}
+
+/// Removes query parameters matching `params` (case-insensitive) from `raw`.
+///
+/// Returns `None` if `raw` is not a valid URL.
+#[must_use]
+pub fn strip_query_params(raw: &str, params: &[&str]) -> Option<String> {
+    if params.is_empty() {
+        return Some(raw.to_string());
+    }
+    let mut parsed = Url::parse(raw.trim()).ok()?;
+    if parsed.query().is_none() {
+        return Some(parsed.into());
+    }
+    let kept: Vec<(String, String)> = parsed
+        .query_pairs()
+        .filter(|(k, _)| {
+            !params
+                .iter()
+                .any(|p| !p.is_empty() && k.eq_ignore_ascii_case(p))
+        })
+        .map(|(k, v)| (k.into_owned(), v.into_owned()))
+        .collect();
+    if kept.is_empty() {
+        parsed.set_query(None);
+    } else {
+        let mut ser = parsed.query_pairs_mut();
+        ser.clear();
+        for (k, v) in kept {
+            ser.append_pair(&k, &v);
+        }
+    }
+    Some(parsed.into())
+}
+
 /// Returns `true` if `ip` is a globally routable, non-multicast public address.
 ///
-/// Rejects loopback, RFC 1918 private, link-local, CGNAT (`100.64.0.0/10`), multicast,
-/// unspecified, documentation, benchmarking, reserved ranges, IPv4-mapped IPv6
-/// (`::ffff:x.x.x.x`), NAT64 (`64:ff9b::/96`), 6to4 (`2002::/16` when embedding
-/// non-public IPv4), ULA (`fc00::/7`), and non-global IPv6 prefixes.
+/// Rejects loopback, RFC 1918 private, link-local, Azure WireServer (`168.63.129.16/32`),
+/// CGNAT (`100.64.0.0/10`), multicast, unspecified, documentation (including RFC 9637
+/// `3fff::/20`), ORCHID/ORCHIDv2 (`2001:10::/28`, `2001:20::/28`), benchmarking, reserved
+/// ranges, non-public IPv4-mapped IPv6 (`::ffff:x.x.x.x` unmapped via `to_ipv4_mapped()`),
+/// NAT64 (`64:ff9b::/96`), 6to4 (`2002::/16` when embedding non-public IPv4), ULA
+/// (`fc00::/7`), and non-global IPv6 prefixes.
 ///
 /// # Examples
 ///
@@ -121,6 +204,10 @@ const fn is_public_ipv4(v4: Ipv4Addr) -> bool {
     }
     // 127.0.0.0/8 (loopback)
     if o[0] == 127 {
+        return false;
+    }
+    // 168.63.129.16/32 (Azure WireServer / platform virtual IP)
+    if o[0] == 168 && o[1] == 63 && o[2] == 129 && o[3] == 16 {
         return false;
     }
     // 169.254.0.0/16 (link-local & cloud metadata)
@@ -190,13 +277,20 @@ fn is_public_ipv6(v6: Ipv6Addr) -> bool {
         return false;
     }
 
-    // 2001::/32 (Teredo), 2001:2::/48 (benchmarking), 2001:10::/28 (ORCHID), 2001:db8::/32 (docs).
+    // 2001::/32 (Teredo), 2001:2::/48 (benchmarking), 2001:10::/28 (ORCHID),
+    // 2001:20::/28 (ORCHIDv2), 2001:db8::/32 (docs).
     if s[0] == 0x2001
         && (s[1] == 0
             || (s[1] == 0x0002 && s[2] == 0)
             || (s[1] & 0xfff0) == 0x0010
+            || (s[1] & 0xfff0) == 0x0020
             || s[1] == 0x0db8)
     {
+        return false;
+    }
+
+    // 3fff::/20 (RFC 9637 documentation prefix).
+    if s[0] == 0x3fff && (s[1] & 0xf000) == 0x0000 {
         return false;
     }
 
@@ -288,34 +382,34 @@ pub fn validate_public_http_url(raw: &str) -> Result<ValidatedUrl> {
                 None
             }
         })
-        .ok_or_else(|| BeastError::InvalidUrl(raw.to_string()))?;
+        .ok_or_else(|| BeastError::InvalidUrl(redact_url(raw)))?;
 
     let authority_end = after_scheme
         .find(['/', '\\', '?', '#'])
         .unwrap_or(after_scheme.len());
     let authority = &after_scheme[..authority_end];
     if authority.is_empty() || authority.contains('@') {
-        return Err(BeastError::InvalidUrl(raw.to_string()));
+        return Err(BeastError::InvalidUrl(redact_url(raw)));
     }
 
     // Extract raw host (strip optional IPv6 brackets and :port).
     let raw_host = if let Some(rest) = authority.strip_prefix('[') {
         rest.split(']')
             .next()
-            .ok_or_else(|| BeastError::InvalidUrl(raw.to_string()))?
+            .ok_or_else(|| BeastError::InvalidUrl(redact_url(raw)))?
     } else {
         authority
             .split(':')
             .next()
-            .ok_or_else(|| BeastError::InvalidUrl(raw.to_string()))?
+            .ok_or_else(|| BeastError::InvalidUrl(redact_url(raw)))?
     };
 
     let raw_host_lower = raw_host.trim_end_matches('.').to_ascii_lowercase();
     if raw_host_lower.is_empty() {
-        return Err(BeastError::InvalidUrl(raw.to_string()));
+        return Err(BeastError::InvalidUrl(redact_url(raw)));
     }
     if is_obfuscated_ipv4_host(&raw_host_lower) {
-        return Err(BeastError::InvalidUrl(raw.to_string()));
+        return Err(BeastError::InvalidUrl(redact_url(raw)));
     }
     if is_blocked_internal_hostname(&raw_host_lower) {
         return Err(BeastError::NonPublicAddress(raw_host_lower));
@@ -323,7 +417,7 @@ pub fn validate_public_http_url(raw: &str) -> Result<ValidatedUrl> {
 
     let validated = validate_url_with(trimmed, &is_public_ip)?;
     if !validated.url.username().is_empty() || validated.url.password().is_some() {
-        return Err(BeastError::InvalidUrl(raw.to_string()));
+        return Err(BeastError::InvalidUrl(redact_url(raw)));
     }
     if validated.literal_ip.is_none() && is_blocked_internal_hostname(&validated.host) {
         return Err(BeastError::NonPublicAddress(validated.host));
@@ -403,9 +497,20 @@ pub fn validate_url_with(raw: &str, is_allowed: &dyn Fn(IpAddr) -> bool) -> Resu
         return Err(BeastError::InvalidUrl(raw.to_string()));
     }
 
-    let url = Url::parse(trimmed).map_err(|_| BeastError::InvalidUrl(raw.to_string()))?;
+    let authority_end = after_scheme
+        .find(['/', '\\', '?', '#'])
+        .unwrap_or(after_scheme.len());
+    let authority = &after_scheme[..authority_end];
+    if authority.is_empty() || authority.contains('@') {
+        return Err(BeastError::InvalidUrl(redact_url(raw)));
+    }
+
+    let url = Url::parse(trimmed).map_err(|_| BeastError::InvalidUrl(redact_url(raw)))?;
     if !matches!(url.scheme(), "http" | "https") {
-        return Err(BeastError::InvalidUrl(raw.to_string()));
+        return Err(BeastError::InvalidUrl(redact_url(raw)));
+    }
+    if !url.username().is_empty() || url.password().is_some() {
+        return Err(BeastError::InvalidUrl(redact_url(raw)));
     }
 
     let port = url
@@ -503,6 +608,7 @@ mod tests {
             "100.127.255.254",
             "127.0.0.1",
             "127.255.255.254",
+            "168.63.129.16",
             "169.254.169.254",
             "172.16.0.1",
             "172.31.255.254",
@@ -529,15 +635,24 @@ mod tests {
             "::1",
             "::ffff:127.0.0.1",
             "::ffff:10.0.0.1",
+            "::ffff:168.63.129.16",
+            "::ffff:a83f:8110",
             "64:ff9b::7f00:1",
+            "64:ff9b::a83f:8110",
             "64:ff9b::a9fe:a9fe",
             "64:ff9b:1::1",
             "100::1",
             "2001::1",
             "2001:2::1",
             "2001:10::1",
+            "2001:20::1",
+            "2001:2f:ffff::1",
             "2001:db8::1",
             "2002:7f00:1::1",
+            "2002:a83f:8110::1",
+            "3fff::",
+            "3fff::1",
+            "3fff:0fff:ffff::1",
             "fc00::1",
             "fd12:3456::1",
             "fe80::1",
@@ -549,10 +664,14 @@ mod tests {
 
         for s in [
             "100.128.0.1",
+            "168.63.129.15",
+            "168.63.129.17",
             "172.15.255.255",
             "172.32.0.1",
             "93.184.215.14",
+            "2001:30::1",
             "2606:4700:4700::1111",
+            "3fff:1000::1",
             "::ffff:8.8.8.8",
             "64:ff9b::808:808",
         ] {
@@ -651,6 +770,29 @@ mod tests {
     }
 
     #[test]
+    fn redact_url_with_params_and_strip_query_params_work() {
+        assert_eq!(
+            redact_url_with_params(
+                "https://api.example.com/v1/items?q=rust&my_key=SECRET123&limit=5#top",
+                &["my_key"]
+            ),
+            "https://api.example.com/v1/items?q=rust&my_key=%3Credacted%3E&limit=5"
+        );
+        assert_eq!(
+            strip_query_params(
+                "https://api.example.com/v1/items?q=rust&API_KEY=SECRET&limit=5",
+                &["api_key"]
+            )
+            .as_deref(),
+            Some("https://api.example.com/v1/items?q=rust&limit=5")
+        );
+        assert_eq!(
+            strip_query_params("https://api.example.com/v1?token=abc", &["token"]).as_deref(),
+            Some("https://api.example.com/v1")
+        );
+    }
+
+    #[test]
     fn figranium_ssrf_bypass_regressions() {
         // IPv6-mapped IPv4 and AWS IPv6 metadata endpoints.
         for ip in [
@@ -663,10 +805,15 @@ mod tests {
             assert!(!is_public_ip(parsed), "{ip} should not be public");
         }
 
-        // URL-level bypass attempts: mapped IPv6, decimal/octal/hex IP, metadata, userinfo `@`.
+        // URL-level bypass attempts: mapped IPv6, decimal/octal/hex IP, metadata, userinfo `@`,
+        // Azure WireServer, RFC 9637 documentation, and ORCHIDv2.
         for bad in [
             "http://[::ffff:127.0.0.1]/",
+            "http://[::ffff:168.63.129.16]/",
             "http://[::ffff:169.254.169.254]/latest/meta-data/",
+            "http://168.63.129.16/machine?comp=goalstate",
+            "http://[3fff::1]/",
+            "http://[2001:20::1]/",
             "http://2130706433/",
             "http://0177.0.0.1/",
             "http://0x7f000001/",
@@ -694,6 +841,30 @@ mod tests {
             assert!(
                 resolve_and_validate_redirect("https://example.com/start", loc).is_err(),
                 "redirect to {loc} should be rejected"
+            );
+        }
+    }
+
+    #[test]
+    fn userinfo_rejected_on_http_and_https_for_both_validators() {
+        for bad in [
+            "http://user:pass@example.com",
+            "https://user:pass@example.com",
+            "http://user:pass@example.com/path?q=1",
+            "https://user:pass@example.com/path?q=1",
+            "http://user@example.com/",
+            "https://:pass@example.com/",
+            "http://@example.com/",
+            "https://@example.com/",
+        ] {
+            assert!(
+                validate_public_http_url(bad).is_err(),
+                "{bad} must be rejected by validate_public_http_url"
+            );
+            let err = validate_url(bad).expect_err("validate_url must reject embedded userinfo");
+            assert!(
+                !err.to_string().contains("pass"),
+                "error message must redact embedded credentials: {err}"
             );
         }
     }

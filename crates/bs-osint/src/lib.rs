@@ -13,6 +13,7 @@ pub mod ct;
 pub mod error;
 pub mod ioc;
 pub mod rdap;
+pub mod recon;
 pub mod sec;
 pub mod sites;
 mod sites_types;
@@ -38,18 +39,36 @@ pub use ct::{
 };
 pub use error::{OsintError, Result};
 pub use ioc::{
-    IocCheckResult, IocEntry, IocFeedReport, IocType, IocWindow, TWEETFEED_BASE_URL, check_hash,
-    check_ip, check_url, fetch_iocs, filter_iocs, match_hash, match_ip, match_url,
-    normalize_ioc_hash, normalize_ioc_ip, normalize_ioc_url, parse_tweetfeed_body,
-    parse_tweetfeed_csv, parse_tweetfeed_json, tweetfeed_url,
+    ClassifiedIdentifier, IdentifierKind, IocCheckResult, IocEntry, IocFeedReport, IocType,
+    IocWindow, SecretFinding, TWEETFEED_BASE_URL, check_hash, check_ip, check_url,
+    classify_identifier, detect_secrets_in_text, detect_secrets_with_allowlist, fetch_iocs,
+    filter_iocs, match_hash, match_ip, match_url, normalize_ioc_hash, normalize_ioc_ip,
+    normalize_ioc_url, parse_tweetfeed_body, parse_tweetfeed_csv, parse_tweetfeed_json,
+    tweetfeed_url,
 };
 pub use rdap::{
     IANA_RDAP_BOOTSTRAP_URL, RdapBootstrap, RdapRecord, fetch_bootstrap, lookup_domain,
     lookup_domain_with_bootstrap, normalize_domain, parse_rdap_domain,
 };
+pub use recon::{
+    BGPKIT_BASE_URL, BgpkitPrefixRecord, CLOUDFLARE_DOH_EGRESS_URL, CLOUDFLARE_TRACE_URL,
+    COMMON_CRAWL_INDEX_BASE_URL, CommonCrawlRecord, EgressTraceInfo, FRAMETRACE_BASE_URL,
+    FrameTraceRecord, GLEIF_LEI_BASE_URL, GleifLeiRecord, IPINFO_JSON_URL, MAX_THREAT_FEED_BYTES,
+    OPENFEC_BASE_URL, OpenFecCommittee, PEERINGDB_BASE_URL, PassiveEgressCheckDescriptor,
+    PassiveEgressCheckKind, PeeringDbNetwork, RIPESTAT_BASE_URL, RipeStatNetworkInfo,
+    URLSCAN_BASE_URL, UrlScanHit, WAYBACK_CDX_BASE_URL, WaybackSnapshot, XPOSEDORNOT_BASE_URL,
+    XposedOrNotReport, bgpkit_asn_search_url, bgpkit_pfx2as_url, common_crawl_index_url,
+    frametrace_lookup_url, gleif_lei_url, gleif_search_name_url, openfec_committee_search_url,
+    parse_bgpkit_pfx2as, parse_cloudflare_trace, parse_common_crawl_cdxj,
+    parse_frametrace_response, parse_gleif_lei_response, parse_openfec_committees,
+    parse_peeringdb_net, parse_ripestat_network_info, parse_urlscan_search, parse_wayback_cdx_json,
+    parse_xposedornot_response, passive_egress_descriptors, peeringdb_net_by_asn_url,
+    ripestat_asn_overview_url, ripestat_network_info_url, urlscan_search_url, wayback_cdx_url,
+    xposedornot_check_email_url,
+};
 pub use sites::{
-    CompiledSiteRule, HandleCheckOptions, HandleCheckResult, HandleStatus, SiteRegistry,
-    SiteSignature,
+    CompiledSiteRule, HandleCheckOptions, HandleCheckResult, HandleStatus, MAX_RUNTIME_RULES_BYTES,
+    SiteRegistry, SiteSignature,
 };
 pub use tech::{TechDetection, TechFingerprinter, TechReport, TechRule};
 

@@ -107,7 +107,7 @@ books = true    # 启用 bs books
 
 ### 常见问题
 
-**`bs research` 需要 OpenAI 或 Anthropic 密钥吗？**
+**`bs research` 需要付费云端 LLM API 密钥吗？**
 不需要。它在本地执行零 LLM 的查询扩展、RRF 排序与 BM25 压缩。
 
 **它默认查询哪些学术来源？**

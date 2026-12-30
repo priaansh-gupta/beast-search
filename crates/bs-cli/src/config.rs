@@ -4,7 +4,6 @@
 
 use std::fmt;
 use std::io::{self, IsTerminal};
-use std::net::IpAddr;
 use std::path::{Path, PathBuf};
 
 use bs_core::error::{BeastError, Result};
@@ -81,7 +80,7 @@ pub const AVAILABLE_TOOLS: &[(&str, &str)] = &[
     ),
     (
         "osint",
-        "Handle check (50 sites), RDAP, crt.sh, tech fingerprinting, IOC feed",
+        "Handle check (480+ sites), RDAP, crt.sh, tech fingerprinting, IOC feed",
     ),
     (
         "books",
@@ -699,9 +698,34 @@ impl BsConfig {
         if raw.trim().is_empty() {
             return Ok(Self::default());
         }
-        let mut cfg: Self = toml::from_str(&raw)
-            .map_err(|e| BeastError::Config(format!("invalid TOML in {}: {e}", path.display())))?;
+        warn_legacy_local_ai_keys(&raw, path);
+        let mut cfg: Self = match toml::from_str(&raw) {
+            Ok(parsed) => parsed,
+            Err(orig_err) => {
+                // Never crash on removed/invalid legacy `local_ai.*` keys: strip `[local_ai]` and retry.
+                let mut val: toml::Value = toml::from_str(&raw).map_err(|_| {
+                    BeastError::Config(format!("invalid TOML in {}: {orig_err}", path.display()))
+                })?;
+                if let Some(table) = val.as_table_mut()
+                    && table.remove("local_ai").is_some()
+                {
+                    eprintln!(
+                        "warn [config] ignored invalid legacy [local_ai] section in {}",
+                        path.display()
+                    );
+                    val.try_into().map_err(|e| {
+                        BeastError::Config(format!("invalid TOML in {}: {e}", path.display()))
+                    })?
+                } else {
+                    return Err(BeastError::Config(format!(
+                        "invalid TOML in {}: {orig_err}",
+                        path.display()
+                    )));
+                }
+            }
+        };
         cfg.enabled_tools = migrate_legacy_tools(&cfg.enabled_tools);
+        cfg.local_ai = LocalAiConfig::default();
         Ok(cfg)
     }
 
@@ -714,6 +738,10 @@ impl BsConfig {
 
     /// Atomically serializes and writes configuration to `path`, keeping a `.bak` backup
     /// when overwriting an existing file.
+    ///
+    /// Note: synchronous callers perform lexical SSRF validation via [`validate_webhook_url`].
+    /// Async production save paths should prefer [`BsConfig::save_to_verified`], which also
+    /// performs live DNS resolution and IP pinning via [`validate_webhook_url_dns`].
     pub fn save_to(&self, path: &Path) -> Result<()> {
         if let Some(url) = self.hooks.webhook_url.as_deref() {
             validate_webhook_url(url)?;
@@ -721,6 +749,15 @@ impl BsConfig {
         let rendered = toml::to_string_pretty(self)
             .map_err(|e| BeastError::Config(format!("failed to serialize config: {e}")))?;
         atomic_write_with_backup(path, &rendered)
+    }
+
+    /// Saves configuration to `path` after verifying any configured `hooks.webhook_url` with
+    /// full lexical + live DNS SSRF pinning ([`validate_webhook_url_dns`]).
+    pub async fn save_to_verified(&self, path: &Path) -> Result<()> {
+        if let Some(url) = self.hooks.webhook_url.as_deref() {
+            validate_webhook_url_dns(url).await?;
+        }
+        self.save_to(path)
     }
 
     /// Resets `path` to [`BsConfig::default`] and writes it to disk atomically (with `.bak`).
@@ -747,106 +784,66 @@ impl BsConfig {
     }
 }
 
-/// Validates a webhook URL against common SSRF targets.
+const LEGACY_LOCAL_AI_KEYS: &[&str] = &[
+    "tier",
+    "extract_model_path",
+    "vision_model_path",
+    "ocr_fallback",
+];
+
+fn warn_legacy_local_ai_keys(raw: &str, path: &Path) {
+    let Ok(val) = toml::from_str::<toml::Value>(raw) else {
+        return;
+    };
+    let Some(table) = val.get("local_ai").and_then(toml::Value::as_table) else {
+        return;
+    };
+    for &key in LEGACY_LOCAL_AI_KEYS {
+        if table.contains_key(key) {
+            eprintln!(
+                "warn [config] legacy key 'local_ai.{key}' in {} is deprecated and ignored",
+                path.display()
+            );
+        }
+    }
+}
+
+/// Validates a webhook URL against common SSRF targets using [`bs_core::ssrf::validate_public_http_url`].
 ///
-/// Blocks non-`http(s)` schemes, embedded userinfo, `localhost` / `.local` / `.internal`
-/// hostnames, cloud metadata hostnames, and private / loopback / link-local / unspecified /
-/// CGNAT / multicast IP literals (including IPv4-mapped IPv6 and obfuscated single-label
-/// integer/hex/octal IPv4 forms).
+/// Blocks non-`http(s)` schemes, embedded userinfo, `localhost` / `.local` / `.internal` /
+/// `metadata.*` hostnames, Azure WireServer (`168.63.129.16`), private / loopback / link-local /
+/// unspecified / CGNAT / multicast IP literals (including IPv4-mapped IPv6, NAT64, 6to4, RFC 9637
+/// `3fff::/20`, ORCHIDv2 `2001:20::/28`), and obfuscated numeric/octal/hex IPv4 forms.
 pub fn validate_webhook_url(raw: &str) -> Result<String> {
     let trimmed = raw.trim();
     if trimmed.is_empty() {
         return Err(BeastError::Config("webhook_url cannot be empty".into()));
     }
-    let lower = trimmed.to_ascii_lowercase();
-    let rest = if let Some(r) = lower.strip_prefix("https://") {
-        &trimmed[trimmed.len() - r.len()..]
-    } else if let Some(r) = lower.strip_prefix("http://") {
-        &trimmed[trimmed.len() - r.len()..]
-    } else {
-        return Err(BeastError::Config(format!(
-            "webhook_url must use http:// or https:// scheme: '{trimmed}'"
-        )));
-    };
-
-    let authority = rest.split(['/', '?', '#']).next().unwrap_or("");
-    if authority.is_empty() {
-        return Err(BeastError::Config(
-            "webhook_url is missing a host".to_string(),
-        ));
-    }
-    if authority.contains('@') {
-        return Err(BeastError::Config(
-            "webhook_url must not contain embedded credentials (@)".to_string(),
-        ));
-    }
-
-    let host_raw = if let Some(after_bracket) = authority.strip_prefix('[') {
-        let Some((ipv6_host, _)) = after_bracket.split_once(']') else {
-            return Err(BeastError::Config(
-                "webhook_url has malformed IPv6 host".to_string(),
-            ));
-        };
-        ipv6_host
-    } else {
-        authority.split(':').next().unwrap_or("")
-    };
-    let host = host_raw.trim_end_matches('.').to_ascii_lowercase();
-    if host.is_empty() {
-        return Err(BeastError::Config(
-            "webhook_url is missing a host".to_string(),
-        ));
-    }
-
-    if is_blocked_hostname(&host) {
-        return Err(BeastError::Config(format!(
-            "webhook_url host '{host}' is blocked (SSRF protection)"
-        )));
-    }
-
-    if let Ok(ip) = host.parse::<IpAddr>() {
-        if !bs_core::ssrf::is_public_ip(ip) {
-            return Err(BeastError::Config(format!(
-                "webhook_url IP '{ip}' is blocked (SSRF protection)"
-            )));
-        }
-    } else if is_obfuscated_ipv4_host(&host) {
-        return Err(BeastError::Config(format!(
-            "webhook_url host '{host}' uses disallowed numeric/octal/hex IPv4 notation"
-        )));
-    }
-
+    bs_core::ssrf::validate_public_http_url(trimmed)
+        .map_err(|e| BeastError::Config(format!("webhook_url rejected (SSRF protection): {e}")))?;
     Ok(trimmed.to_string())
 }
 
-fn is_blocked_hostname(host: &str) -> bool {
-    host == "localhost"
-        || host.ends_with(".localhost")
-        || host.ends_with(".local")
-        || host.ends_with(".internal")
-        || host == "metadata.google.internal"
-        || host == "metadata.goog"
-        || host == "metadata"
+/// Validates a webhook URL both lexically (via [`validate_webhook_url`]) and by resolving DNS
+/// through `resolver` so every returned A/AAAA record passes [`bs_core::ssrf::is_public_ip`] and
+/// is pinned inside [`bs_core::resolver::PinnedResolver`] against DNS rebinding.
+pub async fn validate_webhook_url_with_resolver(
+    raw: &str,
+    resolver: &bs_core::resolver::PinnedResolver,
+) -> Result<(bs_core::ssrf::ValidatedUrl, Vec<std::net::SocketAddr>)> {
+    let trimmed = validate_webhook_url(raw)?;
+    resolver
+        .validate_and_pin(&trimmed)
+        .await
+        .map_err(|e| BeastError::Config(format!("webhook_url rejected (DNS/SSRF check): {e}")))
 }
 
-fn is_obfuscated_ipv4_host(host: &str) -> bool {
-    if host.starts_with("0x") && host[2..].chars().all(|c| c.is_ascii_hexdigit()) {
-        return true;
-    }
-    if host.chars().all(|c| c.is_ascii_digit()) {
-        return true;
-    }
-    let parts: Vec<&str> = host.split('.').collect();
-    if parts.len() <= 4
-        && parts.iter().all(|p| {
-            !p.is_empty() && (p.starts_with("0x") || p.chars().all(|c| c.is_ascii_digit()))
-        })
-    {
-        return parts
-            .iter()
-            .any(|p| p.starts_with("0x") || (p.len() > 1 && p.starts_with('0')));
-    }
-    false
+/// Validates a webhook URL with full lexical SSRF checks plus live system DNS resolution and
+/// IP pinning via [`bs_core::resolver::PinnedResolver`].
+pub async fn validate_webhook_url_dns(raw: &str) -> Result<String> {
+    let resolver = bs_core::resolver::PinnedResolver::new();
+    let (validated, _) = validate_webhook_url_with_resolver(raw, &resolver).await?;
+    Ok(validated.as_str().to_string())
 }
 
 fn parse_bool(raw: &str) -> Result<bool> {
@@ -859,32 +856,13 @@ fn parse_bool(raw: &str) -> Result<bool> {
     }
 }
 
-fn parse_optional_path(raw: &str) -> Option<PathBuf> {
-    let trimmed = raw.trim();
-    if trimmed.is_empty()
-        || matches!(
-            trimmed.to_ascii_lowercase().as_str(),
-            "none" | "null" | "off"
-        )
-    {
-        None
-    } else {
-        Some(PathBuf::from(trimmed))
-    }
-}
-
 fn fmt_opt_str(val: &Option<String>) -> String {
     val.clone().unwrap_or_default()
 }
 
-fn fmt_opt_path(val: &Option<PathBuf>) -> String {
-    val.as_ref()
-        .map(|p| p.to_string_lossy().into_owned())
-        .unwrap_or_default()
-}
-
 /// Returns all known dot-keys and their current values from `cfg`.
 #[must_use]
+#[optimize(size)]
 pub fn config_list_from(cfg: &BsConfig) -> Vec<(String, String)> {
     let roots = cfg
         .allow_local_roots
@@ -1095,19 +1073,6 @@ pub fn config_list_from(cfg: &BsConfig) -> Vec<(String, String)> {
             "hooks.webhook_url".into(),
             fmt_opt_str(&cfg.hooks.webhook_url),
         ),
-        ("local_ai.tier".into(), cfg.local_ai.tier.to_string()),
-        (
-            "local_ai.extract_model_path".into(),
-            fmt_opt_path(&cfg.local_ai.extract_model_path),
-        ),
-        (
-            "local_ai.vision_model_path".into(),
-            fmt_opt_path(&cfg.local_ai.vision_model_path),
-        ),
-        (
-            "local_ai.ocr_fallback".into(),
-            cfg.local_ai.ocr_fallback.to_string(),
-        ),
         ("first_run_seen".into(), cfg.first_run_seen.to_string()),
         (
             "remind_after_sessions".into(),
@@ -1239,10 +1204,14 @@ pub fn config_set_in(cfg: &mut BsConfig, key: &str, val: &str) -> Result<()> {
                 cfg.hooks.webhook_url = Some(validate_webhook_url(trimmed)?);
             }
         }
-        "local_ai.tier" => cfg.local_ai.tier = parse_local_ai_tier(val)?,
-        "local_ai.extract_model_path" => cfg.local_ai.extract_model_path = parse_optional_path(val),
-        "local_ai.vision_model_path" => cfg.local_ai.vision_model_path = parse_optional_path(val),
-        "local_ai.ocr_fallback" => cfg.local_ai.ocr_fallback = parse_bool(val)?,
+        "local_ai.tier"
+        | "local_ai.extract_model_path"
+        | "local_ai.vision_model_path"
+        | "local_ai.ocr_fallback" => {
+            return Err(BeastError::Config(format!(
+                "config key '{key}' is deprecated and ignored; local_ai settings are no longer mutable"
+            )));
+        }
         "first_run_seen" => cfg.first_run_seen = parse_bool(val)?,
         "remind_after_sessions" => {
             let trimmed = val.trim();
@@ -1288,12 +1257,33 @@ pub fn config_get(key: &str) -> Result<String> {
 }
 
 /// Non-interactive helper: updates `key` to `val` and saves `config.toml` atomically (with `.bak`).
+///
+/// For `hooks.webhook_url`, prefer [`config_set_verified`] in async production paths so DNS
+/// resolution and IP pinning are enforced via [`validate_webhook_url_dns`].
 pub fn config_set(key: &str, val: &str) -> Result<PathBuf> {
     let path = default_config_path()?;
     let mut cfg = BsConfig::load_from(&path)?;
     config_set_in(&mut cfg, key, val)?;
     cfg.save_to(&path)?;
     Ok(path)
+}
+
+/// Async helper: validates `hooks.webhook_url` with full DNS + SSRF pinning
+/// ([`validate_webhook_url_dns`]) before updating `key` to `val` and saving `config.toml`.
+pub async fn config_set_verified(key: &str, val: &str) -> Result<PathBuf> {
+    let canonical = normalize_key_alias(key);
+    if canonical == "hooks.webhook_url" {
+        let trimmed = val.trim();
+        if !trimmed.is_empty()
+            && !matches!(
+                trimmed.to_ascii_lowercase().as_str(),
+                "none" | "null" | "off"
+            )
+        {
+            validate_webhook_url_dns(trimmed).await?;
+        }
+    }
+    config_set(key, val)
 }
 
 /// Non-interactive helper: lists all `(key, value)` pairs from the persisted `config.toml`.
@@ -1741,10 +1731,6 @@ mod tests {
         cfg.features.local.enabled = true;
         cfg.output.json = true;
         cfg.hooks.webhook_url = Some("https://hooks.example.com/events".into());
-        cfg.local_ai.tier = LocalAiTier::Low;
-        cfg.local_ai.extract_model_path = Some(PathBuf::from("/opt/models/extract.bin"));
-        cfg.local_ai.vision_model_path = Some(PathBuf::from("/opt/models/vision.bin"));
-        cfg.local_ai.ocr_fallback = true;
         cfg.first_run_seen = true;
         cfg.remind_after_sessions = Some(5);
 
@@ -1801,24 +1787,16 @@ mod tests {
 
         config_set_in(&mut cfg, "features.social.x", "true").unwrap();
         config_set_in(&mut cfg, "output.json", "on").unwrap();
-        config_set_in(&mut cfg, "local_ai.tier", "medium").unwrap();
-        config_set_in(&mut cfg, "local_ai.extract_model_path", "/tmp/ext.bin").unwrap();
-        config_set_in(&mut cfg, "local_ai.vision_model_path", "/tmp/vis.bin").unwrap();
+        assert!(config_set_in(&mut cfg, "local_ai.tier", "medium").is_err());
+        assert!(config_set_in(&mut cfg, "local_ai.extract_model_path", "/tmp/ext.bin").is_err());
+        assert!(config_set_in(&mut cfg, "local_ai.vision_model_path", "/tmp/vis.bin").is_err());
+        assert!(config_set_in(&mut cfg, "local_ai.ocr_fallback", "true").is_err());
         config_set_in(&mut cfg, "first_run_seen", "true").unwrap();
         config_set_in(&mut cfg, "remind_after_sessions", "3").unwrap();
         config_set_in(&mut cfg, "hooks.webhook_url", "https://example.org/hook").unwrap();
 
         assert_eq!(config_get_from(&cfg, "features.social.x").unwrap(), "true");
         assert_eq!(config_get_from(&cfg, "output.json").unwrap(), "true");
-        assert_eq!(config_get_from(&cfg, "local_ai.tier").unwrap(), "medium");
-        assert_eq!(
-            config_get_from(&cfg, "local_ai.extract_model_path").unwrap(),
-            "/tmp/ext.bin"
-        );
-        assert_eq!(
-            config_get_from(&cfg, "local_ai.vision_model_path").unwrap(),
-            "/tmp/vis.bin"
-        );
         assert_eq!(config_get_from(&cfg, "first_run_seen").unwrap(), "true");
         assert_eq!(config_get_from(&cfg, "remind_after_sessions").unwrap(), "3");
         config_set_in(&mut cfg, "remind_after_sessions", "none").unwrap();
@@ -1827,11 +1805,15 @@ mod tests {
             config_get_from(&cfg, "hooks.webhook_url").unwrap(),
             "https://example.org/hook"
         );
-        assert!(config_list_from(&cfg).len() >= 50);
+        assert!(config_list_from(&cfg).len() >= 45);
+        assert!(
+            !config_list_from(&cfg)
+                .iter()
+                .any(|(k, _)| k.starts_with("local_ai."))
+        );
 
         let diff = diff_summary(&before, &cfg);
         assert!(diff.iter().any(|l| l.starts_with("features.social.x:")));
-        assert!(diff.iter().any(|l| l.starts_with("local_ai.tier:")));
 
         config_set_in(&mut cfg, "hooks.webhook_url", "none").unwrap();
         assert!(cfg.hooks.webhook_url.is_none());
@@ -1856,6 +1838,7 @@ mod tests {
             "http://10.0.0.5/hook",
             "http://172.16.0.1/hook",
             "http://192.168.1.10/hook",
+            "http://168.63.129.16/hook",
             "http://169.254.169.254/latest/meta-data/",
             "http://metadata.google.internal/computeMetadata/v1/",
             "http://100.64.0.1/hook",
@@ -1863,6 +1846,8 @@ mod tests {
             "http://[::ffff:127.0.0.1]/hook",
             "http://[64:ff9b::7f00:1]/hook",
             "http://[2002:7f00:1::1]/hook",
+            "http://[3fff::1]/hook",
+            "http://[2001:20::1]/hook",
             "http://[fec0::1]/hook",
             "http://[fe80::1]/hook",
             "http://[fc00::1]/hook",
@@ -1884,6 +1869,21 @@ mod tests {
     }
 
     #[test]
+    fn legacy_invalid_local_ai_keys_do_not_crash_load() {
+        let tmp = tempfile::tempdir().unwrap();
+        let path = tmp.path().join("config.toml");
+        std::fs::write(
+            &path,
+            "mcp_mode = \"full\"\n[local_ai]\ntier = \"removed-tier\"\nextract_model_path = 123\nocr_fallback = \"yes\"\n",
+        )
+        .unwrap();
+
+        let cfg = BsConfig::load_from(&path).unwrap();
+        assert_eq!(cfg.mcp_mode, ConfigMcpMode::Full);
+        assert_eq!(cfg.local_ai.tier, LocalAiTier::Off);
+    }
+
+    #[test]
     fn resolves_config_path_deterministically() {
         let p = config_path_with(
             Some(PathBuf::from("/xdg")),
@@ -1892,5 +1892,74 @@ mod tests {
         )
         .unwrap();
         assert!(p.ends_with(Path::new("beast-search").join("config.toml")));
+    }
+
+    struct MockDns(std::net::IpAddr);
+
+    #[async_trait::async_trait]
+    impl bs_core::resolver::DnsLookup for MockDns {
+        async fn lookup(&self, _host: &str, port: u16) -> Result<Vec<std::net::SocketAddr>> {
+            Ok(vec![std::net::SocketAddr::new(self.0, port)])
+        }
+    }
+
+    #[tokio::test]
+    async fn webhook_url_with_resolver_blocks_private_dns_and_pins_public() {
+        use std::net::IpAddr;
+        use std::sync::Arc;
+
+        for ip_str in [
+            "127.0.0.1",
+            "10.0.0.1",
+            "168.63.129.16",
+            "169.254.169.254",
+            "::ffff:127.0.0.1",
+            "64:ff9b::7f00:1",
+            "3fff::1",
+        ] {
+            let ip: IpAddr = ip_str.parse().unwrap();
+            let resolver = bs_core::resolver::PinnedResolver::with_policy(
+                Arc::new(MockDns(ip)),
+                Arc::new(bs_core::ssrf::is_public_ip),
+            );
+            let res =
+                validate_webhook_url_with_resolver("https://rebind.example.com/hook", &resolver)
+                    .await;
+            assert!(
+                res.is_err(),
+                "expected DNS SSRF rejection for resolved IP {ip_str}"
+            );
+        }
+
+        let public_ip: IpAddr = "93.184.215.14".parse().unwrap();
+        let resolver = bs_core::resolver::PinnedResolver::with_policy(
+            Arc::new(MockDns(public_ip)),
+            Arc::new(bs_core::ssrf::is_public_ip),
+        );
+        let (validated, addrs) =
+            validate_webhook_url_with_resolver("https://hooks.example.com/hook", &resolver)
+                .await
+                .expect("public DNS resolution must pass");
+        assert_eq!(validated.host, "hooks.example.com");
+        assert_eq!(addrs, vec![std::net::SocketAddr::new(public_ip, 443)]);
+        assert_eq!(resolver.pinned_addrs("hooks.example.com"), Some(addrs));
+    }
+
+    #[tokio::test]
+    async fn save_to_verified_and_config_set_verified_reject_ssrf_targets() {
+        let tmp = tempfile::tempdir().unwrap();
+        let path = tmp.path().join("config.toml");
+        let mut cfg = BsConfig::default();
+        cfg.hooks.webhook_url = Some("http://127.0.0.1:8080/hook".into());
+        assert!(cfg.save_to_verified(&path).await.is_err());
+        assert!(!path.exists());
+        assert!(
+            config_set_verified(
+                "hooks.webhook_url",
+                "http://169.254.169.254/latest/meta-data/"
+            )
+            .await
+            .is_err()
+        );
     }
 }

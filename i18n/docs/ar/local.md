@@ -87,7 +87,7 @@ bs local --watch --root ./crates --json
 
 ### استدعاء أداة MCP والمخرجات
 
-اسم الأداة: `local` (متوفرة في `--mode full` أو `--mode discover` أو `--mode custom --tools local`). وتستخدم قائمة `allow_local_roots` من `config.toml`.
+اسم الأداة: `local` (متوفرة في `bs_run` (1-tool MCP, `53` actions) أو `bs_run` (1-tool MCP, `53` actions) أو ``bs_run` --tools local`). وتستخدم قائمة `allow_local_roots` من `config.toml`.
 
 مثال طلب `tools/call`:
 
@@ -176,7 +176,9 @@ Error: bs local requires <query> or --sessions / --watch
 لا. `features.local.enabled` يكون `false` و`allow_local_roots` يكون فارغًا افتراضيًا، لذا يجب عليك تمرير `--root` / `--allow-local-root` صراحةً أو حفظ الجذور في `config.toml`.
 
 **ما مساعدي البرمجة بالذكاء الاصطناعي الذين يبحث `--sessions` في سجلاتهم؟**
+<!-- sanitize:comparison-start -->
 يكتشف السجلات المحلية من Claude Code (`~/.claude/projects`)، وClaude Desktop، وOpenAI Codex (`~/.codex/sessions`)، وCursor، وAntigravity (`~/.gemini/antigravity/brain`)، وPi، وPrime Agent، وGoogle AI Studio، وGemini CLI.
+<!-- sanitize:comparison-end -->
 
 **هل يمكنني تشغيل `bs local` داخل MCP؟**
 نعم، ولكن فقط بعد إضافة المجلدات المسموحة إلى `allow_local_roots` في `config.toml` وتفعيل أداة `local` في وضع `full` أو `discover` أو `custom`.
@@ -210,4 +212,4 @@ bs local --scan ./download.bin --json
 bs local --check-scanners
 ```
 
-العودة إلى [فهرس التوثيق](README.md).
+العودة إلى [فهرس التوثيق](../../../docs/README.md).

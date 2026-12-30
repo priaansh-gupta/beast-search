@@ -190,14 +190,6 @@ pub async fn run_news(
     .await
 }
 
-const VALID_NEWS_SOURCES: &str = "hn (hackernews), lobsters, producthunt (ph), devto, hashnode, google (googlenews, gnews), forexfactory (ff, forex, fx)";
-const VALID_NEWS_TOPICS: &str =
-    "world, nation, business, technology (tech), entertainment, sports, science, health, finance";
-const VALID_MEDIA_KINDS: &str = "all, image, audio, video, icon, gif, 3d";
-const VALID_MEDIA_SOURCES: &str =
-    "openverse, wikimedia, archive, iconify, nasa, met, artinstitute, polyhaven";
-const VALID_PAPER_SOURCES: &str = "arxiv, openalex, semanticscholar (s2), europepmc (pmc)";
-
 fn parse_news_sources_checked(sources: &[String]) -> Result<Vec<NewsSource>> {
     let mut parsed = Vec::with_capacity(sources.len());
     for s in sources {
@@ -214,9 +206,30 @@ fn parse_news_sources_checked(sources: &[String]) -> Result<Vec<NewsSource>> {
             "google" | "googlenews" | "google_news" | "gnews" => NewsSource::GoogleNews,
             "forexfactory" | "forex_factory" | "ff" | "forex" | "fx" => NewsSource::ForexFactory,
             _ => {
-                return Err(BeastError::Config(format!(
-                    "invalid --source '{trimmed}' for bs news; expected one of: {VALID_NEWS_SOURCES}"
-                )));
+                return Err(BeastError::Config(
+                    crate::input_heal::format_invalid_value_hint(
+                        "--source",
+                        trimmed,
+                        &[
+                            "hn",
+                            "hackernews",
+                            "lobsters",
+                            "producthunt",
+                            "ph",
+                            "devto",
+                            "hashnode",
+                            "google",
+                            "googlenews",
+                            "gnews",
+                            "forexfactory",
+                            "forex",
+                            "fx",
+                        ],
+                        &[],
+                        "bs news",
+                        "bs news --source hn",
+                    ),
+                ));
             }
         };
         parsed.push(src);
@@ -227,9 +240,27 @@ fn parse_news_sources_checked(sources: &[String]) -> Result<Vec<NewsSource>> {
 fn validate_news_topic(topic: &str) -> Result<String> {
     let trimmed = topic.trim();
     if bs_social::news::normalize_topic(Some(trimmed)).is_none() {
-        return Err(BeastError::Config(format!(
-            "invalid --topic '{trimmed}' for bs news; expected one of: {VALID_NEWS_TOPICS}"
-        )));
+        return Err(BeastError::Config(
+            crate::input_heal::format_invalid_value_hint(
+                "--topic",
+                trimmed,
+                &[
+                    "world",
+                    "nation",
+                    "business",
+                    "technology",
+                    "tech",
+                    "entertainment",
+                    "sports",
+                    "science",
+                    "health",
+                    "finance",
+                ],
+                &[],
+                "bs news",
+                "bs news --topic technology",
+            ),
+        ));
     }
     Ok(trimmed.to_ascii_lowercase())
 }
@@ -272,9 +303,16 @@ fn parse_media_kind_checked(kind: &str) -> Result<MediaKind> {
         "icon" | "icons" | "svg" => Ok(MediaKind::Icon),
         "gif" | "gifs" => Ok(MediaKind::Gif),
         "3d" | "model3d" | "model_3d" | "glb" | "gltf" | "obj" | "stl" => Ok(MediaKind::Model3d),
-        other => Err(BeastError::Config(format!(
-            "invalid --kind '{other}' for bs media; expected one of: {VALID_MEDIA_KINDS}"
-        ))),
+        other => Err(BeastError::Config(
+            crate::input_heal::format_invalid_value_hint(
+                "--kind",
+                other,
+                &["all", "image", "audio", "video", "icon", "gif", "3d"],
+                &[],
+                "bs media",
+                "bs media \"sunset\" --kind image",
+            ),
+        )),
     }
 }
 
@@ -295,9 +333,25 @@ fn parse_media_sources_checked(sources: &[String]) -> Result<Vec<MediaSource>> {
             "artinstitute" | "artic" | "art_institute" => MediaSource::ArtInstitute,
             "polyhaven" | "poly_haven" => MediaSource::PolyHaven,
             _ => {
-                return Err(BeastError::Config(format!(
-                    "invalid --source '{trimmed}' for bs media; expected one of: {VALID_MEDIA_SOURCES}"
-                )));
+                return Err(BeastError::Config(
+                    crate::input_heal::format_invalid_value_hint(
+                        "--source",
+                        trimmed,
+                        &[
+                            "openverse",
+                            "wikimedia",
+                            "archive",
+                            "iconify",
+                            "nasa",
+                            "met",
+                            "artinstitute",
+                            "polyhaven",
+                        ],
+                        &[],
+                        "bs media",
+                        "bs media \"sunset\" --source openverse",
+                    ),
+                ));
             }
         };
         parsed.push(src);
@@ -318,9 +372,23 @@ fn parse_paper_sources_checked(sources: &[String]) -> Result<Vec<PaperSource>> {
             "semanticscholar" | "semantic_scholar" | "s2" => PaperSource::SemanticScholar,
             "europepmc" | "europe_pmc" | "pmc" => PaperSource::EuropePmc,
             _ => {
-                return Err(BeastError::Config(format!(
-                    "invalid --source '{trimmed}' for bs papers; expected one of: {VALID_PAPER_SOURCES}"
-                )));
+                return Err(BeastError::Config(
+                    crate::input_heal::format_invalid_value_hint(
+                        "--source",
+                        trimmed,
+                        &[
+                            "arxiv",
+                            "openalex",
+                            "semanticscholar",
+                            "s2",
+                            "europepmc",
+                            "pmc",
+                        ],
+                        &[],
+                        "bs papers",
+                        "bs papers \"transformers\" --source arxiv",
+                    ),
+                ));
             }
         };
         parsed.push(src);
@@ -358,9 +426,16 @@ fn parse_git_search_ecosystem(eco: &str) -> Result<EcosystemKind> {
         "crates" | "crates.io" | "cargo" => Ok(EcosystemKind::Crates),
         "npm" => Ok(EcosystemKind::Npm),
         "pypi" | "pip" => Ok(EcosystemKind::Pypi),
-        other => Err(BeastError::Config(format!(
-            "invalid --search ecosystem '{other}' for bs git; expected one of: github, crates, npm, pypi"
-        ))),
+        other => Err(BeastError::Config(
+            crate::input_heal::format_invalid_value_hint(
+                "--search ecosystem",
+                other,
+                &["github", "crates", "npm", "pypi"],
+                &[],
+                "bs git",
+                "bs git tokio --search crates",
+            ),
+        )),
     }
 }
 
@@ -386,12 +461,21 @@ fn validate_explicit_local_git_target(target: &str) -> Result<()> {
 
 fn validate_audit_target(target: &str) -> Result<()> {
     let t = target.trim();
-    if is_valid_http_url(t) || crate::resolve::is_bare_domain(t) {
-        return Ok(());
-    }
-    Err(BeastError::Config(format!(
-        "invalid URL or domain '{t}' for bs audit; expected an http(s):// URL or bare domain (e.g. example.com)"
-    )))
+    let candidate = if is_valid_http_url(t) {
+        t.to_string()
+    } else if crate::resolve::is_bare_domain(t) {
+        format!("https://{t}")
+    } else {
+        return Err(BeastError::Config(format!(
+            "invalid URL or domain '{t}' for bs audit; expected an http(s):// URL or bare domain (e.g. example.com)"
+        )));
+    };
+    bs_core::ssrf::validate_public_http_url(&candidate).map_err(|e| {
+        BeastError::Config(format!(
+            "invalid URL or domain '{t}' for bs audit (SSRF protection): {e}"
+        ))
+    })?;
+    Ok(())
 }
 
 /// Executes `bs news` with optional Google News country/topic, Forex Factory currency/impact, and local country.
@@ -597,19 +681,43 @@ pub async fn run_reddit_with_auth(
         return Ok(());
     }
     let sort_mode = match sort.trim().to_ascii_lowercase().as_str() {
+        "relevance" => RedditSort::Relevance,
         "hot" => RedditSort::Hot,
         "new" => RedditSort::New,
         "top" => RedditSort::Top,
         "comments" => RedditSort::Comments,
-        _ => RedditSort::Relevance,
+        other => {
+            return Err(BeastError::Config(
+                crate::input_heal::format_invalid_value_hint(
+                    "--sort",
+                    other,
+                    &["relevance", "hot", "new", "top", "comments"],
+                    &[],
+                    "bs reddit",
+                    "bs reddit rust --sort top",
+                ),
+            ));
+        }
     };
     let time_mode = match time.trim().to_ascii_lowercase().as_str() {
+        "all" => RedditTime::All,
         "hour" => RedditTime::Hour,
         "day" => RedditTime::Day,
         "week" => RedditTime::Week,
         "month" => RedditTime::Month,
         "year" => RedditTime::Year,
-        _ => RedditTime::All,
+        other => {
+            return Err(BeastError::Config(
+                crate::input_heal::format_invalid_value_hint(
+                    "--time",
+                    other,
+                    &["all", "hour", "day", "week", "month", "year"],
+                    &[],
+                    "bs reddit",
+                    "bs reddit rust --time week",
+                ),
+            ));
+        }
     };
     let res = social
         .reddit(RedditSearchQuery {
@@ -787,6 +895,39 @@ pub async fn run_doomscroll(
     run_doomscroll_with_auth(topic, platforms, limit, auth, false, as_json).await
 }
 
+fn parse_doomscroll_platforms_checked(platforms: &[String]) -> Result<Vec<DoomscrollPlatform>> {
+    let mut parsed = Vec::with_capacity(platforms.len());
+    for p in platforms {
+        let trimmed = p.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        let plat = match trimmed.to_ascii_lowercase().as_str() {
+            "reddit" => DoomscrollPlatform::Reddit,
+            "news" => DoomscrollPlatform::News,
+            "youtube" | "yt" => DoomscrollPlatform::YouTube,
+            "github" | "gh" => DoomscrollPlatform::GitHub,
+            "x" | "twitter" => DoomscrollPlatform::X,
+            _ => {
+                return Err(BeastError::Config(
+                    crate::input_heal::format_invalid_value_hint(
+                        "--platform",
+                        trimmed,
+                        &[
+                            "reddit", "news", "youtube", "yt", "github", "gh", "x", "twitter",
+                        ],
+                        &[],
+                        "bs doomscroll",
+                        "bs doomscroll rust --platform reddit",
+                    ),
+                ));
+            }
+        };
+        parsed.push(plat);
+    }
+    Ok(parsed)
+}
+
 /// Executes `bs doomscroll` with explicit [`AuthFallbackConfig`].
 pub async fn run_doomscroll_with_auth(
     topic: String,
@@ -796,19 +937,9 @@ pub async fn run_doomscroll_with_auth(
     text_only: bool,
     as_json: bool,
 ) -> Result<()> {
+    let parsed = parse_doomscroll_platforms_checked(&platforms)?;
     let svc = build_services(false)?;
     let social = SocialService::new(svc.fetcher);
-    let parsed: Vec<DoomscrollPlatform> = platforms
-        .iter()
-        .filter_map(|p| match p.trim().to_ascii_lowercase().as_str() {
-            "reddit" => Some(DoomscrollPlatform::Reddit),
-            "news" => Some(DoomscrollPlatform::News),
-            "youtube" | "yt" => Some(DoomscrollPlatform::YouTube),
-            "github" | "gh" => Some(DoomscrollPlatform::GitHub),
-            "x" | "twitter" => Some(DoomscrollPlatform::X),
-            _ => None,
-        })
-        .collect();
     let res = social
         .doomscroll(DoomscrollQuery {
             topic,
@@ -859,15 +990,39 @@ pub async fn run_intent(
 ) -> Result<()> {
     let svc = build_services(false)?;
     let social = SocialService::new(svc.fetcher);
-    let parsed_kind = kind
-        .as_deref()
-        .and_then(|k| match k.trim().to_ascii_lowercase().as_str() {
+    let parsed_kind = match kind.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+        None => None,
+        Some(k) => match k.to_ascii_lowercase().as_str() {
             "alternative" | "alternatives" => Some(IntentKind::Alternative),
             "pain" | "pain_point" | "painpoint" => Some(IntentKind::PainPoint),
             "howto" | "how_to" => Some(IntentKind::HowTo),
             "comparison" | "vs" => Some(IntentKind::Comparison),
-            _ => None,
-        });
+            "buying_intent" | "buying-intent" => {
+                return Err(BeastError::Config(
+                    "unsupported --kind 'buying_intent': dedicated buying-intent filtering is not yet available (use alternative, pain, howto, or comparison)"
+                        .to_string(),
+                ));
+            }
+            other => {
+                return Err(BeastError::Config(
+                    crate::input_heal::format_invalid_value_hint(
+                        "--kind",
+                        other,
+                        &[
+                            "buying_intent",
+                            "alternative",
+                            "pain",
+                            "howto",
+                            "comparison",
+                        ],
+                        &[],
+                        "bs intent",
+                        "bs intent notion --kind alternative",
+                    ),
+                ));
+            }
+        },
+    };
     let res = social
         .intent(IntentQuery {
             topic,
@@ -1221,9 +1376,23 @@ pub async fn run_startups_with_opts(
             print_json_or_pretty(&payload, as_json, &lines.join("\n"));
             Ok(())
         }
-        other => Err(BeastError::Config(format!(
-            "invalid --mode '{other}' for bs startups (expected launches, funding, funded, launch, sponsors, or investors)"
-        ))),
+        other => Err(BeastError::Config(
+            crate::input_heal::format_invalid_value_hint(
+                "--mode",
+                other,
+                &[
+                    "launches",
+                    "funding",
+                    "funded",
+                    "launch",
+                    "sponsors",
+                    "investors",
+                ],
+                &[],
+                "bs startups",
+                "bs startups ai --mode launches",
+            ),
+        )),
     }
 }
 
@@ -1246,6 +1415,7 @@ pub async fn run_maps(
         None,
         None,
         None,
+        false,
         auth,
         as_json,
     )
@@ -1263,10 +1433,17 @@ pub async fn run_maps_with_auth(
     city: Option<String>,
     lat: Option<f64>,
     lon: Option<f64>,
+    missing_website: bool,
     auth: AuthFallbackConfig,
     as_json: bool,
 ) -> Result<()> {
     validate_maps_coords(lat, lon)?;
+    if missing_website {
+        return Err(BeastError::Config(
+            "unsupported flag '--missing-website': website-absence filtering is not yet available"
+                .to_string(),
+        ));
+    }
     let svc = build_services(false)?;
     let social = SocialService::new(svc.fetcher);
     let backend = if google && !osm {
@@ -1413,13 +1590,38 @@ pub async fn run_git(
     arch: bool,
     budget_tokens: Option<usize>,
     advise: bool,
+    no_redact: bool,
     search: Option<String>,
     awesome: bool,
     branch: Option<String>,
     subpath: Option<String>,
+    since: Option<String>,
+    author: Option<String>,
     limit: usize,
     as_json: bool,
+    reverse: bool,
+    history: Option<String>,
 ) -> Result<()> {
+    if let Some(ref s) = since {
+        if s.trim().is_empty() {
+            return Err(BeastError::Config(
+                "invalid --since for bs git: ref must not be empty".to_string(),
+            ));
+        }
+        eprintln!(
+            "warn [git] --since '{s}' is not yet applied to git ingest output; use --history <file> for per-file commit timelines"
+        );
+    }
+    if let Some(ref a) = author {
+        if a.trim().is_empty() {
+            return Err(BeastError::Config(
+                "invalid --author for bs git: author must not be empty".to_string(),
+            ));
+        }
+        eprintln!(
+            "warn [git] --author '{a}' is not yet applied to git ingest output; use --history <file> for per-file commit timelines"
+        );
+    }
     if advise {
         let req = bs_dev::git::ArchAdvisorRequest {
             system: target,
@@ -1431,6 +1633,7 @@ pub async fn run_git(
     }
     let need_search = !awesome && search.is_none();
     let svc = build_services(need_search)?;
+    let fetcher = std::sync::Arc::clone(&svc.fetcher);
     let dev = DevService::new(svc.fetcher);
 
     if awesome {
@@ -1498,12 +1701,48 @@ pub async fn run_git(
         return Ok(());
     }
 
+    if let Some(file_path) = history {
+        let report = bs_dev::git::get_file_history(
+            fetcher.as_ref(),
+            &resolved_target,
+            &file_path,
+            Some(limit),
+            branch.as_deref(),
+        )
+        .await?;
+        let mut lines = vec![format!(
+            "History for {} ({}, ref {}):",
+            report.file_path, report.target, report.git_ref
+        )];
+        for c in &report.commits {
+            lines.push(format!(
+                "- {} {} ({}): {}",
+                c.short_hash, c.date, c.author, c.subject
+            ));
+        }
+        if let Some(ref u) = report.githistory_url {
+            lines.push(format!("Timeline: {u}"));
+        }
+        print_json_or_pretty(&report, as_json, &lines.join("\n"));
+        return Ok(());
+    }
+
     let _ = ingest;
     let mut req = RepoIngestRequest::new(resolved_target);
     req.branch = branch;
     req.subpath = subpath;
     req.compress = compress;
+    req.no_redact = no_redact;
     let mut digest = dev.ingest_repo(&req).await?;
+    if reverse {
+        let report = bs_dev::git::build_reverse_prompt(&digest);
+        let mut pretty = report.prompt.clone();
+        if let Some(ref u) = report.gitreverse_url {
+            pretty.push_str(&format!("\n\ngitreverse: {u}"));
+        }
+        print_json_or_pretty(&report, as_json, &pretty);
+        return Ok(());
+    }
     if arch {
         let report = bs_dev::git::build_arch_map(&digest, budget_tokens.unwrap_or(2_000));
         print_json_or_pretty(&report, as_json, &report.rendered_markdown);
@@ -1584,6 +1823,23 @@ pub async fn run_design(
             "URL is required unless --breakpoints, --patterns, or --lint is provided".into(),
         )
     })?;
+    if let Some(ref cdp) = cdp_url {
+        let trimmed = cdp.trim();
+        let after_scheme = trimmed
+            .strip_prefix("ws://")
+            .or_else(|| trimmed.strip_prefix("wss://"))
+            .or_else(|| trimmed.strip_prefix("http://"))
+            .or_else(|| trimmed.strip_prefix("https://"));
+        let valid_cdp = after_scheme.is_some_and(|rest| {
+            let authority = rest.split(['/', '?', '#']).next().unwrap_or("");
+            !authority.is_empty() && !trimmed.chars().any(char::is_whitespace)
+        });
+        if !valid_cdp {
+            return Err(BeastError::Config(format!(
+                "invalid --cdp-url '{cdp}' for bs design (expected ws://, wss://, http://, or https:// URL)"
+            )));
+        }
+    }
     let svc = build_services(true)?;
     let resolved_url = resolve_target_url(&url, svc.search.as_ref()).await?;
     let dev = DevService::new(svc.fetcher);
@@ -1629,10 +1885,27 @@ pub async fn run_audit(
     keywords: bool,
     a11y: bool,
     cro: bool,
+    format: String,
     max_graph_pages: usize,
     graph_db: Option<PathBuf>,
     as_json: bool,
 ) -> Result<()> {
+    let use_sarif = match format.trim().to_ascii_lowercase().as_str() {
+        "json" | "" => false,
+        "sarif" => true,
+        other => {
+            return Err(BeastError::Config(
+                crate::input_heal::format_invalid_value_hint(
+                    "--format",
+                    other,
+                    &["json", "sarif"],
+                    &[],
+                    "bs audit",
+                    "bs audit https://example.com --format sarif",
+                ),
+            ));
+        }
+    };
     if cro && url.eq_ignore_ascii_case("checklist") {
         let list = cro_checklist(None);
         let summary = list
@@ -1643,7 +1916,11 @@ pub async fn run_audit(
         print_json_or_pretty(&list, as_json, &summary);
         return Ok(());
     }
-    if keywords && !url.starts_with("http://") && !url.starts_with("https://") && !url.contains('.')
+    if keywords
+        && !url.trim().is_empty()
+        && !url.starts_with("http://")
+        && !url.starts_with("https://")
+        && !url.contains('.')
     {
         let svc = build_services(false)?;
         let report = bs_dev::audit::discover_keywords(
@@ -1727,6 +2004,11 @@ pub async fn run_audit(
     req.max_graph_pages = max_graph_pages;
     req.graph_db_path = graph_db;
     let report = dev.audit_site(&req).await?;
+    if use_sarif {
+        let sarif = bs_dev::audit::format_sarif(&report);
+        print_json_or_pretty(&sarif, true, "");
+        return Ok(());
+    }
     if keywords && !as_json {
         println!("{}", report.aeo.keywords.join(", "));
         return Ok(());
@@ -1759,8 +2041,32 @@ pub async fn run_local(
     scan: Option<PathBuf>,
     check_scanners: bool,
     git_status: Option<PathBuf>,
+    ext: Vec<String>,
+    min_size: Option<u64>,
+    max_size: Option<u64>,
+    mime: Option<String>,
+    snapshot: Option<PathBuf>,
+    from_snapshot: Option<PathBuf>,
     as_json: bool,
 ) -> Result<()> {
+    if let (Some(min), Some(max)) = (min_size, max_size)
+        && min > max
+    {
+        return Err(BeastError::Config(format!(
+            "invalid size range for bs local: --min-size ({min}) must be <= --max-size ({max})"
+        )));
+    }
+    if !ext.is_empty()
+        || min_size.is_some()
+        || max_size.is_some()
+        || mime.is_some()
+        || snapshot.is_some()
+        || from_snapshot.is_some()
+    {
+        return Err(BeastError::Config(
+            "unsupported filter or snapshot flag(s) for bs local in this build".to_string(),
+        ));
+    }
     if check_scanners {
         let scanners = detect_available_av_scanners();
         let summary = scanners
@@ -1931,9 +2237,21 @@ pub async fn run_local(
         BeastError::Config("bs local requires <query> or --sessions / --watch".into())
     })?;
     let search_mode = match mode.trim().to_ascii_lowercase().as_str() {
+        "hybrid" => LocalSearchMode::Hybrid,
         "fuzzy" | "path" => LocalSearchMode::FuzzyPath,
         "bm25" | "content" => LocalSearchMode::ContentBm25,
-        _ => LocalSearchMode::Hybrid,
+        other => {
+            return Err(BeastError::Config(
+                crate::input_heal::format_invalid_value_hint(
+                    "--mode",
+                    other,
+                    &["hybrid", "fuzzy", "path", "bm25", "content"],
+                    &[],
+                    "bs local",
+                    "bs local \"tokio\" --mode hybrid",
+                ),
+            ));
+        }
     };
     let engine = LocalSearchEngine::new(LocalSearchConfig {
         allow_local_roots: roots.clone(),
@@ -1992,6 +2310,19 @@ pub async fn run_batch_cli(
             "{e}. Hint: pass a recipe file with `bs batch @recipe.json` or inline JSON with at least one step, e.g. `{{\"steps\":[{{\"id\":\"s1\",\"tool\":\"search\",\"args\":{{\"query\":\"rust\"}}}}]}}`"
         ))
     })?;
+    if req.steps.is_empty() {
+        return Err(BeastError::Config(
+            "batch steps must not be empty. Hint: pass a recipe file with `bs batch @recipe.json` or inline JSON with at least one step, e.g. `{\"steps\":[{\"id\":\"s1\",\"tool\":\"search\",\"args\":{\"query\":\"rust\"}}]}`"
+                .to_string(),
+        ));
+    }
+    if req.steps.len() > bs_mcp::batch::MAX_BATCH_STEPS {
+        return Err(BeastError::Config(format!(
+            "batch steps ({}) exceeds maximum of {} per batch",
+            req.steps.len(),
+            bs_mcp::batch::MAX_BATCH_STEPS
+        )));
+    }
 
     let svc = build_services(true)?;
     let services = McpServices {
@@ -2209,11 +2540,37 @@ mod tests {
     }
 
     #[test]
+    fn doomscroll_platforms_validator_rejects_unknown() {
+        let err = parse_doomscroll_platforms_checked(&["bogus".to_string()]).unwrap_err();
+        assert!(matches!(err, BeastError::Config(_)));
+        assert!(err.to_string().contains("reddit"));
+        let ok =
+            parse_doomscroll_platforms_checked(&["reddit".to_string(), "yt".to_string()]).unwrap();
+        assert_eq!(ok.len(), 2);
+    }
+
+    #[test]
     fn audit_target_validator_rejects_plain_words() {
         assert!(matches!(
             validate_audit_target("not-a-url").unwrap_err(),
             BeastError::Config(_)
         ));
+        for bad in [
+            "http://127.0.0.1/",
+            "http://localhost:8080/",
+            "http://168.63.129.16/",
+            "http://[3fff::1]/",
+            "metadata.google.internal",
+            "file:///etc/passwd",
+        ] {
+            assert!(
+                matches!(
+                    validate_audit_target(bad).unwrap_err(),
+                    BeastError::Config(_)
+                ),
+                "expected SSRF/invalid rejection for '{bad}'"
+            );
+        }
         assert!(validate_audit_target("example.com").is_ok());
         assert!(validate_audit_target("https://example.com/path").is_ok());
     }

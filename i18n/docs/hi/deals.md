@@ -2,7 +2,7 @@
 
 **डील्स और कूपन** (`bs deals`) CheapShark, OzBargain RSS, DealNews RSS, आधिकारिक `/deals`/`/offers`/`/student-discount`/`/sales` पेजों और चुने हुए Reddit डील्स कम्युनिटी से ऑफ़र खोजता है—सख्त **SEO कूपन-फ़ार्म ब्लॉकलिस्ट** और स्पष्ट **`VerifiedStatus` प्रोवेनेंस** के साथ।
 
-वापस [डॉक्स इंडेक्स](README.md) · [शॉपिंग व प्रोडक्ट लुकअप](shop.md) · [फ़्री टियर्स व क्रेडिट्स](free.md) · [कम्युनिटी](communities.md) · [Reddit](reddit.md)
+वापस [डॉक्स इंडेक्स](README.md) · [शॉपिंग व प्रोडक्ट लुकअप](shop.md) · [फ़्री टियर्स व क्रेडिट्स](../../../docs/free.md) · [कम्युनिटी](../../../docs/communities.md) · [Reddit](../../../docs/reddit.md)
 
 ## भाग 1 — मार्केटिंग ओवरव्यू
 
@@ -43,4 +43,4 @@ bs deals "github" --category student --json
 - **ब्लॉकलिस्ट:** `BLOCKED_COUPON_FARM_DOMAINS` नकली कूपन साइटों को रोकती है while `ozbargain.com.au` और `dealnews.com` अनुमत रहते हैं।
 - **MCP टूल:** `deals` (`full` में `41` टूल्स, `custom`, और `discover` में `2` टूल्स)।
 
-[डॉक्स इंडेक्स](README.md) · [मुख्य पृष्ठ](../../README.md)
+[डॉक्स इंडेक्स](README.md) · [मुख्य पृष्ठ](../../../docs/README.md)

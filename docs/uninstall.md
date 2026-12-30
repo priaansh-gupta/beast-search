@@ -2,7 +2,7 @@
 
 `bs uninstall` (alias `bs uninstall-mcp`) surgically removes the `beast-search` MCP entry or Antigravity plugin directory from local IDEs and CLIs without touching sibling MCP servers or unrelated config keys. It supports `--dry-run`, `--client`, `--all`, and `-y`, and prints exact commands for removing the `bs` binary itself afterward.
 
-## Part 1 — Marketing Overview
+## Part 1: Marketing Overview
 
 Removing an MCP server should never mean deleting an entire editor config file or accidentally wiping sibling servers you spent time tuning. Many CLI tools leave stale entries scattered across hidden directories or overwrite shared JSON/TOML settings during cleanup.
 
@@ -15,7 +15,7 @@ Removing an MCP server should never mean deleting an entire editor config file o
 
 ---
 
-## Part 2 — Technical Reference
+## Part 2: Technical Reference
 
 ### Architecture Diagram
 

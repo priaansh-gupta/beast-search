@@ -1,0 +1,149 @@
+# Beast Search declarative zero-key public markets & filings source registry.
+# License: AGPL-3.0-only
+#
+# All entries are public reference market data, FX, yield, or filing endpoints
+# requiring zero mandatory API keys.
+# Mandatory notice: Informational market data only — NOT financial or investment advice.
+
+schema_version = 2
+domain = "markets"
+disclaimer = "Informational public market reference data only. This output is NOT financial, trading, or investment advice. Verify quotes, filings, and settlement values with the official exchange or regulator."
+disable = []
+
+[[sources]]
+id = "sec-edgar-company-tickers"
+name = "SEC EDGAR Company Tickers JSON"
+region = "americas"
+country = "US"
+kind = "filings"
+category = "equities"
+format = "json"
+parser_kind = "json"
+auth = "none"
+license = "US-Gov-PD"
+tier = "C-live-api"
+enabled = true
+ttl_secs = 86400
+etag_enabled = true
+url = "https://www.sec.gov/files/company_tickers.json"
+attribution_url = "https://www.sec.gov/edgar/sec-api-documentation"
+notes = "Official CIK-to-ticker mapping published by the US SEC. Requires contactable User-Agent."
+
+[[sources]]
+id = "sec-edgar-submissions"
+name = "SEC EDGAR Company Submissions API"
+region = "americas"
+country = "US"
+kind = "filings"
+category = "equities"
+format = "json"
+parser_kind = "json"
+auth = "none"
+license = "US-Gov-PD"
+tier = "C-live-api"
+enabled = true
+ttl_secs = 3600
+etag_enabled = true
+url = "https://data.sec.gov/submissions/CIK0000320193.json"
+query_url = "https://data.sec.gov/submissions/CIK{cik}.json"
+attribution_url = "https://www.sec.gov/edgar/sec-api-documentation"
+notes = "Official zero-key SEC filing history JSON API. Requires contactable User-Agent."
+
+[[sources]]
+id = "frankfurter-fx"
+name = "Frankfurter Foreign Exchange API"
+region = "global"
+country = "GLOBAL"
+kind = "fx"
+category = "foreign-exchange"
+format = "json"
+parser_kind = "json"
+auth = "none"
+license = "MIT"
+tier = "C-live-api"
+enabled = true
+ttl_secs = 3600
+etag_enabled = true
+url = "https://api.frankfurter.dev/v2/rates"
+query_url = "https://api.frankfurter.dev/v2/rate/{base}/{quote}"
+attribution_url = "https://frankfurter.dev/"
+notes = "Open-source zero-key FX API v2: 219 currencies + 39 assets, 137 central banks, history to 1948."
+
+[[sources]]
+id = "ecb-fx-daily"
+name = "ECB Daily Euro Foreign Exchange Reference Rates"
+region = "europe"
+country = "EU"
+kind = "fx"
+category = "foreign-exchange"
+format = "xml"
+parser_kind = "xml"
+auth = "none"
+license = "CC-BY-4.0"
+tier = "C-live-api"
+enabled = true
+ttl_secs = 3600
+etag_enabled = true
+url = "https://www.ecb.europa.eu/stats/eurofxref/eurofxref-daily.xml"
+attribution_url = "https://www.ecb.europa.eu/stats/policy_and_exchange_rates/euro_reference_exchange_rates/"
+notes = "Official European Central Bank daily XML FX reference rates."
+
+[[sources]]
+id = "treasury-yield-curve"
+name = "US Treasury Daily Par Yield Curve Rates"
+region = "americas"
+country = "US"
+kind = "rates"
+category = "fixed-income"
+format = "xml"
+parser_kind = "xml"
+auth = "none"
+license = "US-Gov-PD"
+tier = "C-live-api"
+enabled = true
+ttl_secs = 3600
+etag_enabled = true
+url = "https://home.treasury.gov/resource-center/data-chart-center/interest-rates/pages/xml?data=daily_treasury_yield_curve"
+query_url = "https://home.treasury.gov/resource-center/data-chart-center/interest-rates/pages/xml?data=daily_treasury_yield_curve&field_tdr_date_value={year}"
+attribution_url = "https://home.treasury.gov/resource-center/data-chart-center/interest-rates/"
+notes = "Official US Department of the Treasury daily yield curve XML feed."
+
+[[sources]]
+id = "coingecko-simple-price"
+name = "CoinGecko Public Simple Price API"
+region = "global"
+country = "GLOBAL"
+kind = "crypto"
+category = "digital-assets"
+format = "json"
+parser_kind = "json"
+auth = "none"
+license = "CC-BY-4.0"
+tier = "C-live-api"
+enabled = true
+ttl_secs = 300
+etag_enabled = true
+url = "https://api.coingecko.com/api/v3/simple/price?ids=bitcoin,ethereum&vs_currencies=usd"
+query_url = "https://api.coingecko.com/api/v3/simple/price?ids={ids}&vs_currencies={vs_currencies}"
+attribution_url = "https://www.coingecko.com/en/api"
+notes = "Rate-limited zero-key public cryptocurrency reference price endpoint."
+
+[[sources]]
+id = "gleif-lei-records"
+name = "GLEIF Legal Entity Identifier API"
+region = "global"
+country = "GLOBAL"
+kind = "entity-registry"
+category = "corporate-reference"
+format = "json"
+parser_kind = "json"
+auth = "none"
+license = "CC0-1.0"
+tier = "C-live-api"
+enabled = true
+ttl_secs = 86400
+etag_enabled = true
+url = "https://api.gleif.org/api/v1/lei-records"
+query_url = "https://api.gleif.org/api/v1/lei-records?filter%5Bfulltext%5D={query}&page%5Bsize%5D={limit}"
+attribution_url = "https://www.gleif.org/en/lei-data/gleif-api"
+notes = "Global Legal Entity Identifier Foundation public corporate reference records."

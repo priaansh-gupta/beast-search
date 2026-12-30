@@ -68,6 +68,58 @@ pub struct MapResult {
     pub warnings: Vec<String>,
 }
 
+/// Extended site discovery result combining [`MapResult`] with `/AGENTS.md`.
+#[derive(Debug, Clone, Serialize)]
+pub struct SiteDiscovery {
+    /// Core site map result (`llms.txt`, `llms-full.txt`, sitemaps, and URLs).
+    pub map: MapResult,
+    /// Contents of `/AGENTS.md` if present and non-HTML.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub agents_md: Option<String>,
+}
+
+/// Probes `{origin}/AGENTS.md` for `seed_url`, returning `None` if missing or HTML.
+///
+/// # Errors
+///
+/// Returns an error if `seed_url` fails [`bs_core::ssrf::validate_url`].
+pub async fn probe_agents_md(
+    fetcher: &dyn Fetcher,
+    seed_url: &str,
+    timeout_ms: u64,
+) -> Result<Option<String>> {
+    let validated_seed = validate_url(seed_url)?;
+    let origin = origin_from_validated(&validated_seed);
+    let agents_url = format!("{origin}/AGENTS.md");
+    let probe_timeout = std::time::Duration::from_millis(MAP_DEADLINE_MS.min(timeout_ms));
+
+    let body = tokio::time::timeout(
+        probe_timeout,
+        fetch_text_non_html(fetcher, &agents_url, timeout_ms),
+    )
+    .await
+    .ok()
+    .flatten();
+
+    Ok(body)
+}
+
+/// Runs [`map_site`] and [`probe_agents_md`] concurrently for `config.seed_url`.
+///
+/// # Errors
+///
+/// Returns an error if `config.seed_url` fails [`bs_core::ssrf::validate_url`].
+pub async fn discover_site(fetcher: &dyn Fetcher, config: &MapConfig) -> Result<SiteDiscovery> {
+    let (map_res, agents_res) = tokio::join!(
+        map_site(fetcher, config),
+        probe_agents_md(fetcher, &config.seed_url, config.timeout_ms),
+    );
+    Ok(SiteDiscovery {
+        map: map_res?,
+        agents_md: agents_res?,
+    })
+}
+
 /// Probes `/llms.txt`, `/llms-full.txt`, `/robots.txt`, `/sitemap.xml`, and
 /// optionally 1-hop links from `config.seed_url` to build a [`MapResult`].
 ///
@@ -242,6 +294,7 @@ pub async fn map_site(fetcher: &dyn Fetcher, config: &MapConfig) -> Result<MapRe
                     }
                     if let Some(valid_url) = validate_same_host(&loc, &seed_host)
                         && matches_path_prefix(&valid_url, path_prefix.as_deref())
+                        && !bs_core::url_norm::is_crawl_trap(&valid_url)
                         && seen_urls.insert(valid_url.clone())
                     {
                         urls.push(valid_url);
@@ -360,6 +413,7 @@ async fn collect_seed_links(
         }
         if let Some(valid_url) = validate_same_host(&link, &effective_host)
             && matches_path_prefix(&valid_url, path_prefix)
+            && !bs_core::url_norm::is_crawl_trap(&valid_url)
             && url::Url::parse(&valid_url)
                 .map(|u| !has_ignored_extension(u.path()))
                 .unwrap_or(false)
@@ -783,5 +837,89 @@ mod tests {
         let cfg = MapConfig::for_url("https://example.com/");
         let res = map_site(&fetcher, &cfg).await.expect("map_site succeeds");
         assert_eq!(res.urls, vec!["https://example.com/"]);
+    }
+
+    #[tokio::test]
+    async fn discovers_agents_md_and_rejects_html_soft_404() {
+        let fetcher = MockFetcher::new(vec![
+            (
+                "https://example.com/AGENTS.md",
+                200,
+                "text/markdown",
+                b"# AGENTS\nUse `/llms.txt` for docs.",
+            ),
+            (
+                "https://example.com/llms.txt",
+                200,
+                "text/plain",
+                b"# Example LLMs",
+            ),
+            (
+                "https://example.com/",
+                200,
+                "text/html",
+                br#"<html><body><a href="/docs">Docs</a></body></html>"#,
+            ),
+        ]);
+
+        let cfg = MapConfig::for_url("https://example.com/");
+        let discovery = discover_site(&fetcher, &cfg)
+            .await
+            .expect("discover_site succeeds");
+        assert_eq!(
+            discovery.agents_md.as_deref(),
+            Some("# AGENTS\nUse `/llms.txt` for docs.")
+        );
+        assert_eq!(discovery.map.llms_txt.as_deref(), Some("# Example LLMs"));
+        assert_eq!(discovery.map.urls, vec!["https://example.com/docs"]);
+
+        let soft_404_fetcher = MockFetcher::new(vec![(
+            "https://example.com/AGENTS.md",
+            200,
+            "text/html",
+            b"<!DOCTYPE html><html><body>Not Found</body></html>",
+        )]);
+        let missing = probe_agents_md(&soft_404_fetcher, "https://example.com/", 5_000)
+            .await
+            .expect("probe_agents_md succeeds");
+        assert!(missing.is_none());
+
+        assert!(
+            probe_agents_md(&soft_404_fetcher, "http://127.0.0.1/", 5_000)
+                .await
+                .is_err()
+        );
+    }
+
+    #[tokio::test]
+    async fn filters_crawl_traps_from_sitemap_and_seed_links() {
+        let fetcher = MockFetcher::new(vec![
+            (
+                "https://example.com/sitemap.xml",
+                200,
+                "application/xml",
+                br#"<urlset>
+                    <url><loc>https://example.com/docs/ok</loc></url>
+                    <url><loc>https://example.com/items?page=200</loc></url>
+                    <url><loc>https://example.com/calendar/view?month=2026-04</loc></url>
+                </urlset>"#,
+            ),
+            (
+                "https://example.com/",
+                200,
+                "text/html",
+                br#"<html><body>
+                    <a href="/guide">Guide</a>
+                    <a href="/shop?filter=a&amp;sort=price&amp;color=red&amp;size=m">Trap</a>
+                </body></html>"#,
+            ),
+        ]);
+
+        let cfg = MapConfig::for_url("https://example.com/");
+        let res = map_site(&fetcher, &cfg).await.expect("map_site succeeds");
+        assert_eq!(
+            res.urls,
+            vec!["https://example.com/guide", "https://example.com/docs/ok"]
+        );
     }
 }

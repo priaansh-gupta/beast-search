@@ -1,0 +1,210 @@
+# Beast Search declarative zero-key threat intelligence & blocklist registry.
+# License: AGPL-3.0-only
+#
+# All entries are official cybersecurity advisories, vulnerability catalogs, or
+# public defensive threat feeds requiring zero mandatory API keys.
+
+schema_version = 2
+domain = "threat_feeds"
+max_bytes = 16777216
+disclaimer = "Defensive security indicator and vulnerability metadata only. Validate indicators before blocking production traffic and follow your organization's incident response policy."
+disable = []
+
+[[sources]]
+id = "cisa-kev"
+name = "CISA Known Exploited Vulnerabilities (KEV) Catalog"
+region = "americas"
+country = "US"
+kind = "vulnerability"
+category = "vulnerabilities"
+format = "json"
+parser_kind = "json"
+auth = "none"
+license = "US-Gov-PD"
+tier = "C-live-api"
+enabled = true
+ttl_secs = 14400
+etag_enabled = true
+url = "https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json"
+attribution_url = "https://www.cisa.gov/known-exploited-vulnerabilities-catalog"
+notes = "Authoritative US CISA JSON feed of actively exploited CVEs."
+
+[[sources]]
+id = "nvd-cve-api"
+name = "NIST NVD CVE API v2.0"
+region = "americas"
+country = "US"
+kind = "vulnerability"
+category = "vulnerabilities"
+format = "json"
+parser_kind = "json"
+auth = "none"
+license = "US-Gov-PD"
+tier = "C-live-api"
+enabled = true
+ttl_secs = 14400
+etag_enabled = true
+url = "https://services.nvd.nist.gov/rest/json/cves/2.0"
+query_url = "https://services.nvd.nist.gov/rest/json/cves/2.0?keywordSearch={query}&resultsPerPage={limit}"
+attribution_url = "https://nvd.nist.gov/developers/vulnerabilities"
+notes = "Official NIST National Vulnerability Database CVE JSON API (zero-key rate-limited)."
+
+[[sources]]
+id = "feodo-tracker-ipblocklist"
+name = "abuse.ch Feodo Tracker Botnet C2 Blocklist"
+region = "global"
+country = "GLOBAL"
+kind = "blocklist"
+category = "threat-intel"
+format = "json"
+parser_kind = "json"
+auth = "none"
+license = "CC0-1.0"
+tier = "B-runtime"
+enabled = true
+ttl_secs = 14400
+etag_enabled = true
+url = "https://feodotracker.abuse.ch/downloads/ipblocklist.json"
+refresh_url = "https://feodotracker.abuse.ch/downloads/ipblocklist.json"
+attribution_url = "https://feodotracker.abuse.ch/"
+notes = "Runtime-cached botnet command-and-control IP blocklist under CC0-1.0."
+
+[[sources]]
+id = "urlhaus-recent-json"
+name = "abuse.ch URLhaus Recent Malware URLs"
+region = "global"
+country = "GLOBAL"
+kind = "blocklist"
+category = "threat-intel"
+format = "json"
+parser_kind = "json"
+auth = "none"
+license = "CC0-1.0"
+tier = "C-live-api"
+enabled = true
+ttl_secs = 3600
+etag_enabled = true
+url = "https://urlhaus-api.abuse.ch/v1/urls/recent/"
+attribution_url = "https://urlhaus.abuse.ch/"
+notes = "Public zero-key feed of recently reported malware distribution URLs."
+
+[[sources]]
+id = "disposable-email-domains"
+name = "Disposable Email Domains Blocklist"
+region = "global"
+country = "GLOBAL"
+kind = "blocklist"
+category = "anti-abuse"
+format = "text"
+parser_kind = "text"
+auth = "none"
+license = "CC0-1.0"
+tier = "B-runtime"
+enabled = true
+ttl_secs = 86400
+etag_enabled = true
+url = "https://raw.githubusercontent.com/martenson/disposable-email-domains/master/disposable_email_blocklist.conf"
+refresh_url = "https://raw.githubusercontent.com/martenson/disposable-email-domains/master/disposable_email_blocklist.conf"
+attribution_url = "https://github.com/martenson/disposable-email-domains"
+notes = "Runtime-cached community list of disposable email domains under CC0-1.0."
+
+[[sources]]
+id = "spamhaus-drop"
+name = "Spamhaus Don't Route Or Peer (DROP) List"
+region = "global"
+country = "GLOBAL"
+kind = "blocklist"
+category = "threat-intel"
+format = "text"
+parser_kind = "cidr"
+auth = "none"
+license = "Custom-Public"
+tier = "B-runtime"
+enabled = true
+ttl_secs = 86400
+etag_enabled = true
+url = "https://www.spamhaus.org/drop/drop.txt"
+refresh_url = "https://www.spamhaus.org/drop/drop.txt"
+attribution_url = "https://www.spamhaus.org/blocklists/do-not-route-or-peer/"
+notes = "Public advisory CIDR list of hijacked and maliciously operated netblocks."
+
+[[sources]]
+id = "osv-query"
+name = "OSV Open Source Vulnerability Database API"
+region = "global"
+country = "GLOBAL"
+kind = "vulnerability"
+category = "vulnerabilities"
+format = "json"
+parser_kind = "json"
+auth = "none"
+license = "Apache-2.0"
+tier = "C-live-api"
+enabled = true
+ttl_secs = 3600
+etag_enabled = false
+url = "https://api.osv.dev/v1/query"
+attribution_url = "https://osv.dev/"
+notes = "Zero-key API for querying open-source package advisories across ecosystems."
+
+[[sources]]
+id = "ghsa-advisories"
+name = "GitHub Security Advisories Public API"
+region = "global"
+country = "GLOBAL"
+kind = "vulnerability"
+category = "vulnerabilities"
+format = "json"
+parser_kind = "json"
+auth = "none"
+license = "CC-BY-4.0"
+tier = "C-live-api"
+enabled = true
+ttl_secs = 3600
+etag_enabled = true
+url = "https://api.github.com/advisories"
+query_url = "https://api.github.com/advisories?per_page={limit}"
+attribution_url = "https://docs.github.com/en/rest/security-advisories/global-advisories"
+notes = "Public global GitHub Security Advisory database REST API."
+
+[[sources]]
+id = "stamparm-ipsum"
+name = "IPsum Aggregated Malicious IP Feed"
+region = "global"
+country = "GLOBAL"
+kind = "blocklist"
+category = "threat-intel"
+format = "text"
+parser_kind = "text"
+auth = "none"
+license = "Unlicense"
+tier = "B-runtime"
+enabled = true
+ttl_secs = 86400
+etag_enabled = true
+max_bytes = 16777216
+url = "https://raw.githubusercontent.com/stamparm/ipsum/master/ipsum.txt"
+refresh_url = "https://raw.githubusercontent.com/stamparm/ipsum/master/ipsum.txt"
+attribution_url = "https://github.com/stamparm/ipsum"
+notes = "Daily aggregated IP blocklist ranked by blacklist hit count under Unlicense."
+
+[[sources]]
+id = "digitalside-ips"
+name = "DigitalSide Threat-Intel Latest Malicious IPs"
+region = "global"
+country = "GLOBAL"
+kind = "blocklist"
+category = "threat-intel"
+format = "text"
+parser_kind = "text"
+auth = "none"
+license = "MIT"
+tier = "B-runtime"
+enabled = true
+ttl_secs = 86400
+etag_enabled = true
+max_bytes = 16777216
+url = "https://raw.githubusercontent.com/davidonzo/Threat-Intel/master/lists/latestips.txt"
+refresh_url = "https://raw.githubusercontent.com/davidonzo/Threat-Intel/master/lists/latestips.txt"
+attribution_url = "https://github.com/davidonzo/Threat-Intel"
+notes = "Runtime-cached curated malicious IP list mirrored from DigitalSide Threat-Intel."

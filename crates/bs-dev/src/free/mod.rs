@@ -1,5 +1,6 @@
 //! Curated free tiers and credit programs (`bs free`).
 
+pub mod free_llm;
 pub mod startup_credits;
 
 use std::path::Path;
@@ -7,6 +8,11 @@ use std::sync::OnceLock;
 
 use bs_core::overlay::{OverlayDiagnostic, OverlayEntry, load_overlay_dir, resolve_sources_dir};
 use serde::{Deserialize, Serialize};
+
+pub use free_llm::{
+    AWESOME_FREE_LLM_APIS_URL, CURATED_FREE_LLM_APIS, FreeLlmProvider, curated_free_llm_apis,
+    filter_free_llm_apis,
+};
 
 pub use startup_credits::{
     CreditAccessTier, STARTUP_CREDITS_ATTRIBUTION, STARTUP_CREDITS_CACHE_KEY,
@@ -132,6 +138,7 @@ pub struct FreeTierSearchResult {
 
 /// Loads the embedded [`FreeTierCatalog`] merged with an optional `free.toml` / `free.json` overlay directory.
 #[must_use]
+#[optimize(size)]
 pub fn load_free_tier_catalog_from_dir(
     dir: Option<&Path>,
 ) -> (FreeTierCatalog, Vec<OverlayDiagnostic>) {
@@ -484,12 +491,29 @@ fn infer_egress(limits: &str, desc: &str) -> String {
     }
 }
 
+fn contains_token(haystack: &str, needle: &str) -> bool {
+    let bytes = haystack.as_bytes();
+    let nlen = needle.len();
+    let mut start = 0;
+    while let Some(pos) = haystack[start..].find(needle) {
+        let abs = start + pos;
+        let before_ok = abs == 0 || !bytes[abs - 1].is_ascii_alphanumeric();
+        let after = abs + nlen;
+        let after_ok = after == bytes.len() || !bytes[after].is_ascii_alphanumeric();
+        if before_ok && after_ok {
+            return true;
+        }
+        start = after;
+    }
+    false
+}
+
 fn infer_card_required(eligibility: &str, limits: &str) -> String {
     let hay = format!("{eligibility} {limits}").to_ascii_lowercase();
     if hay.contains("no credit card")
         || hay.contains("100% free")
-        || hay.contains("gpl")
-        || hay.contains("mit")
+        || contains_token(&hay, "gpl")
+        || contains_token(&hay, "mit")
     {
         "No".to_string()
     } else if hay.contains("credit card") || hay.contains("billing") {
@@ -503,9 +527,9 @@ fn infer_oss_status(limits: &str, desc: &str, category: &str) -> String {
     let hay = format!("{limits} {desc}").to_ascii_lowercase();
     if hay.contains("open-source")
         || hay.contains("open source")
-        || hay.contains("mit")
-        || hay.contains("apache")
-        || hay.contains("gpl")
+        || contains_token(&hay, "mit")
+        || contains_token(&hay, "apache")
+        || contains_token(&hay, "gpl")
     {
         "Open Source".to_string()
     } else if category == "opensource" {
@@ -605,5 +629,58 @@ url = "http://127.0.0.1/internal"
         assert!(merged.items.iter().any(|i| i.id == "dev:custom-host"));
         assert!(!merged.items.iter().any(|i| i.id == "dev:ssrf-host"));
         assert!(!diags.is_empty());
+    }
+
+    #[test]
+    fn infer_oss_status_and_card_avoid_mit_substring_false_positives() {
+        for text in [
+            "100 GB bandwidth limit",
+            "Unlimited builds per month",
+            "Submit up to 500 forms",
+            "1,000 commits per seat",
+            "Permit-based team access",
+            "Emit custom telemetry events",
+            "Transmit logs over HTTPS",
+            "Omit headers in webhook",
+            "Limite élevée — unlimited API calls",
+        ] {
+            assert_eq!(
+                infer_oss_status(text, "Proprietary SaaS hosting", "dev"),
+                "Proprietary / Hosted",
+                "false positive OSS status for: {text}"
+            );
+            assert_eq!(
+                infer_oss_status(text, "Program for maintainers", "opensource"),
+                "OSS program",
+                "should keep OSS program label for: {text}"
+            );
+            assert_eq!(
+                infer_card_required(text, "Requires credit card on file"),
+                "Yes",
+                "false positive card waiver for: {text}"
+            );
+        }
+    }
+
+    #[test]
+    fn infer_oss_status_and_card_match_genuine_license_tokens() {
+        for text in [
+            "MIT License",
+            "Licensed under (MIT)",
+            "MIT-licensed CLI tool",
+            "Dual-licensed MIT/Apache-2.0",
+            "Free tier — Apache 2.0",
+            "Released under GPL v3",
+            "Open source analytics",
+            "Open-source framework",
+        ] {
+            assert_eq!(
+                infer_oss_status("", text, "dev"),
+                "Open Source",
+                "missed genuine OSS signal for: {text}"
+            );
+        }
+        assert_eq!(infer_card_required("MIT licensed", ""), "No");
+        assert_eq!(infer_card_required("GPL-3.0", ""), "No");
     }
 }

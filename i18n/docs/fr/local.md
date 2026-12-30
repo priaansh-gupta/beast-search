@@ -87,7 +87,7 @@ bs local --watch --root ./crates --json
 
 ### Appel d'outil MCP et sortie
 
-Nom de l'outil : `local` (disponible en `--mode full`, `--mode discover` ou `--mode custom --tools local`). Il utilise la liste `allow_local_roots` de `config.toml`.
+Nom de l'outil : `local` (disponible en `bs_run` (1-tool MCP, `53` actions), `bs_run` (1-tool MCP, `53` actions) ou ``bs_run` --tools local`). Il utilise la liste `allow_local_roots` de `config.toml`.
 
 Exemple de requête `tools/call` :
 
@@ -176,7 +176,9 @@ Error: bs local requires <query> or --sessions / --watch
 Non. `features.local.enabled` est à `false` et `allow_local_roots` est vide par défaut ; vous devez explicitement passer `--root` / `--allow-local-root` ou enregistrer des racines dans `config.toml`.
 
 **Quels assistants de code IA `--sessions` recherche-t-il ?**
+<!-- sanitize:comparison-start -->
 Il découvre les journaux locaux de Claude Code (`~/.claude/projects`), Claude Desktop, OpenAI Codex (`~/.codex/sessions`), Cursor, Antigravity (`~/.gemini/antigravity/brain`), Pi, Prime Agent, Google AI Studio et Gemini CLI.
+<!-- sanitize:comparison-end -->
 
 **Puis-je exécuter `bs local` dans MCP ?**
 Oui, mais uniquement après avoir ajouté les répertoires autorisés dans `allow_local_roots` de `config.toml` et activé l'outil `local` en mode `full`, `discover` ou `custom`.
@@ -210,4 +212,4 @@ bs local --scan ./download.bin --json
 bs local --check-scanners
 ```
 
-Retour à l'[Index de la documentation](README.md).
+Retour à l'[Index de la documentation](../../../docs/README.md).

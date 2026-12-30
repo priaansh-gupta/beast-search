@@ -2,11 +2,11 @@
 
 `bs-sdk` is a pure safe Rust (`#![forbid(unsafe_code)]`) SDK crate for invoking the `bs` binary programmatically. It provides binary auto-resolution, typed command builders, self-healing `ErrorEnvelope` decoding, pluggable lifecycle hooks, and SSRF-safe webhook delivery.
 
-## Part 1 — Marketing Overview
+## Part 1: Marketing Overview
 
 Embedding a CLI tool inside a Rust service or agent runtime usually means hand-rolling `std::process::Command` arguments, guessing executable paths across Windows and Unix, and scraping ad-hoc stderr text when something fails.
 
-`bs-sdk` packages those details behind a small, memory-safe Rust library. It locates the installed binary automatically, builds validated command options, turns error output into structured diagnostics, and lets you attach lifecycle hooks or safe outbound webhooks—plus optional local AI sidecar helpers that remain off by default.
+`bs-sdk` packages those details behind a small, memory-safe Rust library. It locates the installed binary automatically, builds validated command options, turns error output into structured diagnostics, and lets you attach lifecycle hooks or safe outbound webhooks, plus optional local AI sidecar helpers that remain off by default.
 
 **Who uses `bs-sdk`:**
 - **Rust tool builders** embedding Beast Search cleanly without pulling in heavy scraping dependencies.
@@ -15,7 +15,7 @@ Embedding a CLI tool inside a Rust service or agent runtime usually means hand-r
 
 ---
 
-## Part 2 — Technical Reference
+## Part 2: Technical Reference
 
 ### Architecture Diagram
 
@@ -28,7 +28,7 @@ flowchart LR
     CLIENT --> RUN["CommandRunner (StdProcessRunner or mock)"]
     RUN --> BIN["bs / bs.exe subprocess"]
     BIN --> ERR["ErrorEnvelope parser (schema 1.0.0)"]
-    BIN -. "optional local_ai (off by default)" .-> AI["compact_extract / ocr_mobile / vision_model"]
+    BIN -. "bs status --json" .-> RT["local_runtime (static-embed)"]
 ```
 
 ### Binary Resolution Precedence
@@ -118,9 +118,9 @@ webhook_url = "https://hooks.example.com/events"
 - `bs-sdk` imposes no extra cache or rate-limit layer of its own; caching and concurrency limits execute inside the `bs` subprocess.
 - `ErrorEnvelope::parse_from_output` inspects exact JSON or the last `{...}` line of command output to recover structured `{ error, why, suggestion, example }` diagnostics.
 
-### Optional Local AI Sidecar Helpers (`Vision, OCR & Embeddings`)
+### Local Runtime Status Helper (`bs status --json`)
 
-`bs-sdk` re-exports `LocalAiTier` (`Off` by default, `Low`, `Medium`, `High`) and `LocalAiStatus` to inspect whether optional sidecar hooks (`compact_extract` extract/embed/route, `ocr_mobile` ONNX, `vision_model` at `High`) are configured. Sidecars use pure-Rust JSON-over-stdio with **zero bundled weights**, **zero C FFI**, and **graceful pure-Rust fallback** to `bs-extract` / `BM25F` whenever disabled or missing.
+`bs-sdk` exposes read-only runtime status inspection matching [`schema/runtime_assets_status_v050.json`](../schema/runtime_assets_status_v050.json) (`static_embed_ready`, `compact_extract_ready: false` in `v0.5.0`, `cache_dir`, `bytes`, `version`, `ready`, `last_error`). See [Local Runtime & Status](runtime.md).
 
 ### Honest Zero-Key Boundaries
 

@@ -168,3 +168,77 @@ async fn pinned_resolver_sorts_ipv4_first_and_rejects_mixed_non_public_dns() {
     let v6_lo = IpAddr::V6(Ipv6Addr::LOCALHOST);
     assert!(!is_public_ip(v6_lo));
 }
+
+#[test]
+fn rejects_azure_wireserver_rfc9637_orchidv2_and_mapped_ipv4() {
+    for raw in [
+        "168.63.129.16",
+        "::ffff:168.63.129.16",
+        "::ffff:a83f:8110",
+        "::ffff:127.0.0.1",
+        "::ffff:169.254.169.254",
+        "::ffff:10.0.0.1",
+        "64:ff9b::a83f:8110",
+        "2002:a83f:8110::1",
+        "3fff::",
+        "3fff::1",
+        "3fff:0fff:ffff:ffff:ffff:ffff:ffff:ffff",
+        "2001:20::",
+        "2001:20::1",
+        "2001:2f:ffff::1",
+    ] {
+        let ip = parse_ip_str(raw).expect("valid ip");
+        assert!(!is_public_ip(ip), "expected non-public IP: {raw}");
+    }
+
+    // Adjacent boundary addresses outside blocked prefixes remain public.
+    for raw in [
+        "168.63.129.15",
+        "168.63.129.17",
+        "3fff:1000::1",
+        "2001:30::1",
+    ] {
+        let ip = parse_ip_str(raw).expect("valid ip");
+        assert!(is_public_ip(ip), "expected public boundary IP: {raw}");
+    }
+
+    for url in [
+        "http://168.63.129.16/machine/?comp=goalstate",
+        "http://[::ffff:168.63.129.16]/machine/",
+        "http://[::ffff:127.0.0.1]/admin",
+        "http://[3fff::1]/docs",
+        "http://[2001:20::1]/orchidv2",
+    ] {
+        let err = validate_url(url).expect_err(&format!("expected rejection for {url}"));
+        assert!(
+            matches!(err, BeastError::NonPublicAddress(_)),
+            "unexpected error for {url}: {err:?}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn pinned_resolver_rejects_wireserver_mapped_and_rfc9637_dns() {
+    for raw in [
+        "::ffff:168.63.129.16",
+        "168.63.129.16",
+        "3fff::1",
+        "2001:20::1",
+    ] {
+        let ip: IpAddr = raw.parse().unwrap();
+        let resolver = PinnedResolver::with_policy(
+            Arc::new(MockDns {
+                addrs: vec![SocketAddr::new(ip, 80)],
+            }),
+            Arc::new(is_public_ip),
+        );
+        let err = resolver
+            .validate_and_pin("http://rebinding.example/")
+            .await
+            .expect_err(&format!("expected DNS rejection for {raw}"));
+        assert!(
+            matches!(err, BeastError::NonPublicAddress(_)),
+            "unexpected DNS error for {raw}: {err:?}"
+        );
+    }
+}

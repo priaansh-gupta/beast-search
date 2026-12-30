@@ -1,8 +1,10 @@
 # セール & クーポン (`bs deals`)
 
+> <!-- v0.5.0-sync -->**`v0.5.0` 同期メモ:** MSRV `1.101`・`14` 純粋 safe-Rust クレート・`bs_run` 単一ツール MCP（`53` 正規アクション、`markets` #53）・`1` 統合スキル + `7` リファレンス・`5,099` Rust / `5,170` 合計テストに対応。最新の英語正本は [docs/README.md](../../../docs/README.md) を参照してください。
+
 **セール & クーポン** (`bs deals`) は、CheapShark、OzBargain RSS、DealNews RSS、公式の `/deals`・`/offers`・`/student-discount`・`/sales` ページ、および厳選された Reddit セールコミュニティから検証済みソースのセール情報を収集します。厳格な **SEO クーポンファームのブロックリスト** と、全項目への明示的な **`VerifiedStatus` 来歴表示** を備えています。
 
-[ドキュメント一覧](README.md) · [ショッピング & 商品検索](shop.md) · [無料枠 & クレジット](free.md) · [コミュニティ](communities.md) · [Reddit](reddit.md)
+[ドキュメント一覧](../../../docs/README.md) · [ショッピング & 商品検索](shop.md) · [無料枠 & クレジット](../../../docs/free.md) · [コミュニティ](../../../docs/communities.md) · [Reddit](../../../docs/reddit.md)
 
 ## パート 1 — 製品概要
 

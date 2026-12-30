@@ -6,13 +6,21 @@ import { dirname, extname, join } from "node:path";
 import { runAfterHooks, runBeforeHooks, runErrorHooks } from "./hooks.ts";
 import {
   BeastSearchError,
-  VALID_LOCAL_AI_TIERS,
   type AcademiaExchangesOptions,
   type AcademiaScholarshipsOptions,
   type AcademiaTestsOptions,
   type AcademiaUniOptions,
   type AcademiaVisaOptions,
+  type AnalyticsPruneOptions,
+  type AnalyticsQueryOptions,
+  type AnalyticsRecordOptions,
+  type AnalyticsSummaryOptions,
+  type ApisOptions,
   type AuditOptions,
+  type AuthPlatformOptions,
+  type AuthSetOptions,
+  type AuthStatusOptions,
+  type BatchOptions,
   type BeastClientOptions,
   type BeastErrorEnvelope,
   type BeastHook,
@@ -21,23 +29,29 @@ import {
   type CommandRunner,
   type CommunitiesOptions,
   type ConfigResetResult,
+  type CrawlOptions,
+  type DatasetOptions,
   type DealsOptions,
+  type DesignOptions,
   type DocsOptions,
   type DoomscrollOptions,
   type ExtractOptions,
   type FetchOptions,
+  type FontsOptions,
+  type FreeOptions,
   type GitOptions,
   type HookEvent,
+  type HookOptions,
   type HunterOptions,
   type IntentOptions,
   type InvestorsOptions,
   type JobsOptions,
   type JsonValue,
   type LegalOptions,
-  type LocalAiStatus,
-  type LocalAiTier,
   type LocalOptions,
+  type MapOptions,
   type MapsOptions,
+  type MarketsOptions,
   type MediaOptions,
   type MusicOptions,
   type NewsOptions,
@@ -48,20 +62,29 @@ import {
   type ResearchOptions,
   type RunnerOptions,
   type RunnerResult,
+  type RuntimeAssetsStatus,
   type SafetyOptions,
+  type SearchBatchOptions,
   type SearchOptions,
   type ShopOptions,
   type SimpleSearchOptions,
+  type SiteCheckOptions,
+  type SkillSearchOptions,
   type SocialFeedOptions,
+  type SocialPlatformOptions,
   type SponsorsOptions,
   type StartupsOptions,
+  type UiOptions,
   type VisasOptions,
+  type VulnOptions,
   type WatchPageOptions,
   type WatchPriceOptions,
   type WatchStatusOptions,
 } from "./types.ts";
 
 const DEFAULT_TIMEOUT_MS = 30_000;
+/** Extra grace window added to `execFile` timeout so the CLI exits cleanly with JSON first. */
+export const CLI_TIMEOUT_GRACE_MS = 5_000;
 const DEFAULT_MAX_BUFFER_BYTES = 10 * 1024 * 1024;
 
 export interface ResolveBinaryOptions {
@@ -309,8 +332,129 @@ export function resolveInvocation(options: ResolveBinaryOptions = {}): ResolvedI
   return { binary: resolved, prefixArgs: [] };
 }
 
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
+function tryParseErrorObject(parsed: unknown): BeastErrorEnvelope | undefined {
+  if (!isPlainObject(parsed) || !("error" in parsed)) {
+    return undefined;
+  }
+  const errField = parsed.error;
+  if (isPlainObject(errField)) {
+    if (typeof errField.code === "string" && typeof errField.message === "string") {
+      const dym = Array.isArray(errField.did_you_mean)
+        ? errField.did_you_mean.filter((v): v is string => typeof v === "string")
+        : undefined;
+      const hint = typeof errField.hint === "string" ? errField.hint : undefined;
+      const retryExample =
+        typeof errField.retry_example === "string" ? errField.retry_example : undefined;
+      const expectedSchema = isPlainObject(errField.expected_schema)
+        ? errField.expected_schema
+        : undefined;
+      const field = typeof errField.field === "string" ? errField.field : undefined;
+      return {
+        error: errField.code,
+        why: errField.message,
+        suggestion: hint,
+        example: retryExample,
+        code: errField.code,
+        message: errField.message,
+        retryable: typeof errField.retryable === "boolean" ? errField.retryable : false,
+        did_you_mean: dym && dym.length > 0 ? dym : undefined,
+        retry_example: retryExample,
+        hint,
+        expected_schema: expectedSchema,
+        field,
+      };
+    }
+    return undefined;
+  }
+  if (typeof errField === "string") {
+    const hint = typeof parsed.hint === "string" ? parsed.hint : undefined;
+    const suggestion =
+      typeof parsed.suggestion === "string" ? parsed.suggestion : hint;
+    const example = typeof parsed.example === "string" ? parsed.example : undefined;
+    const retryExample =
+      typeof parsed.retry_example === "string" ? parsed.retry_example : example;
+    const dym = Array.isArray(parsed.did_you_mean)
+      ? parsed.did_you_mean.filter((v): v is string => typeof v === "string")
+      : undefined;
+    const expectedSchema = isPlainObject(parsed.expected_schema)
+      ? parsed.expected_schema
+      : undefined;
+    const field = typeof parsed.field === "string" ? parsed.field : undefined;
+    return {
+      error: errField,
+      code: typeof parsed.code === "string" ? parsed.code : errField,
+      why: typeof parsed.why === "string" ? parsed.why : undefined,
+      suggestion,
+      example,
+      message: typeof parsed.message === "string" ? parsed.message : undefined,
+      retryable: typeof parsed.retryable === "boolean" ? parsed.retryable : undefined,
+      did_you_mean: dym && dym.length > 0 ? dym : undefined,
+      retry_example: retryExample,
+      hint: hint ?? suggestion,
+      expected_schema: expectedSchema,
+      field,
+    };
+  }
+  return undefined;
+}
+
+function tryParseErrorText(text: string): BeastErrorEnvelope | undefined {
+  try {
+    const parsed = JSON.parse(text) as unknown;
+    const env = tryParseErrorObject(parsed);
+    if (env) {
+      return env;
+    }
+  } catch {
+    // Fall through to trailing-JSON-line recovery.
+  }
+
+  const lines = text.split(/\r?\n/);
+  for (let i = lines.length - 1; i >= 0; i -= 1) {
+    const line = lines[i].trim();
+    if (!line.startsWith("{")) {
+      continue;
+    }
+    try {
+      const parsed = JSON.parse(line) as unknown;
+      const env = tryParseErrorObject(parsed);
+      if (env) {
+        return env;
+      }
+    } catch {
+      // Keep scanning upward.
+    }
+  }
+  return undefined;
+}
+
+function parseJsonWithTrailingRecovery<T>(text: string): T {
+  try {
+    return JSON.parse(text) as T;
+  } catch (originalErr) {
+    const lines = text.split(/\r?\n/);
+    for (let i = lines.length - 1; i >= 0; i -= 1) {
+      const line = lines[i].trim();
+      if (!line.startsWith("{") && !line.startsWith("[")) {
+        continue;
+      }
+      try {
+        return JSON.parse(line) as T;
+      } catch {
+        // Keep scanning upward.
+      }
+    }
+    throw originalErr;
+  }
+}
+
 /**
- * Parses a self-healing `ErrorEnvelope` JSON payload (`error`, `why`, `suggestion`, `example`).
+ * Parses a self-healing `ErrorEnvelope` JSON payload (nested v0.5.0 §4.3 or legacy flat fallback),
+ * including trailing-JSON-line recovery when logs are mixed with JSON.
  * Falls back safely to a plain message envelope when output is not valid JSON.
  */
 export function parseErrorEnvelope(
@@ -323,45 +467,9 @@ export function parseErrorEnvelope(
     if (!text) {
       continue;
     }
-    try {
-      const parsed = JSON.parse(text) as unknown;
-      if (parsed !== null && typeof parsed === "object" && "error" in parsed) {
-        const errField = (parsed as { error: unknown }).error;
-        if (errField !== null && typeof errField === "object") {
-          const b = errField as Record<string, unknown>;
-          if (typeof b.code === "string" && typeof b.message === "string") {
-            const dym = Array.isArray(b.did_you_mean)
-              ? b.did_you_mean.filter((v): v is string => typeof v === "string")
-              : undefined;
-            const hint = typeof b.hint === "string" ? b.hint : undefined;
-            const retryExample = typeof b.retry_example === "string" ? b.retry_example : undefined;
-            return {
-              error: b.code,
-              why: b.message,
-              suggestion: hint,
-              example: retryExample,
-              code: b.code,
-              message: b.message,
-              retryable: typeof b.retryable === "boolean" ? b.retryable : false,
-              did_you_mean: dym && dym.length > 0 ? dym : undefined,
-              retry_example: retryExample,
-              hint,
-            };
-          }
-        }
-        if (typeof errField === "string") {
-          const obj = parsed as Record<string, unknown>;
-          return {
-            error: errField,
-            code: typeof obj.code === "string" ? obj.code : errField,
-            why: typeof obj.why === "string" ? obj.why : undefined,
-            suggestion: typeof obj.suggestion === "string" ? obj.suggestion : undefined,
-            example: typeof obj.example === "string" ? obj.example : undefined,
-          };
-        }
-      }
-    } catch {
-      // Non-JSON output; continue to fallback.
+    const env = tryParseErrorText(text);
+    if (env) {
+      return env;
     }
   }
 
@@ -378,22 +486,6 @@ export function parseErrorEnvelope(
   };
 }
 
-/**
- * Validates that a local-AI tier string is one of `off | low | medium | high`.
- */
-export function validateLocalAiTier(tier: string): LocalAiTier {
-  const normalized = tier.trim().toLowerCase();
-  if ((VALID_LOCAL_AI_TIERS as readonly string[]).includes(normalized)) {
-    return normalized as LocalAiTier;
-  }
-  throw new BeastSearchError({
-    error: "invalid local_ai.tier",
-    why: `received '${tier}', expected one of: ${VALID_LOCAL_AI_TIERS.join(", ")}`,
-    suggestion: "Use 'off', 'low', 'medium', or 'high'.",
-    example: "await client.localAiSetTier('low')",
-  });
-}
-
 function createDefaultRunner(maxBufferBytes: number): CommandRunner {
   return (options: RunnerOptions): Promise<RunnerResult> =>
     new Promise<RunnerResult>((resolve, reject) => {
@@ -405,7 +497,7 @@ function createDefaultRunner(maxBufferBytes: number): CommandRunner {
         );
         return;
       }
-      execFile(
+      const child = execFile(
         options.binary,
         [...options.args],
         {
@@ -430,6 +522,8 @@ function createDefaultRunner(maxBufferBytes: number): CommandRunner {
           reject(error);
         },
       );
+      child.stdin?.on("error", () => {});
+      child.stdin?.end();
     });
 }
 
@@ -480,24 +574,40 @@ export class BeastClient {
     await runBeforeHooks(this.hooks, beforeEvent);
 
     const fullArgs = this.prefixArgs.length > 0 ? [...this.prefixArgs, ...args] : args;
+    const cliTimeoutMs = timeoutMs ?? this.timeoutMs;
+    const hasCliTimeoutFlag = args.includes("--timeout");
+    const runnerTimeoutMs = hasCliTimeoutFlag ? cliTimeoutMs + CLI_TIMEOUT_GRACE_MS : cliTimeoutMs;
     let result: RunnerResult;
     try {
       result = await this.runner({
         binary: this.binary,
         args: fullArgs,
-        timeoutMs: timeoutMs ?? this.timeoutMs,
+        timeoutMs: runnerTimeoutMs,
         cwd: this.cwd,
         env: this.env,
       });
     } catch (cause) {
       const durationMs = Date.now() - start;
+      const isTimeout =
+        cause !== null &&
+        typeof cause === "object" &&
+        "killed" in cause &&
+        (cause as { killed?: boolean }).killed === true;
       const err = new BeastSearchError(
-        {
-          error: "process execution failed",
-          why: cause instanceof Error ? cause.message : String(cause),
-          suggestion: "Ensure the `bs` binary exists and is executable, or set BS_BIN.",
-          example: "export BS_BIN=/path/to/bs",
-        },
+        isTimeout
+          ? {
+              error: "TIMEOUT",
+              code: "TIMEOUT",
+              why: `command '${command}' timed out after ${cliTimeoutMs}ms`,
+              suggestion: "Increase client timeoutMs or pass a larger per-call timeoutMs option.",
+              example: "client.search('query', { timeoutMs: 60000 })",
+            }
+          : {
+              error: "process execution failed",
+              why: cause instanceof Error ? cause.message : String(cause),
+              suggestion: "Ensure the `bs` binary exists and is executable, or set BS_BIN.",
+              example: "export BS_BIN=/path/to/bs",
+            },
         { args, cause },
       );
       await runErrorHooks(this.hooks, {
@@ -568,7 +678,7 @@ export class BeastClient {
       );
     }
     try {
-      return JSON.parse(trimmed) as T;
+      return parseJsonWithTrailingRecovery<T>(trimmed);
     } catch (cause) {
       throw new BeastSearchError(
         {
@@ -625,7 +735,9 @@ export class BeastClient {
     if (opts.cookies !== undefined) args.push("--cookies", opts.cookies);
     if (opts.impersonate) args.push("--impersonate", opts.impersonate);
     if (opts.timeoutSec !== undefined) args.push("--timeout", String(opts.timeoutSec));
-    return this.runRaw("extract", args, opts.timeoutMs);
+    const effectiveTimeoutMs =
+      opts.timeoutMs ?? (opts.timeoutSec !== undefined ? opts.timeoutSec * 1_000 : undefined);
+    return this.runRaw("extract", args, effectiveTimeoutMs);
   }
 
   docs<T = JsonValue>(target: string, opts: DocsOptions = {}): Promise<T> {
@@ -747,6 +859,8 @@ export class BeastClient {
     if (opts.compress) args.push("--compress");
     if (opts.diagram) args.push("--diagram");
     if (opts.wiki) args.push("--wiki");
+    if (opts.reverse) args.push("--reverse");
+    if (opts.historyFile) args.push("--history", opts.historyFile);
     if (opts.search) args.push("--search", opts.search);
     if (opts.awesome) args.push("--awesome");
     if (opts.branch) args.push("--branch", opts.branch);
@@ -787,26 +901,9 @@ export class BeastClient {
     return { reset: true, raw: result.stdout.trim() };
   }
 
-  // Wave 5 local-AI helpers (`local_ai.tier`: off | low | medium | high).
-
-  async localAiStatus(timeoutMs?: number): Promise<LocalAiStatus> {
-    const raw = await this.configGet("local_ai.tier", timeoutMs);
-    const tier = validateLocalAiTier(raw);
-    return {
-      tier,
-      enabled: tier !== "off",
-      raw,
-    };
-  }
-
-  async localAiSetTier(tier: LocalAiTier, timeoutMs?: number): Promise<LocalAiStatus> {
-    const validated = validateLocalAiTier(tier);
-    const raw = await this.configSet("local_ai.tier", validated, timeoutMs);
-    return {
-      tier: validated,
-      enabled: validated !== "off",
-      raw,
-    };
+  /** Returns read-only local runtime asset status (`bs status --json`). */
+  runtimeAssetsStatus(timeoutMs?: number): Promise<RuntimeAssetsStatus> {
+    return this.runJson<RuntimeAssetsStatus>("status", ["status"], timeoutMs);
   }
 
   // Wave D & Wave E domain wrappers.
@@ -1116,10 +1213,289 @@ export class BeastClient {
   }
 
   doomscroll<T = JsonValue>(query?: string, opts: DoomscrollOptions = {}): Promise<T> {
-    const args = ["doomscroll"];
-    if (query && query.trim()) args.push(query.trim());
+    const trimmed = query?.trim() ?? "";
+    if (!trimmed) {
+      return Promise.reject(
+        new BeastSearchError(
+          {
+            error: "INVALID_QUERY",
+            code: "INVALID_QUERY",
+            message: "doomscroll query must not be empty or whitespace",
+            why: "doomscroll query must not be empty or whitespace",
+            suggestion: "Provide a non-empty topic or keyword.",
+            hint: "Provide a non-empty topic or keyword.",
+            field: "query",
+            retryable: false,
+            retry_example: 'client.doomscroll("rust", { limit: 10 })',
+            example: 'client.doomscroll("rust", { limit: 10 })',
+          },
+          { args: ["doomscroll"] },
+        ),
+      );
+    }
+    const args = ["doomscroll", trimmed];
     if (opts.platform) args.push("--platform", opts.platform);
     this.appendContextFlags(args, opts);
     return this.runJson<T>("doomscroll", args, opts.timeoutMs);
+  }
+
+  // v0.5.0 CLI parity wrappers.
+
+  searchBatch<T = JsonValue>(
+    queries: readonly string[],
+    opts: SearchBatchOptions = {},
+  ): Promise<T> {
+    const args = ["search-batch", ...queries];
+    this.appendContextFlags(args, opts);
+    return this.runJson<T>("search-batch", args, opts.timeoutMs);
+  }
+
+  crawl<T = JsonValue>(url: string, opts: CrawlOptions = {}): Promise<T> {
+    const args = ["crawl", url];
+    if (opts.depth !== undefined) args.push("--depth", String(opts.depth));
+    if (opts.maxPages !== undefined) args.push("--max-pages", String(opts.maxPages));
+    if (opts.concurrency !== undefined) args.push("--concurrency", String(opts.concurrency));
+    if (opts.out) args.push("--out", opts.out);
+    if (opts.format) args.push("--format", opts.format);
+    if (opts.crawldir) args.push("--crawldir", opts.crawldir);
+    if (opts.robots) args.push("--robots");
+    if (opts.allowedDomains) {
+      for (const domain of opts.allowedDomains) {
+        args.push("--allowed-domain", domain);
+      }
+    }
+    if (opts.cssSelector) args.push("--css-selector", opts.cssSelector);
+    return this.runJson<T>("crawl", args, opts.timeoutMs);
+  }
+
+  map<T = JsonValue>(url: string, opts: MapOptions = {}): Promise<T> {
+    const args = ["map", url];
+    if (opts.maxUrls !== undefined) args.push("--max-urls", String(opts.maxUrls));
+    if (opts.noLinks) args.push("--no-links");
+    return this.runJson<T>("map", args, opts.timeoutMs);
+  }
+
+  batch<T = JsonValue>(spec: string, opts: BatchOptions = {}): Promise<T> {
+    const args = ["batch", spec];
+    if (opts.compact) args.push("--compact");
+    if (opts.noFallbacks) args.push("--no-fallbacks");
+    return this.runJson<T>("batch", args, opts.timeoutMs);
+  }
+
+  dataset<T = JsonValue>(query: string, opts: DatasetOptions = {}): Promise<T> {
+    const args = ["dataset", query];
+    if (opts.sources && opts.sources.length > 0) args.push("--source", opts.sources.join(","));
+    if (opts.limit !== undefined) args.push("--limit", String(opts.limit));
+    if (opts.preview) args.push("--preview");
+    return this.runJson<T>("dataset", args, opts.timeoutMs);
+  }
+
+  vuln<T = JsonValue>(query?: string, opts: VulnOptions = {}): Promise<T> {
+    const args = ["vuln"];
+    const trimmed = query?.trim();
+    if (trimmed) args.push(trimmed);
+    if (opts.sbomFile) args.push("--sbom-file", opts.sbomFile);
+    if (opts.format) args.push("--format", opts.format);
+    if (opts.limit !== undefined) args.push("--limit", String(opts.limit));
+    return this.runJson<T>("vuln", args, opts.timeoutMs);
+  }
+
+  siteCheck<T = JsonValue>(url: string, opts: SiteCheckOptions = {}): Promise<T> {
+    const args = ["site-check", url];
+    if (opts.checks && opts.checks.length > 0) args.push("--checks", opts.checks.join(","));
+    return this.runJson<T>("site-check", args, opts.timeoutMs);
+  }
+
+  ui<T = JsonValue>(query?: string, opts: UiOptions = {}): Promise<T> {
+    const args = ["ui"];
+    const trimmed = query?.trim();
+    if (trimmed) args.push(trimmed);
+    if (opts.framework) args.push("--framework", opts.framework);
+    if (opts.category) args.push("--category", opts.category);
+    if (opts.style) args.push("--style", opts.style);
+    if (opts.theme) args.push("--theme", opts.theme);
+    if (opts.cro) args.push("--cro");
+    if (opts.limit !== undefined) args.push("--limit", String(opts.limit));
+    return this.runJson<T>("ui", args, opts.timeoutMs);
+  }
+
+  fonts<T = JsonValue>(query?: string, opts: FontsOptions = {}): Promise<T> {
+    const args = ["fonts"];
+    const trimmed = query?.trim();
+    if (trimmed) args.push(trimmed);
+    if (opts.category) args.push("--category", opts.category);
+    if (opts.source) args.push("--source", opts.source);
+    if (opts.pairing) args.push("--pairing", opts.pairing);
+    if (opts.fontsource) args.push("--fontsource");
+    if (opts.scale) args.push("--scale");
+    if (opts.hygiene) args.push("--hygiene");
+    if (opts.basePx !== undefined) args.push("--base-px", String(opts.basePx));
+    if (opts.ratio) args.push("--ratio", opts.ratio);
+    if (opts.minVp !== undefined) args.push("--min-vp", String(opts.minVp));
+    if (opts.maxVp !== undefined) args.push("--max-vp", String(opts.maxVp));
+    if (opts.fontSize !== undefined) args.push("--font-size", String(opts.fontSize));
+    if (opts.lineHeight !== undefined) args.push("--line-height", String(opts.lineHeight));
+    if (opts.measure !== undefined) args.push("--measure", String(opts.measure));
+    if (opts.limit !== undefined) args.push("--limit", String(opts.limit));
+    return this.runJson<T>("fonts", args, opts.timeoutMs);
+  }
+
+  apis<T = JsonValue>(query?: string, opts: ApisOptions = {}): Promise<T> {
+    const args = ["apis"];
+    const trimmed = query?.trim();
+    if (trimmed) args.push(trimmed);
+    if (opts.category) args.push("--category", opts.category);
+    if (opts.noAuth) args.push("--no-auth");
+    if (opts.https) args.push("--https");
+    if (opts.cors) args.push("--cors", opts.cors);
+    if (opts.check) args.push("--check");
+    if (opts.limit !== undefined) args.push("--limit", String(opts.limit));
+    return this.runJson<T>("apis", args, opts.timeoutMs);
+  }
+
+  free<T = JsonValue>(query?: string, opts: FreeOptions = {}): Promise<T> {
+    const args = ["free"];
+    const trimmed = query?.trim();
+    if (trimmed) args.push(trimmed);
+    if (opts.category) args.push("--category", opts.category);
+    if (opts.subcategory) args.push("--subcategory", opts.subcategory);
+    if (opts.stack) args.push("--stack");
+    if (opts.compare) args.push("--compare");
+    if (opts.limit !== undefined) args.push("--limit", String(opts.limit));
+    return this.runJson<T>("free", args, opts.timeoutMs);
+  }
+
+  skillSearch<T = JsonValue>(target: string, opts: SkillSearchOptions = {}): Promise<T> {
+    const args = ["skill-search", target];
+    if (opts.kind) args.push("--kind", opts.kind);
+    if (opts.pin) args.push("--pin", opts.pin);
+    if (opts.verifyPin) args.push("--verify-pin", opts.verifyPin);
+    if (opts.limit !== undefined) args.push("--limit", String(opts.limit));
+    return this.runJson<T>("skill-search", args, opts.timeoutMs);
+  }
+
+  mcpSearch<T = JsonValue>(target: string, opts: SkillSearchOptions = {}): Promise<T> {
+    const args = ["mcp-search", target];
+    if (opts.kind) args.push("--kind", opts.kind);
+    if (opts.pin) args.push("--pin", opts.pin);
+    if (opts.verifyPin) args.push("--verify-pin", opts.verifyPin);
+    if (opts.limit !== undefined) args.push("--limit", String(opts.limit));
+    return this.runJson<T>("mcp-search", args, opts.timeoutMs);
+  }
+
+  design<T = JsonValue>(url?: string, opts: DesignOptions = {}): Promise<T> {
+    const args = ["design"];
+    const trimmed = url?.trim();
+    if (trimmed) args.push(trimmed);
+    if (opts.cdpUrl) args.push("--cdp-url", opts.cdpUrl);
+    if (opts.width !== undefined) args.push("--width", String(opts.width));
+    if (opts.height !== undefined) args.push("--height", String(opts.height));
+    if (opts.lint !== undefined) args.push("--lint", opts.lint);
+    if (opts.export) args.push("--export", opts.export);
+    if (opts.patterns !== undefined) args.push("--patterns", opts.patterns);
+    if (opts.breakpoints) args.push("--breakpoints");
+    return this.runJson<T>("design", args, opts.timeoutMs);
+  }
+
+  linkedin<T = JsonValue>(query: string, opts: SocialPlatformOptions = {}): Promise<T> {
+    const args = ["linkedin", query];
+    if (opts.limit !== undefined) args.push("--limit", String(opts.limit));
+    if (opts.cookieFile) args.push("--cookie-file", opts.cookieFile);
+    if (opts.cdpUrl) args.push("--cdp-url", opts.cdpUrl);
+    return this.runJson<T>("linkedin", args, opts.timeoutMs);
+  }
+
+  tiktok<T = JsonValue>(query: string, opts: SocialPlatformOptions = {}): Promise<T> {
+    const args = ["tiktok", query];
+    if (opts.limit !== undefined) args.push("--limit", String(opts.limit));
+    if (opts.cookieFile) args.push("--cookie-file", opts.cookieFile);
+    if (opts.cdpUrl) args.push("--cdp-url", opts.cdpUrl);
+    return this.runJson<T>("tiktok", args, opts.timeoutMs);
+  }
+
+  markets<T = JsonValue>(query?: string, opts: MarketsOptions = {}): Promise<T> {
+    const args = ["markets"];
+    const trimmed = query?.trim();
+    if (trimmed) args.push(trimmed);
+    return this.runJson<T>("markets", args, opts.timeoutMs);
+  }
+
+  /**
+   * Native fail-open IDE hook handler (`bs hook <event> [--ide <ide>]`).
+   * Does not pass `--json` because `bs hook` emits IDE-native hook payloads.
+   */
+  hook(event: string, opts: HookOptions = {}): Promise<RunnerResult> {
+    const args = ["hook", event];
+    if (opts.ide) args.push("--ide", opts.ide);
+    return this.runRaw("hook", args, opts.timeoutMs);
+  }
+
+  /** Shows configured auth status without printing secrets (`bs auth status`). */
+  authStatus<T = JsonValue>(platform?: string, opts: AuthStatusOptions = {}): Promise<T> {
+    const args = ["auth", "status"];
+    const trimmed = platform?.trim();
+    if (trimmed) args.push(trimmed);
+    return this.runJson<T>("auth.status", args, opts.timeoutMs);
+  }
+
+  /** Stores an optional burner-account credential (`bs auth set`). */
+  authSet<T = JsonValue>(platform: string, opts: AuthSetOptions = {}): Promise<T> {
+    const args = ["auth", "set", platform];
+    if (opts.acceptTos) args.push("--accept-tos");
+    if (opts.allowPlaintextAuthFile) args.push("--allow-plaintext-auth-file");
+    if (opts.stdin) args.push("--stdin");
+    if (opts.fromEnv) args.push("--from-env", opts.fromEnv);
+    return this.runJson<T>("auth.set", args, opts.timeoutMs);
+  }
+
+  /** Wipes and removes stored credentials for a platform (`bs auth remove`). */
+  authRemove<T = JsonValue>(platform: string, opts: AuthPlatformOptions = {}): Promise<T> {
+    return this.runJson<T>("auth.remove", ["auth", "remove", platform], opts.timeoutMs);
+  }
+
+  /** Verifies stored credential integrity for a platform (`bs auth verify`). */
+  authVerify<T = JsonValue>(platform: string, opts: AuthPlatformOptions = {}): Promise<T> {
+    return this.runJson<T>("auth.verify", ["auth", "verify", platform], opts.timeoutMs);
+  }
+
+  /** Appends a local event to the analytics NDJSON spool (`bs analytics record`). */
+  analyticsRecord<T = JsonValue>(
+    event: string,
+    opts: AnalyticsRecordOptions = {},
+  ): Promise<T> {
+    const args = ["analytics", "record", event];
+    if (opts.domain) args.push("--domain", opts.domain);
+    if (opts.detail !== undefined) args.push("--detail", opts.detail);
+    if (opts.spool) args.push("--spool", opts.spool);
+    return this.runJson<T>("analytics.record", args, opts.timeoutMs);
+  }
+
+  /** Queries recorded analytics events read-only (`bs analytics query`). */
+  analyticsQuery<T = JsonValue>(opts: AnalyticsQueryOptions = {}): Promise<T> {
+    const args = ["analytics", "query"];
+    if (opts.event) args.push("--event", opts.event);
+    if (opts.domain) args.push("--domain", opts.domain);
+    if (opts.since !== undefined) args.push("--since", String(opts.since));
+    if (opts.limit !== undefined) args.push("--limit", String(opts.limit));
+    if (opts.spool) args.push("--spool", opts.spool);
+    return this.runJson<T>("analytics.query", args, opts.timeoutMs);
+  }
+
+  /** Summarizes recorded analytics events read-only (`bs analytics summary`). */
+  analyticsSummary<T = JsonValue>(opts: AnalyticsSummaryOptions = {}): Promise<T> {
+    const args = ["analytics", "summary"];
+    if (opts.since !== undefined) args.push("--since", String(opts.since));
+    if (opts.spool) args.push("--spool", opts.spool);
+    return this.runJson<T>("analytics.summary", args, opts.timeoutMs);
+  }
+
+  /** Prunes analytics events older than the retention window (`bs analytics prune`). */
+  analyticsPrune<T = JsonValue>(opts: AnalyticsPruneOptions = {}): Promise<T> {
+    const args = ["analytics", "prune"];
+    if (opts.olderThanSecs !== undefined) {
+      args.push("--older-than-secs", String(opts.olderThanSecs));
+    }
+    if (opts.spool) args.push("--spool", opts.spool);
+    return this.runJson<T>("analytics.prune", args, opts.timeoutMs);
   }
 }

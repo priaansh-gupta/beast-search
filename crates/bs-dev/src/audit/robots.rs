@@ -470,13 +470,13 @@ pub async fn probe_geo_endpoints(
     );
 
     Ok(GeoEndpointsReport {
-        llms_txt: llms,
-        llms_full_txt: llms_full,
-        ai_json,
+        llms_txt: llms?,
+        llms_full_txt: llms_full?,
+        ai_json: ai_json?,
     })
 }
 
-async fn probe_single(fetcher: &dyn Fetcher, url: &str) -> GeoEndpointStatus {
+async fn probe_single(fetcher: &dyn Fetcher, url: &str) -> Result<GeoEndpointStatus> {
     let req = FetchRequest {
         url: url.to_string(),
         method: HttpMethod::Get,
@@ -488,11 +488,14 @@ async fn probe_single(fetcher: &dyn Fetcher, url: &str) -> GeoEndpointStatus {
 
     match fetcher.fetch(req).await {
         Ok(resp) if (200..300).contains(&resp.status) && !resp.body.is_empty() => {
-            GeoEndpointStatus::Present
+            Ok(GeoEndpointStatus::Present)
         }
-        Ok(resp) if resp.status == 404 || resp.status == 410 => GeoEndpointStatus::Missing,
-        Err(bs_core::BeastError::HttpStatus(404 | 410)) => GeoEndpointStatus::Missing,
-        Ok(_) | Err(_) => GeoEndpointStatus::Error,
+        Ok(resp) if resp.status == 404 || resp.status == 410 => Ok(GeoEndpointStatus::Missing),
+        Err(bs_core::BeastError::HttpStatus(404 | 410)) => Ok(GeoEndpointStatus::Missing),
+        Err(
+            err @ (bs_core::BeastError::NonPublicAddress(_) | bs_core::BeastError::InvalidUrl(_)),
+        ) => Err(err),
+        Ok(_) | Err(_) => Ok(GeoEndpointStatus::Error),
     }
 }
 
@@ -603,5 +606,24 @@ Sitemap: https://example.com/sitemap.xml
             ai_json: GeoEndpointStatus::Missing,
         };
         assert!(has_any_geo_endpoint(&present));
+    }
+
+    #[tokio::test]
+    async fn probe_geo_endpoints_propagates_ssrf_errors() {
+        use async_trait::async_trait;
+        use bs_core::{BeastError, traits::FetchResponse};
+
+        struct SsrfFetcher;
+        #[async_trait]
+        impl Fetcher for SsrfFetcher {
+            async fn fetch(&self, req: FetchRequest) -> Result<FetchResponse> {
+                Err(BeastError::NonPublicAddress(req.url))
+            }
+        }
+
+        let err = probe_geo_endpoints(&SsrfFetcher, "http://127.0.0.1")
+            .await
+            .expect_err("SSRF error must propagate from geo endpoint probes");
+        assert!(matches!(err, BeastError::NonPublicAddress(_)));
     }
 }

@@ -51,6 +51,241 @@ pub const OPENALEX_API_KEY_ENV: &str = "OPENALEX_API_KEY";
 /// Cache namespace used by default for `bs academia`.
 pub const ACADEMIA_CACHE_NAMESPACE: &str = "academia";
 
+/// Zero-key Directory of Open Access Journals (DOAJ) articles search API base URL.
+pub const DOAJ_SEARCH_API_URL: &str = "https://doaj.org/api/search/articles";
+
+/// Zero-key OpenAIRE Graph publications search API base URL.
+pub const OPENAIRE_PUBLICATIONS_API_URL: &str = "https://api.openaire.eu/search/publications";
+
+/// Lightweight normalized open-access scholarly work parsed from DOAJ or OpenAIRE JSON.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct OpenAccessWork {
+    /// Source identifier (`"doaj"` or `"openaire"`).
+    pub source: String,
+    /// Provider-local identifier.
+    pub id: String,
+    /// Publication title.
+    pub title: String,
+    /// Listed author names.
+    pub authors: Vec<String>,
+    /// Publication year if available.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub year: Option<u16>,
+    /// DOI if available.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub doi: Option<String>,
+    /// Journal or venue name if available.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub journal: Option<String>,
+    /// Landing page or full-text URL if available.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub url: Option<String>,
+    /// Truncated plain-text abstract snippet.
+    pub abstract_text: String,
+}
+
+/// Builds a zero-key DOAJ article search API URL.
+#[must_use]
+pub fn build_doaj_search_url(query: &str, page_size: usize) -> String {
+    let clamped = page_size.clamp(1, 100);
+    format!(
+        "{DOAJ_SEARCH_API_URL}/{}?pageSize={clamped}",
+        encode_param(query.trim())
+    )
+}
+
+/// Parses a DOAJ `/api/search/articles` JSON response into [`OpenAccessWork`] items.
+#[must_use]
+pub fn parse_doaj_search_json(json: &Value, limit: usize) -> Vec<OpenAccessWork> {
+    let Some(results) = json.get("results").and_then(Value::as_array) else {
+        return Vec::new();
+    };
+    results
+        .iter()
+        .take(limit.max(1))
+        .filter_map(|row| {
+            let bib = row.get("bibjson")?;
+            let title = bib
+                .get("title")
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .filter(|s| !s.is_empty())?
+                .to_string();
+            let id = row
+                .get("id")
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .to_string();
+            let authors = bib
+                .get("author")
+                .and_then(Value::as_array)
+                .map(|arr| {
+                    arr.iter()
+                        .filter_map(|a| a.get("name").and_then(Value::as_str))
+                        .map(str::trim)
+                        .filter(|s| !s.is_empty())
+                        .map(str::to_string)
+                        .collect()
+                })
+                .unwrap_or_default();
+            let year = bib.get("year").and_then(|v| {
+                v.as_str()
+                    .and_then(|s| s.get(..4).and_then(|y| y.parse::<u16>().ok()))
+                    .or_else(|| v.as_u64().and_then(|y| u16::try_from(y).ok()))
+            });
+            let doi = bib
+                .get("identifier")
+                .and_then(Value::as_array)
+                .and_then(|arr| {
+                    arr.iter().find_map(|ident| {
+                        let kind = ident.get("type").and_then(Value::as_str)?;
+                        if kind.eq_ignore_ascii_case("doi") {
+                            ident
+                                .get("id")
+                                .and_then(Value::as_str)
+                                .map(str::trim)
+                                .filter(|s| !s.is_empty())
+                                .map(str::to_string)
+                        } else {
+                            None
+                        }
+                    })
+                });
+            let journal = bib
+                .pointer("/journal/title")
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(str::to_string);
+            let url = bib
+                .get("link")
+                .and_then(Value::as_array)
+                .and_then(|arr| {
+                    arr.iter()
+                        .filter_map(|l| l.get("url").and_then(Value::as_str))
+                        .map(str::trim)
+                        .find(|s| !s.is_empty())
+                })
+                .map(str::to_string)
+                .or_else(|| doi.as_deref().map(|d| format!("https://doi.org/{d}")));
+            let abstract_text = bib
+                .get("abstract")
+                .and_then(Value::as_str)
+                .map(|s| truncate_chars(&strip_html_tags(s), 400))
+                .unwrap_or_default();
+            Some(OpenAccessWork {
+                source: "doaj".to_string(),
+                id,
+                title,
+                authors,
+                year,
+                doi,
+                journal,
+                url,
+                abstract_text,
+            })
+        })
+        .collect()
+}
+
+/// Builds a zero-key OpenAIRE publications search API URL (`format=json`).
+#[must_use]
+pub fn build_openaire_search_url(query: &str, size: usize) -> String {
+    let clamped = size.clamp(1, 100);
+    format!(
+        "{OPENAIRE_PUBLICATIONS_API_URL}?keywords={}&size={clamped}&format=json",
+        encode_param(query.trim())
+    )
+}
+
+fn openaire_dollar_str(val: Option<&Value>) -> Option<String> {
+    let v = val?;
+    if let Some(s) = v.as_str() {
+        let t = s.trim();
+        return (!t.is_empty()).then(|| t.to_string());
+    }
+    if let Some(s) = v.get("$").and_then(Value::as_str) {
+        let t = s.trim();
+        return (!t.is_empty()).then(|| t.to_string());
+    }
+    if let Some(arr) = v.as_array() {
+        return arr.iter().find_map(|item| openaire_dollar_str(Some(item)));
+    }
+    None
+}
+
+/// Parses an OpenAIRE `/search/publications?format=json` response into [`OpenAccessWork`] items.
+#[must_use]
+pub fn parse_openaire_search_json(json: &Value, limit: usize) -> Vec<OpenAccessWork> {
+    let Some(results) = json
+        .pointer("/response/results/result")
+        .and_then(Value::as_array)
+    else {
+        return Vec::new();
+    };
+    results
+        .iter()
+        .take(limit.max(1))
+        .filter_map(|row| {
+            let entity = row
+                .pointer("/metadata/oaf:entity/oaf:result")
+                .or_else(|| row.pointer("/metadata/oaf:result"))?;
+            let title = openaire_dollar_str(entity.get("title"))?;
+            let id = row
+                .pointer("/header/dri:objIdentifier/$")
+                .and_then(Value::as_str)
+                .map(str::to_string)
+                .unwrap_or_default();
+            let authors = match entity.get("creator") {
+                Some(Value::Array(arr)) => arr
+                    .iter()
+                    .filter_map(|c| openaire_dollar_str(Some(c)))
+                    .collect(),
+                Some(single) => openaire_dollar_str(Some(single)).into_iter().collect(),
+                None => Vec::new(),
+            };
+            let year = openaire_dollar_str(entity.get("dateofacceptance"))
+                .and_then(|s| s.get(..4).and_then(|y| y.parse::<u16>().ok()));
+            let doi = entity.get("pid").and_then(Value::as_array).and_then(|arr| {
+                arr.iter().find_map(|p| {
+                    let scheme = p
+                        .get("@classid")
+                        .and_then(Value::as_str)
+                        .unwrap_or_default();
+                    if scheme.eq_ignore_ascii_case("doi") {
+                        openaire_dollar_str(Some(p))
+                    } else {
+                        None
+                    }
+                })
+            });
+            let journal = openaire_dollar_str(entity.get("journal"));
+            let url = entity
+                .pointer("/children/instance")
+                .and_then(Value::as_array)
+                .and_then(|arr| {
+                    arr.iter()
+                        .find_map(|inst| openaire_dollar_str(inst.pointer("/webresource/url")))
+                })
+                .or_else(|| doi.as_deref().map(|d| format!("https://doi.org/{d}")));
+            let abstract_text = openaire_dollar_str(entity.get("description"))
+                .map(|s| truncate_chars(&strip_html_tags(&s), 400))
+                .unwrap_or_default();
+            Some(OpenAccessWork {
+                source: "openaire".to_string(),
+                id,
+                title,
+                authors,
+                year,
+                doi,
+                journal,
+                url,
+                abstract_text,
+            })
+        })
+        .collect()
+}
+
 /// Per-source timeout for concurrent university metadata requests.
 const ACADEMIA_SOURCE_TIMEOUT: Duration = Duration::from_secs(7);
 
@@ -2919,5 +3154,81 @@ mod tests {
                     && detail.contains("nonexistentzzzz9999")
                     && detail.contains("matched 0 portals")
         ));
+    }
+
+    #[test]
+    fn doaj_and_openaire_url_builders_and_json_parsers() {
+        let doaj_url = build_doaj_search_url("open science", 10);
+        assert!(doaj_url.starts_with(DOAJ_SEARCH_API_URL));
+        assert!(doaj_url.contains("pageSize=10"));
+
+        let doaj_json = serde_json::json!({
+            "results": [{
+                "id": "doaj-123",
+                "bibjson": {
+                    "title": "Reproducible Benchmarks in Rust",
+                    "author": [{"name": "Ada Lovelace"}, {"name": "Grace Hopper"}],
+                    "year": "2026",
+                    "identifier": [{"type": "doi", "id": "10.1234/rust.2026"}],
+                    "journal": {"title": "Journal of Open Systems"},
+                    "link": [{"type": "fulltext", "url": "https://journal.example.org/rust-2026"}],
+                    "abstract": "<p>Deterministic zero-key evaluation.</p>"
+                }
+            }]
+        });
+        let doaj_items = parse_doaj_search_json(&doaj_json, 5);
+        assert_eq!(doaj_items.len(), 1);
+        assert_eq!(doaj_items[0].source, "doaj");
+        assert_eq!(doaj_items[0].title, "Reproducible Benchmarks in Rust");
+        assert_eq!(doaj_items[0].authors.len(), 2);
+        assert_eq!(doaj_items[0].year, Some(2026));
+        assert_eq!(doaj_items[0].doi.as_deref(), Some("10.1234/rust.2026"));
+        assert_eq!(
+            doaj_items[0].abstract_text,
+            "Deterministic zero-key evaluation."
+        );
+
+        let oa_url = build_openaire_search_url("climate modeling", 7);
+        assert!(oa_url.starts_with(OPENAIRE_PUBLICATIONS_API_URL));
+        assert!(oa_url.contains("size=7"));
+        assert!(oa_url.contains("format=json"));
+
+        let oa_json = serde_json::json!({
+            "response": {
+                "results": {
+                    "result": [{
+                        "header": {
+                            "dri:objIdentifier": {"$": "dedup_wf_001::abc"}
+                        },
+                        "metadata": {
+                            "oaf:entity": {
+                                "oaf:result": {
+                                    "title": {"$": "Open Climate Grids"},
+                                    "creator": [{"$": "Marie Curie"}, {"$": "Alan Turing"}],
+                                    "dateofacceptance": {"$": "2025-11-01"},
+                                    "pid": [{"@classid": "doi", "$": "10.5678/climate.2025"}],
+                                    "journal": {"$": "Earth Data Letters"},
+                                    "description": {"$": "<b>Open</b> grid dataset."},
+                                    "children": {
+                                        "instance": [{"webresource": {"url": {"$": "https://zenodo.org/records/42"}}}]
+                                    }
+                                }
+                            }
+                        }
+                    }]
+                }
+            }
+        });
+        let oa_items = parse_openaire_search_json(&oa_json, 5);
+        assert_eq!(oa_items.len(), 1);
+        assert_eq!(oa_items[0].source, "openaire");
+        assert_eq!(oa_items[0].id, "dedup_wf_001::abc");
+        assert_eq!(oa_items[0].year, Some(2025));
+        assert_eq!(oa_items[0].doi.as_deref(), Some("10.5678/climate.2025"));
+        assert_eq!(
+            oa_items[0].url.as_deref(),
+            Some("https://zenodo.org/records/42")
+        );
+        assert_eq!(oa_items[0].abstract_text, "Open grid dataset.");
     }
 }

@@ -1,10 +1,10 @@
 # Curated Free & Public API Directory (`bs apis`)
 
-`bs apis` searches an embedded directory of **125+ curated free and public APIs**. Filter by keyword, category, zero-auth requirement, HTTPS support, and CORS policy completely offline—or add `--check` to run live SSRF-safe HTTP/TLS/latency probes.
+`bs apis` searches an embedded directory of **125+ curated free and public APIs**. Filter by keyword, category, zero-auth requirement, HTTPS support, and CORS policy completely offline, or add `--check` to run live SSRF-safe HTTP/TLS/latency probes.
 
 Back to [Docs Index](README.md) · [Hunter](hunter.md) · [Maps](maps.md) · [Media](media.md)
 
-## Part 1 — Marketing Overview
+## Part 1: Marketing Overview
 
 When prototyping an app, building a hackathon project, or testing a client, finding a reliable public API takes longer than it should. Many API listings mix outdated links, surprise paywalls, and browser-hostile endpoints that break the moment you call them from frontend code.
 
@@ -18,7 +18,7 @@ Who it's for:
 
 ---
 
-## Part 2 — Technical Reference
+## Part 2: Technical Reference
 
 ### Architecture (`v0.2.0`)
 
@@ -60,7 +60,7 @@ bs apis --category "Open Data" --limit 10
 
 ### MCP Tool
 
-Tool name: `apis` (available in `full` — 39 tools, `custom`, and `discover` — 2 tools modes). Runs offline by default (`openWorldHint: false`).
+Tool name: `apis` (available in `full`, 39 tools, `custom`, and `discover`, 2 tools modes). Runs offline by default (`openWorldHint: false`).
 
 **Request:**
 

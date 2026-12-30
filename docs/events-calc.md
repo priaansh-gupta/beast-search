@@ -1,12 +1,12 @@
-# Event Planning Calculators (`bs-social::events_calc` — Internal Helper)
+# Event Planning Calculators (`bs-social::events_calc`: Internal Helper)
 
 > **Note:** `events_calc` is an internal `bs-social` helper module used for event planning and search workflows. The standalone `bs events-calc` CLI subcommand has been removed to keep the CLI surface focused.
 
-Beast Search includes pure, deterministic calculators for sizing event venues, splitting event budgets with exact cent-level math, and generating ready-to-send venue or vendor Requests for Proposal (RFPs)—all offline and instant.
+Beast Search includes pure, deterministic calculators for sizing event venues, splitting event budgets with exact cent-level math, and generating ready-to-send venue or vendor Requests for Proposal (RFPs), all offline and instant.
 
 Back to [Docs Index](README.md) · [Events & Communities](communities.md) · [Sponsors](sponsors.md)
 
-## Part 1 — Marketing Overview
+## Part 1: Marketing Overview
 
 Planning an event often starts with messy spreadsheets: guessing how big a room you need for a seated dinner, wrestling with rounded percentages that never quite add up to the total budget, and rewriting the same outreach brief from scratch for every venue.
 
@@ -20,7 +20,7 @@ Who it's for:
 
 ---
 
-## Part 2 — Technical Reference
+## Part 2: Technical Reference
 
 ### Architecture Diagram
 
@@ -41,7 +41,7 @@ All three calculators are pure, offline functions with zero network calls and ze
 bs events-calc <layout|budget|rfp> [OPTIONS]
 ```
 
-#### 1. `bs events-calc layout` — Venue Capacity & Floor-Area Sizer
+#### 1. `bs events-calc layout`: Venue Capacity & Floor-Area Sizer
 
 | Flag | Default | Description |
 | --- | --- | --- |
@@ -62,7 +62,7 @@ Default planning allowances before egress buffer:
 | `cocktail` | `9` | `6` | high-top cocktail tables |
 | `u_shape` | `25` | `2` | 6-ft rectangular U-shape tables |
 
-#### 2. `bs events-calc budget` — Exact Integer-Cent Budget Splitter
+#### 2. `bs events-calc budget`: Exact Integer-Cent Budget Splitter
 
 | Flag | Default | Description |
 | --- | --- | --- |
@@ -75,7 +75,7 @@ Default planning allowances before egress buffer:
 
 Uses integer-cent arithmetic with largest-remainder rounding so the sum of every category line item plus `contingency_cents` **always** equals `total_budget_cents`.
 
-#### 3. `bs events-calc rfp` — Venue & Vendor RFP Generator
+#### 3. `bs events-calc rfp`: Venue & Vendor RFP Generator
 
 | Flag | Default | Description |
 | --- | --- | --- |

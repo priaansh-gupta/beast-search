@@ -1,6 +1,7 @@
 //! Frecency (frequency * recency decay buckets) ranking helper for local paths.
 
 use crate::fuzzy::FuzzyMatch;
+use crate::index::ContentHit;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -83,6 +84,151 @@ pub fn rank_with_frecency(
     hits
 }
 
+/// Dimensionality of the compact pure-Rust hashed semantic embedding vector.
+pub const SEMANTIC_EMBED_DIM: usize = 256;
+
+const FNV_OFFSET_BASIS: u64 = 0xcbf2_9ce4_8422_2325;
+const FNV_PRIME: u64 = 0x0100_0000_01b3;
+
+/// Compute the 64-bit FNV-1a hash of `bytes`.
+#[must_use]
+pub fn fnv1a_64(bytes: &[u8]) -> u64 {
+    let mut hash = FNV_OFFSET_BASIS;
+    for &b in bytes {
+        hash ^= u64::from(b);
+        hash = hash.wrapping_mul(FNV_PRIME);
+    }
+    hash
+}
+
+/// Embed `text` into an L2-normalized 256-dim vector via deterministic FNV-1a feature hashing.
+///
+/// Mirrors the offline fallback embedding contract without adding cross-crate dependencies.
+#[must_use]
+#[optimize(speed)]
+pub fn embed_text_hashed(text: &str) -> [f32; SEMANTIC_EMBED_DIM] {
+    let mut vec = [0.0_f32; SEMANTIC_EMBED_DIM];
+    let mut token_count = 0usize;
+    let mut token = String::new();
+
+    for ch in text.chars() {
+        if ch.is_alphanumeric() {
+            for lower in ch.to_lowercase() {
+                token.push(lower);
+            }
+        } else if !token.is_empty() {
+            accumulate_hashed_token(&token, &mut vec);
+            token_count += 1;
+            token.clear();
+        }
+    }
+    if !token.is_empty() {
+        accumulate_hashed_token(&token, &mut vec);
+        token_count += 1;
+    }
+
+    if token_count == 0 {
+        return vec;
+    }
+
+    let norm_sq: f32 = vec.iter().map(|v| v * v).sum();
+    if norm_sq > 0.0 && norm_sq.is_finite() {
+        let inv = 1.0 / norm_sq.sqrt();
+        for v in &mut vec {
+            *v *= inv;
+        }
+    }
+    vec
+}
+
+fn accumulate_hashed_token(token: &str, out: &mut [f32; SEMANTIC_EMBED_DIM]) {
+    let h = fnv1a_64(token.as_bytes());
+    let idx = (h as usize) % SEMANTIC_EMBED_DIM;
+    let sign = if (h >> 63) == 0 { 1.0_f32 } else { -1.0_f32 };
+    out[idx] += sign;
+
+    // Secondary hash projection improves separation on short queries with few tokens.
+    let h2 = fnv1a_64(&h.to_le_bytes());
+    let idx2 = (h2 as usize) % SEMANTIC_EMBED_DIM;
+    let sign2 = if (h2 >> 63) == 0 { 0.5_f32 } else { -0.5_f32 };
+    out[idx2] += sign2;
+}
+
+/// Compute cosine similarity between `a` and `b`, clamped to `[-1.0, 1.0]`.
+#[must_use]
+pub fn cosine_similarity(a: &[f32], b: &[f32]) -> f32 {
+    let mut dot = 0.0_f32;
+    let mut na = 0.0_f32;
+    let mut nb = 0.0_f32;
+    for (&x, &y) in a.iter().zip(b.iter()) {
+        dot += x * y;
+        na += x * x;
+        nb += y * y;
+    }
+    if na <= 0.0 || nb <= 0.0 || !na.is_finite() || !nb.is_finite() {
+        return 0.0;
+    }
+    let denom = na.sqrt() * nb.sqrt();
+    if denom <= 0.0 || !denom.is_finite() {
+        return 0.0;
+    }
+    (dot / denom).clamp(-1.0, 1.0)
+}
+
+/// Convenience helper computing offline hashed cosine similarity between two strings.
+#[must_use]
+pub fn semantic_similarity(a: &str, b: &str) -> f32 {
+    let va = embed_text_hashed(a);
+    let vb = embed_text_hashed(b);
+    cosine_similarity(&va, &vb)
+}
+
+/// Re-rank fuzzy path hits by adding a bounded offline semantic similarity bonus.
+#[must_use]
+pub fn rerank_fuzzy_semantic(
+    query: &str,
+    mut hits: Vec<FuzzyMatch>,
+    semantic_weight: f32,
+) -> Vec<FuzzyMatch> {
+    if hits.is_empty() || semantic_weight <= 0.0 || query.trim().is_empty() {
+        return hits;
+    }
+    let q_vec = embed_text_hashed(query);
+    for hit in &mut hits {
+        let p_vec = embed_text_hashed(&hit.path.to_string_lossy());
+        let sim = cosine_similarity(&q_vec, &p_vec).max(0.0);
+        let bonus = (sim * semantic_weight).round() as u32;
+        hit.score = hit.score.saturating_add(bonus);
+    }
+    hits.sort_by(|a, b| b.score.cmp(&a.score).then_with(|| a.path.cmp(&b.path)));
+    hits
+}
+
+/// Re-rank BM25 content hits by adding a weighted offline semantic similarity boost.
+#[must_use]
+pub fn rerank_content_semantic(
+    query: &str,
+    mut hits: Vec<ContentHit>,
+    semantic_weight: f32,
+) -> Vec<ContentHit> {
+    if hits.is_empty() || semantic_weight <= 0.0 || query.trim().is_empty() {
+        return hits;
+    }
+    let q_vec = embed_text_hashed(query);
+    for hit in &mut hits {
+        let text = format!("{} {}", hit.path.to_string_lossy(), hit.snippet);
+        let d_vec = embed_text_hashed(&text);
+        let sim = cosine_similarity(&q_vec, &d_vec).max(0.0);
+        hit.score += sim * semantic_weight;
+    }
+    hits.sort_by(|a, b| {
+        b.score
+            .total_cmp(&a.score)
+            .then_with(|| a.path.cmp(&b.path))
+    });
+    hits
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -136,5 +282,56 @@ mod tests {
     #[test]
     fn zero_count_returns_zero_frecency() {
         assert_eq!(frecency_score(0, 1000, 1000), 0.0);
+    }
+
+    #[test]
+    fn semantic_similarity_orders_same_partial_disjoint() {
+        let same = semantic_similarity("rust local search index", "rust local search index");
+        let partial = semantic_similarity("rust local search index", "rust search engine");
+        let disjoint = semantic_similarity("rust local search index", "banana yogurt recipe");
+
+        assert!((same - 1.0).abs() < 1e-5);
+        assert!(same > partial);
+        assert!(partial > disjoint);
+    }
+
+    #[test]
+    fn rerank_fuzzy_semantic_promotes_semantically_closer_path() {
+        let close = PathBuf::from("crates/local/search_index.rs");
+        let far = PathBuf::from("assets/unrelated_banner.png");
+        let hits = vec![
+            FuzzyMatch {
+                path: far.clone(),
+                score: 100,
+            },
+            FuzzyMatch {
+                path: close.clone(),
+                score: 90,
+            },
+        ];
+
+        let ranked = rerank_fuzzy_semantic("local search index", hits, 50.0);
+        assert_eq!(ranked[0].path, close);
+        assert!(ranked[0].score > ranked[1].score);
+    }
+
+    #[test]
+    fn rerank_content_semantic_promotes_relevant_snippet() {
+        let close = ContentHit {
+            path: PathBuf::from("docs/search.md"),
+            score: 1.0,
+            snippet: "offline local search snapshot filter".to_string(),
+            modified_unix: None,
+        };
+        let far = ContentHit {
+            path: PathBuf::from("docs/other.md"),
+            score: 1.2,
+            snippet: "unrelated cooking notes".to_string(),
+            modified_unix: None,
+        };
+
+        let ranked =
+            rerank_content_semantic("local snapshot filter", vec![far, close.clone()], 2.0);
+        assert_eq!(ranked[0].path, close.path);
     }
 }

@@ -4,11 +4,11 @@ Beast Search (`bs startups`) searches startup launches, funding intelligence, fu
 
 Back to [Docs Index](README.md) · [Investors](investors.md) · [Sponsors](sponsors.md) · [Free Tiers & Credits](free.md)
 
-## Part 1 — Marketing Overview
+## Part 1: Marketing Overview
 
-Tracking early-stage startups normally requires jumping between YC's directory, Hacker News Show HN, Product Hunt, SEC filings, and sponsor pages — or paying steep annual contracts for commercial startup databases.
+Tracking early-stage startups normally requires jumping between YC's directory, Hacker News Show HN, Product Hunt, SEC filings, and sponsor pages, or paying steep annual contracts for commercial startup databases.
 
-`bs startups` unifies all of those public signals in one zero-key command. Switch modes to scan public launches, surface funding announcements, check funded companies, browse curated launch directories, discover project sponsors, or look up public investors—and narrow results by cohort when needed.
+`bs startups` unifies all of those public signals in one zero-key command. Switch modes to scan public launches, surface funding announcements, check funded companies, browse curated launch directories, discover project sponsors, or look up public investors, and narrow results by cohort when needed.
 
 **Who uses `bs startups`:**
 - **Founders** mapping competitors, launch directories, and active funders in their market.
@@ -17,7 +17,7 @@ Tracking early-stage startups normally requires jumping between YC's directory, 
 
 ---
 
-## Part 2 — Technical Reference
+## Part 2: Technical Reference
 
 ### Architecture
 

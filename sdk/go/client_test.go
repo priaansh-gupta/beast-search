@@ -2,8 +2,10 @@ package beastsearch
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"reflect"
+	"strings"
 	"testing"
 	"time"
 )
@@ -145,6 +147,7 @@ func TestClientTypedArgBuilding(t *testing.T) {
 	_, _ = client.Colors(ctx, "contrast", ColorsOptions{A: "#000000", B: "#ffffff"})
 	_, _ = client.Pkg(ctx, "serde", PkgOptions{Ecosystem: "crates", Advisories: &advisories})
 	_, _ = client.Git(ctx, "owner/repo", GitOptions{Diagram: true, Limit: 5})
+	_, _ = client.Git(ctx, "owner/repo", GitOptions{Reverse: true, HistoryFile: "src/main.rs", Limit: 5})
 
 	expected := [][]string{
 		{"search", "rust async", "--limit", "5", "--json"},
@@ -159,32 +162,41 @@ func TestClientTypedArgBuilding(t *testing.T) {
 		{"colors", "contrast", "#000000", "#ffffff", "--json"},
 		{"pkg", "serde", "--ecosystem", "crates", "--advisories", "true", "--json"},
 		{"git", "owner/repo", "--diagram", "--limit", "5", "--json"},
+		{"git", "owner/repo", "--reverse", "--history", "src/main.rs", "--limit", "5", "--json"},
 	}
 	if !reflect.DeepEqual(calls, expected) {
 		t.Fatalf("args mismatch:\ngot:  %#v\nwant: %#v", calls, expected)
 	}
 }
 
-func TestWave5ConfigAndLocalAI(t *testing.T) {
+func TestWave5ConfigAndRuntimeAssetsStatus(t *testing.T) {
 	client := New(
 		WithBinary("/mock/bs"),
 		WithRunner(func(ctx context.Context, binary string, args []string, workDir string, env []string) (RunResult, error) {
-			switch args[1] {
-			case "get":
-				return RunResult{Stdout: "medium\n", ExitCode: 0}, nil
-			case "set":
-				return RunResult{Stdout: "updated\n", ExitCode: 0}, nil
-			case "list":
-				return RunResult{Stdout: "mode = lean\nlocal_ai.tier = medium\n", ExitCode: 0}, nil
+			switch args[0] {
+			case "status":
+				return RunResult{
+					Stdout:   `{"ready":true,"version":"2026.12","bytes":1024,"cache_dir":"/cache/bs","compact_extract_ready":true,"static_embed_ready":true,"last_error":null}`,
+					ExitCode: 0,
+				}, nil
 			default:
-				return RunResult{Stdout: "reset /tmp/config.toml\n", ExitCode: 0}, nil
+				switch args[1] {
+				case "get":
+					return RunResult{Stdout: "lean\n", ExitCode: 0}, nil
+				case "set":
+					return RunResult{Stdout: "updated\n", ExitCode: 0}, nil
+				case "list":
+					return RunResult{Stdout: "mode = lean\n", ExitCode: 0}, nil
+				default:
+					return RunResult{Stdout: "reset /tmp/config.toml\n", ExitCode: 0}, nil
+				}
 			}
 		}),
 	)
 	ctx := context.Background()
 
-	val, err := client.ConfigGet(ctx, "local_ai.tier")
-	if err != nil || val != "medium" {
+	val, err := client.ConfigGet(ctx, "mode")
+	if err != nil || val != "lean" {
 		t.Fatalf("ConfigGet failed: val=%q err=%v", val, err)
 	}
 	out, err := client.ConfigSet(ctx, "mode", "full")
@@ -192,23 +204,19 @@ func TestWave5ConfigAndLocalAI(t *testing.T) {
 		t.Fatalf("ConfigSet failed: out=%q err=%v", out, err)
 	}
 	entries, err := client.ConfigList(ctx)
-	if err != nil || entries["mode"] != "lean" || entries["local_ai.tier"] != "medium" {
+	if err != nil || entries["mode"] != "lean" {
 		t.Fatalf("ConfigList failed: entries=%v err=%v", entries, err)
 	}
 	reset, err := client.ConfigReset(ctx)
 	if err != nil || !reset.Reset {
 		t.Fatalf("ConfigReset failed: reset=%+v err=%v", reset, err)
 	}
-	status, err := client.LocalAIStatus(ctx)
-	if err != nil || status.Tier != LocalAITierMedium || !status.Enabled {
-		t.Fatalf("LocalAIStatus failed: status=%+v err=%v", status, err)
+	status, err := client.RuntimeAssetsStatus(ctx)
+	if err != nil {
+		t.Fatalf("RuntimeAssetsStatus failed: %v", err)
 	}
-	status, err = client.LocalAISetTier(ctx, LocalAITierHigh)
-	if err != nil || status.Tier != LocalAITierHigh || !status.Enabled {
-		t.Fatalf("LocalAISetTier failed: status=%+v err=%v", status, err)
-	}
-	if _, err := client.LocalAISetTier(ctx, LocalAITier("ultra")); err == nil {
-		t.Fatalf("expected error for invalid local-AI tier")
+	if !status.Ready || status.Version != "2026.12" || status.Bytes != 1024 || status.CacheDir != "/cache/bs" || !status.CompactExtractReady || !status.StaticEmbedReady || status.LastError != nil {
+		t.Fatalf("unexpected RuntimeAssetsStatus: %+v", status)
 	}
 }
 
@@ -470,7 +478,7 @@ func TestB16AndB44Parity(t *testing.T) {
 	}
 
 	expected := [][]string{
-		{"extract", "POST", "https://example.com/api", "out.json", "--json-body", `{"k":"v"}`},
+		{"extract", "post", "https://example.com/api", "out.json", "--json-body", `{"k":"v"}`},
 		{"search", "q", "--max-chars", "500", "--budget-tokens", "200", "--text-only", "--json"},
 		{"fetch", "https://example.com", "--max-chars", "1000", "--budget-tokens", "300", "--text-only", "--json"},
 		{"hunter", "alice", "--site", "github.com", "--json"},
@@ -496,5 +504,204 @@ func TestB16AndB44Parity(t *testing.T) {
 	}
 	if !reflect.DeepEqual(calls, expected) {
 		t.Fatalf("B16/B44 args mismatch:\ngot:  %#v\nwant: %#v", calls, expected)
+	}
+}
+
+func TestV050ContractsAndParity(t *testing.T) {
+	// S1: Unsafe Windows batch shim error references v0.5.0 (not stale v0.4.10/v0.4.9).
+	_, _, shimErr := resolveInvocation(
+		`C:\tools\bs.cmd`, "", "", "windows", "", nil,
+		func(path string) bool { return path == `C:\tools\bs.cmd` },
+		func(dir string) []string { return nil },
+	)
+	var bsShimErr *BeastSearchError
+	if !errors.As(shimErr, &bsShimErr) || !strings.Contains(bsShimErr.Envelope.Example, "v0.5.0") || strings.Contains(bsShimErr.Envelope.Example, "v0.4.10") || strings.Contains(bsShimErr.Envelope.Example, "v0.4.9") {
+		t.Fatalf("expected v0.5.0 example in shim error, got: %+v", bsShimErr)
+	}
+
+	// S4: Nested envelope with expected_schema, field, hint propagation, and retryability.
+	nested := "WARN connecting to upstream\n" +
+		`{"error":{"code":"INVALID_VALUE","message":"bad topic","retryable":false,"did_you_mean":["technology"],"retry_example":"bs news --topic technology","hint":"Use a valid topic.","expected_schema":{"type":"object","required":["topic"]},"field":"topic"}}`
+	env := ParseErrorEnvelope(nested, "", 2)
+	if env.Code != "INVALID_VALUE" || env.Field != "topic" || env.Suggestion != "Use a valid topic." || env.Hint != "Use a valid topic." {
+		t.Fatalf("unexpected S4 nested envelope: %+v", env)
+	}
+	if !json.Valid(env.ExpectedSchema) || !strings.Contains(string(env.ExpectedSchema), `"topic"`) {
+		t.Fatalf("expected expected_schema preserved, got: %s", string(env.ExpectedSchema))
+	}
+	if env.IsRetryable() {
+		t.Fatalf("expected non-retryable for retryable:false")
+	}
+	if !strings.Contains((&BeastSearchError{Envelope: env}).Error(), "field: topic") {
+		t.Fatalf("expected Error() to include field")
+	}
+
+	// S4: Legacy flat fallback with hint propagation and transient code retryability.
+	legacy := `{"error":"RATE_LIMITED","why":"429 from upstream","hint":"Back off and retry."}`
+	legacyEnv := ParseErrorEnvelope(legacy, "", 1)
+	if legacyEnv.Code != "RATE_LIMITED" || legacyEnv.Message != "429 from upstream" || legacyEnv.Suggestion != "Back off and retry." {
+		t.Fatalf("unexpected legacy flat envelope: %+v", legacyEnv)
+	}
+	if !legacyEnv.IsRetryable() {
+		t.Fatalf("expected RATE_LIMITED to be retryable")
+	}
+	if (ErrorEnvelope{Error: "INVALID_QUERY"}).IsRetryable() {
+		t.Fatalf("expected INVALID_QUERY to be non-retryable")
+	}
+	if !(ErrorEnvelope{Code: "UPSTREAM_TIMEOUT"}).IsRetryable() {
+		t.Fatalf("expected UPSTREAM_TIMEOUT to be retryable")
+	}
+
+	// Trailing-JSON recovery in RunJSON (single-line and multi-line after log lines).
+	stdoutIdx := 0
+	stdouts := []string{
+		"[resolved] engine=ddg\n{\"ok\":true,\"recovered\":1}\n",
+		"INFO starting\n{\n  \"ok\": true,\n  \"multiline\": true\n}\n",
+	}
+	recClient := New(
+		WithBinary("/mock/bs"),
+		WithRunner(func(_ context.Context, _ string, _ []string, _ string, _ []string) (RunResult, error) {
+			out := stdouts[stdoutIdx]
+			stdoutIdx++
+			return RunResult{Stdout: out, ExitCode: 0}, nil
+		}),
+	)
+	if raw, err := recClient.Search(context.Background(), "a", SearchOptions{}); err != nil || !strings.Contains(string(raw), `"recovered":1`) {
+		t.Fatalf("single-line trailing JSON recovery failed: raw=%s err=%v", string(raw), err)
+	}
+	if raw, err := recClient.Search(context.Background(), "b", SearchOptions{}); err != nil || !strings.Contains(string(raw), `"multiline": true`) {
+		t.Fatalf("multi-line trailing JSON recovery failed: raw=%s err=%v", string(raw), err)
+	}
+
+	// S2, S3, S5, and all new v0.5.0 command wrappers.
+	var calls [][]string
+	client := New(
+		WithBinary("/mock/bs"),
+		WithRunner(func(_ context.Context, _ string, args []string, _ string, _ []string) (RunResult, error) {
+			calls = append(calls, append([]string(nil), args...))
+			return RunResult{Stdout: `{"ok":true}`, ExitCode: 0}, nil
+		}),
+	)
+	ctx := context.Background()
+
+	// S2: Empty/whitespace doomscroll query rejected client-side; padded query trimmed.
+	if _, err := client.Doomscroll(ctx, "   \t  ", DoomscrollOptions{}); err == nil {
+		t.Fatalf("expected error for whitespace doomscroll query")
+	} else {
+		var bErr *BeastSearchError
+		if !errors.As(err, &bErr) || bErr.Envelope.Code != "INVALID_QUERY" || bErr.IsRetryable() {
+			t.Fatalf("unexpected doomscroll error: %+v", err)
+		}
+	}
+	_, _ = client.Doomscroll(ctx, "  tech  ", DoomscrollOptions{Limit: 5})
+
+	// S3: Extract lowercases and trims method.
+	_, _ = client.Extract(ctx, "  GET ", "https://example.com", "-", ExtractOptions{})
+
+	// S5: News supports --topic and omits empty query.
+	_, _ = client.News(ctx, "", NewsOptions{Topic: "technology", Country: "US", Limit: 5})
+	_, _ = client.News(ctx, "ai", NewsOptions{Topic: "science"})
+
+	// New wrappers.
+	_, _ = client.SearchBatch(ctx, []string{"rust", "go"}, SearchBatchOptions{Limit: 4})
+	_, _ = client.Crawl(ctx, "https://example.com", CrawlOptions{Depth: 2, MaxPages: 50, Concurrency: 4, Robots: true, AllowedDomains: []string{"example.com"}})
+	_, _ = client.Map(ctx, "https://example.com", MapOptions{MaxURLs: 100, NoLinks: true})
+	_, _ = client.Batch(ctx, "@steps.json", BatchOptions{Compact: true, NoFallbacks: true})
+	_, _ = client.Dataset(ctx, "climate", DatasetOptions{Sources: []string{"zenodo", "openml"}, Limit: 3, Preview: true})
+	_, _ = client.Vuln(ctx, "openssl", VulnOptions{Format: "sarif", Limit: 5})
+	_, _ = client.SiteCheck(ctx, "https://example.com", SiteCheckOptions{Checks: []string{"headers", "tls"}})
+	_, _ = client.UI(ctx, "button", UIOptions{Framework: "react", Theme: "neutral", CRO: true, Limit: 5})
+	_, _ = client.Fonts(ctx, "inter", FontsOptions{Category: "sans-serif", Scale: true, Limit: 5})
+	_, _ = client.APIs(ctx, "weather", APIsOptions{NoAuth: true, HTTPS: true, Check: true, Limit: 5})
+	_, _ = client.Free(ctx, "hosting", FreeOptions{Category: "dev", Stack: true, Limit: 5})
+	_, _ = client.SkillSearch(ctx, "owner/repo", SkillSearchOptions{Kind: "skill", Limit: 5})
+	_, _ = client.Design(ctx, "https://example.com", DesignOptions{Width: 1440, Height: 900, Export: "dtcg", Breakpoints: true})
+	_, _ = client.LinkedIn(ctx, "rust", LinkedInOptions{Limit: 5, CDPURL: "http://127.0.0.1:9222"})
+	_, _ = client.TikTok(ctx, "cooking", TikTokOptions{Limit: 5, CookieFile: "cookies.txt"})
+	_, _ = client.MCPSearch(ctx, "search", MCPSearchOptions{Kind: "mcp", Limit: 5})
+	_, _ = client.Markets(ctx, "AAPL", MarketsOptions{})
+	_, _ = client.Hook(ctx, "session-start", HookOptions{IDE: "codex"})
+	_, _ = client.AuthStatus(ctx, "x")
+	_, _ = client.AuthSet(ctx, "x", AuthSetOptions{AcceptTOS: true, AllowPlaintextAuthFile: true, FromEnv: "BS_X_TOKEN"})
+	_, _ = client.AuthRemove(ctx, "x")
+	_, _ = client.AuthVerify(ctx, "x")
+	_, _ = client.AnalyticsRecord(ctx, "search", AnalyticsRecordOptions{Domain: "web", Detail: "rust", Spool: "events.ndjson"})
+	_, _ = client.AnalyticsQuery(ctx, AnalyticsQueryOptions{Event: "search", Domain: "web", Since: 100, Limit: 25, Spool: "events.ndjson"})
+	_, _ = client.AnalyticsSummary(ctx, AnalyticsSummaryOptions{Since: 100, Spool: "events.ndjson"})
+	_, _ = client.AnalyticsPrune(ctx, AnalyticsPruneOptions{OlderThanSecs: 3600, Spool: "events.ndjson"})
+
+	expected := [][]string{
+		{"doomscroll", "tech", "--limit", "5", "--json"},
+		{"extract", "get", "https://example.com", "-"},
+		{"news", "--country", "US", "--topic", "technology", "--limit", "5", "--json"},
+		{"news", "ai", "--topic", "science", "--json"},
+		{"search-batch", "rust", "go", "--limit", "4", "--json"},
+		{"crawl", "https://example.com", "--depth", "2", "--max-pages", "50", "--concurrency", "4", "--robots", "--allowed-domain", "example.com", "--json"},
+		{"map", "https://example.com", "--max-urls", "100", "--no-links", "--json"},
+		{"batch", "@steps.json", "--compact", "--no-fallbacks", "--json"},
+		{"dataset", "climate", "--source", "zenodo,openml", "--limit", "3", "--preview", "--json"},
+		{"vuln", "openssl", "--format", "sarif", "--limit", "5", "--json"},
+		{"site-check", "https://example.com", "--checks", "headers,tls", "--json"},
+		{"ui", "button", "--framework", "react", "--theme", "neutral", "--cro", "--limit", "5", "--json"},
+		{"fonts", "inter", "--category", "sans-serif", "--scale", "--limit", "5", "--json"},
+		{"apis", "weather", "--no-auth", "--https", "--check", "--limit", "5", "--json"},
+		{"free", "hosting", "--category", "dev", "--stack", "--limit", "5", "--json"},
+		{"skill-search", "owner/repo", "--kind", "skill", "--limit", "5", "--json"},
+		{"design", "https://example.com", "--width", "1440", "--height", "900", "--export", "dtcg", "--breakpoints", "--json"},
+		{"linkedin", "rust", "--limit", "5", "--cdp-url", "http://127.0.0.1:9222", "--json"},
+		{"tiktok", "cooking", "--limit", "5", "--cookie-file", "cookies.txt", "--json"},
+		{"mcp-search", "search", "--kind", "mcp", "--limit", "5", "--json"},
+		{"markets", "AAPL", "--json"},
+		{"hook", "session-start", "--ide", "codex"},
+		{"auth", "status", "x", "--json"},
+		{"auth", "set", "x", "--accept-tos", "--allow-plaintext-auth-file", "--from-env", "BS_X_TOKEN", "--json"},
+		{"auth", "remove", "x", "--json"},
+		{"auth", "verify", "x", "--json"},
+		{"analytics", "record", "search", "--domain", "web", "--detail", "rust", "--spool", "events.ndjson", "--json"},
+		{"analytics", "query", "--event", "search", "--domain", "web", "--since", "100", "--limit", "25", "--spool", "events.ndjson", "--json"},
+		{"analytics", "summary", "--since", "100", "--spool", "events.ndjson", "--json"},
+		{"analytics", "prune", "--older-than-secs", "3600", "--spool", "events.ndjson", "--json"},
+	}
+	if !reflect.DeepEqual(calls, expected) {
+		t.Fatalf("v0.5.0 args mismatch:\ngot:  %#v\nwant: %#v", calls, expected)
+	}
+}
+
+func TestContextTimeoutAndCancelErrors(t *testing.T) {
+	deadlineClient := New(
+		WithBinary("/mock/bs"),
+		WithRunner(func(ctx context.Context, _ string, _ []string, _ string, _ []string) (RunResult, error) {
+			return RunResult{}, context.DeadlineExceeded
+		}),
+	)
+	_, err := deadlineClient.Search(context.Background(), "slow", SearchOptions{})
+	if !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("expected errors.Is(err, context.DeadlineExceeded), got %v", err)
+	}
+	var bErr *BeastSearchError
+	if !errors.As(err, &bErr) || bErr.Envelope.Code != "TIMEOUT" {
+		t.Fatalf("expected TIMEOUT BeastSearchError, got %+v", err)
+	}
+
+	cancelClient := New(
+		WithBinary("/mock/bs"),
+		WithRunner(func(ctx context.Context, _ string, _ []string, _ string, _ []string) (RunResult, error) {
+			return RunResult{}, context.Canceled
+		}),
+	)
+	_, err = cancelClient.Search(context.Background(), "canceled", SearchOptions{})
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("expected errors.Is(err, context.Canceled), got %v", err)
+	}
+	if !errors.As(err, &bErr) || bErr.Envelope.Code != "CANCELED" {
+		t.Fatalf("expected CANCELED BeastSearchError, got %+v", err)
+	}
+
+	// Verify defaultExecRunner surfaces context.DeadlineExceeded on real subprocess kill.
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Millisecond)
+	defer cancel()
+	_, err = defaultExecRunner(ctx, "powershell", []string{"-NoProfile", "-Command", "Start-Sleep -Seconds 5"}, "", nil)
+	if !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("expected defaultExecRunner to return context.DeadlineExceeded on timeout kill, got %v", err)
 	}
 }

@@ -10,6 +10,7 @@ use super::{PkgEcosystem, PkgInfo, registry_parsers::parse_registry_response};
 
 /// Builds the zero-key registry metadata URL for `ecosystem` and `name`.
 #[must_use]
+#[optimize(size)]
 pub fn registry_url(ecosystem: PkgEcosystem, name: &str) -> String {
     let trimmed = name.trim();
     let enc = url::form_urlencoded::byte_serialize(trimmed.as_bytes()).collect::<String>();

@@ -5,9 +5,10 @@
 # requiring zero mandatory API keys and zero personal-data scraping.
 # Mandatory notice: Informational public safety data only — NOT medical, legal, or financial advice.
 
-schema_version = 1
+schema_version = 2
 domain = "safety"
 disclaimer = "Informational public safety data only. This output is NOT medical, legal, or financial advice. Always consult a qualified healthcare professional, manufacturer recall notice, or official regulator before taking action."
+disable = []
 
 # --- Americas ---
 
@@ -17,10 +18,18 @@ name = "US openFDA Food Enforcement"
 region = "americas"
 country = "US"
 kind = "food-recall"
+category = "recalls"
 format = "json"
+parser_kind = "json"
 auth = "none"
+license = "US-Gov-PD"
+tier = "C-live-api"
+enabled = true
+ttl_secs = 3600
+etag_enabled = true
 url = "https://api.fda.gov/food/enforcement.json"
 query_url = "https://api.fda.gov/food/enforcement.json?search={query}&limit={limit}"
+attribution_url = "https://open.fda.gov/"
 notes = "Official FDA food enforcement and recall reports."
 
 [[sources]]
@@ -29,10 +38,18 @@ name = "US openFDA Drug Enforcement"
 region = "americas"
 country = "US"
 kind = "drug-recall"
+category = "recalls"
 format = "json"
+parser_kind = "json"
 auth = "none"
+license = "US-Gov-PD"
+tier = "C-live-api"
+enabled = true
+ttl_secs = 3600
+etag_enabled = true
 url = "https://api.fda.gov/drug/enforcement.json"
 query_url = "https://api.fda.gov/drug/enforcement.json?search={query}&limit={limit}"
+attribution_url = "https://open.fda.gov/"
 notes = "Official FDA pharmaceutical enforcement and recall reports."
 
 [[sources]]
@@ -41,10 +58,18 @@ name = "US openFDA Device Enforcement"
 region = "americas"
 country = "US"
 kind = "device-recall"
+category = "recalls"
 format = "json"
+parser_kind = "json"
 auth = "none"
+license = "US-Gov-PD"
+tier = "C-live-api"
+enabled = true
+ttl_secs = 3600
+etag_enabled = true
 url = "https://api.fda.gov/device/enforcement.json"
 query_url = "https://api.fda.gov/device/enforcement.json?search={query}&limit={limit}"
+attribution_url = "https://open.fda.gov/"
 notes = "Official FDA medical device enforcement and recall reports."
 
 [[sources]]
@@ -53,10 +78,18 @@ name = "US DailyMed v2 SPL Labels"
 region = "americas"
 country = "US"
 kind = "drug-label"
+category = "drug-info"
 format = "json"
+parser_kind = "json"
 auth = "none"
+license = "US-Gov-PD"
+tier = "C-live-api"
+enabled = true
+ttl_secs = 86400
+etag_enabled = true
 url = "https://dailymed.nlm.nih.gov/dailymed/services/v2/spls.json"
 query_url = "https://dailymed.nlm.nih.gov/dailymed/services/v2/spls.json?drug_name={query}&pagesize={limit}"
+attribution_url = "https://dailymed.nlm.nih.gov/"
 notes = "Official NLM FDA Structured Product Labels (SPL)."
 
 [[sources]]
@@ -65,10 +98,18 @@ name = "US NLM RxNorm"
 region = "americas"
 country = "US"
 kind = "rxnorm"
+category = "drug-info"
 format = "json"
+parser_kind = "json"
 auth = "none"
+license = "US-Gov-PD"
+tier = "C-live-api"
+enabled = true
+ttl_secs = 86400
+etag_enabled = true
 url = "https://rxnav.nlm.nih.gov/REST/drugs.json"
 query_url = "https://rxnav.nlm.nih.gov/REST/drugs.json?name={query}"
+attribution_url = "https://www.nlm.nih.gov/research/umls/rxnorm/"
 notes = "Normalized clinical drug names and RxCUI identifiers."
 
 [[sources]]
@@ -77,10 +118,18 @@ name = "US CPSC SaferProducts Recalls"
 region = "americas"
 country = "US"
 kind = "product-recall"
+category = "recalls"
 format = "json"
+parser_kind = "json"
 auth = "none"
+license = "US-Gov-PD"
+tier = "C-live-api"
+enabled = true
+ttl_secs = 3600
+etag_enabled = true
 url = "https://www.saferproducts.gov/RestWebServices/Recall"
 query_url = "https://www.saferproducts.gov/RestWebServices/Recall?format=json&ProductName={query}"
+attribution_url = "https://www.saferproducts.gov/"
 notes = "US Consumer Product Safety Commission recalls."
 
 [[sources]]
@@ -89,10 +138,18 @@ name = "US NHTSA Vehicle Recalls"
 region = "americas"
 country = "US"
 kind = "vehicle-recall"
+category = "recalls"
 format = "json"
+parser_kind = "json"
 auth = "none"
+license = "US-Gov-PD"
+tier = "C-live-api"
+enabled = true
+ttl_secs = 3600
+etag_enabled = true
 url = "https://api.nhtsa.gov/recalls/recallsByVehicle"
 query_url = "https://api.nhtsa.gov/recalls/recallsByVehicle?make={make}&model={model}&modelYear={year}"
+attribution_url = "https://www.nhtsa.gov/recalls"
 notes = "US National Highway Traffic Safety Administration vehicle recalls."
 
 [[sources]]
@@ -101,10 +158,18 @@ name = "US CFPB Consumer Complaints"
 region = "americas"
 country = "US"
 kind = "financial-complaint"
+category = "complaints"
 format = "json"
+parser_kind = "json"
 auth = "none"
+license = "US-Gov-PD"
+tier = "C-live-api"
+enabled = true
+ttl_secs = 3600
+etag_enabled = true
 url = "https://www.consumerfinance.gov/data-research/consumer-complaints/search/api/v1/"
 query_url = "https://www.consumerfinance.gov/data-research/consumer-complaints/search/api/v1/?search_term={query}&size={limit}"
+attribution_url = "https://www.consumerfinance.gov/data-research/consumer-complaints/"
 notes = "Public consumer financial complaint database."
 
 [[sources]]
@@ -113,9 +178,17 @@ name = "US Medicaid NADAC Drug Pricing"
 region = "americas"
 country = "US"
 kind = "drug-pricing"
+category = "drug-info"
 format = "json"
+parser_kind = "json"
 auth = "none"
+license = "US-Gov-PD"
+tier = "C-live-api"
+enabled = true
+ttl_secs = 86400
+etag_enabled = true
 url = "https://data.medicaid.gov/api/1/datastore/query/dfd914c4-0b44-41c8-856f-6d1e8b12a1c4/0"
+attribution_url = "https://data.medicaid.gov/"
 notes = "National Average Drug Acquisition Cost benchmark prices."
 
 [[sources]]
@@ -124,10 +197,18 @@ name = "Health Canada Recalls and Safety Alerts"
 region = "americas"
 country = "CA"
 kind = "product-recall"
+category = "recalls"
 format = "json"
+parser_kind = "json"
 auth = "none"
+license = "OGL-CA-2.0"
+tier = "C-live-api"
+enabled = true
+ttl_secs = 3600
+etag_enabled = true
 url = "https://healthycanadians.gc.ca/recall-alert-rappel-avis/api/search"
 query_url = "https://healthycanadians.gc.ca/recall-alert-rappel-avis/api/search?search={query}&lang=en&lim={limit}&off=0"
+attribution_url = "https://recalls-rappels.canada.ca/"
 notes = "Official Health Canada recalls and safety alerts JSON API (food, health products, consumer products, vehicles)."
 
 # --- Europe ---
@@ -138,10 +219,18 @@ name = "UK Food Standards Agency (FSA) Food Alerts"
 region = "europe"
 country = "GB"
 kind = "food-recall"
+category = "recalls"
 format = "json"
+parser_kind = "json"
 auth = "none"
+license = "OGL-3.0"
+tier = "C-live-api"
+enabled = true
+ttl_secs = 1800
+etag_enabled = true
 url = "https://data.food.gov.uk/food-alerts/id"
 query_url = "https://data.food.gov.uk/food-alerts/id?search={query}&_limit={limit}"
+attribution_url = "https://data.food.gov.uk/food-alerts"
 notes = "Official UK FSA food allergy alerts and product recall notices JSON API."
 
 [[sources]]
@@ -150,9 +239,17 @@ name = "UK MHRA Alerts and Recalls"
 region = "europe"
 country = "GB"
 kind = "drug-recall"
+category = "recalls"
 format = "atom"
+parser_kind = "atom"
 auth = "none"
+license = "OGL-3.0"
+tier = "C-live-api"
+enabled = true
+ttl_secs = 1800
+etag_enabled = true
 url = "https://www.gov.uk/drug-device-alerts.atom"
+attribution_url = "https://www.gov.uk/drug-device-alerts"
 notes = "UK Medicines and Healthcare products Regulatory Agency alerts Atom feed."
 
 [[sources]]
@@ -161,9 +258,17 @@ name = "EU Safety Gate (RAPEX)"
 region = "europe"
 country = "EU"
 kind = "product-recall"
+category = "recalls"
 format = "rss"
+parser_kind = "rss"
 auth = "none"
+license = "CC-BY-4.0"
+tier = "C-live-api"
+enabled = true
+ttl_secs = 3600
+etag_enabled = true
 url = "https://ec.europa.eu/safety-gate-alerts/public/rss/weeklyReports"
+attribution_url = "https://ec.europa.eu/safety-gate-alerts/"
 notes = "EU rapid alert system for dangerous non-food consumer products."
 
 [[sources]]
@@ -172,9 +277,17 @@ name = "EU RASFF Food and Feed Safety Alerts"
 region = "europe"
 country = "EU"
 kind = "food-recall"
+category = "recalls"
 format = "rss"
+parser_kind = "rss"
 auth = "none"
+license = "CC-BY-4.0"
+tier = "C-live-api"
+enabled = true
+ttl_secs = 3600
+etag_enabled = true
 url = "https://webgate.ec.europa.eu/rasff-window/backend/public/notification/rss/"
+attribution_url = "https://webgate.ec.europa.eu/rasff-window/"
 notes = "EU Rapid Alert System for Food and Feed notifications."
 
 [[sources]]
@@ -183,9 +296,17 @@ name = "European Medicines Agency (EMA) News & Alerts"
 region = "europe"
 country = "EU"
 kind = "drug-recall"
+category = "recalls"
 format = "rss"
+parser_kind = "rss"
 auth = "none"
+license = "CC-BY-4.0"
+tier = "C-live-api"
+enabled = true
+ttl_secs = 3600
+etag_enabled = true
 url = "https://www.ema.europa.eu/en/news.xml"
+attribution_url = "https://www.ema.europa.eu/"
 notes = "Official EMA medicines safety communications and regulatory updates RSS feed."
 
 # --- Asia ---
@@ -196,9 +317,17 @@ name = "India FSSAI Food Safety Updates"
 region = "asia"
 country = "IN"
 kind = "food-recall"
+category = "recalls"
 format = "rss"
+parser_kind = "rss"
 auth = "none"
+license = "GODL-India"
+tier = "C-live-api"
+enabled = true
+ttl_secs = 3600
+etag_enabled = true
 url = "https://www.fssai.gov.in/cms/food-safety-alerts.php"
+attribution_url = "https://www.fssai.gov.in/"
 notes = "Food Safety and Standards Authority of India public advisories and alerts portal."
 
 [[sources]]
@@ -207,9 +336,17 @@ name = "India CDSCO Drug & Medical Device Alerts"
 region = "asia"
 country = "IN"
 kind = "drug-recall"
+category = "recalls"
 format = "rss"
+parser_kind = "rss"
 auth = "none"
+license = "GODL-India"
+tier = "C-live-api"
+enabled = true
+ttl_secs = 3600
+etag_enabled = true
 url = "https://cdsco.gov.in/opencms/opencms/en/Notifications/Alerts/"
+attribution_url = "https://cdsco.gov.in/"
 notes = "Central Drugs Standard Control Organization public drug safety alerts portal."
 
 [[sources]]
@@ -218,9 +355,17 @@ name = "Singapore Food Agency (SFA) Recalls"
 region = "asia"
 country = "SG"
 kind = "food-recall"
+category = "recalls"
 format = "rss"
+parser_kind = "rss"
 auth = "none"
+license = "Singapore-Open-Data"
+tier = "C-live-api"
+enabled = true
+ttl_secs = 3600
+etag_enabled = true
 url = "https://www.sfa.gov.sg/food-information/food-safety-alerts-and-recalls"
+attribution_url = "https://www.sfa.gov.sg/"
 notes = "Official Singapore Food Agency food recall and safety alerts."
 
 [[sources]]
@@ -229,9 +374,17 @@ name = "Japan CAA / MHLW Recall Information"
 region = "asia"
 country = "JP"
 kind = "product-recall"
+category = "recalls"
 format = "rss"
+parser_kind = "rss"
 auth = "none"
+license = "CC-BY-4.0"
+tier = "C-live-api"
+enabled = true
+ttl_secs = 3600
+etag_enabled = true
 url = "https://www.recall.caa.go.jp/rss/index.xml"
+attribution_url = "https://www.recall.caa.go.jp/"
 notes = "Japan Consumer Affairs Agency / MHLW national recall information portal RSS feed."
 
 [[sources]]
@@ -240,9 +393,17 @@ name = "Hong Kong Centre for Food Safety (CFS) Alerts"
 region = "asia"
 country = "HK"
 kind = "food-recall"
+category = "recalls"
 format = "rss"
+parser_kind = "rss"
 auth = "none"
+license = "Custom-Public"
+tier = "C-live-api"
+enabled = true
+ttl_secs = 3600
+etag_enabled = true
 url = "https://www.cfs.gov.hk/english/whatsnew/whatsnew_fa/rss.xml"
+attribution_url = "https://www.cfs.gov.hk/"
 notes = "Official Hong Kong Centre for Food Safety food alerts RSS feed."
 
 # --- Oceania ---
@@ -253,9 +414,17 @@ name = "Australia ACCC Product Safety Recalls"
 region = "oceania"
 country = "AU"
 kind = "product-recall"
+category = "recalls"
 format = "rss"
+parser_kind = "rss"
 auth = "none"
+license = "CC-BY-4.0"
+tier = "C-live-api"
+enabled = true
+ttl_secs = 3600
+etag_enabled = true
 url = "https://www.productsafety.gov.au/rss/recalls.xml"
+attribution_url = "https://www.productsafety.gov.au/"
 notes = "Australian Competition and Consumer Commission national product recalls RSS feed."
 
 [[sources]]
@@ -264,9 +433,17 @@ name = "Australia TGA Safety Alerts"
 region = "oceania"
 country = "AU"
 kind = "drug-recall"
+category = "recalls"
 format = "rss"
+parser_kind = "rss"
 auth = "none"
+license = "CC-BY-4.0"
+tier = "C-live-api"
+enabled = true
+ttl_secs = 3600
+etag_enabled = true
 url = "https://www.tga.gov.au/feeds/alerts.xml"
+attribution_url = "https://www.tga.gov.au/"
 notes = "Australian Therapeutic Goods Administration medicines and device safety alerts RSS feed."
 
 [[sources]]
@@ -275,9 +452,17 @@ name = "FSANZ Food Recalls (Australia & New Zealand)"
 region = "oceania"
 country = "AU"
 kind = "food-recall"
+category = "recalls"
 format = "rss"
+parser_kind = "rss"
 auth = "none"
+license = "CC-BY-4.0"
+tier = "C-live-api"
+enabled = true
+ttl_secs = 3600
+etag_enabled = true
 url = "https://www.foodstandards.gov.au/industry/foodrecalls/rss"
+attribution_url = "https://www.foodstandards.gov.au/"
 notes = "Food Standards Australia New Zealand food recall RSS feed."
 
 # --- Africa & Global ---
@@ -288,9 +473,17 @@ name = "South Africa SAHPRA Safety Alerts"
 region = "africa"
 country = "ZA"
 kind = "drug-recall"
+category = "recalls"
 format = "rss"
+parser_kind = "rss"
 auth = "none"
+license = "Custom-Public"
+tier = "C-live-api"
+enabled = true
+ttl_secs = 3600
+etag_enabled = true
 url = "https://www.sahpra.org.za/feed/"
+attribution_url = "https://www.sahpra.org.za/"
 notes = "South African Health Products Regulatory Authority safety communications feed."
 
 [[sources]]
@@ -299,9 +492,17 @@ name = "WHO Medical Product Alerts"
 region = "global"
 country = "GLOBAL"
 kind = "drug-recall"
+category = "recalls"
 format = "rss"
+parser_kind = "rss"
 auth = "none"
+license = "CC-BY-NC-SA-3.0-IGO"
+tier = "C-live-api"
+enabled = true
+ttl_secs = 3600
+etag_enabled = true
 url = "https://www.who.int/rss-feeds/news-english.xml"
+attribution_url = "https://www.who.int/"
 notes = "World Health Organization medical product alerts and safety advisories feed."
 
 [[sources]]
@@ -310,8 +511,16 @@ name = "Open Food Facts Product Database"
 region = "global"
 country = "GLOBAL"
 kind = "food-score"
+category = "nutrition"
 format = "json"
+parser_kind = "json"
 auth = "none"
+license = "ODbL-1.0"
+tier = "C-live-api"
+enabled = true
+ttl_secs = 86400
+etag_enabled = true
 url = "https://world.openfoodfacts.org/api/v2/product"
 query_url = "https://world.openfoodfacts.org/api/v2/product/{barcode}.json"
-notes = "Global open grocery product database used for deterministic Yuka-style 0-100 scoring."
+attribution_url = "https://world.openfoodfacts.org/"
+notes = "Global open grocery product database used for deterministic 0-100 nutrition scoring."

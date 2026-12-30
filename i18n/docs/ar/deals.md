@@ -2,7 +2,7 @@
 
 يعثر **العروض والكوبونات** (`bs deals`) على عروض من مصادر موثقة وصفحات عروض المتاجر الرسمية عبر CheapShark وOzBargain RSS وDealNews RSS وروابط الطرف الأول `/deals` و`/offers` و`/student-discount` و`/sales` ومجتمعات عروض Reddit المختارة — مع **قائمة حظر صارمة لمزارع كوبونات SEO** ومصدر **`VerifiedStatus` صريح** على كل عنصر.
 
-العودة إلى [فهرس التوثيق](README.md) · [التسوق والبحث عن المنتجات](shop.md) · [الباقات المجانية والأرصدة](free.md) · [المجتمعات](communities.md) · [Reddit](reddit.md)
+العودة إلى [فهرس التوثيق](../../../docs/README.md) · [التسوق والبحث عن المنتجات](shop.md) · [الباقات المجانية والأرصدة](../../../docs/free.md) · [المجتمعات](../../../docs/communities.md) · [Reddit](../../../docs/reddit.md)
 
 ## الجزء 1 — نظرة عامة
 

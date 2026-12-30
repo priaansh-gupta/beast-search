@@ -3,6 +3,11 @@
 
 use crate::error::{LocalError, Result};
 use crate::security::is_sensitive_path;
+use grep_regex::RegexMatcherBuilder;
+use grep_searcher::sinks::UTF8;
+use grep_searcher::{
+    BinaryDetection, Searcher, SearcherBuilder, Sink, SinkContext, SinkContextKind, SinkMatch,
+};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::collections::{HashMap, HashSet};
@@ -64,6 +69,205 @@ pub struct ContentHit {
     pub snippet: String,
     /// Last modification timestamp in seconds since the Unix epoch, if available.
     pub modified_unix: Option<u64>,
+}
+
+/// Options for streaming literal/regex content search backed by `grep-searcher` and `grep-regex`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GrepSearchOptions {
+    /// Treat `pattern` as a literal string rather than a regular expression.
+    pub literal: bool,
+    /// Force case-insensitive matching.
+    pub case_insensitive: bool,
+    /// Enable ripgrep-style smart-case matching (insensitive unless pattern has uppercase).
+    pub smart_case: bool,
+    /// Number of surrounding context lines before and after each match (`-C`).
+    pub context_lines: usize,
+    /// Maximum matches collected per file (`None` means unlimited).
+    pub max_matches_per_file: Option<usize>,
+    /// Maximum total matches returned across all files (`None` means unlimited).
+    pub max_total_matches: Option<usize>,
+}
+
+impl Default for GrepSearchOptions {
+    fn default() -> Self {
+        Self {
+            literal: false,
+            case_insensitive: false,
+            smart_case: true,
+            context_lines: 0,
+            max_matches_per_file: Some(20),
+            max_total_matches: Some(100),
+        }
+    }
+}
+
+/// A single context line captured before or after a [`GrepMatch`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GrepContextLine {
+    /// 1-based line number, if available.
+    pub line_number: Option<u64>,
+    /// Trimmed-newline line text.
+    pub text: String,
+}
+
+/// A streaming content match emitted by [`grep_search_paths`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GrepMatch {
+    /// File path containing the match.
+    pub path: PathBuf,
+    /// 1-based line number of the matching line.
+    pub line_number: u64,
+    /// Matching line text (without trailing CR/LF).
+    pub line: String,
+    /// Context lines preceding the match (`-C` / before-context).
+    pub before_context: Vec<GrepContextLine>,
+    /// Context lines following the match (`-C` / after-context).
+    pub after_context: Vec<GrepContextLine>,
+}
+
+struct CollectingSink<'a> {
+    path: &'a Path,
+    remaining_total: usize,
+    matches: &'a mut Vec<GrepMatch>,
+    pending_before: Vec<GrepContextLine>,
+    last_match_idx: Option<usize>,
+    max_context: usize,
+}
+
+impl Sink for CollectingSink<'_> {
+    type Error = std::io::Error;
+
+    fn matched(
+        &mut self,
+        _searcher: &Searcher,
+        mat: &SinkMatch<'_>,
+    ) -> std::result::Result<bool, Self::Error> {
+        if self.remaining_total == 0 {
+            return Ok(false);
+        }
+        let line = String::from_utf8_lossy(mat.bytes())
+            .trim_end_matches(['\r', '\n'])
+            .to_string();
+        let before_context = std::mem::take(&mut self.pending_before);
+        self.matches.push(GrepMatch {
+            path: self.path.to_path_buf(),
+            line_number: mat.line_number().unwrap_or(0),
+            line,
+            before_context,
+            after_context: Vec::new(),
+        });
+        self.last_match_idx = Some(self.matches.len() - 1);
+        self.remaining_total -= 1;
+        Ok(self.remaining_total > 0)
+    }
+
+    fn context(
+        &mut self,
+        _searcher: &Searcher,
+        ctx: &SinkContext<'_>,
+    ) -> std::result::Result<bool, Self::Error> {
+        let text = String::from_utf8_lossy(ctx.bytes())
+            .trim_end_matches(['\r', '\n'])
+            .to_string();
+        let entry = GrepContextLine {
+            line_number: ctx.line_number(),
+            text,
+        };
+        match ctx.kind() {
+            SinkContextKind::Before => {
+                if self.max_context > 0 {
+                    if self.pending_before.len() >= self.max_context {
+                        self.pending_before.remove(0);
+                    }
+                    self.pending_before.push(entry);
+                }
+            }
+            SinkContextKind::After => {
+                if let Some(idx) = self.last_match_idx
+                    && self.matches[idx].after_context.len() < self.max_context
+                {
+                    self.matches[idx].after_context.push(entry);
+                }
+            }
+            SinkContextKind::Other => {}
+        }
+        Ok(true)
+    }
+
+    fn context_break(&mut self, _searcher: &Searcher) -> std::result::Result<bool, Self::Error> {
+        self.pending_before.clear();
+        self.last_match_idx = None;
+        Ok(true)
+    }
+}
+
+/// Stream-search `paths` for literal or regex `pattern` using `grep-searcher` and `grep-regex`.
+///
+/// Enforces sensitive-path exclusion, binary NUL-byte skip (`BinaryDetection::quit`),
+/// optional `-C` context lines, and per-file / total match caps.
+#[optimize(speed)]
+pub fn grep_search_paths(
+    pattern: &str,
+    paths: &[PathBuf],
+    options: &GrepSearchOptions,
+) -> Result<Vec<GrepMatch>> {
+    let trimmed = pattern.trim();
+    if trimmed.is_empty() {
+        return Err(LocalError::EmptyQuery);
+    }
+
+    let mut matcher_builder = RegexMatcherBuilder::new();
+    matcher_builder
+        .case_insensitive(options.case_insensitive)
+        .case_smart(!options.case_insensitive && options.smart_case);
+
+    let matcher = if options.literal {
+        matcher_builder.fixed_strings(true).build(trimmed)
+    } else {
+        matcher_builder.build(trimmed)
+    }
+    .map_err(|e| LocalError::IndexError(format!("invalid search pattern: {e}")))?;
+
+    let mut searcher_builder = SearcherBuilder::new();
+    searcher_builder
+        .binary_detection(BinaryDetection::quit(b'\x00'))
+        .line_number(true)
+        .before_context(options.context_lines)
+        .after_context(options.context_lines)
+        .max_matches(options.max_matches_per_file.map(|n| n as u64));
+    let mut searcher = searcher_builder.build();
+
+    let total_cap = options.max_total_matches.unwrap_or(usize::MAX);
+    let mut matches = Vec::new();
+
+    for path in paths {
+        if matches.len() >= total_cap {
+            break;
+        }
+        if is_sensitive_path(path) || is_skipped_binary_extension(path, true) {
+            continue;
+        }
+        let Ok(meta) = std::fs::symlink_metadata(path) else {
+            continue;
+        };
+        if meta.file_type().is_symlink() || !meta.is_file() {
+            continue;
+        }
+
+        let remaining_total = total_cap.saturating_sub(matches.len());
+        let mut sink = CollectingSink {
+            path,
+            remaining_total,
+            matches: &mut matches,
+            pending_before: Vec::new(),
+            last_match_idx: None,
+            max_context: options.context_lines,
+        };
+        // Non-fatal per-file I/O errors are skipped so one unreadable file does not abort the scan.
+        let _ = searcher.search_path(&matcher, path, &mut sink);
+    }
+
+    Ok(matches)
 }
 
 /// Returns `true` when `path` has a known binary extension that should be skipped before `File::open`.
@@ -497,22 +701,44 @@ fn cap_query_chars(s: &str, max_chars: usize) -> String {
     }
 }
 
+#[optimize(speed)]
 fn extract_snippet(body: &str, query: &str) -> String {
-    let terms: Vec<String> = query
-        .split_whitespace()
-        .map(str::to_lowercase)
-        .filter(|t| !t.is_empty())
-        .collect();
+    let terms: Vec<&str> = query.split_whitespace().filter(|t| !t.is_empty()).collect();
 
-    for line in body.lines() {
-        let lower = line.to_lowercase();
-        if terms.iter().any(|t| lower.contains(t)) {
-            let trimmed = line.trim();
-            return truncate_chars(trimmed, 200);
+    if !terms.is_empty()
+        && let Ok(matcher) = RegexMatcherBuilder::new()
+            .case_insensitive(true)
+            .build_literals(&terms)
+    {
+        let mut searcher = SearcherBuilder::new()
+            .binary_detection(BinaryDetection::quit(b'\x00'))
+            .line_number(true)
+            .max_matches(Some(1))
+            .build();
+        let mut found: Option<String> = None;
+        let _ = searcher.search_slice(
+            &matcher,
+            body.as_bytes(),
+            UTF8(|_, line| {
+                found = Some(line.trim().to_string());
+                Ok(false)
+            }),
+        );
+        if let Some(matched) = found {
+            return truncate_owned_chars(matched, 200);
         }
     }
 
     truncate_chars(body.trim(), 200)
+}
+
+fn truncate_owned_chars(s: String, max_chars: usize) -> String {
+    if s.chars().count() <= max_chars {
+        return s;
+    }
+    let mut out: String = s.into_chars().take(max_chars).collect();
+    out.push_str("...");
+    out
 }
 
 fn truncate_chars(s: &str, max_chars: usize) -> String {
@@ -1407,5 +1633,69 @@ mod tests {
         let pdf_hits = index.search("Hyperbolic Retrieval", 5).await.unwrap();
         assert_eq!(pdf_hits.len(), 1);
         assert_eq!(pdf_hits[0].path, pdf_path);
+    }
+
+    #[test]
+    fn grep_search_paths_supports_regex_context_binary_skip_and_caps() {
+        let dir = tempdir().unwrap();
+        let code = dir.path().join("sample.rs");
+        let bin = dir.path().join("binary.dat");
+        let env = dir.path().join(".env");
+
+        std::fs::write(
+            &code,
+            "line 1\nline 2 before\nfn match_alpha_01() {}\nline 4 after\nline 5\nfn match_beta_02() {}\nline 7\n",
+        )
+        .unwrap();
+        std::fs::write(&bin, b"header\x00match_alpha_01\x00trailer").unwrap();
+        std::fs::write(&env, "SECRET=match_alpha_01\n").unwrap();
+
+        let opts = GrepSearchOptions {
+            literal: false,
+            case_insensitive: false,
+            smart_case: true,
+            context_lines: 1,
+            max_matches_per_file: Some(1),
+            max_total_matches: Some(10),
+        };
+        let hits =
+            grep_search_paths(r"match_[a-z]+_\d+", &[code.clone(), bin, env], &opts).unwrap();
+
+        assert_eq!(
+            hits.len(),
+            1,
+            "per-file cap, binary skip, and .env skip must apply"
+        );
+        assert_eq!(hits[0].path, code);
+        assert_eq!(hits[0].line_number, 3);
+        assert!(hits[0].line.contains("match_alpha_01"));
+        assert_eq!(hits[0].before_context.len(), 1);
+        assert_eq!(hits[0].before_context[0].text, "line 2 before");
+        assert_eq!(hits[0].after_context.len(), 1);
+        assert_eq!(hits[0].after_context[0].text, "line 4 after");
+    }
+
+    #[test]
+    fn grep_search_paths_literal_and_total_cap_and_snippet() {
+        let dir = tempdir().unwrap();
+        let f1 = dir.path().join("one.txt");
+        let f2 = dir.path().join("two.txt");
+        std::fs::write(&f1, "alpha (literal) beta\n").unwrap();
+        std::fs::write(&f2, "gamma (literal) delta\n").unwrap();
+
+        let opts = GrepSearchOptions {
+            literal: true,
+            case_insensitive: true,
+            smart_case: false,
+            context_lines: 0,
+            max_matches_per_file: Some(5),
+            max_total_matches: Some(1),
+        };
+        let hits = grep_search_paths("(LITERAL)", &[f1, f2], &opts).unwrap();
+        assert_eq!(hits.len(), 1, "max_total_matches must stop scanning at 1");
+        assert!(hits[0].line.contains("(literal)"));
+
+        let snippet = extract_snippet("first line\nNeedle Match Here\nlast line", "needle");
+        assert_eq!(snippet, "Needle Match Here");
     }
 }

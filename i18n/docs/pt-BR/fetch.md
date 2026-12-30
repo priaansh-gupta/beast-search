@@ -1,5 +1,7 @@
 # Beast Search `fetch`: Busca furtiva de páginas web para Markdown
 
+> <!-- v0.5.0-sync -->**Nota de sincronização `v0.5.0`:** Atualizado para MSRV `1.101`, `14` crates em Rust seguro, MCP de ferramenta única `bs_run` (`53` ações canônicas, `markets` #53), `1` skill unificada + `7` referências e `5,099` testes Rust / `5,170` no total. Consulte a referência canônica em [docs/README.md](../../../docs/README.md).
+
 `bs fetch` baixa uma página web com imitação TLS de navegador, executa resolução offline de desafios anti-bot via QuickJS quando necessário e converte HTML em Markdown limpo, texto simples ou HTML bruto. Roda localmente em um único binário, sem instalar Chromium headless.
 
 ## Parte 1 — Visão geral do produto
@@ -131,7 +133,7 @@ Exemplo de envelope de erro autorreparável (`--json`):
 - **`ocr_mobile`** — pacote OCR móvel ONNX (ou OCR rápido/enxuto em `low`).
 - **`vision_model`** — OCR por visão e legendagem de cena (habilitado em `high`).
 
-A IA local vem configurada por padrão como `tier = "off"` com **zero pesos de modelo incluídos**, **zero downloads automáticos** e **zero C FFI**. Se estiver desativada ou se um binário sidecar configurado não existir, o Beast Search retorna `LocalAiOutcome::Fallback` e segue normalmente no pipeline Rust puro `bs-extract` / `BM25F`. Consulte [Configuração](config.md) para ver as chaves.
+A IA local vem configurada por padrão como `tier = "off"` com **zero pesos de modelo incluídos**, **zero downloads automáticos** e **zero C FFI**. Se estiver desativada ou se um binário sidecar configurado não existir, o Beast Search retorna `LocalAiOutcome::Fallback` e segue normalmente no pipeline Rust puro `bs-extract` / `BM25F`. Consulte [Configuração](../../../docs/config.md) para ver as chaves.
 
 ### Limites honestos sem chaves
 
@@ -148,4 +150,4 @@ Chame `fetch` com `offset: 0`. Cada resposta limita-se a 40.000 caracteres e for
 **O que `--raw` altera?**
 Ele pula a negociação de conteúdo Markdown e a poda heurística de conteúdo, retornando a saída de extração sem poda.
 
-Voltar ao [Índice de Documentação](README.md).
+Voltar ao [Índice de Documentação](../../../docs/README.md).

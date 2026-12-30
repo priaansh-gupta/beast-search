@@ -6,6 +6,7 @@
 
 pub mod cdp;
 pub mod css;
+pub mod references;
 pub mod synth;
 pub mod toolkit;
 
@@ -18,6 +19,10 @@ use bs_core::{
 use serde::{Deserialize, Serialize};
 
 pub use css::extract_static_design;
+pub use references::{
+    CURATED_DESIGN_REFERENCES, DesignReference, curated_design_references, gwfh_font_url,
+    jlcsearch_url, lookup_design_reference, mdn_bcd_url, shadcn_component_url,
+};
 pub use synth::synthesize_design_md;
 pub use toolkit::{
     BreakpointEntry, DesignLintFinding, DesignLintReport, DesignLintSeverity, UxPattern,

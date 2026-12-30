@@ -1,5 +1,7 @@
 # Beast Search `fetch`: ステルス Web ページ取得と Markdown 変換
 
+> <!-- v0.5.0-sync -->**`v0.5.0` 同期メモ:** MSRV `1.101`・`14` 純粋 safe-Rust クレート・`bs_run` 単一ツール MCP（`53` 正規アクション、`markets` #53）・`1` 統合スキル + `7` リファレンス・`5,099` Rust / `5,170` 合計テストに対応。最新の英語正本は [docs/README.md](../../../docs/README.md) を参照してください。
+
 `bs fetch` はブラウザ相当の TLS 偽装で Web ページを取得し、必要に応じてオフラインの QuickJS でボット対策チャレンジを解決し、HTML をクリーンな Markdown・プレーンテキスト・生 HTML へ変換します。ヘッドレス Chromium のインストール不要で、1 つのバイナリとしてローカルで動作します。
 
 ## パート 1 — 製品概要
@@ -131,7 +133,7 @@ offline_challenges = true # Enable offline QuickJS challenge solving
 - **`ocr_mobile`** — モバイル向け ONNX OCR パック（`low` では軽量 OCR）。
 - **`vision_model`** — ビジョン OCR とシーンキャプション（`high` で有効）。
 
-ローカル AI は既定で `tier = "off"` であり、**同梱モデル重みゼロ**、**自動ダウンロードゼロ**、**C FFI ゼロ**です。無効または未配置の場合は `LocalAiOutcome::Fallback` を返し、純 Rust の `bs-extract` / `BM25F` パイプラインでそのまま動作します。設定キーは [設定ガイド](config.md) を参照してください。
+ローカル AI は既定で `tier = "off"` であり、**同梱モデル重みゼロ**、**自動ダウンロードゼロ**、**C FFI ゼロ**です。無効または未配置の場合は `LocalAiOutcome::Fallback` を返し、純 Rust の `bs-extract` / `BM25F` パイプラインでそのまま動作します。設定キーは [設定ガイド](../../../docs/config.md) を参照してください。
 
 ### キーレス運用の現実的な境界
 
@@ -148,4 +150,4 @@ offline_challenges = true # Enable offline QuickJS challenge solving
 **`--raw` は何を変更しますか？**
 Markdown ネゴシエーションとヒューリスティックな本文整理をスキップし、加工前の抽出結果を返します。
 
-[ドキュメント一覧に戻る](README.md)。
+[ドキュメント一覧に戻る](../../../docs/README.md)。

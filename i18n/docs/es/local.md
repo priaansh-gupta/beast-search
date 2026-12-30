@@ -81,7 +81,7 @@ bs local --watch --root ./crates --json
 
 ### Llamada a herramienta MCP y salida
 
-Nombre de la herramienta: `local` (disponible en `--mode full`, `--mode discover` o `--mode custom --tools local`). Usa la lista `allow_local_roots` de `config.toml`.
+Nombre de la herramienta: `local` (disponible en `bs_run` (1-tool MCP, `53` actions), `bs_run` (1-tool MCP, `53` actions) o ``bs_run` --tools local`). Usa la lista `allow_local_roots` de `config.toml`.
 
 Ejemplo de solicitud `tools/call`:
 
@@ -170,7 +170,9 @@ Error: bs local requires <query> or --sessions / --watch
 No. `features.local.enabled` está en `false` por defecto y `allow_local_roots` está vacío, así que debes pasar explícitamente `--root` / `--allow-local-root` o guardar raíces en `config.toml`.
 
 **¿En qué asistentes de programación con IA busca `--sessions`?**
+<!-- sanitize:comparison-start -->
 Descubre registros locales de Claude Code (`~/.claude/projects`), Claude Desktop, OpenAI Codex (`~/.codex/sessions`), Cursor, Antigravity (`~/.gemini/antigravity/brain`), Pi, Prime Agent, Google AI Studio y Gemini CLI.
+<!-- sanitize:comparison-end -->
 
 **¿Puedo ejecutar `bs local` dentro de MCP?**
 Sí, pero solo después de añadir directorios permitidos a `allow_local_roots` en `config.toml` y habilitar la herramienta `local` en modo `full`, `discover` o `custom`.

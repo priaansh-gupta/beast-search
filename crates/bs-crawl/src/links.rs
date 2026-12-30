@@ -64,6 +64,9 @@ pub(crate) fn filter_links(
         if has_ignored_extension(resolved.path()) {
             continue;
         }
+        if bs_core::url_norm::is_crawl_trap(resolved.as_str()) {
+            continue;
+        }
         if !is_domain_allowed(resolved.host_str(), allowed_domains) {
             offsite += 1;
             continue;
@@ -97,4 +100,29 @@ fn is_domain_allowed(host: Option<&str>, allowed_domains: &[String]) -> bool {
         let a = allowed.trim().to_ascii_lowercase();
         !a.is_empty() && (host_lower == a || host_lower.ends_with(&format!(".{a}")))
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn filter_links_skips_crawl_traps_and_preserves_normal_urls() {
+        let raw = vec![
+            "https://example.com/docs/intro".to_string(),
+            "https://example.com/shop?filter=a&sort=price&color=red&size=m".to_string(),
+            "https://example.com/calendar/events?month=2026-01".to_string(),
+            "https://example.com/items?page=120".to_string(),
+            "https://example.com/blog/page/2".to_string(),
+        ];
+        let (kept, offsite) = filter_links(raw, &["example.com".to_string()]);
+        assert_eq!(offsite, 0);
+        assert_eq!(
+            kept,
+            vec![
+                "https://example.com/docs/intro",
+                "https://example.com/blog/page/2",
+            ]
+        );
+    }
 }

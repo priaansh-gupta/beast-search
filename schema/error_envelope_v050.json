@@ -1,0 +1,61 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/priaansh-gupta/beast-search/schema/error_envelope_v050.json",
+  "title": "Beast Search v0.5.0 Canonical ErrorEnvelope",
+  "description": "Canonical nested self-healing error envelope shared across bs-core, bs-cli, bs-mcp (bs_run), and all four SDKs (Rust, Go, Python, TypeScript). Legacy flat {error, why, suggestion, example} is read-only fallback in SDKs only.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["error"],
+  "properties": {
+    "error": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["code", "message", "retryable", "hint"],
+      "properties": {
+        "code": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": "^[A-Z][A-Z0-9_]*$",
+          "description": "Stable machine-readable error code. Canonical v0.5.0 codes include: INVALID_FLAG, INVALID_QUERY, INVALID_ARGS, MISSING_VALUE, INVALID_VALUE, FLAG_CONFLICT, MISSING_REQUIRED_ARG, UNKNOWN_ACTION, ACTION_DENIED_BY_POLICY, LOCAL_ROOT_DENIED, SENSITIVE_PATH_DENIED, SSRF_BLOCKED, NOT_FOUND, RATE_LIMITED, UPSTREAM_TIMEOUT, BLOCKED_CAPTCHA, NETWORK_ERROR, AUTH_QUOTA_EXHAUSTED, KEYRING_UNAVAILABLE, UPSTREAM_SCHEMA_DRIFT, BATCH_TIMEOUT, SNAPSHOT_STALE, INTERNAL_ERROR."
+        },
+        "message": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Human-readable description of what failed (secrets scrubbed)."
+        },
+        "retryable": {
+          "type": "boolean",
+          "description": "Whether retrying the exact same call may succeed (false stops retry loops)."
+        },
+        "did_you_mean": {
+          "type": ["array", "null"],
+          "items": { "type": "string" },
+          "description": "Close matches for misspelled flags, subcommands, actions, or identifiers."
+        },
+        "retry_example": {
+          "type": ["string", "null"],
+          "description": "Concrete CLI command or JSON payload showing a valid retry."
+        },
+        "hint": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Concise actionable guidance for the caller."
+        },
+        "expected_schema": {
+          "type": ["object", "null"],
+          "description": "Optional compact JSON schema echo for the failing action (~40-100 tokens) to enable single-turn self-healing."
+        },
+        "field": {
+          "type": ["string", "null"],
+          "description": "Optional offending flag, field, or parameter name."
+        }
+      }
+    },
+    "exit_code": {
+      "type": ["integer", "null"],
+      "minimum": 0,
+      "maximum": 255,
+      "description": "Optional process exit code when emitted by the CLI (e.g. 2 for usage/argument errors, 1 for runtime errors)."
+    }
+  }
+}

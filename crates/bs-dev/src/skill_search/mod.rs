@@ -22,10 +22,11 @@ use serde_json::Value;
 use zip::ZipArchive;
 
 pub use discovery::{
-    DEFAULT_DISCOVERY_LIMIT, DiscoveryOptions, DiscoveryResult, GITHUB_CODE_SEARCH_URL,
-    MCP_REGISTRY_SEARCH_URL, SKILLS_SH_SEARCH_URL, SkillCandidate, SkillSource, SkillTarget,
-    discover_skills, parse_github_response, parse_mcp_registry_response, parse_skills_sh_response,
-    parse_target, rank_candidates,
+    CURATED_SKILL_REGISTRIES, CuratedSkillRegistry, DEFAULT_DISCOVERY_LIMIT, DiscoveryOptions,
+    DiscoveryResult, GITHUB_CODE_SEARCH_URL, MCP_REGISTRY_SEARCH_URL, SKILLS_SH_SEARCH_URL,
+    SkillCandidate, SkillKind, SkillSource, SkillTarget, curated_skill_registries, discover_skills,
+    filter_candidates_by_kind, parse_github_response, parse_mcp_registry_response,
+    parse_skills_sh_response, parse_target, rank_candidates,
 };
 pub use inspector::{
     FindingCategory, FindingSeverity, POPULAR_SKILL_AND_MCP_NAMES, SecurityFinding, SkillFile,

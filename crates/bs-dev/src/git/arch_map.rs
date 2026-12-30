@@ -136,6 +136,8 @@ pub fn build_arch_map(digest: &RepoDigest, budget_tokens: usize) -> ArchMapRepor
                 || lower.ends_with("__init__.py")
             {
                 2.5
+            } else if super::anatomy::is_priority_doc(&f.path) {
+                2.0
             } else {
                 1.0
             };

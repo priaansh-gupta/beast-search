@@ -1,6 +1,6 @@
 # Beast Search Python SDK (`beast-search`)
 
-Zero-runtime-dependency Python 3.10+ SDK wrapping the standalone `bs` (`bs.exe` on Windows) CLI (`v0.4.9` feature set) with typed methods, lifecycle hooks, timeout and output-size bounds, and self-healing `ErrorEnvelope` handling.
+Zero-runtime-dependency Python 3.10+ SDK wrapping the standalone `bs` (`bs.exe` on Windows) CLI (`v0.5.0` feature set) with typed methods, lifecycle hooks, timeout and output-size bounds, and self-healing `ErrorEnvelope` handling.
 
 ## Features
 
@@ -10,27 +10,29 @@ Zero-runtime-dependency Python 3.10+ SDK wrapping the standalone `bs` (`bs.exe` 
 - **Bounded execution**: Configurable `timeout` and `max_output_bytes`.
 - **Self-healing errors (`ErrorEnvelope`)**: Parses structured JSON error envelopes (`error` / `code`, `why` / `message`, `did_you_mean`, `suggestion` / `hint`, `example` / `retry_example`) into `BeastSearchError`, with a safe fallback for non-JSON stderr.
 - **Lifecycle hooks**: `before_call`, `after_call`, and `on_error` receiving a `HookEvent` dataclass.
-- **Config & local AI helpers**: `config_get`, `config_set`, `config_list`, `config_reset`, `config_sources_list`, `config_sources_init`, `config_sources_validate`, `config_sources_import_opml`, `config_sources_export_opml`, `local_ai_status`, and `local_ai_set_tier("off" | "low" | "medium" | "high")`.
+- **Config & runtime assets status**: `config_get`, `config_set`, `config_list`, `config_reset`, `config_sources_list`, `config_sources_init`, `config_sources_validate`, `config_sources_import_opml`, `config_sources_export_opml`, `sources`, and `runtime_assets_status` (`bs status --json`).
 
 ## Commands
 
 Typed methods wrapping `--json` calls with argument arrays:
 
-- **Core search, fetch & docs**: `search`, `fetch`, `extract`, `docs`, `research`, `git`, `pkg`, `papers`
-- **Discovery, funding & travel**: `jobs`, `startups` (supports `mode="investors"`), `investors`, `sponsors`, `visas`, `communities`, `music` (supports `kind="sfx"`), `shop`, `deals`, `academia_uni`, `academia_scholarships`, `academia_tests`, `academia_visa`, `academia_exchanges`
-- **Lead finder, legal, consumer safety & watch (`v0.4.9`)**: `prospects` (`mode="b2b" | "b2c"`), `legal`, `safety` (recalls, drug labels/pricing, CFPB complaints, food scores), `watch_status`, `watch_price`, `watch_page`
-- **Audits, recon, design & local intel**: `audit`, `hunter` (Identity Lookup), `colors`, `local` (strictly read-only local file intel)
-- **Config & source overlays**: `config_get`, `config_set`, `config_list`, `config_reset`, `config_sources_list`, `config_sources_init`, `config_sources_validate`, `config_sources_import_opml`, `config_sources_export_opml`
-- **Optional local AI**: `local_ai_status`, `local_ai_set_tier`
+- **Core search, fetch & docs**: `search`, `search_batch`, `fetch`, `extract`, `crawl`, `map`, `batch`, `docs`, `research`, `dataset`, `git`, `pkg`, `papers`
+- **Discovery, funding & travel**: `jobs`, `startups` (supports `mode="investors"`), `investors`, `sponsors`, `visas`, `communities`, `music` (supports `kind="sfx"`), `shop`, `deals`, `markets`, `academia_uni`, `academia_scholarships`, `academia_tests`, `academia_visa`, `academia_exchanges`
+- **Social, media & news**: `media`, `news`, `maps`, `intent`, `patents`, `books`, `reddit`, `x`, `linkedin`, `youtube`, `insta`, `tiktok`, `facebook`, `doomscroll`
+- **Lead finder, legal, consumer safety & watch**: `prospects` (`mode="b2b" | "b2c"`), `legal`, `safety`, `watch`, `watch_status`, `watch_price`, `watch_page`
+- **Audits, recon, design, skills & local intel**: `audit`, `vuln`, `site_check`, `hunter`, `design`, `ui`, `fonts`, `colors`, `apis`, `free`, `skill_search`, `mcp_search`, `local`
+- **Config, source overlays, analytics & runtime status**: `config_get`, `config_set`, `config_list`, `config_reset`, `config_sources_list`, `config_sources_init`, `config_sources_validate`, `config_sources_import_opml`, `config_sources_export_opml`, `sources`, `analytics`, `runtime_assets_status`
+- **Thin CLI pass-through wrappers (pending CLI subcommand wire)**: `auth`, `hook`
 
-## Optional Local AI Sidecar Config
+> **CLI Omission (`fetch_batch`):** `fetch_batch` exists as an MCP `bs_run` action (`cli_subcommand: null` in `tests/parity_matrix.json`), not as a standalone `bs` CLI subcommand. The Python SDK therefore omits a `fetch_batch()` method; use `batch()` with multiple `fetch` steps or MCP `bs_run(action="fetch_batch")` instead.
 
-Local AI is **off by default**, ships with **zero bundled weights**, and uses **zero C FFI** inside `bs`. You can optionally configure external sidecar model paths via `config_set`:
+## Runtime Assets Status
+
+`runtime_assets_status()` returns a typed `RuntimeAssetsStatus` dataclass matching `schema/runtime_assets_status_v050.json` (`bs status --json`). In `v0.5.0`, `compact_extract_ready` is always `false` (retained for schema compatibility while structured extraction runs deterministically); `static_embed_ready` tracks the on-device semantic index:
 
 ```python
-client.config_set("extract_model_path", "/path/to/local/extract-model")
-client.config_set("vision_model_path", "/path/to/local/vision-model")
-status = client.local_ai_status()
+status = client.runtime_assets_status()
+print(status.ready, status.version, status.compact_extract_ready, status.static_embed_ready)
 ```
 
 ## Quick Start
@@ -51,7 +53,7 @@ try:
     page = client.fetch("https://example.com", format="md")
     investors = client.investors("developer tools", limit=5)
     sfx = client.music("rain", kind="sfx", limit=5)
-    tier_info = client.local_ai_status()
+    tier_info = client.runtime_assets_status()
 except BeastSearchError as err:
     print(err.error, err.why, err.suggestion, err.example)
 ```
@@ -60,6 +62,8 @@ except BeastSearchError as err:
 
 ```powershell
 python -m unittest discover -s sdk/python/tests -t sdk/python -v
+# or with pytest:
+pytest sdk/python/tests
 ```
 
 ## Documentation

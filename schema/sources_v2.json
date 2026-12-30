@@ -1,0 +1,163 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/priaansh-gupta/beast-search/schema/sources_v2.json",
+  "title": "Beast Search sources/*.toml v2 Schema",
+  "description": "Schema for declarative zero-key source registry and overlay files (sources/*.toml, schema_version = 2). Extends v1 fields (id, name, country, kind, format, auth, url, query_url, notes) with v2 licensing, tiering, integrity, refresh, and attribution metadata.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "domain"],
+  "properties": {
+    "schema_version": {
+      "const": 2,
+      "description": "Declarative source registry schema version."
+    },
+    "domain": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Domain slug matching the TOML filename stem (e.g. finance, legal, safety, leads, ats, feeds, markets, trade, startup-directories, privacy_grades, threat_feeds)."
+    },
+    "disclaimer": {
+      "type": "string",
+      "description": "Mandatory informational disclaimer attached to outputs from this domain."
+    },
+    "disable": {
+      "type": "array",
+      "items": { "type": "string" },
+      "description": "Optional list of source entry IDs disabled by default."
+    },
+    "sources": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/SourceEntry" },
+      "description": "Declarative source entries for this domain."
+    }
+  },
+  "$defs": {
+    "SourceTier": {
+      "type": "string",
+      "enum": ["A-ruzstd", "B-runtime", "C-live-api"],
+      "description": "A-ruzstd: compact static CC0/Unlicense/US-Gov-PD pack bundled via pure-Rust ruzstd decode-only. B-runtime: runtime-fetched and cached in user local cache. C-live-api: live zero-key HTTP/SPARQL/Atom API queried on demand."
+    },
+    "SourceEntry": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "name", "url", "license", "tier"],
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": "^[a-z0-9][a-z0-9._-]*$",
+          "description": "Stable unique source identifier (v1)."
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Human-readable source name (v1)."
+        },
+        "title": {
+          "type": "string",
+          "description": "Optional display title for RSS/OPML entries."
+        },
+        "region": {
+          "type": "string",
+          "description": "Optional geographic region slug (e.g. americas, europe, asia, oceania, africa, global)."
+        },
+        "country": {
+          "type": "string",
+          "description": "ISO 3166-1 alpha-2 country code or region tag such as EU or GLOBAL (v1)."
+        },
+        "kind": {
+          "type": "string",
+          "description": "Source category/kind (e.g. central-bank, macro, regulation, food-recall, ats, opml) (v1)."
+        },
+        "format": {
+          "type": "string",
+          "description": "Wire format (e.g. json, csv, xml, rss, atom, sparql-json, opml, text) (v1)."
+        },
+        "auth": {
+          "type": "string",
+          "default": "none",
+          "description": "Authentication requirement; zero-key sources use 'none' (v1)."
+        },
+        "url": {
+          "type": "string",
+          "format": "uri",
+          "description": "Primary public HTTP(S) URL (v1)."
+        },
+        "query_url": {
+          "type": "string",
+          "description": "Optional templated query URL containing placeholders like {query} or {limit} (v1)."
+        },
+        "html_url": {
+          "type": "string",
+          "format": "uri",
+          "description": "Optional human-facing HTML site URL."
+        },
+        "xml_url": {
+          "type": "string",
+          "format": "uri",
+          "description": "Optional RSS/Atom/OPML XML URL."
+        },
+        "category": {
+          "type": "string",
+          "description": "Optional subcategory/folder label."
+        },
+        "api_key_env": {
+          "type": "string",
+          "description": "Optional environment variable name for strictly optional user-supplied credentials."
+        },
+        "notes": {
+          "type": "string",
+          "description": "Usage notes, rate limits, quirks, or caveats (v1)."
+        },
+        "license": {
+          "type": "string",
+          "minLength": 1,
+          "description": "SPDX license identifier or public-domain designation (e.g. CC0-1.0, Unlicense, US-Gov-PD, MIT, Apache-2.0, CC-BY-4.0, LGPL-3.0, OGL-3.0) (v2)."
+        },
+        "tier": {
+          "$ref": "#/$defs/SourceTier",
+          "description": "Placement tier enforcing zero-new-C-FFI and pack licensing boundaries (v2)."
+        },
+        "enabled": {
+          "type": "boolean",
+          "default": true,
+          "description": "Whether this source is enabled by default (v2)."
+        },
+        "ttl_secs": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Cache time-to-live in seconds for runtime-fetched or cached responses (v2)."
+        },
+        "sha256": {
+          "type": "string",
+          "pattern": "^[0-9a-fA-F]{64}$",
+          "description": "Optional pinned SHA-256 hex digest for static or immutable assets (v2)."
+        },
+        "parser_kind": {
+          "type": "string",
+          "description": "Parser identifier selecting the safe-Rust decoder (e.g. json, csv, xml_opml, rss, atom, sparql, sdmx, ndjson, hosts, cidr) (v2)."
+        },
+        "refresh_url": {
+          "type": "string",
+          "format": "uri",
+          "description": "Optional canonical refresh/download URL for Tier-B runtime packs (v2)."
+        },
+        "mirrors": {
+          "type": "array",
+          "items": { "type": "string", "format": "uri" },
+          "description": "Optional ordered fallback HTTP(S) mirror URLs, each subject to SSRF PinnedResolver checks (v2)."
+        },
+        "etag_enabled": {
+          "type": "boolean",
+          "default": true,
+          "description": "Whether conditional ETag / If-None-Match requests are supported (v2)."
+        },
+        "attribution_url": {
+          "type": "string",
+          "format": "uri",
+          "description": "Optional upstream attribution or license reference URL (v2)."
+        }
+      }
+    }
+  }
+}

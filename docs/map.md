@@ -2,11 +2,11 @@
 
 `bs map` discovers URLs on a website by reading `/llms.txt`, `/robots.txt`, XML sitemaps, and optional 1-hop HTML links from the seed page. It finishes in seconds without running a full recursive crawl.
 
-## Part 1 — Marketing Overview
+## Part 1: Marketing Overview
 
 Before you read documentation or audit a site, you usually just want a clean map of what pages exist. Running a full recursive crawl just to build a list of links wastes bandwidth and takes far longer than necessary.
 
-Beast Search discovers a site's URL inventory quickly and politely—checking AI-ready indexes, sitemaps, and seed links in one fast pass—so you can immediately pick the exact pages worth reading or auditing.
+Beast Search discovers a site's URL inventory quickly and politely, checking AI-ready indexes, sitemaps, and seed links in one fast pass, so you can immediately pick the exact pages worth reading or auditing.
 
 Who it's for:
 
@@ -16,7 +16,7 @@ Who it's for:
 
 ---
 
-## Part 2 — Technical Reference
+## Part 2: Technical Reference
 
 ### Architecture Diagram
 

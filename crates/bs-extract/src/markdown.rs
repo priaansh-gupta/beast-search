@@ -9,6 +9,7 @@
 
 use std::collections::HashSet;
 
+use bs_core::compact::{min_backtick_fence_width, sanitize_fence_info};
 use bs_core::error::Result;
 use bs_core::traits::{ExtractFormat, ExtractOptions, ExtractedPage, PruneMode};
 use ego_tree::{NodeId, NodeRef};
@@ -19,9 +20,7 @@ use crate::markdown_fmt::{
     render_table_with_spans, table_has_spans,
 };
 use crate::meta_extract::{SPARSE_BODY_THRESHOLD, append_sparse_metadata};
-use crate::parser::{
-    Document, DomNode, ElementData, collect_descendant_text, push_collapsed_inline,
-};
+use crate::parser::{Document, DomNode, ElementData, push_collapsed_inline};
 use crate::postprocess::{
     LinkCollector, collect_links_subtree, prepend_outline, truncate_fence_safe,
 };
@@ -320,6 +319,7 @@ fn render_markdown_nodes(
 ) -> String {
     scratch.clear();
     let base_parsed = Url::parse(base_url).ok();
+    let doc_ids = collect_element_ids(doc);
     let mut cell_raw = String::new();
     let mut cell_norm = String::new();
 
@@ -335,6 +335,7 @@ fn render_markdown_nodes(
                 no_links,
                 pruned,
                 links_out.as_deref_mut(),
+                Some(&doc_ids),
             );
         }
     }
@@ -364,6 +365,7 @@ pub(crate) fn render_node_iterative<'a>(
     no_links: bool,
     pruned: Option<&HashSet<NodeId>>,
     mut links_out: Option<&mut LinkCollector>,
+    doc_ids: Option<&HashSet<&str>>,
 ) {
     let mut stack = vec![Frame::Enter(root)];
 
@@ -394,11 +396,25 @@ pub(crate) fn render_node_iterative<'a>(
                         collector.push_raw(base_url, base_parsed, href);
                     }
                     if tag == "pre" {
-                        scratch.push_str("\n\n```\n");
-                        let pre_start = scratch.len();
-                        collect_descendant_text(node, scratch);
-                        trim_newlines_in_place(scratch, pre_start);
-                        scratch.push_str("\n```\n\n");
+                        let lang = extract_pre_language(node, el);
+                        let mut code_buf = String::new();
+                        collect_pre_code_text(node, &mut code_buf);
+                        trim_newlines_in_place(&mut code_buf, 0);
+                        let fence_width = min_backtick_fence_width(&code_buf);
+                        scratch.push_str("\n\n");
+                        for _ in 0..fence_width {
+                            scratch.push('`');
+                        }
+                        if !lang.is_empty() {
+                            scratch.push_str(&lang);
+                        }
+                        scratch.push('\n');
+                        scratch.push_str(&code_buf);
+                        scratch.push('\n');
+                        for _ in 0..fence_width {
+                            scratch.push('`');
+                        }
+                        scratch.push_str("\n\n");
                         continue;
                     }
                     if tag == "math" {
@@ -420,7 +436,18 @@ pub(crate) fn render_node_iterative<'a>(
                         continue;
                     }
                     if tag == "sup"
-                        && let Some(fn_id) = extract_footnote_ref(node)
+                        && let Some(fn_id) = extract_footnote_ref(node, doc_ids)
+                    {
+                        scratch.push_str("[^");
+                        scratch.push_str(&fn_id);
+                        scratch.push(']');
+                        continue;
+                    }
+                    if tag == "a"
+                        && el
+                            .attr("role")
+                            .is_some_and(|r| r.trim().eq_ignore_ascii_case("doc-noteref"))
+                        && let Some(fn_id) = extract_noteref_id(el, doc_ids)
                     {
                         scratch.push_str("[^");
                         scratch.push_str(&fn_id);
@@ -441,15 +468,25 @@ pub(crate) fn render_node_iterative<'a>(
                         if let Some(collector) = links_out.as_deref_mut() {
                             collect_links_subtree(node, base_url, base_parsed, collector);
                         }
+                        let non_empty_rows: Vec<Vec<String>> = rows
+                            .into_iter()
+                            .filter(|row| row.iter().any(|c| !c.is_empty()))
+                            .collect();
+                        let width = non_empty_rows.iter().map(Vec::len).max().unwrap_or(0);
                         scratch.push_str("\n\n");
-                        for row in rows {
-                            if row.iter().any(|c| !c.is_empty()) {
-                                scratch.push_str("| ");
-                                for (i, cell) in row.iter().enumerate() {
-                                    if i > 0 {
-                                        scratch.push_str(" | ");
-                                    }
-                                    scratch.push_str(cell);
+                        for (row_idx, row) in non_empty_rows.iter().enumerate() {
+                            scratch.push('|');
+                            for col_idx in 0..width {
+                                let cell = row.get(col_idx).map_or("", String::as_str);
+                                scratch.push(' ');
+                                scratch.push_str(cell);
+                                scratch.push_str(" |");
+                            }
+                            scratch.push('\n');
+                            if row_idx == 0 && width > 0 {
+                                scratch.push('|');
+                                for _ in 0..width {
+                                    scratch.push_str(" --- |");
                                 }
                                 scratch.push('\n');
                             }
@@ -536,15 +573,56 @@ pub(crate) fn render_node_iterative<'a>(
     }
 }
 
-fn extract_footnote_ref(sup: NodeRef<'_, DomNode>) -> Option<String> {
+fn collect_element_ids(doc: &Document) -> HashSet<&str> {
+    let mut ids = HashSet::new();
+    for node in doc.tree.nodes() {
+        if let Some(el) = node.value().as_element()
+            && let Some(id) = el.id()
+        {
+            let trimmed = id.trim();
+            if !trimmed.is_empty() {
+                ids.insert(trimmed);
+            }
+        }
+    }
+    ids
+}
+
+fn target_id_exists(frag: &str, doc_ids: Option<&HashSet<&str>>) -> bool {
+    doc_ids.is_none_or(|ids| ids.contains(frag))
+}
+
+fn extract_noteref_id(el: &ElementData, doc_ids: Option<&HashSet<&str>>) -> Option<String> {
+    let frag = el.attr("href")?.trim().strip_prefix('#')?.trim();
+    if frag.is_empty() || !target_id_exists(frag, doc_ids) {
+        return None;
+    }
+    Some(normalize_footnote_id(frag).unwrap_or_else(|| frag.to_owned()))
+}
+
+fn extract_footnote_ref(
+    sup: NodeRef<'_, DomNode>,
+    doc_ids: Option<&HashSet<&str>>,
+) -> Option<String> {
     for child in sup.children() {
         if let Some(el) = child.value().as_element()
             && el.tag() == "a"
             && let Some(href) = el.attr("href")
             && let Some(frag) = href.trim().strip_prefix('#')
-            && let Some(id) = normalize_footnote_id(frag)
         {
-            return Some(id);
+            let frag = frag.trim();
+            if frag.is_empty() || !target_id_exists(frag, doc_ids) {
+                continue;
+            }
+            if let Some(id) = normalize_footnote_id(frag) {
+                return Some(id);
+            }
+            if el
+                .attr("role")
+                .is_some_and(|r| r.trim().eq_ignore_ascii_case("doc-noteref"))
+            {
+                return Some(frag.to_owned());
+            }
         }
     }
     None
@@ -594,6 +672,126 @@ fn heading_level(tag: &str) -> Option<usize> {
         "h5" => Some(5),
         "h6" => Some(6),
         _ => None,
+    }
+}
+
+const LINE_NUMBER_GUTTER_CLASSES: &[&str] = &[
+    "line-number",
+    "line-numbers",
+    "line-numbers-rows",
+    "line-num",
+    "lineno",
+    "linenos",
+    "linenodiv",
+    "linenumber",
+    "linenumbers",
+    "hljs-ln-numbers",
+    "hljs-ln-n",
+    "code-gutter",
+    "gutter",
+    "blob-num",
+    "js-line-number",
+];
+
+fn is_line_number_gutter(node: NodeRef<'_, DomNode>, el: &ElementData) -> bool {
+    let named = el.attr("class").is_some_and(|cls| {
+        cls.split(|c: char| !c.is_ascii_alphanumeric() && c != '-' && c != '_')
+            .any(|tok| {
+                LINE_NUMBER_GUTTER_CLASSES
+                    .iter()
+                    .any(|&g| tok.eq_ignore_ascii_case(g))
+            })
+    });
+    if !named {
+        return false;
+    }
+    // Only strip nodes whose text content is purely line-number digits and whitespace.
+    let mut stack: Vec<NodeRef<'_, DomNode>> = node.children().collect();
+    let mut visited = 0usize;
+    while let Some(cur) = stack.pop() {
+        visited += 1;
+        if visited > 10_000 {
+            return false;
+        }
+        match cur.value() {
+            DomNode::Text(t) => {
+                if !t
+                    .bytes()
+                    .all(|b| b.is_ascii_digit() || b.is_ascii_whitespace())
+                {
+                    return false;
+                }
+            }
+            DomNode::Element(_) => {
+                stack.extend(cur.children());
+            }
+            _ => {}
+        }
+    }
+    true
+}
+
+fn lang_from_element(el: &ElementData) -> Option<String> {
+    for attr in ["data-lang", "data-language"] {
+        if let Some(val) = el.attr(attr) {
+            let clean = sanitize_fence_info(val);
+            if !clean.is_empty() {
+                return Some(clean);
+            }
+        }
+    }
+    if let Some(cls) = el.attr("class") {
+        for tok in cls.split_whitespace() {
+            if let Some(rest) = tok
+                .strip_prefix("language-")
+                .or_else(|| tok.strip_prefix("lang-"))
+            {
+                let clean = sanitize_fence_info(rest);
+                if !clean.is_empty() {
+                    return Some(clean);
+                }
+            }
+        }
+    }
+    None
+}
+
+fn extract_pre_language(pre: NodeRef<'_, DomNode>, pre_el: &ElementData) -> String {
+    for child in pre.children() {
+        if let Some(el) = child.value().as_element()
+            && el.tag() == "code"
+            && let Some(lang) = lang_from_element(el)
+        {
+            return lang;
+        }
+    }
+    lang_from_element(pre_el).unwrap_or_default()
+}
+
+fn collect_pre_code_text(root: NodeRef<'_, DomNode>, out: &mut String) {
+    let mut stack: Vec<NodeRef<'_, DomNode>> = root.children().collect();
+    stack.reverse();
+
+    while let Some(node) = stack.pop() {
+        match node.value() {
+            DomNode::Text(t) => out.push_str(t),
+            DomNode::Element(el) => {
+                if is_element_hidden(el) || is_line_number_gutter(node, el) {
+                    continue;
+                }
+                if matches!(el.tag(), "script" | "style") {
+                    continue;
+                }
+                if el.tag() == "br" {
+                    out.push('\n');
+                    continue;
+                }
+                let start = stack.len();
+                stack.extend(node.children());
+                stack[start..].reverse();
+            }
+            _ => {}
+        }
     }
 }
 
@@ -751,5 +949,149 @@ mod tests {
         let page = BeastExtractor::new().extract(html, &opts).unwrap();
         assert_eq!(page.text, "# Example Domain");
         assert_eq!(page.title, "Example Domain");
+    }
+
+    #[test]
+    fn pre_uses_dynamic_fence_width_sanitized_lang_and_strips_gutters() {
+        let html = br#"
+        <html><body>
+          <pre><code class="language-markdown!@#"><span class="line-numbers-rows"><span>1</span><span>2</span></span>```rust
+let x = 1;
+```</code></pre>
+        </body></html>"#;
+
+        let page = BeastExtractor::new()
+            .extract(html, &ExtractOptions::markdown("https://example.com/"))
+            .unwrap();
+        assert!(
+            page.text
+                .starts_with("````markdown#\n```rust\nlet x = 1;\n```\n````"),
+            "got: {:?}",
+            page.text
+        );
+        assert!(
+            !page.text.contains("\n12"),
+            "gutter leaked: {:?}",
+            page.text
+        );
+    }
+
+    #[test]
+    fn table_has_spans_ignores_hidden_and_handles_rowspan_zero() {
+        let html = br#"
+        <html><body>
+          <table>
+            <tr><td rowspan="0">All</td><td>R1</td></tr>
+            <tr><td>R2</td></tr>
+            <tr><td>R3</td></tr>
+          </table>
+          <table>
+            <tr><td style="display:none" colspan="3">Hidden</td><td>A</td><td>B</td></tr>
+          </table>
+        </body></html>"#;
+
+        let page = BeastExtractor::new()
+            .extract(html, &ExtractOptions::markdown("https://example.com/"))
+            .unwrap();
+        assert!(page.text.contains("| All | R1"), "got: {:?}", page.text);
+        assert!(page.text.contains("|  | R2"), "got: {:?}", page.text);
+        assert!(page.text.contains("|  | R3"), "got: {:?}", page.text);
+        assert!(page.text.contains("| A | B"), "got: {:?}", page.text);
+    }
+
+    #[test]
+    fn strips_footnote_backref_arrows_and_handles_doc_noteref() {
+        let html = r##"
+        <html><body>
+          <p>First<a role="doc-noteref" href="#note-alpha">1</a> and second<sup><a role="doc-noteref" href="#note-beta">2</a></sup>.</p>
+          <ol>
+            <li id="note-alpha" role="doc-endnote">Alpha source. <a href="#ref-a">↩</a></li>
+            <li id="note-beta" role="doc-footnote">Beta source. ↑</li>
+          </ol>
+        </body></html>"##;
+
+        let page = BeastExtractor::new()
+            .extract(
+                html.as_bytes(),
+                &ExtractOptions::markdown("https://example.com/"),
+            )
+            .unwrap();
+        assert!(
+            page.text
+                .contains("First[^note-alpha] and second[^note-beta]."),
+            "got: {:?}",
+            page.text
+        );
+        assert!(
+            page.text.contains("[^note-alpha]: Alpha source."),
+            "got: {:?}",
+            page.text
+        );
+        assert!(
+            page.text.contains("[^note-beta]: Beta source."),
+            "got: {:?}",
+            page.text
+        );
+        assert!(
+            !page.text.contains('↩') && !page.text.contains('↑'),
+            "backref arrow leaked: {:?}",
+            page.text
+        );
+    }
+
+    #[test]
+    fn spanned_table_emits_gfm_separator_row() {
+        let html = br#"
+        <html><body>
+          <table>
+            <tr><th>Tier</th><th>Price</th></tr>
+            <tr><td rowspan="2">Pro</td><td>$29</td></tr>
+            <tr><td>$290</td></tr>
+          </table>
+        </body></html>"#;
+
+        let page = BeastExtractor::new()
+            .extract(html, &ExtractOptions::markdown("https://example.com/"))
+            .unwrap();
+        assert!(
+            page.text
+                .contains("| Tier | Price |\n| --- | --- |\n| Pro | $29 |\n|  | $290 |"),
+            "got: {:?}",
+            page.text
+        );
+    }
+
+    #[test]
+    fn gutter_with_non_digit_text_is_preserved() {
+        let html = br#"
+        <html><body>
+          <pre><code class="language-rust"><span class="gutter">let x = 1;</span></code></pre>
+        </body></html>"#;
+
+        let page = BeastExtractor::new()
+            .extract(html, &ExtractOptions::markdown("https://example.com/"))
+            .unwrap();
+        assert!(
+            page.text.contains("let x = 1;"),
+            "non-digit gutter text was wrongly stripped: {:?}",
+            page.text
+        );
+    }
+
+    #[test]
+    fn dangling_footnote_ref_without_matching_id_stays_plain() {
+        let html = br##"
+        <html><body>
+          <p>Dangling<sup><a href="#fn-missing">1</a></sup> and <a role="doc-noteref" href="#note-missing">2</a>.</p>
+        </body></html>"##;
+
+        let page = BeastExtractor::new()
+            .extract(html, &ExtractOptions::markdown("https://example.com/"))
+            .unwrap();
+        assert!(
+            !page.text.contains("[^fn-missing]") && !page.text.contains("[^note-missing]"),
+            "dangling footnote should not emit [^id]: {:?}",
+            page.text
+        );
     }
 }

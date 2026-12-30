@@ -5,160 +5,296 @@
 # requiring zero mandatory API keys and zero personal-data scraping.
 # Mandatory notice: Informational metadata only — NOT legal advice.
 
-schema_version = 1
+schema_version = 2
 domain = "legal"
 disclaimer = "Informational reference only. This output is NOT legal advice and does not create an attorney-client relationship. Always verify current statutory text, regulations, and case law on the linked official government portal."
+disable = []
 
 [[sources]]
 id = "us-federal-register"
 name = "US Federal Register"
+region = "americas"
 country = "US"
 kind = "regulation"
+category = "regulations"
 format = "json"
+parser_kind = "json"
 auth = "none"
+license = "US-Gov-PD"
+tier = "C-live-api"
+enabled = true
+ttl_secs = 3600
+etag_enabled = true
 url = "https://www.federalregister.gov/api/v1/documents.json"
 query_url = "https://www.federalregister.gov/api/v1/documents.json?conditions%5Bterm%5D={query}&per_page={limit}"
+attribution_url = "https://www.federalregister.gov/"
 notes = "Official daily journal of the US federal government (proposed rules, final rules, notices)."
 
 [[sources]]
 id = "us-ecfr"
 name = "US Electronic Code of Federal Regulations (eCFR)"
+region = "americas"
 country = "US"
 kind = "regulation"
+category = "regulations"
 format = "json"
+parser_kind = "json"
 auth = "none"
+license = "US-Gov-PD"
+tier = "C-live-api"
+enabled = true
+ttl_secs = 3600
+etag_enabled = true
 url = "https://www.ecfr.gov/api/search/v1/results"
 query_url = "https://www.ecfr.gov/api/search/v1/results?query={query}&per_page={limit}"
+attribution_url = "https://www.ecfr.gov/"
 notes = "Official searchable US Code of Federal Regulations API."
 
 [[sources]]
 id = "us-govinfo-bills-rss"
 name = "US GovInfo Congressional Bills RSS"
+region = "americas"
 country = "US"
 kind = "legislation"
+category = "legislation"
 format = "rss"
+parser_kind = "rss"
 auth = "none"
+license = "US-Gov-PD"
+tier = "C-live-api"
+enabled = true
+ttl_secs = 1800
+etag_enabled = true
 url = "https://www.govinfo.gov/rss/bills.xml"
+attribution_url = "https://www.govinfo.gov/"
 notes = "Official GPO feed of newly published US Congressional bills."
 
 [[sources]]
 id = "us-govinfo-fr-rss"
 name = "US GovInfo Federal Register RSS"
+region = "americas"
 country = "US"
 kind = "regulation"
+category = "regulations"
 format = "rss"
+parser_kind = "rss"
 auth = "none"
+license = "US-Gov-PD"
+tier = "C-live-api"
+enabled = true
+ttl_secs = 1800
+etag_enabled = true
 url = "https://www.govinfo.gov/rss/fr.xml"
+attribution_url = "https://www.govinfo.gov/"
 notes = "Official GPO feed of daily Federal Register publications."
 
 [[sources]]
 id = "gb-find-case-law"
 name = "UK Find Case Law (The National Archives)"
+region = "europe"
 country = "GB"
 kind = "case-law"
+category = "case-law"
 format = "atom"
+parser_kind = "atom"
 auth = "none"
+license = "OGL-3.0"
+tier = "C-live-api"
+enabled = true
+ttl_secs = 3600
+etag_enabled = true
 url = "https://caselaw.nationalarchives.gov.uk/atom.xml"
 query_url = "https://caselaw.nationalarchives.gov.uk/atom.xml?query={query}"
+attribution_url = "https://caselaw.nationalarchives.gov.uk/"
 notes = "Official UK court and tribunal judgments Atom feed under the Open Justice Licence."
 
 [[sources]]
 id = "gb-legislation"
 name = "UK legislation.gov.uk"
+region = "europe"
 country = "GB"
 kind = "legislation"
+category = "legislation"
 format = "atom"
+parser_kind = "atom"
 auth = "none"
+license = "OGL-3.0"
+tier = "C-live-api"
+enabled = true
+ttl_secs = 3600
+etag_enabled = true
 url = "https://www.legislation.gov.uk/new/data.feed"
+attribution_url = "https://www.legislation.gov.uk/"
 notes = "Official UK legislation feed from The National Archives."
 
 [[sources]]
 id = "eu-eurlex-sparql"
 name = "EU EUR-Lex SPARQL Endpoint"
+region = "europe"
 country = "EU"
 kind = "legislation"
+category = "legislation"
 format = "sparql-json"
+parser_kind = "sparql"
 auth = "none"
+license = "CC-BY-4.0"
+tier = "C-live-api"
+enabled = true
+ttl_secs = 3600
+etag_enabled = false
 url = "https://publications.europa.eu/webapi/rdf/sparql"
+attribution_url = "https://eur-lex.europa.eu/"
 notes = "Official Publications Office of the EU CELLAR SPARQL endpoint."
 
 [[sources]]
 id = "eu-eurlex-oj-rss"
 name = "EU EUR-Lex Official Journal RSS"
+region = "europe"
 country = "EU"
 kind = "official-journal"
+category = "regulations"
 format = "rss"
+parser_kind = "rss"
 auth = "none"
+license = "CC-BY-4.0"
+tier = "C-live-api"
+enabled = true
+ttl_secs = 1800
+etag_enabled = true
 url = "https://eur-lex.europa.eu/oj/daily-view/rss.xml"
+attribution_url = "https://eur-lex.europa.eu/"
 notes = "Daily Official Journal of the European Union feed."
 
 [[sources]]
 id = "eu-echr-hudoc-rss"
-name = "European Court of Human Rights (HUDOC) RSS"
+name = "European Court of Human Rights (HUDOC) JSON API"
+region = "europe"
 country = "EU"
 kind = "case-law"
-format = "rss"
+category = "case-law"
+format = "json"
+parser_kind = "json"
 auth = "none"
-url = "https://hudoc.echr.coe.int/eng/rss"
-notes = "Official European Court of Human Rights judgments and decisions feed."
+license = "Custom-Public"
+tier = "C-live-api"
+enabled = true
+ttl_secs = 3600
+etag_enabled = true
+url = "https://hudoc.echr.coe.int/app/query/results?query=contentsitename:ECHR&select=itemid,docname,appno,kpdate&sort=&start=0&length=20"
+attribution_url = "https://hudoc.echr.coe.int/"
+notes = "Official European Court of Human Rights HUDOC public JSON API for judgments and decisions."
 
 [[sources]]
 id = "de-gesetze-im-internet"
 name = "DE Gesetze im Internet"
+region = "europe"
 country = "DE"
 kind = "legislation"
+category = "legislation"
 format = "rss"
+parser_kind = "rss"
 auth = "none"
+license = "DL-DE-BY-2.0"
+tier = "C-live-api"
+enabled = true
+ttl_secs = 3600
+etag_enabled = true
 url = "https://www.gesetze-im-internet.de/aktuell.xml"
+attribution_url = "https://www.gesetze-im-internet.de/"
 notes = "German Federal Ministry of Justice feed of current federal laws."
 
 [[sources]]
 id = "de-rechtsprechung-im-internet"
 name = "DE Rechtsprechung im Internet"
+region = "europe"
 country = "DE"
 kind = "case-law"
+category = "case-law"
 format = "rss"
+parser_kind = "rss"
 auth = "none"
+license = "DL-DE-BY-2.0"
+tier = "C-live-api"
+enabled = true
+ttl_secs = 3600
+etag_enabled = true
 url = "https://www.rechtsprechung-im-internet.de/jportal/docs/bsjrs/index.xml"
+attribution_url = "https://www.rechtsprechung-im-internet.de/"
 notes = "German federal court decisions feed."
 
 [[sources]]
 id = "ca-scc-rss"
 name = "CA Supreme Court of Canada RSS"
+region = "americas"
 country = "CA"
 kind = "case-law"
+category = "case-law"
 format = "rss"
+parser_kind = "rss"
 auth = "none"
+license = "OGL-CA-2.0"
+tier = "C-live-api"
+enabled = true
+ttl_secs = 3600
+etag_enabled = true
 url = "https://www.scc-csc.ca/case-dossier/cms-sgd/rss-eng.aspx"
+attribution_url = "https://www.scc-csc.ca/"
 notes = "Official Supreme Court of Canada judgments and news feed."
 
 [[sources]]
 id = "ca-justice-laws"
 name = "CA Justice Laws Consolidated Acts"
+region = "americas"
 country = "CA"
 kind = "legislation"
+category = "legislation"
 format = "xml"
+parser_kind = "xml"
 auth = "none"
+license = "OGL-CA-2.0"
+tier = "C-live-api"
+enabled = true
+ttl_secs = 86400
+etag_enabled = true
 url = "https://laws-lois.justice.gc.ca/eng/XML/Legis.xml"
+attribution_url = "https://laws-lois.justice.gc.ca/"
 notes = "Department of Justice Canada official consolidated federal legislation index."
 
 [[sources]]
 id = "au-federal-register-legislation"
 name = "AU Federal Register of Legislation RSS"
+region = "oceania"
 country = "AU"
 kind = "legislation"
+category = "legislation"
 format = "rss"
+parser_kind = "rss"
 auth = "none"
+license = "CC-BY-4.0"
+tier = "C-live-api"
+enabled = true
+ttl_secs = 3600
+etag_enabled = true
 url = "https://www.legislation.gov.au/RSS/WhatsNew.xml"
+attribution_url = "https://www.legislation.gov.au/"
 notes = "Australian Office of Parliamentary Counsel legislative updates feed."
 
 [[sources]]
 id = "jp-egov-v2"
 name = "JP e-Gov Law API v2"
+region = "asia"
 country = "JP"
 kind = "legislation"
+category = "legislation"
 format = "json"
+parser_kind = "json"
 auth = "none"
+license = "CC-BY-4.0"
+tier = "C-live-api"
+enabled = true
+ttl_secs = 3600
+etag_enabled = true
 url = "https://laws.e-gov.go.jp/api/2/laws"
 query_url = "https://laws.e-gov.go.jp/api/2/laws?keyword={query}&limit={limit}"
+attribution_url = "https://laws.e-gov.go.jp/"
 notes = "Official Japanese Digital Agency e-Gov Law API v2 (public, zero-key JSON)."

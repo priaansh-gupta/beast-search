@@ -4,7 +4,7 @@ Beast Search (`bs patents`) queries zero-key public Google Patents results by ke
 
 Back to [Docs Index](README.md) · [Papers](papers.md) · [Datasets](dataset.md)
 
-## Part 1 — Marketing Overview
+## Part 1: Marketing Overview
 
 Prior-art checks and competitive IP tracking are tedious inside browser UIs and expensive through enterprise patent platforms. For solo inventors, hardware startups, and product engineers, paying thousands of dollars a year for an IP research seat just to scan published filings is overkill.
 
@@ -19,7 +19,7 @@ It replaces repetitive browser searches and lightweight custom scrapers when you
 
 ---
 
-## Part 2 — Technical Reference
+## Part 2: Technical Reference
 
 ### Architecture
 
@@ -96,7 +96,7 @@ ansi = true
 
 ### Legal Open-Access & Zero-Key Boundaries
 
-- Only legal, publicly published Google Patents listings and metadata are queried — zero paywalled or unauthorized sources.
+- Only legal, publicly published Google Patents listings and metadata are queried, zero paywalled or unauthorized sources.
 - Proprietary legal-status analytics, family valuation scores, and litigation dockets from paid IP suites are not included.
 - Full claims text requires fetching the individual public patent URL returned in the results.
 

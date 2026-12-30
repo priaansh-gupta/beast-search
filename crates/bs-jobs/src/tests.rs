@@ -459,3 +459,61 @@ async fn dorks_filter_off_domain_and_emit_dork_blocked() {
     );
     assert!(warning.contains("dropped 1 off-domain"));
 }
+
+#[tokio::test]
+async fn job_service_limit_zero_performs_zero_network_calls() {
+    let fetcher = Arc::new(MockFetcher::new());
+    let search = Arc::new(MockSearchProvider::new(vec![]));
+    let svc = JobService::with_search_provider(fetcher, search);
+    let mut query = JobQuery::new("rust engineer");
+    query.companies = vec!["Stripe".to_string()];
+    query.limit = 0;
+
+    let res = svc.search(query).await.expect("limit 0 search");
+    assert!(res.jobs.is_empty());
+    assert_eq!(res.total_raw, 0);
+    assert!(res.diagnostics.is_empty());
+    assert!(res.warnings.is_empty());
+}
+
+#[test]
+fn bs_jobs_has_no_non_url_freehire_or_parsers_fh_refs() {
+    fn walk_rs_files(dir: &std::path::Path, out: &mut Vec<std::path::PathBuf>) {
+        if let Ok(entries) = std::fs::read_dir(dir) {
+            for entry in entries.flatten() {
+                let path = entry.path();
+                if path.is_dir() {
+                    walk_rs_files(&path, out);
+                } else if path.extension().and_then(|e| e.to_str()) == Some("rs") {
+                    out.push(path);
+                }
+            }
+        }
+    }
+
+    let src_dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+    let mut files = Vec::new();
+    walk_rs_files(&src_dir, &mut files);
+    let mut hits = Vec::new();
+    let needle_a = ["free", "hire"].concat();
+    let needle_b = ["parsers_", "fh_"].concat();
+
+    for path in files {
+        if path.file_name().and_then(|n| n.to_str()) == Some("tests.rs") {
+            continue;
+        }
+        let content = std::fs::read_to_string(&path).expect("read rs file");
+        for (idx, line) in content.lines().enumerate() {
+            let lower = line.to_ascii_lowercase();
+            let is_live_url = lower.contains("https://") || lower.contains("http://");
+            if (lower.contains(&needle_a) && !is_live_url) || lower.contains(&needle_b) {
+                hits.push(format!("{}:{}: {}", path.display(), idx + 1, line.trim()));
+            }
+        }
+    }
+    assert!(
+        hits.is_empty(),
+        "unexpected non-URL legacy refs in bs-jobs/src:\n{}",
+        hits.join("\n")
+    );
+}

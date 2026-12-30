@@ -4,11 +4,11 @@
 
 Back to [Docs Index](README.md) · [Skill Search](skill-search.md) · [Jobs](jobs.md) · [APIs](apis.md)
 
-## Part 1 — Marketing Overview
+## Part 1: Marketing Overview
 
 Checking whether a brand handle is taken, confirming who registered a suspicious domain, or verifying whether an indicator appears in recent threat feeds usually means juggling five separate web tools. Many of those sites hide results behind rate limits, verification prompts, or monthly security subscriptions.
 
-Beast Search packs those passive reconnaissance checks into one fast, zero-key lookup. Check handle availability across hundreds of public platforms, inspect domain registration details and certificate subdomains, identify a public site's technology stack, and review fresh threat-intel indicators—all without launching a browser or managing API keys.
+Beast Search packs those passive reconnaissance checks into one fast, zero-key lookup. Check handle availability across hundreds of public platforms, inspect domain registration details and certificate subdomains, identify a public site's technology stack, and review fresh threat-intel indicators, all without launching a browser or managing API keys.
 
 Who it's for:
 
@@ -18,7 +18,7 @@ Who it's for:
 
 ---
 
-## Part 2 — Technical Reference
+## Part 2: Technical Reference
 
 ### Architecture (`v0.2.0`)
 
@@ -72,7 +72,7 @@ bs hunter --ioc --ioc-window week --ioc-type domain --limit 20
 bs hunter --check-ip 203.0.113.10 --json
 ```
 
-### Security `v2` Passive/Static Capabilities (`v0.4.0`)
+### Security `v2` Passive/Static Capabilities (`v0.5.0`)
 
 All Security `v2` additions are **strictly passive and static** (zero active exploitation, zero brute-forcing):
 
@@ -86,7 +86,7 @@ All Security `v2` additions are **strictly passive and static** (zero active exp
 
 ### MCP Tool
 
-Tool name: `osint` (alias `hunter`), available in `full` (41 tools), `custom`, and `discover` (2 tools) modes.
+Action name: `osint` (alias `hunter`, via 1-tool `bs_run`, `53` canonical actions).
 
 **Request:**
 

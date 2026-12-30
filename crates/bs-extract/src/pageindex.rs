@@ -75,6 +75,7 @@ pub fn build_page_index_compact(markdown: &str) -> PageIndex {
 /// Fenced code blocks (`` ``` `` or `~~~`) are skipped during heading detection
 /// so shell or Python comments are never mistaken for headings.
 #[must_use]
+#[optimize(speed)]
 pub fn build_page_index(markdown: &str, preview_chars: usize) -> PageIndex {
     let total_bytes = markdown.len();
     let total_words = markdown.split_whitespace().count();
@@ -258,6 +259,7 @@ pub fn flatten_sections(index: &PageIndex) -> Vec<&PageIndexSection> {
 /// Searches sections in `index` by case-insensitive substring match against
 /// `id`, `heading`, `path`, or `preview`. Exact id/heading matches rank first.
 #[must_use]
+#[optimize(speed)]
 pub fn search_sections<'a>(index: &'a PageIndex, query: &str) -> Vec<&'a PageIndexSection> {
     let q = query.trim().to_ascii_lowercase();
     if q.is_empty() {

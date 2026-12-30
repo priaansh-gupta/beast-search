@@ -4,11 +4,11 @@
 
 Back to [Docs Index](README.md) · [UI Libraries](ui.md) · [Design Tokens](design.md)
 
-## Part 1 — Marketing Overview
+## Part 1: Marketing Overview
 
 Publishing a great web page no longer guarantees people will find it. Search engines expect clean metadata and structured markup, while AI answer engines look for concise, direct sentences, clear headings, and verifiable facts. Most teams either skip those checks or pay monthly subscriptions just to audit a landing page and pull basic keyword ideas.
 
-Beast Search puts technical visibility, accessibility, conversion hygiene, and keyword research into one fast zero-key audit. Check any page against over 125 search, generative-engine, and answer-engine rules—or enter a topic phrase to uncover autocomplete ideas, common user questions, demand signals, and content gaps.
+Beast Search puts technical visibility, accessibility, conversion hygiene, and keyword research into one fast zero-key audit. Check any page against over 125 search, generative-engine, and answer-engine rules, or enter a topic phrase to uncover autocomplete ideas, common user questions, demand signals, and content gaps.
 
 Who it's for:
 
@@ -18,7 +18,7 @@ Who it's for:
 
 ---
 
-## Part 2 — Technical Reference
+## Part 2: Technical Reference
 
 ### Architecture
 

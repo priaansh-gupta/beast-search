@@ -2,6 +2,7 @@
 //! Byte-bounded TTL LRU page cache, chunk formatter, and bounded work semaphore.
 
 use std::collections::{HashSet, VecDeque};
+use std::num::NonZeroUsize;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -54,6 +55,42 @@ impl PageCacheKey {
             max_chars: None,
         }
     }
+
+    /// Builds a selector-scoped cache key matching `tools_exec`'s `\0css:` namespace.
+    #[must_use]
+    pub fn for_url_with_selector(url: &str, css_selector: Option<&str>) -> Self {
+        let key_url = match css_selector.map(str::trim).filter(|s| !s.is_empty()) {
+            Some(sel) => format!("{url}\0css:{sel}"),
+            None => url.to_string(),
+        };
+        Self::for_url(key_url)
+    }
+
+    /// Builds an auth-isolated cache key for BYO custom sources incorporating a non-secret
+    /// hashed auth-mode/credential fingerprint, response format, and optional `jq`/`css_selector`
+    /// filter. Raw secrets are never accepted or embedded in cache keys.
+    #[must_use]
+    pub fn for_custom_source(
+        url: &str,
+        auth_fingerprint: &str,
+        format: ExtractFormat,
+        filter: Option<&str>,
+    ) -> Self {
+        let fp = bs_core::download_verify::sha256_hex(auth_fingerprint.as_bytes());
+        let filter_fp = filter
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(|f| bs_core::download_verify::sha256_hex(f.as_bytes()))
+            .unwrap_or_default();
+        Self {
+            url: format!("{url}\0auth:{fp}\0flt:{filter_fp}"),
+            format,
+            outline: false,
+            prune: PruneMode::None,
+            no_links: false,
+            max_chars: None,
+        }
+    }
 }
 
 /// A cached extracted page entry.
@@ -67,8 +104,31 @@ pub struct CachedPage {
     pub title: String,
     /// Full extracted Markdown or plain text.
     pub text: String,
+    /// Deterministic 64-bit FNV-1a hex hash of `text` for stale-snapshot detection on paginated fetches.
+    pub snapshot_hash: String,
     /// Monotonic insertion timestamp for TTL eviction.
     cached_at: Instant,
+}
+
+/// Computes a deterministic 64-bit FNV-1a lowercase hex hash of `text`
+/// for stale-snapshot detection across paginated fetches.
+#[must_use]
+pub fn compute_snapshot_hash(text: &str) -> String {
+    const FNV_OFFSET_BASIS: u64 = 0xcbf2_9ce4_8422_2325;
+    const FNV_PRIME: u64 = 0x0100_0000_01b3;
+    let mut hash = FNV_OFFSET_BASIS;
+    for byte in text.as_bytes() {
+        hash ^= u64::from(*byte);
+        hash = hash.wrapping_mul(FNV_PRIME);
+    }
+    format!("{hash:016x}")
+}
+
+/// Returns `true` when `page.snapshot_hash` matches `expected_hash` (trimmed, case-insensitive).
+#[must_use]
+pub fn is_snapshot_fresh(page: &CachedPage, expected_hash: &str) -> bool {
+    let expected = expected_hash.trim();
+    !expected.is_empty() && page.snapshot_hash.eq_ignore_ascii_case(expected)
 }
 
 #[derive(Debug, Default)]
@@ -142,6 +202,28 @@ impl PageCache {
         Some(entry)
     }
 
+    /// Looks up a cached page and verifies `expected_hash` for stale-snapshot detection.
+    ///
+    /// Returns:
+    /// - `Ok(None)` if the entry is missing or expired.
+    /// - `Ok(Some(page))` if present and `expected_hash` is `None` or matches `page.snapshot_hash`.
+    /// - `Err(actual_hash)` if present with a different snapshot hash (`SNAPSHOT_STALE`).
+    pub fn get_entry_checked(
+        &self,
+        key: &PageCacheKey,
+        expected_hash: Option<&str>,
+    ) -> Result<Option<CachedPage>, String> {
+        let Some(page) = self.get_entry(key) else {
+            return Ok(None);
+        };
+        if let Some(expected) = expected_hash.map(str::trim).filter(|s| !s.is_empty())
+            && !is_snapshot_fresh(&page, expected)
+        {
+            return Err(page.snapshot_hash);
+        }
+        Ok(Some(page))
+    }
+
     /// Inserts or updates a cached page under bare `url` with default options.
     pub fn insert(&self, url: String, title: String, text: String) {
         let key = PageCacheKey::for_url(url.clone());
@@ -180,12 +262,14 @@ impl PageCache {
             ));
         }
 
+        let snapshot_hash = compute_snapshot_hash(&text);
         guard.total_bytes = guard.total_bytes.saturating_add(entry_bytes);
         guard.entries.push_back(CachedPage {
             key,
             url,
             title,
             text,
+            snapshot_hash,
             cached_at: now,
         });
     }
@@ -255,8 +339,9 @@ impl WorkLimiter {
     /// Creates a limiter permitting at most `permits` concurrent tool executions.
     #[must_use]
     pub fn new(permits: usize) -> Self {
+        let bounded = NonZeroUsize::new(permits).unwrap_or(NonZeroUsize::MIN);
         Self {
-            semaphore: Arc::new(Semaphore::new(permits.max(1))),
+            semaphore: Arc::new(Semaphore::new(bounded.get())),
         }
     }
 
@@ -509,5 +594,110 @@ pub fn filter_seen_urls_in_search_text(raw: &str, dedup: &SessionDedup) -> Strin
         raw.to_string()
     } else {
         kept.join("\n\n")
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn snapshot_hash_detects_fresh_and_stale_paginated_entries() {
+        let cache = PageCache::new();
+        let url = "https://example.com/doc".to_string();
+        let key = PageCacheKey::for_url(url.clone());
+        let v1_hash = compute_snapshot_hash("page version one");
+        assert_eq!(v1_hash.len(), 16);
+        assert_eq!(v1_hash, compute_snapshot_hash("page version one"));
+        assert_ne!(v1_hash, compute_snapshot_hash("page version two"));
+
+        cache.insert_entry(
+            key.clone(),
+            url.clone(),
+            "Doc".to_string(),
+            "page version one".to_string(),
+        );
+        let hit = cache
+            .get_entry_checked(&key, Some(&v1_hash))
+            .expect("fresh")
+            .expect("present");
+        assert_eq!(hit.snapshot_hash, v1_hash);
+        assert!(is_snapshot_fresh(&hit, &v1_hash.to_ascii_uppercase()));
+
+        cache.insert_entry(
+            key.clone(),
+            url,
+            "Doc".to_string(),
+            "page version two".to_string(),
+        );
+        let stale = cache.get_entry_checked(&key, Some(&v1_hash));
+        assert!(
+            matches!(stale, Err(ref actual) if actual == &compute_snapshot_hash("page version two"))
+        );
+        assert!(
+            cache
+                .get_entry_checked(&key, None)
+                .expect("no hash check")
+                .is_some()
+        );
+    }
+
+    #[test]
+    fn selector_scoped_cache_key_and_utf8_char_offset_pagination() {
+        let cache = PageCache::new();
+        let full_key = PageCacheKey::for_url_with_selector("https://example.com/doc", None);
+        let sel_key =
+            PageCacheKey::for_url_with_selector("https://example.com/doc", Some("article"));
+        assert_ne!(full_key, sel_key);
+
+        let body = format!("{}尾", "a".repeat(PAGE_CHARACTERS));
+        cache.insert_entry(
+            sel_key.clone(),
+            "https://example.com/doc".into(),
+            "Doc".into(),
+            body,
+        );
+
+        assert!(cache.get_entry(&full_key).is_none());
+        let hit = cache.get_entry(&sel_key).expect("selector entry cached");
+        let p0 = format_page_chunk(&hit.url, &hit.title, &hit.text, 0);
+        assert!(p0.contains(&format!(
+            "[Characters 0-{PAGE_CHARACTERS} of {}. Use offset={PAGE_CHARACTERS} to continue]",
+            PAGE_CHARACTERS + 1
+        )));
+        let p1 = format_page_chunk(&hit.url, &hit.title, &hit.text, PAGE_CHARACTERS);
+        assert_eq!(p1, "尾");
+    }
+
+    #[test]
+    fn custom_source_cache_key_isolates_auth_format_and_filter() {
+        let k1 = PageCacheKey::for_custom_source(
+            "https://api.example.com/data",
+            "bearer:hash_a",
+            ExtractFormat::Text,
+            Some(".items[]"),
+        );
+        let k2 = PageCacheKey::for_custom_source(
+            "https://api.example.com/data",
+            "bearer:hash_b",
+            ExtractFormat::Text,
+            Some(".items[]"),
+        );
+        let k3 = PageCacheKey::for_custom_source(
+            "https://api.example.com/data",
+            "bearer:hash_a",
+            ExtractFormat::Markdown,
+            Some(".items[]"),
+        );
+        let k4 = PageCacheKey::for_custom_source(
+            "https://api.example.com/data",
+            "bearer:hash_a",
+            ExtractFormat::Text,
+            Some(".results[]"),
+        );
+        assert_ne!(k1, k2);
+        assert_ne!(k1, k3);
+        assert_ne!(k1, k4);
+        assert!(!k1.url.contains("hash_a"));
     }
 }

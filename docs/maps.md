@@ -4,7 +4,7 @@ Beast Search (`bs maps`) searches places, addresses, and points of interest usin
 
 Back to [Docs Index](README.md) · [APIs](apis.md) · [Jobs](jobs.md)
 
-## Part 1 — Marketing Overview
+## Part 1: Marketing Overview
 
 Looking up an address, finding nearby cafes, or querying structured amenities usually means paying for commercial mapping credits or manually clicking around a browser map. For most location lookups, open community data already covers everything you need.
 
@@ -18,7 +18,7 @@ Who it's for:
 
 ---
 
-## Part 2 — Technical Reference
+## Part 2: Technical Reference
 
 ### Architecture (`v0.2.0`)
 
@@ -63,7 +63,7 @@ bs maps "ramen shibuya" --google --limit 5
 
 ### MCP Tool
 
-Tool name: `maps` (available in `full` — 39 tools, `custom`, and `discover` — 2 tools modes).
+Tool name: `maps` (available in `full`, 39 tools, `custom`, and `discover`, 2 tools modes).
 
 **Request:**
 
@@ -120,10 +120,10 @@ In addition to place search, `crates/bs-social/src/maps.rs` provides zero-key op
 
 | Helper / Provider | Base URL Constant | Purpose |
 | --- | --- | --- |
-| **Swiss Federal Railways (SBB)** | `SBB_OPENDATA_BASE_URL` = `https://transport.opendata.ch/v1` | `build_sbb_connections_url`, `parse_sbb_connections_json` — public rail/transit connections |
-| **Deutsche Bahn HAFAS (`db.transport.rest`)** | `DB_TRANSPORT_REST_BASE_URL` = `https://v6.db.transport.rest` | `build_db_journeys_url`, `parse_db_journeys_json` — European rail journeys |
-| **Valhalla (FOSSGIS public)** | `VALHALLA_PUBLIC_ROUTE_URL` = `https://valhalla1.openstreetmap.de/route` | `build_valhalla_route_url`, `parse_valhalla_route_json` — route distance/duration via `RoutingProfile::valhalla_costing` |
-| **OSRM (public demo)** | `OSRM_PUBLIC_ROUTE_URL` = `https://router.project-osrm.org/route/v1` | `build_osrm_route_url`, `parse_osrm_route_json` — route summary via `RoutingProfile::osrm_profile` |
+| **Swiss Federal Railways (SBB)** | `SBB_OPENDATA_BASE_URL` = `https://transport.opendata.ch/v1` | `build_sbb_connections_url`, `parse_sbb_connections_json`, public rail/transit connections |
+| **Deutsche Bahn HAFAS (`db.transport.rest`)** | `DB_TRANSPORT_REST_BASE_URL` = `https://v6.db.transport.rest` | `build_db_journeys_url`, `parse_db_journeys_json`, European rail journeys |
+| **Valhalla (FOSSGIS public)** | `VALHALLA_PUBLIC_ROUTE_URL` = `https://valhalla1.openstreetmap.de/route` | `build_valhalla_route_url`, `parse_valhalla_route_json`, route distance/duration via `RoutingProfile::valhalla_costing` |
+| **OSRM (public demo)** | `OSRM_PUBLIC_ROUTE_URL` = `https://router.project-osrm.org/route/v1` | `build_osrm_route_url`, `parse_osrm_route_json`, route summary via `RoutingProfile::osrm_profile` |
 
 Shared types: `RoutingProfile`, `TransitRouteLeg`, `TransitConnection`, `RouteSummary`.
 

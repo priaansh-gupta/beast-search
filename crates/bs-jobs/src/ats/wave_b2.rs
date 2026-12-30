@@ -1,5 +1,5 @@
 #![forbid(unsafe_code)]
-//! Wave B2 zero-key pure-Rust ATS parsers (Freehire-parity Wave 1/2/3 platforms).
+//! Wave B2 zero-key pure-Rust ATS parsers (catalog-parity Wave 1/2/3 platforms).
 //!
 //! Supported platforms:
 //! - [`WaveB2AtsKind::Rippling`] — public JSON board endpoint

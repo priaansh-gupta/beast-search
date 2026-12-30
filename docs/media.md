@@ -1,14 +1,14 @@
 # Open Media Search (`bs media`)
 
-Beast Search (`bs media`) searches Creative Commons and open-source images, audio, video, icons, animated GIFs, and 3D assets across Openverse, Wikimedia Commons, Internet Archive, Iconify, NASA, Met Museum CC0, Art Institute of Chicago, and Poly Haven—with zero API keys.
+Beast Search (`bs media`) searches Creative Commons and open-source images, audio, video, icons, animated GIFs, and 3D assets across Openverse, Wikimedia Commons, Internet Archive, Iconify, NASA, Met Museum CC0, Art Institute of Chicago, and Poly Haven, with zero API keys.
 
 Back to [Docs Index](README.md) · [Music & SFX](music.md) · [APIs](apis.md)
 
-## Part 1 — Marketing Overview
+## Part 1: Marketing Overview
 
 Finding a legally reusable photo, sound effect, archival clip, vector icon, or free 3D model usually means wading through stock-asset sites packed with watermarks, upsells, and unclear licenses. Checking eight open-media repositories manually slows down design and content workflows.
 
-Beast Search searches them all from one command. Filter by media type and open license, then get direct asset links and clear attribution details right away—no watermarks, no paid stock subscriptions.
+Beast Search searches them all from one command. Filter by media type and open license, then get direct asset links and clear attribution details right away, no watermarks, no paid stock subscriptions.
 
 Who it's for:
 
@@ -18,7 +18,7 @@ Who it's for:
 
 ---
 
-## Part 2 — Technical Reference
+## Part 2: Technical Reference
 
 ### Architecture (`v0.2.0`)
 
@@ -69,7 +69,7 @@ bs media "wooden table" --kind 3d --source polyhaven --limit 5 --json
 
 ### MCP Tool
 
-Tool name: `media` (available in `full` — 39 tools, `custom`, and `discover` — 2 tools modes).
+Tool name: `media` (available in `full`, 39 tools, `custom`, and `discover`, 2 tools modes).
 
 **Request:**
 

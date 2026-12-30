@@ -6,6 +6,8 @@ use std::path::Path;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use bs_core::error::{BeastError, Result};
+pub use bs_core::error_envelope::{ErrorBody, ErrorEnvelope};
+use clap::error::ErrorKind;
 use serde::{Deserialize, Serialize};
 
 use crate::resolve::{is_bare_domain, is_github_slug};
@@ -62,6 +64,33 @@ pub const KNOWN_SUBCOMMANDS: &[&str] = &[
     "colors",
     "apis",
     "free",
+    "vuln",
+    "cve",
+    "sec",
+    "site-check",
+    "site_check",
+    "skill-search",
+    "skill",
+    "mcp-search",
+    "status",
+    "academia",
+    "communities",
+    "music",
+    "sponsors",
+    "investors",
+    "visas",
+    "shop",
+    "deals",
+    "prospects",
+    "instagram",
+    "legal",
+    "safety",
+    "watch",
+    "sources",
+    "markets",
+    "auth",
+    "hook",
+    "analytics",
 ];
 
 /// Common global and shared `bs` CLI flags for fuzzy suggestions.
@@ -96,6 +125,9 @@ pub const KNOWN_GLOBAL_FLAGS: &[&str] = &[
     "--reset",
     "--version",
     "--help",
+    "--quiet",
+    "--no-color",
+    "--wrap-untrusted",
 ];
 
 /// Optimal string alignment / Damerau-Levenshtein distance between two strings
@@ -177,10 +209,10 @@ pub fn suggest_closest<'a>(
         if dist == 0 || dist > max_distance {
             continue;
         }
-        let key = (dist, cand.len(), cand);
+        let key = (dist, cand.len().abs_diff(needle.len()), cand);
         match best {
             None => best = Some(key),
-            Some((bd, bl, bc)) if (dist, cand.len(), cand) < (bd, bl, bc) => best = Some(key),
+            Some((bd, bl, bc)) if key < (bd, bl, bc) => best = Some(key),
             _ => {}
         }
     }
@@ -216,32 +248,389 @@ pub fn format_did_you_mean_subcommand(typo: &str) -> Option<String> {
     suggest_subcommand(typo).map(|s| format!("did you mean 'bs {s}'?"))
 }
 
+/// Returns subcommand-specific flags so fuzzy flag hints work for domain options
+/// such as `--subreddit`, `--country`, `--ecosystem`, and `--from-env`.
+#[must_use]
+pub fn subcommand_extra_flags(subcommand: &str) -> &'static [&'static str] {
+    match subcommand.trim().to_ascii_lowercase().as_str() {
+        "reddit" => &[
+            "--subreddit",
+            "--oauth-token",
+            "--cookie-file",
+            "--thread",
+            "--sort",
+            "--time",
+        ],
+        "jobs" => &[
+            "--company",
+            "--country",
+            "--region",
+            "--remote",
+            "--ats-only",
+            "--feeds-only",
+            "--analyze",
+        ],
+        "docs" => &[
+            "--ecosystem",
+            "--version",
+            "--llms",
+            "--diff",
+            "--stackoverflow",
+            "--refresh",
+            "--cache-only",
+        ],
+        "pkg" => &["--ecosystem", "--registry", "--advisories", "--audit"],
+        "research" => &[
+            "--depth",
+            "--per-domain",
+            "--no-academic",
+            "--category",
+            "--country",
+            "--window",
+            "--from",
+            "--to",
+            "--ago",
+            "--span",
+        ],
+        "news" => &[
+            "--source",
+            "--feed",
+            "--topic",
+            "--country",
+            "--lang",
+            "--since",
+            "--until",
+            "--window",
+        ],
+        "media" => &["--kind", "--source", "--license"],
+        "papers" => &["--source", "--extract", "--download"],
+        "books" => &["--source", "--open-access", "--extract", "--download"],
+        "dataset" => &["--source", "--preview"],
+        "git" => &["--search", "--since", "--author", "--ecosystem"],
+        "auth" => &[
+            "--from-env",
+            "--provider",
+            "--token",
+            "--key",
+            "--header",
+            "--env",
+        ],
+        "fonts" => &[
+            "--category",
+            "--source",
+            "--scale",
+            "--base-px",
+            "--ratio",
+            "--pairing",
+            "--fontsource",
+        ],
+        "colors" => &["--scheme", "--ratio"],
+        "ui" => &["--theme", "--framework", "--category", "--style"],
+        "maps" => &["--lat", "--lon", "--osm", "--google", "--overpass-ql"],
+        "doomscroll" => &["--platform"],
+        "intent" => &["--kind", "--days"],
+        "startups" => &["--mode", "--batch", "--country", "--open-only"],
+        "design" => &["--cdp-url"],
+        "audit" => &["--cro", "--format", "--max-graph-pages", "--graph-db"],
+        "local" => &["--mode", "--sessions", "--watch"],
+        "osint" => &["--ioc-window", "--action"],
+        "sources" => &["--dir", "--manifest", "--cache-dir", "--offline"],
+        _ => &[],
+    }
+}
+
+fn extract_subcommand_from_args(args: &[String]) -> Option<String> {
+    for arg in args.iter().skip(1) {
+        if arg == "--" {
+            break;
+        }
+        if arg.starts_with('-') {
+            continue;
+        }
+        let lower = arg.to_ascii_lowercase();
+        if KNOWN_SUBCOMMANDS.contains(&lower.as_str()) {
+            return Some(lower);
+        }
+        break;
+    }
+    None
+}
+
+fn extract_subcommand_from_usage(rendered: &str) -> Option<String> {
+    for line in rendered.lines() {
+        let trimmed = line.trim();
+        if let Some(rest) = trimmed.strip_prefix("Usage:") {
+            let mut parts = rest.split_whitespace();
+            let _bin = parts.next();
+            if let Some(cmd) = parts.next() {
+                let lower = cmd.to_ascii_lowercase();
+                if KNOWN_SUBCOMMANDS.contains(&lower.as_str()) {
+                    return Some(lower);
+                }
+            }
+        }
+    }
+    None
+}
+
+/// Suggests up to `max_results` fuzzy matches across static `allowed` values
+/// plus dynamic candidate IDs (e.g. BYO custom sources).
+#[must_use]
+pub fn suggest_value_with_dynamic(
+    invalid: &str,
+    allowed: &[&str],
+    dynamic_ids: &[String],
+    max_results: usize,
+) -> Vec<String> {
+    let needle = invalid.trim().to_ascii_lowercase();
+    if needle.is_empty() || max_results == 0 {
+        return Vec::new();
+    }
+    let max_dist = default_max_distance(needle.chars().count());
+    if max_dist == 0 {
+        return Vec::new();
+    }
+    let mut ranked: Vec<(usize, usize, String)> = Vec::new();
+    let mut seen = std::collections::HashSet::new();
+    for cand in allowed
+        .iter()
+        .copied()
+        .chain(dynamic_ids.iter().map(String::as_str))
+    {
+        let c_trim = cand.trim();
+        if c_trim.is_empty() {
+            continue;
+        }
+        let c_lower = c_trim.to_ascii_lowercase();
+        if !seen.insert(c_lower.clone()) {
+            continue;
+        }
+        let dist = damerau_levenshtein(&needle, &c_lower);
+        if dist == 0 || dist > max_dist {
+            continue;
+        }
+        ranked.push((
+            dist,
+            c_trim.len().abs_diff(needle.len()),
+            c_trim.to_string(),
+        ));
+    }
+    ranked.sort_by(|a, b| a.0.cmp(&b.0).then(a.1.cmp(&b.1)).then(a.2.cmp(&b.2)));
+    ranked
+        .into_iter()
+        .take(max_results)
+        .map(|(_, _, s)| s)
+        .collect()
+}
+
+/// Formats a concise invalid-value error message with fuzzy `did_you_mean`,
+/// valid choices, and a concrete retry example (supporting dynamic BYO source IDs).
+#[must_use]
+pub fn format_invalid_value_hint(
+    field: &str,
+    invalid_value: &str,
+    allowed: &[&str],
+    dynamic_ids: &[String],
+    context: &str,
+    retry_example: &str,
+) -> String {
+    let suggestions = suggest_value_with_dynamic(invalid_value, allowed, dynamic_ids, 3);
+    let mut all_valid: Vec<&str> = allowed.to_vec();
+    for id in dynamic_ids {
+        if !id.trim().is_empty() {
+            all_valid.push(id.as_str());
+        }
+    }
+    let dym = if suggestions.is_empty() {
+        String::new()
+    } else {
+        let quoted = suggestions
+            .iter()
+            .map(|s| format!("'{s}'"))
+            .collect::<Vec<_>>()
+            .join(", ");
+        format!("; did you mean {quoted}?")
+    };
+    let retry = if retry_example.trim().is_empty() {
+        String::new()
+    } else {
+        format!(" (try: {retry_example})")
+    };
+    format!(
+        "invalid {field} '{invalid_value}' for {context}; expected one of: {}{dym}{retry}",
+        all_valid.join(", ")
+    )
+}
+
+/// Builds a canonical `INVALID_VALUE` [`ErrorEnvelope`] with fuzzy `did_you_mean`
+/// suggestions across static `allowed` values plus optional `dynamic_ids` (e.g. BYO sources).
+#[must_use]
+pub fn invalid_value_envelope_with_dynamic(
+    field: &str,
+    invalid_value: &str,
+    allowed: &[&str],
+    dynamic_ids: &[String],
+    retry_example: Option<String>,
+    hint_prefix: Option<&str>,
+) -> ErrorEnvelope {
+    let suggestions = suggest_value_with_dynamic(invalid_value, allowed, dynamic_ids, 3);
+    let mut valid_list: Vec<&str> = allowed.to_vec();
+    for id in dynamic_ids {
+        if !id.trim().is_empty() {
+            valid_list.push(id.as_str());
+        }
+    }
+    let base_hint = match hint_prefix {
+        Some(p) if !p.trim().is_empty() => format!("{p} Allowed: {}", valid_list.join(", ")),
+        _ => format!("Allowed values for {field}: {}", valid_list.join(", ")),
+    };
+    let mut env = ErrorEnvelope::new(
+        "INVALID_VALUE",
+        format!("invalid value '{invalid_value}' for {field}"),
+        false,
+        base_hint,
+    )
+    .with_field(field)
+    .with_exit_code(2);
+    if !suggestions.is_empty() {
+        env = env.with_did_you_mean(suggestions);
+    }
+    if let Some(ex) = retry_example {
+        env = env.with_retry_example(ex);
+    }
+    env
+}
+
 /// Formats a `did you mean --flag?` hint when a close flag exists.
 #[must_use]
 pub fn format_did_you_mean_flag(typo: &str, extra_flags: &[&str]) -> Option<String> {
     suggest_flag(typo, extra_flags).map(|s| format!("did you mean '{s}'?"))
 }
 
-/// Inspects a `clap::Error` string and extracts a fuzzy `did you mean ...?` hint.
-#[must_use]
-pub fn suggest_from_clap_error(err: &clap::Error) -> Option<String> {
-    let rendered = err.to_string();
+fn extract_first_quoted(line: &str, prefix: &str) -> Option<String> {
+    let rest = line.strip_prefix(prefix)?;
+    let (tok, _) = rest.split_once('\'')?;
+    (!tok.is_empty()).then(|| tok.to_string())
+}
+
+fn extract_missing_value_flag(rendered: &str) -> Option<String> {
     for line in rendered.lines() {
         let mut trimmed = line.trim();
         while let Some(stripped) = trimmed.strip_prefix("error:") {
             trimmed = stripped.trim_start();
         }
-        if let Some(rest) = trimmed.strip_prefix("unrecognized subcommand '")
-            && let Some((tok, _)) = rest.split_once('\'')
-        {
-            return format_did_you_mean_subcommand(tok);
+        if let Some(tok) = extract_first_quoted(trimmed, "a value is required for '") {
+            return Some(tok);
         }
-        if let Some(rest) = trimmed.strip_prefix("unexpected argument '")
-            && let Some((tok, _)) = rest.split_once('\'')
+    }
+    None
+}
+
+fn extract_invalid_value_target(rendered: &str) -> Option<String> {
+    for line in rendered.lines() {
+        let mut trimmed = line.trim();
+        while let Some(stripped) = trimmed.strip_prefix("error:") {
+            trimmed = stripped.trim_start();
+        }
+        if let Some(rest) = trimmed.strip_prefix("invalid value '")
+            && let Some((_, after_val)) = rest.split_once("' for '")
+            && let Some((flag, _)) = after_val.split_once('\'')
+            && !flag.is_empty()
+        {
+            return Some(flag.to_string());
+        }
+    }
+    None
+}
+
+fn extract_conflict_flags(rendered: &str) -> Option<(String, String)> {
+    for line in rendered.lines() {
+        let mut trimmed = line.trim();
+        while let Some(stripped) = trimmed.strip_prefix("error:") {
+            trimmed = stripped.trim_start();
+        }
+        if let Some(rest) = trimmed.strip_prefix("the argument '")
+            && let Some((a, after_a)) = rest.split_once("' cannot be used with '")
+            && let Some((b, _)) = after_a.split_once('\'')
+        {
+            return Some((a.to_string(), b.to_string()));
+        }
+    }
+    None
+}
+
+fn extract_missing_required_arg(rendered: &str) -> Option<String> {
+    let mut after_header = false;
+    for line in rendered.lines() {
+        let trimmed = line.trim();
+        if trimmed.contains("the following required argument") {
+            after_header = true;
+            continue;
+        }
+        if after_header && !trimmed.is_empty() {
+            let tok = trimmed.split_whitespace().next()?;
+            return Some(tok.to_string());
+        }
+    }
+    None
+}
+
+/// Inspects a `clap::Error` string and extracts an actionable hint (including fuzzy `did you mean ...?`).
+#[must_use]
+#[optimize(size)]
+pub fn suggest_from_clap_error(err: &clap::Error) -> Option<String> {
+    suggest_from_clap_error_with_flags(err, &[])
+}
+
+/// Like [`suggest_from_clap_error`], but merges caller-provided `extra_flags`
+/// (and flags inferred from the error's `Usage:` line) into the fuzzy flag pool.
+#[must_use]
+#[optimize(size)]
+pub fn suggest_from_clap_error_with_flags(
+    err: &clap::Error,
+    extra_flags: &[&str],
+) -> Option<String> {
+    let rendered = err.to_string();
+    let inferred_sub = extract_subcommand_from_usage(&rendered);
+    let mut merged_flags: Vec<&str> = extra_flags.to_vec();
+    if let Some(sub) = inferred_sub.as_deref() {
+        for &f in subcommand_extra_flags(sub) {
+            if !merged_flags.contains(&f) {
+                merged_flags.push(f);
+            }
+        }
+    }
+    for line in rendered.lines() {
+        let mut trimmed = line.trim();
+        while let Some(stripped) = trimmed.strip_prefix("error:") {
+            trimmed = stripped.trim_start();
+        }
+        if let Some(tok) = extract_first_quoted(trimmed, "unrecognized subcommand '") {
+            return format_did_you_mean_subcommand(&tok);
+        }
+        if let Some(tok) = extract_first_quoted(trimmed, "unexpected argument '")
             && tok.starts_with('-')
         {
-            return format_did_you_mean_flag(tok, &[]);
+            return format_did_you_mean_flag(&tok, &merged_flags);
         }
+    }
+    if let Some(flag) = extract_missing_value_flag(&rendered) {
+        return Some(format!(
+            "provide a value for '{flag}' (run with --help to see expected format)"
+        ));
+    }
+    if let Some(flag) = extract_invalid_value_target(&rendered) {
+        return Some(format!("check allowed values for '{flag}' with --help"));
+    }
+    if let Some((a, b)) = extract_conflict_flags(&rendered) {
+        return Some(format!(
+            "remove one of the conflicting flags '{a}' or '{b}'"
+        ));
+    }
+    if let Some(arg) = extract_missing_required_arg(&rendered) {
+        return Some(format!(
+            "provide the required argument '{arg}' (see --help)"
+        ));
     }
     None
 }
@@ -418,7 +807,8 @@ pub fn strip_trailing_punctuation(s: &str) -> &str {
 
 /// Cleans a raw CLI input string: strips invisible/RTL/control chars, normalizes
 /// Unicode whitespace, unwraps quotes, decodes double-encoded URLs, and trims
-/// stray trailing punctuation when the result looks URL/path/identifier-like.
+/// stray trailing punctuation when the result looks URL/path/identifier-like or
+/// ends with detached sentence punctuation.
 #[must_use]
 pub fn clean_input(raw: &str) -> String {
     let hygiene = strip_invisible_and_controls(raw);
@@ -432,6 +822,40 @@ pub fn clean_input(raw: &str) -> String {
             || unquoted_again.starts_with('@')
             || is_bare_domain(unquoted_again));
     if looks_structured {
+        return strip_trailing_punctuation(unquoted_again).to_string();
+    }
+    let has_detached_trailing_punct = unquoted_again.ends_with(['.', ',', ';', '!', '?', ')', ']'])
+        && unquoted_again
+            .split_whitespace()
+            .next_back()
+            .is_some_and(|last| {
+                last.chars().all(|c| {
+                    matches!(
+                        c,
+                        '.' | ','
+                            | ';'
+                            | '!'
+                            | '?'
+                            | ')'
+                            | ']'
+                            | '}'
+                            | '>'
+                            | '\u{3002}'
+                            | '\u{FF0C}'
+                    )
+                })
+            });
+    let has_structured_token = unquoted_again.split_whitespace().any(|tok| {
+        let stripped = strip_trailing_punctuation(tok);
+        stripped.contains("://")
+            || stripped.starts_with('@')
+            || is_bare_domain(stripped)
+            || is_github_slug(stripped)
+    });
+    if has_detached_trailing_punct
+        || (has_structured_token
+            && unquoted_again.ends_with(['.', ',', ';', '!', '?', '\u{3002}', '\u{FF0C}']))
+    {
         strip_trailing_punctuation(unquoted_again).to_string()
     } else {
         unquoted_again.to_string()
@@ -631,6 +1055,169 @@ pub fn detect_input(raw: &str) -> DetectedInput {
     }
 
     DetectedInput::Keyword(cleaned)
+}
+
+/// Structured hints extracted from a multi-token natural-language query.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ExtractedQueryHints {
+    /// Extracted `http://` or `https://` URLs.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub urls: Vec<String>,
+    /// Extracted bare domains (e.g. `docs.rs/tokio`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub domains: Vec<String>,
+    /// Extracted `@handles` (excluding package versions like `@scope/pkg@1.0`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub handles: Vec<String>,
+    /// Extracted GitHub-style `owner/repo` slugs.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub repos: Vec<String>,
+    /// Extracted natural-language time window (e.g. `"last week"`, `"past 30 days"`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub window: Option<ParsedWindow>,
+    /// Extracted source hints (e.g. `"from hn"` -> `"hn"`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub source_hints: Vec<String>,
+    /// Residual query text with extracted time-window and source-hint modifiers removed.
+    pub residual_query: String,
+}
+
+fn canonical_source_hint(raw: &str) -> Option<&'static str> {
+    match raw.trim().to_ascii_lowercase().as_str() {
+        "hn" | "hackernews" | "hacker_news" => Some("hn"),
+        "lobsters" => Some("lobsters"),
+        "reddit" => Some("reddit"),
+        "github" | "gh" => Some("github"),
+        "youtube" | "yt" => Some("youtube"),
+        "arxiv" => Some("arxiv"),
+        "openalex" => Some("openalex"),
+        "semanticscholar" | "s2" => Some("semanticscholar"),
+        "europepmc" | "pmc" => Some("europepmc"),
+        "stackoverflow" | "so" => Some("stackoverflow"),
+        "mdn" => Some("mdn"),
+        "docs.rs" | "docsrs" => Some("docsrs"),
+        "crates" | "crates.io" => Some("crates"),
+        "npm" => Some("npm"),
+        "pypi" => Some("pypi"),
+        "devto" | "dev.to" => Some("devto"),
+        "hashnode" => Some("hashnode"),
+        "producthunt" | "ph" => Some("producthunt"),
+        "gnews" | "googlenews" => Some("googlenews"),
+        _ => None,
+    }
+}
+
+/// Extracts structured tokens (URLs, bare domains, `@handles`, `owner/repo` slugs),
+/// natural-language time windows (e.g. `"last week"`, `"past 30 days"`), and source
+/// hints (e.g. `"from hn"`) from a multi-token query using [`detect_input`] and
+/// [`parse_window`].
+#[must_use]
+pub fn extract_multi_token_hints(raw: &str) -> ExtractedQueryHints {
+    let cleaned = clean_input(raw);
+    let tokens: Vec<&str> = cleaned.split_whitespace().collect();
+    let mut hints = ExtractedQueryHints::default();
+    let mut residual: Vec<String> = Vec::with_capacity(tokens.len());
+    let mut i = 0;
+
+    while i < tokens.len() {
+        let lower = tokens[i].to_ascii_lowercase();
+
+        // Source hints: "from hn", "on reddit", "via github"
+        if matches!(lower.as_str(), "from" | "on" | "via") && i + 1 < tokens.len() {
+            let next_clean = strip_trailing_punctuation(tokens[i + 1]);
+            if let Some(src) = canonical_source_hint(next_clean) {
+                if !hints.source_hints.iter().any(|s| s == src) {
+                    hints.source_hints.push(src.to_string());
+                }
+                i += 2;
+                continue;
+            }
+            if lower == "from"
+                && i + 2 < tokens.len()
+                && tokens[i + 1].eq_ignore_ascii_case("hacker")
+                && strip_trailing_punctuation(tokens[i + 2]).eq_ignore_ascii_case("news")
+            {
+                if !hints.source_hints.iter().any(|s| s == "hn") {
+                    hints.source_hints.push("hn".to_string());
+                }
+                i += 3;
+                continue;
+            }
+        }
+
+        // Time window phrases (only capture the first recognized window)
+        if hints.window.is_none() {
+            if matches!(lower.as_str(), "last" | "past" | "this") && i + 1 < tokens.len() {
+                if i + 2 < tokens.len() {
+                    let tri = format!(
+                        "{} {} {}",
+                        tokens[i],
+                        tokens[i + 1],
+                        strip_trailing_punctuation(tokens[i + 2])
+                    );
+                    if let Ok(pw) = parse_window(&tri) {
+                        hints.window = Some(pw);
+                        i += 3;
+                        continue;
+                    }
+                }
+                let bi = format!(
+                    "{} {}",
+                    tokens[i],
+                    strip_trailing_punctuation(tokens[i + 1])
+                );
+                if let Ok(pw) = parse_window(&bi) {
+                    hints.window = Some(pw);
+                    i += 2;
+                    continue;
+                }
+            } else if lower == "in" && i + 1 < tokens.len() {
+                let next_clean = strip_trailing_punctuation(tokens[i + 1]);
+                if next_clean.len() == 4
+                    && next_clean.chars().all(|c| c.is_ascii_digit())
+                    && let Ok(pw) = parse_window(next_clean)
+                {
+                    hints.window = Some(pw);
+                    i += 2;
+                    continue;
+                }
+            }
+        }
+
+        // Per-token semantic classification via detect_input
+        let candidate = strip_trailing_punctuation(tokens[i]);
+        match detect_input(candidate) {
+            DetectedInput::Url(u) => {
+                if !hints.urls.contains(&u) {
+                    hints.urls.push(u.clone());
+                }
+                residual.push(u);
+            }
+            DetectedInput::BareDomain(d) => {
+                if !hints.domains.contains(&d) {
+                    hints.domains.push(d.clone());
+                }
+                residual.push(d);
+            }
+            DetectedInput::Handle(h) => {
+                if !hints.handles.contains(&h) {
+                    hints.handles.push(h.clone());
+                }
+                residual.push(h);
+            }
+            DetectedInput::RepoSlug(r) => {
+                if !hints.repos.contains(&r) {
+                    hints.repos.push(r.clone());
+                }
+                residual.push(r);
+            }
+            _ => residual.push(tokens[i].to_string()),
+        }
+        i += 1;
+    }
+
+    hints.residual_query = residual.join(" ");
+    hints
 }
 
 /// Canonical time/date window produced by [`parse_window`] / [`parse_window_at`].
@@ -909,191 +1496,340 @@ pub fn to_ioc_window(pw: &ParsedWindow) -> &'static str {
     }
 }
 
-/// Structured, user-friendly CLI error envelope for both human and `--json` output.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct ErrorEnvelope {
-    /// Short error headline.
-    pub error: String,
-    /// Clear explanation of why the command failed.
-    pub why: String,
-    /// Exact actionable fix suggestion.
-    pub suggestion: String,
-    /// Copy-pasteable working command example.
-    pub example: String,
+/// Converts a [`BeastError`] into a canonical nested [`ErrorEnvelope`] with zero panics.
+#[must_use]
+#[optimize(size)]
+pub fn error_envelope_from_beast_error(err: &BeastError) -> ErrorEnvelope {
+    let msg = err.to_string();
+    let lower = msg.to_ascii_lowercase();
+
+    if matches!(err, BeastError::SearchEmptyQuery) {
+        return ErrorEnvelope::new(
+            "EMPTY_QUERY",
+            msg,
+            false,
+            "Pass a non-empty keyword, domain, URL, or owner/repo slug.",
+        )
+        .with_field("query")
+        .with_retry_example("bs search \"rust async\"")
+        .with_exit_code(2);
+    }
+    if matches!(err, BeastError::InvalidUrl(_)) {
+        return ErrorEnvelope::new(
+            "INVALID_URL",
+            msg,
+            false,
+            "Use an http:// or https:// URL, a bare domain (example.com), or a plain search keyword.",
+        )
+        .with_field("url")
+        .with_retry_example("bs fetch https://example.com")
+        .with_exit_code(2);
+    }
+    if lower.contains("must not be empty") {
+        return ErrorEnvelope::new(
+            "EMPTY_QUERY",
+            msg,
+            false,
+            "Pass a non-empty keyword, domain, URL, or owner/repo slug.",
+        )
+        .with_retry_example("bs search \"rust async\"")
+        .with_exit_code(2);
+    }
+    if lower.contains("0 search hits") || lower.contains("0 matching hits") {
+        return ErrorEnvelope::not_found(
+            msg,
+            "Try a broader keyword or pass a full URL (https://...) or owner/repo slug directly.",
+        )
+        .with_retry_example("bs fetch https://docs.rs/tokio")
+        .with_exit_code(2);
+    }
+    if lower.contains("unrecognized time window") || lower.contains("invalid date range") {
+        return ErrorEnvelope::new(
+            "INVALID_VALUE",
+            msg,
+            false,
+            "Use a relative span (24h, 7d, 3 mo, 1y), preset (last week), year (2024), or YYYY-MM-DD..YYYY-MM-DD.",
+        )
+        .with_field("--time")
+        .with_retry_example("bs reddit \"rust\" --time week")
+        .with_exit_code(2);
+    }
+    if lower.contains("unknown config key") {
+        return ErrorEnvelope::new(
+            "INVALID_FLAG",
+            msg,
+            false,
+            "Use one of: mode, tools, allow_local_roots.",
+        )
+        .with_retry_example("bs config set mode lean")
+        .with_exit_code(2);
+    }
+    if lower.contains("unknown config action") {
+        return ErrorEnvelope::new(
+            "INVALID_VALUE",
+            msg,
+            false,
+            "Use 'show' to inspect or 'set <key> <value>' to update configuration.",
+        )
+        .with_retry_example("bs config show")
+        .with_exit_code(2);
+    }
+    if lower.contains("unknown client") {
+        return ErrorEnvelope::new(
+            "INVALID_VALUE",
+            msg,
+            false,
+            "Use a supported client name (claude, cursor, codex, gemini, vscode, windsurf, cline, zed, opencode) or 'all'.",
+        )
+        .with_field("--client")
+        .with_retry_example("bs uninstall --client cursor --dry-run")
+        .with_exit_code(2);
+    }
+    if matches!(err, BeastError::Timeout)
+        || lower.contains("timeout")
+        || lower.contains("timed out")
+    {
+        return ErrorEnvelope::upstream_timeout(
+            msg,
+            Some("bs fetch https://example.com --timeout 60000".to_string()),
+        )
+        .with_hint("Increase --timeout (in ms for fetch) or retry if the remote host is slow.")
+        .with_exit_code(1);
+    }
+    if lower.contains("reddit")
+        && (lower.contains("403")
+            || lower.contains("401")
+            || lower.contains("auth")
+            || lower.contains("blocked"))
+    {
+        return ErrorEnvelope::new(
+            "BLOCKED_AUTH",
+            msg,
+            false,
+            "Reddit returned HTTP 403/auth required. Supply --oauth-token / BS_REDDIT_OAUTH or --cookie-file for live API access, or retry later.",
+        )
+        .with_retry_example("bs reddit rust --limit 5")
+        .with_exit_code(1);
+    }
+    if matches!(err, BeastError::Config(_)) {
+        return ErrorEnvelope::new(
+            "INVALID_CONFIG",
+            msg,
+            false,
+            "Run 'bs --help' or '<subcommand> --help' to verify arguments and flags.",
+        )
+        .with_retry_example("bs --help")
+        .with_exit_code(2);
+    }
+
+    ErrorEnvelope::new(
+        "RUNTIME_ERROR",
+        msg,
+        false,
+        "Run 'bs --help' or '<subcommand> --help' to verify arguments and flags.",
+    )
+    .with_retry_example("bs --help")
+    .with_exit_code(1)
 }
 
-impl ErrorEnvelope {
-    /// Builds a new [`ErrorEnvelope`].
-    #[must_use]
-    pub fn new(
-        error: impl Into<String>,
-        why: impl Into<String>,
-        suggestion: impl Into<String>,
-        example: impl Into<String>,
-    ) -> Self {
-        Self {
-            error: error.into(),
-            why: why.into(),
-            suggestion: suggestion.into(),
-            example: example.into(),
-        }
-    }
+/// Converts a `clap::Error` into a canonical nested [`ErrorEnvelope`] with fuzzy typo hints.
+#[must_use]
+pub fn error_envelope_from_clap_error(err: &clap::Error) -> ErrorEnvelope {
+    error_envelope_from_clap_error_for_args(err, &[])
+}
 
-    /// Converts a [`BeastError`] into an actionable [`ErrorEnvelope`] with zero panics.
-    #[must_use]
-    pub fn from_beast_error(err: &BeastError) -> Self {
-        let msg = err.to_string();
-        let lower = msg.to_ascii_lowercase();
+/// Converts a `clap::Error` into a canonical nested [`ErrorEnvelope`], using the
+/// raw CLI `args` (and the error's `Usage:` line) to supply subcommand-specific
+/// `extra_flags` to [`suggest_flag`].
+#[must_use]
+pub fn error_envelope_from_clap_error_for_args(
+    err: &clap::Error,
+    args: &[String],
+) -> ErrorEnvelope {
+    let raw = err.to_string();
+    let why = raw
+        .lines()
+        .next()
+        .unwrap_or("invalid command-line arguments")
+        .trim()
+        .trim_start_matches("error: ")
+        .to_string();
 
-        if matches!(err, BeastError::InvalidUrl(_)) {
-            return Self::new(
-                "invalid URL scheme",
-                msg,
-                "Use an http:// or https:// URL, a bare domain (example.com), or a plain search keyword.",
-                "bs fetch https://example.com",
-            );
-        }
-        if lower.contains("must not be empty") {
-            return Self::new(
-                "missing target or query",
-                msg,
-                "Pass a non-empty keyword, domain, URL, or owner/repo slug.",
-                "bs search \"rust async\"",
-            );
-        }
-        if lower.contains("0 search hits") || lower.contains("0 matching hits") {
-            return Self::new(
-                "no matching target found",
-                msg,
-                "Try a broader keyword or pass a full URL (https://...) or owner/repo slug directly.",
-                "bs fetch https://docs.rs/tokio",
-            );
-        }
-        if lower.contains("unrecognized time window") || lower.contains("invalid date range") {
-            return Self::new(
-                "invalid time window",
-                msg,
-                "Use a relative span (24h, 7d, 3 mo, 1y), preset (last week), year (2024), or YYYY-MM-DD..YYYY-MM-DD.",
-                "bs reddit \"rust\" --time week",
-            );
-        }
-        if lower.contains("unknown config key") {
-            return Self::new(
-                "unknown config key",
-                msg,
-                "Use one of: mode, tools, allow_local_roots.",
-                "bs config set mode lean",
-            );
-        }
-        if lower.contains("unknown config action") {
-            return Self::new(
-                "unknown config action",
-                msg,
-                "Use 'show' to inspect or 'set <key> <value>' to update configuration.",
-                "bs config show",
-            );
-        }
-        if lower.contains("unknown client") {
-            return Self::new(
-                "unknown MCP client",
-                msg,
-                "Use a supported client name (claude, cursor, codex, gemini, vscode, windsurf, cline, zed, opencode) or 'all'.",
-                "bs uninstall --client cursor --dry-run",
-            );
-        }
-        if lower.contains("timeout") || lower.contains("timed out") {
-            return Self::new(
-                "request timed out",
-                msg,
-                "Increase --timeout (in ms for fetch) or retry if the remote host is slow.",
-                "bs fetch https://example.com --timeout 60000",
-            );
-        }
-        if lower.contains("reddit")
-            && (lower.contains("403")
-                || lower.contains("401")
-                || lower.contains("auth")
-                || lower.contains("blocked"))
-        {
-            return Self::new(
-                "reddit access blocked or requires auth",
-                msg,
-                "Reddit returned HTTP 403/auth required. Supply --oauth-token / BS_REDDIT_OAUTH or --cookie-file for live API access, or retry later.",
-                "bs reddit rust --limit 5",
-            );
-        }
+    let exit_code = if err.exit_code() == 0 {
+        2
+    } else {
+        err.exit_code()
+    };
 
-        Self::new(
-            "command failed",
-            msg,
-            "Run 'bs --help' or '<subcommand> --help' to verify arguments and flags.",
-            "bs --help",
-        )
-    }
+    let subcmd = extract_subcommand_from_args(args).or_else(|| extract_subcommand_from_usage(&raw));
+    let extra_flags: &[&str] = subcmd.as_deref().map(subcommand_extra_flags).unwrap_or(&[]);
 
-    /// Converts a `clap::Error` into an actionable [`ErrorEnvelope`] with fuzzy typo hints.
-    #[must_use]
-    pub fn from_clap_error(err: &clap::Error) -> Self {
-        let raw = err.to_string();
-        let why = raw
-            .lines()
-            .next()
-            .unwrap_or("invalid command-line arguments")
-            .trim()
-            .trim_start_matches("error: ")
-            .to_string();
+    let hint = suggest_from_clap_error_with_flags(err, extra_flags);
 
-        if let Some(hint) = suggest_from_clap_error(err) {
-            let example = if let Some(cmd) = hint
-                .strip_prefix("did you mean 'bs ")
-                .and_then(|r| r.strip_suffix("'?"))
-            {
-                format!("bs {cmd} --help")
-            } else {
-                "bs --help".to_string()
-            };
-            return Self::new("invalid CLI argument", why, hint, example);
-        }
-
-        Self::new(
-            "invalid CLI argument",
-            why,
-            "Check the command syntax and flags with '--help'.",
-            "bs --help",
-        )
-    }
-
-    /// Renders a concise, human-readable error block.
-    #[must_use]
-    pub fn format_human(&self) -> String {
-        format!(
-            "error: {}\n  why: {}\n  suggestion: {}\n  example: {}",
-            self.error, self.why, self.suggestion, self.example
-        )
-    }
-
-    /// Renders a valid JSON error envelope (`{ error, why, suggestion, example }`).
-    #[must_use]
-    pub fn format_json(&self) -> String {
-        serde_json::to_string_pretty(self).unwrap_or_else(|_| {
-            format!(
-                "{{\"error\":\"{}\",\"why\":\"{}\",\"suggestion\":\"{}\",\"example\":\"{}\"}}",
-                self.error.replace('"', "\\\""),
-                self.why.replace('"', "\\\""),
-                self.suggestion.replace('"', "\\\""),
-                self.example.replace('"', "\\\""),
+    match err.kind() {
+        ErrorKind::InvalidSubcommand => {
+            let mut env = ErrorEnvelope::new(
+                "INVALID_SUBCOMMAND",
+                why.clone(),
+                false,
+                hint.clone().unwrap_or_else(|| {
+                    "Run 'bs --help' to list supported subcommands.".to_string()
+                }),
             )
-        })
-    }
-
-    /// Renders either JSON or human-readable output depending on `json`.
-    #[must_use]
-    pub fn format(&self, json: bool) -> String {
-        if json {
-            self.format_json()
-        } else {
-            self.format_human()
+            .with_retry_example("bs --help")
+            .with_exit_code(exit_code);
+            if let Some(tok) = extract_first_quoted(&why, "unrecognized subcommand '") {
+                env = env.with_field(tok.clone());
+                if let Some(suggested) = suggest_subcommand(&tok) {
+                    env = env
+                        .with_did_you_mean(vec![suggested.to_string()])
+                        .with_retry_example(format!("bs {suggested} --help"));
+                }
+            }
+            env
         }
+        ErrorKind::UnknownArgument => {
+            let mut env = ErrorEnvelope::new(
+                "INVALID_FLAG",
+                why.clone(),
+                false,
+                hint.clone().unwrap_or_else(|| {
+                    "Check the command syntax and flags with '--help'.".to_string()
+                }),
+            )
+            .with_retry_example("bs --help")
+            .with_exit_code(exit_code);
+            if let Some(tok) = extract_first_quoted(&why, "unexpected argument '") {
+                env = env.with_field(tok.clone());
+                if tok.starts_with('-')
+                    && let Some(suggested) = suggest_flag(&tok, extra_flags)
+                {
+                    env = env.with_did_you_mean(vec![suggested]);
+                }
+            }
+            env
+        }
+        ErrorKind::InvalidValue | ErrorKind::ValueValidation => {
+            if let Some(flag) = extract_missing_value_flag(&raw) {
+                ErrorEnvelope::new(
+                    "MISSING_VALUE",
+                    why,
+                    false,
+                    hint.unwrap_or_else(|| format!("Provide a value for '{flag}'.")),
+                )
+                .with_field(flag)
+                .with_retry_example("bs --help")
+                .with_exit_code(exit_code)
+            } else {
+                let mut env = ErrorEnvelope::new(
+                    "INVALID_VALUE",
+                    why,
+                    false,
+                    hint.unwrap_or_else(|| "Check allowed values with '--help'.".to_string()),
+                )
+                .with_retry_example("bs --help")
+                .with_exit_code(exit_code);
+                if let Some(flag) = extract_invalid_value_target(&raw) {
+                    env = env.with_field(flag);
+                }
+                env
+            }
+        }
+        ErrorKind::TooFewValues | ErrorKind::WrongNumberOfValues => {
+            let mut env = ErrorEnvelope::new(
+                "MISSING_VALUE",
+                why,
+                false,
+                hint.unwrap_or_else(|| "Provide the required value(s) (see '--help').".to_string()),
+            )
+            .with_retry_example("bs --help")
+            .with_exit_code(exit_code);
+            if let Some(flag) = extract_missing_value_flag(&raw) {
+                env = env.with_field(flag);
+            }
+            env
+        }
+        ErrorKind::ArgumentConflict => {
+            let mut env = ErrorEnvelope::new(
+                "FLAG_CONFLICT",
+                why,
+                false,
+                hint.unwrap_or_else(|| {
+                    "Remove one of the conflicting arguments (see '--help').".to_string()
+                }),
+            )
+            .with_retry_example("bs --help")
+            .with_exit_code(exit_code);
+            if let Some((a, _)) = extract_conflict_flags(&raw) {
+                env = env.with_field(a);
+            }
+            env
+        }
+        ErrorKind::MissingRequiredArgument | ErrorKind::MissingSubcommand => {
+            let mut env = ErrorEnvelope::new(
+                "MISSING_REQUIRED_ARG",
+                why,
+                false,
+                hint.unwrap_or_else(|| {
+                    "Provide all required arguments (see '--help').".to_string()
+                }),
+            )
+            .with_retry_example("bs --help")
+            .with_exit_code(exit_code);
+            if let Some(arg) = extract_missing_required_arg(&raw) {
+                env = env.with_field(arg);
+            }
+            env
+        }
+        _ => {
+            let code = if raw.contains("a value is required for '") {
+                "MISSING_VALUE"
+            } else if raw.contains("invalid value '") {
+                "INVALID_VALUE"
+            } else if raw.contains("cannot be used with '") {
+                "FLAG_CONFLICT"
+            } else if raw.contains("the following required argument") {
+                "MISSING_REQUIRED_ARG"
+            } else {
+                "INVALID_ARGS"
+            };
+            ErrorEnvelope::new(
+                code,
+                why,
+                false,
+                hint.unwrap_or_else(|| {
+                    "Check the command syntax and flags with '--help'.".to_string()
+                }),
+            )
+            .with_retry_example("bs --help")
+            .with_exit_code(exit_code)
+        }
+    }
+}
+
+/// Renders a concise, human-readable error block from a canonical [`ErrorEnvelope`].
+#[must_use]
+pub fn format_envelope_human(env: &ErrorEnvelope) -> String {
+    let example = env.error.retry_example.as_deref().unwrap_or("bs --help");
+    format!(
+        "error: {}\n  why: {}\n  suggestion: {}\n  example: {}",
+        env.error.code, env.error.message, env.error.hint, example
+    )
+}
+
+/// Renders a compact canonical JSON error envelope string.
+#[must_use]
+pub fn format_envelope_json(env: &ErrorEnvelope) -> String {
+    env.to_json_string()
+}
+
+/// Renders either JSON or human-readable output depending on `json`.
+#[must_use]
+pub fn format_envelope(env: &ErrorEnvelope, json: bool) -> String {
+    if json {
+        format_envelope_json(env)
+    } else {
+        format_envelope_human(env)
     }
 }
 
@@ -1281,32 +2017,205 @@ mod tests {
 
     #[test]
     fn error_envelopes_render_human_and_valid_json() {
-        let env = ErrorEnvelope::from_beast_error(&BeastError::Config(
+        let env = error_envelope_from_beast_error(&BeastError::Config(
             "target URL or keyword must not be empty".to_string(),
         ));
-        let human = env.format_human();
+        let human = format_envelope_human(&env);
         assert!(human.contains("error:"));
         assert!(human.contains("why:"));
         assert!(human.contains("suggestion:"));
         assert!(human.contains("example:"));
 
-        let json_str = env.format_json();
+        let json_str = format_envelope_json(&env);
         let parsed: serde_json::Value = serde_json::from_str(&json_str).unwrap();
-        assert!(parsed.get("error").is_some());
-        assert!(parsed.get("why").is_some());
-        assert!(parsed.get("suggestion").is_some());
-        assert!(parsed.get("example").is_some());
+        assert_eq!(parsed["error"]["code"], "EMPTY_QUERY");
+        assert_eq!(parsed["error"]["retryable"], false);
+        assert!(parsed["error"]["message"].is_string());
+        assert!(parsed["error"]["hint"].is_string());
+        assert_eq!(parsed["exit_code"], 2);
 
         let clap_err = clap::Error::raw(
             ErrorKind::InvalidSubcommand,
             "error: unrecognized subcommand 'serach'\n\nUsage: bs <COMMAND>\n",
         );
-        let clap_env = ErrorEnvelope::from_clap_error(&clap_err);
+        let clap_env = error_envelope_from_clap_error(&clap_err);
+        assert_eq!(clap_env.error.code, "INVALID_SUBCOMMAND");
         assert!(
-            clap_env.suggestion.contains("did you mean 'bs search'?"),
-            "suggestion={}",
-            clap_env.suggestion
+            clap_env.error.hint.contains("did you mean 'bs search'?"),
+            "hint={}",
+            clap_env.error.hint
         );
-        assert_eq!(clap_env.example, "bs search --help");
+        assert_eq!(
+            clap_env.error.did_you_mean.as_deref(),
+            Some(&["search".to_string()][..])
+        );
+        assert_eq!(
+            clap_env.error.retry_example.as_deref(),
+            Some("bs search --help")
+        );
+        assert_eq!(clap_env.exit_code, Some(2));
+    }
+
+    #[test]
+    fn clap_error_envelope_covers_missing_invalid_conflict_and_required() {
+        let missing = clap::Error::raw(
+            ErrorKind::InvalidValue,
+            "error: a value is required for '--limit <LIMIT>' but none was supplied\n",
+        );
+        let env_missing = error_envelope_from_clap_error(&missing);
+        assert_eq!(env_missing.error.code, "MISSING_VALUE");
+        assert_eq!(env_missing.error.field.as_deref(), Some("--limit <LIMIT>"));
+        assert_eq!(env_missing.exit_code, Some(2));
+
+        let invalid = clap::Error::raw(
+            ErrorKind::ValueValidation,
+            "error: invalid value 'abc' for '--limit <LIMIT>'\n",
+        );
+        let env_invalid = error_envelope_from_clap_error(&invalid);
+        assert_eq!(env_invalid.error.code, "INVALID_VALUE");
+        assert_eq!(env_invalid.error.field.as_deref(), Some("--limit <LIMIT>"));
+
+        let conflict = clap::Error::raw(
+            ErrorKind::ArgumentConflict,
+            "error: the argument '--ats-only' cannot be used with '--feeds-only'\n",
+        );
+        let env_conflict = error_envelope_from_clap_error(&conflict);
+        assert_eq!(env_conflict.error.code, "FLAG_CONFLICT");
+        assert_eq!(env_conflict.error.field.as_deref(), Some("--ats-only"));
+
+        let req = clap::Error::raw(
+            ErrorKind::MissingRequiredArgument,
+            "error: the following required arguments were not provided:\n  <QUERY>\n",
+        );
+        let env_req = error_envelope_from_clap_error(&req);
+        assert_eq!(env_req.error.code, "MISSING_REQUIRED_ARG");
+        assert_eq!(env_req.error.field.as_deref(), Some("<QUERY>"));
+
+        for flag in ["--quiet", "--no-color", "--wrap-untrusted"] {
+            assert!(
+                KNOWN_GLOBAL_FLAGS.contains(&flag),
+                "missing global flag {flag}"
+            );
+        }
+        for cmd in [
+            "vuln",
+            "cve",
+            "sec",
+            "site-check",
+            "skill-search",
+            "academia",
+            "communities",
+            "music",
+            "sponsors",
+            "investors",
+            "visas",
+            "shop",
+            "deals",
+            "prospects",
+            "instagram",
+            "legal",
+            "safety",
+            "watch",
+            "sources",
+            "markets",
+            "auth",
+            "hook",
+            "analytics",
+        ] {
+            assert!(KNOWN_SUBCOMMANDS.contains(&cmd), "missing subcommand {cmd}");
+        }
+    }
+
+    #[test]
+    fn clean_input_strips_detached_trailing_punctuation() {
+        assert_eq!(
+            clean_input("https://example.com/a ."),
+            "https://example.com/a"
+        );
+        assert_eq!(
+            clean_input("check docs.rs/tokio, please!"),
+            "check docs.rs/tokio, please"
+        );
+        assert_eq!(clean_input("what is rust?"), "what is rust?");
+    }
+
+    #[test]
+    fn extract_multi_token_hints_parses_structured_tokens_window_and_source() {
+        let h = extract_multi_token_hints(
+            "async runtime docs.rs/tokio rust-lang/rust @rustlang https://example.com/a from hn last week",
+        );
+        assert_eq!(h.urls, vec!["https://example.com/a".to_string()]);
+        assert_eq!(h.domains, vec!["docs.rs/tokio".to_string()]);
+        assert_eq!(h.handles, vec!["@rustlang".to_string()]);
+        assert_eq!(h.repos, vec!["rust-lang/rust".to_string()]);
+        assert_eq!(h.source_hints, vec!["hn".to_string()]);
+        assert_eq!(h.window.as_ref().map(|w| w.window.as_str()), Some("week"));
+        assert!(!h.residual_query.contains("from hn"));
+        assert!(!h.residual_query.contains("last week"));
+    }
+
+    #[test]
+    fn dynamic_fuzzy_value_suggestions_include_byo_ids() {
+        let dynamic = vec!["my-custom-feed".to_string()];
+        let matches = suggest_value_with_dynamic("my-custm-feed", &["hn", "lobsters"], &dynamic, 3);
+        assert_eq!(matches, vec!["my-custom-feed".to_string()]);
+
+        let env = invalid_value_envelope_with_dynamic(
+            "--source",
+            "my-custm-feed",
+            &["hn", "lobsters"],
+            &dynamic,
+            Some("bs news --source my-custom-feed".to_string()),
+            Some("Unknown news source."),
+        );
+        assert_eq!(env.error.code, "INVALID_VALUE");
+        assert_eq!(env.error.field.as_deref(), Some("--source"));
+        assert_eq!(
+            env.error.did_you_mean.as_deref(),
+            Some(&["my-custom-feed".to_string()][..])
+        );
+        assert_eq!(
+            env.error.retry_example.as_deref(),
+            Some("bs news --source my-custom-feed")
+        );
+    }
+
+    #[test]
+    fn clap_error_envelope_uses_subcommand_extra_flags() {
+        let reddit_err = clap::Error::raw(
+            ErrorKind::UnknownArgument,
+            "error: unexpected argument '--subreddt' found\n\nUsage: bs reddit <QUERY>\n",
+        );
+        let env = error_envelope_from_clap_error_for_args(
+            &reddit_err,
+            &[
+                "bs".into(),
+                "reddit".into(),
+                "rust".into(),
+                "--subreddt".into(),
+            ],
+        );
+        assert_eq!(
+            env.error.did_you_mean.as_deref(),
+            Some(&["--subreddit".to_string()][..])
+        );
+
+        let auth_err = clap::Error::raw(
+            ErrorKind::UnknownArgument,
+            "error: unexpected argument '--from-evn' found\n\nUsage: bs auth set\n",
+        );
+        let auth_env = error_envelope_from_clap_error_for_args(
+            &auth_err,
+            &[
+                "bs".into(),
+                "auth".into(),
+                "set".into(),
+                "--from-evn".into(),
+            ],
+        );
+        assert_eq!(
+            auth_env.error.did_you_mean.as_deref(),
+            Some(&["--from-env".to_string()][..])
+        );
     }
 }

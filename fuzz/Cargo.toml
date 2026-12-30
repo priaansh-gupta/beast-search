@@ -16,6 +16,9 @@ cargo-fuzz = true
 libfuzzer-sys = "0.4"
 bs-core = { path = "../crates/bs-core" }
 bs-extract = { path = "../crates/bs-extract" }
+bs-mcp = { path = "../crates/bs-mcp" }
+bs-social = { path = "../crates/bs-social" }
+serde_json = "1"
 
 [[bin]]
 name = "url_norm"
@@ -41,6 +44,27 @@ bench = false
 [[bin]]
 name = "ssrf_guard"
 path = "fuzz_targets/ssrf_guard.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "opml_stream"
+path = "fuzz_targets/opml_stream.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "batch_dag"
+path = "fuzz_targets/batch_dag.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "clearurls_regex"
+path = "fuzz_targets/clearurls_regex.rs"
 test = false
 doc = false
 bench = false

@@ -1,0 +1,501 @@
+{
+  "schema_version": "0.5.0",
+  "source_schema": "schema/bs_run_v050.json",
+  "action_count": 53,
+  "batch_action_count": 52,
+  "runtime_assets_status": {
+    "schema": "schema/runtime_assets_status_v050.json",
+    "additional_properties": false,
+    "fields": [
+      "ready",
+      "version",
+      "bytes",
+      "cache_dir",
+      "compact_extract_ready",
+      "static_embed_ready",
+      "last_error"
+    ]
+  },
+  "replaces_legacy_status_types": true,
+  "actions": [
+    {
+      "action": "search",
+      "cli_subcommand": "search",
+      "cli_aliases": [],
+      "sdk_method": "search",
+      "read_only": true,
+      "allow_in_batch": true,
+      "sample_offline_flags": ["rust", "--limit", "0", "--json"]
+    },
+    {
+      "action": "search_batch",
+      "cli_subcommand": "search-batch",
+      "cli_aliases": [],
+      "sdk_method": "search_batch",
+      "read_only": true,
+      "allow_in_batch": true,
+      "sample_offline_flags": ["rust", "--limit", "0", "--json"]
+    },
+    {
+      "action": "fetch",
+      "cli_subcommand": "fetch",
+      "cli_aliases": [],
+      "sdk_method": "fetch",
+      "read_only": true,
+      "allow_in_batch": true,
+      "sample_offline_flags": ["--help"]
+    },
+    {
+      "action": "fetch_batch",
+      "cli_subcommand": null,
+      "cli_aliases": [],
+      "sdk_method": "fetch_batch",
+      "read_only": true,
+      "allow_in_batch": true,
+      "sample_offline_flags": ["--help"],
+      "notes": "MCP-only action (bs_run action='fetch_batch'); no standalone CLI subcommand."
+    },
+    {
+      "action": "extract",
+      "cli_subcommand": "extract",
+      "cli_aliases": [],
+      "sdk_method": "extract",
+      "read_only": true,
+      "allow_in_batch": true,
+      "sample_offline_flags": ["--help"]
+    },
+    {
+      "action": "map",
+      "cli_subcommand": "map",
+      "cli_aliases": [],
+      "sdk_method": "map",
+      "read_only": true,
+      "allow_in_batch": true,
+      "sample_offline_flags": ["--help"]
+    },
+    {
+      "action": "research",
+      "cli_subcommand": "research",
+      "cli_aliases": [],
+      "sdk_method": "research",
+      "read_only": true,
+      "allow_in_batch": true,
+      "sample_offline_flags": ["--help"]
+    },
+    {
+      "action": "batch",
+      "cli_subcommand": "batch",
+      "cli_aliases": [],
+      "sdk_method": "batch",
+      "read_only": true,
+      "allow_in_batch": false,
+      "sample_offline_flags": ["--help"]
+    },
+    {
+      "action": "git",
+      "cli_subcommand": "git",
+      "cli_aliases": [],
+      "sdk_method": "git",
+      "read_only": true,
+      "allow_in_batch": true,
+      "sample_offline_flags": ["--help"]
+    },
+    {
+      "action": "docs",
+      "cli_subcommand": "docs",
+      "cli_aliases": [],
+      "sdk_method": "docs",
+      "read_only": true,
+      "allow_in_batch": true,
+      "sample_offline_flags": ["--help"]
+    },
+    {
+      "action": "pkg",
+      "cli_subcommand": "pkg",
+      "cli_aliases": [],
+      "sdk_method": "pkg",
+      "read_only": true,
+      "allow_in_batch": true,
+      "sample_offline_flags": ["--help"]
+    },
+    {
+      "action": "dataset",
+      "cli_subcommand": "dataset",
+      "cli_aliases": [],
+      "sdk_method": "dataset",
+      "read_only": true,
+      "allow_in_batch": true,
+      "sample_offline_flags": ["--help"]
+    },
+    {
+      "action": "apis",
+      "cli_subcommand": "apis",
+      "cli_aliases": [],
+      "sdk_method": "apis",
+      "read_only": true,
+      "allow_in_batch": true,
+      "sample_offline_flags": ["--help"]
+    },
+    {
+      "action": "free",
+      "cli_subcommand": "free",
+      "cli_aliases": [],
+      "sdk_method": "free",
+      "read_only": true,
+      "allow_in_batch": true,
+      "sample_offline_flags": ["--help"]
+    },
+    {
+      "action": "ui",
+      "cli_subcommand": "ui",
+      "cli_aliases": [],
+      "sdk_method": "ui",
+      "read_only": true,
+      "allow_in_batch": true,
+      "sample_offline_flags": ["--help"]
+    },
+    {
+      "action": "fonts",
+      "cli_subcommand": "fonts",
+      "cli_aliases": [],
+      "sdk_method": "fonts",
+      "read_only": true,
+      "allow_in_batch": true,
+      "sample_offline_flags": ["--help"]
+    },
+    {
+      "action": "colors",
+      "cli_subcommand": "colors",
+      "cli_aliases": [],
+      "sdk_method": "colors",
+      "read_only": true,
+      "allow_in_batch": true,
+      "sample_offline_flags": ["--help"]
+    },
+    {
+      "action": "design",
+      "cli_subcommand": "design",
+      "cli_aliases": [],
+      "sdk_method": "design",
+      "read_only": true,
+      "allow_in_batch": true,
+      "sample_offline_flags": ["--help"]
+    },
+    {
+      "action": "audit",
+      "cli_subcommand": "audit",
+      "cli_aliases": ["seo"],
+      "sdk_method": "audit",
+      "read_only": true,
+      "allow_in_batch": true,
+      "sample_offline_flags": ["--help"]
+    },
+    {
+      "action": "news",
+      "cli_subcommand": "news",
+      "cli_aliases": [],
+      "sdk_method": "news",
+      "read_only": true,
+      "allow_in_batch": true,
+      "sample_offline_flags": ["--help"]
+    },
+    {
+      "action": "reddit",
+      "cli_subcommand": "reddit",
+      "cli_aliases": [],
+      "sdk_method": "reddit",
+      "read_only": true,
+      "allow_in_batch": true,
+      "sample_offline_flags": ["--help"]
+    },
+    {
+      "action": "youtube",
+      "cli_subcommand": "youtube",
+      "cli_aliases": [],
+      "sdk_method": "youtube",
+      "read_only": true,
+      "allow_in_batch": true,
+      "sample_offline_flags": ["--help"]
+    },
+    {
+      "action": "social",
+      "cli_subcommand": "x",
+      "cli_aliases": ["linkedin", "insta", "instagram", "tiktok", "facebook"],
+      "sdk_method": "social",
+      "read_only": true,
+      "allow_in_batch": true,
+      "sample_offline_flags": ["--help"]
+    },
+    {
+      "action": "doomscroll",
+      "cli_subcommand": "doomscroll",
+      "cli_aliases": [],
+      "sdk_method": "doomscroll",
+      "read_only": true,
+      "allow_in_batch": true,
+      "sample_offline_flags": ["--help"]
+    },
+    {
+      "action": "intent",
+      "cli_subcommand": "intent",
+      "cli_aliases": [],
+      "sdk_method": "intent",
+      "read_only": true,
+      "allow_in_batch": true,
+      "sample_offline_flags": ["--help"]
+    },
+    {
+      "action": "communities",
+      "cli_subcommand": "communities",
+      "cli_aliases": [],
+      "sdk_method": "communities",
+      "read_only": true,
+      "allow_in_batch": true,
+      "sample_offline_flags": ["--help"]
+    },
+    {
+      "action": "media",
+      "cli_subcommand": "media",
+      "cli_aliases": [],
+      "sdk_method": "media",
+      "read_only": true,
+      "allow_in_batch": true,
+      "sample_offline_flags": ["--help"]
+    },
+    {
+      "action": "music",
+      "cli_subcommand": "music",
+      "cli_aliases": [],
+      "sdk_method": "music",
+      "read_only": true,
+      "allow_in_batch": true,
+      "sample_offline_flags": ["--help"]
+    },
+    {
+      "action": "papers",
+      "cli_subcommand": "papers",
+      "cli_aliases": [],
+      "sdk_method": "papers",
+      "read_only": true,
+      "allow_in_batch": true,
+      "sample_offline_flags": ["--help"]
+    },
+    {
+      "action": "patents",
+      "cli_subcommand": "patents",
+      "cli_aliases": [],
+      "sdk_method": "patents",
+      "read_only": true,
+      "allow_in_batch": true,
+      "sample_offline_flags": ["--help"]
+    },
+    {
+      "action": "books",
+      "cli_subcommand": "books",
+      "cli_aliases": [],
+      "sdk_method": "books",
+      "read_only": true,
+      "allow_in_batch": true,
+      "sample_offline_flags": ["--help"]
+    },
+    {
+      "action": "academia",
+      "cli_subcommand": "academia",
+      "cli_aliases": [],
+      "sdk_method": "academia",
+      "read_only": true,
+      "allow_in_batch": true,
+      "sample_offline_flags": ["--help"]
+    },
+    {
+      "action": "jobs",
+      "cli_subcommand": "jobs",
+      "cli_aliases": [],
+      "sdk_method": "jobs",
+      "read_only": true,
+      "allow_in_batch": true,
+      "sample_offline_flags": ["--help"]
+    },
+    {
+      "action": "startups",
+      "cli_subcommand": "startups",
+      "cli_aliases": [],
+      "sdk_method": "startups",
+      "read_only": true,
+      "allow_in_batch": true,
+      "sample_offline_flags": ["--help"]
+    },
+    {
+      "action": "investors",
+      "cli_subcommand": "investors",
+      "cli_aliases": [],
+      "sdk_method": "investors",
+      "read_only": true,
+      "allow_in_batch": true,
+      "sample_offline_flags": ["--help"]
+    },
+    {
+      "action": "sponsors",
+      "cli_subcommand": "sponsors",
+      "cli_aliases": [],
+      "sdk_method": "sponsors",
+      "read_only": true,
+      "allow_in_batch": true,
+      "sample_offline_flags": ["--help"]
+    },
+    {
+      "action": "maps",
+      "cli_subcommand": "maps",
+      "cli_aliases": [],
+      "sdk_method": "maps",
+      "read_only": true,
+      "allow_in_batch": true,
+      "sample_offline_flags": ["--help"]
+    },
+    {
+      "action": "visas",
+      "cli_subcommand": "visas",
+      "cli_aliases": [],
+      "sdk_method": "visas",
+      "read_only": true,
+      "allow_in_batch": true,
+      "sample_offline_flags": ["--help"]
+    },
+    {
+      "action": "shop",
+      "cli_subcommand": "shop",
+      "cli_aliases": [],
+      "sdk_method": "shop",
+      "read_only": true,
+      "allow_in_batch": true,
+      "sample_offline_flags": ["laptop", "--limit", "0", "--json"]
+    },
+    {
+      "action": "deals",
+      "cli_subcommand": "deals",
+      "cli_aliases": [],
+      "sdk_method": "deals",
+      "read_only": true,
+      "allow_in_batch": true,
+      "sample_offline_flags": ["laptop", "--limit", "0", "--json"]
+    },
+    {
+      "action": "watch",
+      "cli_subcommand": "watch",
+      "cli_aliases": [],
+      "sdk_method": "watch",
+      "read_only": true,
+      "allow_in_batch": true,
+      "sample_offline_flags": ["status", "--json"]
+    },
+    {
+      "action": "prospects",
+      "cli_subcommand": "prospects",
+      "cli_aliases": [],
+      "sdk_method": "prospects",
+      "read_only": true,
+      "allow_in_batch": true,
+      "sample_offline_flags": ["acme", "--limit", "0", "--json"]
+    },
+    {
+      "action": "safety",
+      "cli_subcommand": "safety",
+      "cli_aliases": [],
+      "sdk_method": "safety",
+      "read_only": true,
+      "allow_in_batch": true,
+      "sample_offline_flags": ["toy", "--limit", "0", "--json"]
+    },
+    {
+      "action": "legal",
+      "cli_subcommand": "legal",
+      "cli_aliases": [],
+      "sdk_method": "legal",
+      "read_only": true,
+      "allow_in_batch": true,
+      "sample_offline_flags": ["privacy", "--limit", "0", "--json"]
+    },
+    {
+      "action": "markets",
+      "cli_subcommand": "markets",
+      "cli_aliases": [],
+      "sdk_method": "markets",
+      "read_only": true,
+      "allow_in_batch": true,
+      "sample_offline_flags": ["--json"]
+    },
+    {
+      "action": "osint",
+      "cli_subcommand": "hunter",
+      "cli_aliases": ["osint"],
+      "sdk_method": "osint",
+      "read_only": true,
+      "allow_in_batch": true,
+      "sample_offline_flags": ["--help"]
+    },
+    {
+      "action": "vuln",
+      "cli_subcommand": "vuln",
+      "cli_aliases": ["cve", "sec"],
+      "sdk_method": "vuln",
+      "read_only": true,
+      "allow_in_batch": true,
+      "sample_offline_flags": ["--help"]
+    },
+    {
+      "action": "site_check",
+      "cli_subcommand": "site-check",
+      "cli_aliases": ["site_check"],
+      "sdk_method": "site_check",
+      "read_only": true,
+      "allow_in_batch": true,
+      "sample_offline_flags": ["--help"]
+    },
+    {
+      "action": "skill_search",
+      "cli_subcommand": "skill-search",
+      "cli_aliases": ["skill"],
+      "sdk_method": "skill_search",
+      "read_only": true,
+      "allow_in_batch": true,
+      "sample_offline_flags": ["--help"]
+    },
+    {
+      "action": "local",
+      "cli_subcommand": "local",
+      "cli_aliases": [],
+      "sdk_method": "local",
+      "read_only": true,
+      "allow_in_batch": true,
+      "sample_offline_flags": ["--help"]
+    },
+    {
+      "action": "analytics",
+      "cli_subcommand": "analytics",
+      "cli_aliases": [],
+      "sdk_method": "analytics",
+      "read_only": true,
+      "allow_in_batch": true,
+      "sample_offline_flags": ["summary", "--json"]
+    },
+    {
+      "action": "status",
+      "cli_subcommand": "status",
+      "cli_aliases": [],
+      "sdk_method": "status",
+      "read_only": true,
+      "allow_in_batch": true,
+      "sample_offline_flags": ["--json"]
+    },
+    {
+      "action": "help",
+      "cli_subcommand": null,
+      "cli_aliases": [],
+      "sdk_method": "help",
+      "read_only": true,
+      "allow_in_batch": true,
+      "sample_offline_flags": ["--help"],
+      "notes": "MCP-only action (bs_run action='help'); CLI uses --help."
+    }
+  ]
+}

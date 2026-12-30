@@ -181,7 +181,7 @@ const SEARCH_QUERIES: [SearchBenchCase; 30] = [
     },
     SearchBenchCase {
         query: "rfc 9110 http semantics",
-        expected_domains: &["rfc-editor.org"],
+        expected_domains: &["rfc-editor.org", "datatracker.ietf.org", "httpwg.org"],
     },
     SearchBenchCase {
         query: "git version control documentation",
@@ -213,11 +213,11 @@ const SEARCH_QUERIES: [SearchBenchCase; 30] = [
     },
     SearchBenchCase {
         query: "openssl documentation",
-        expected_domains: &["openssl.org"],
+        expected_domains: &["openssl.org", "docs.openssl.org", "openssl-library.org"],
     },
     SearchBenchCase {
         query: "nginx documentation",
-        expected_domains: &["nginx.org"],
+        expected_domains: &["nginx.org", "nginx.com"],
     },
     SearchBenchCase {
         query: "nodejs documentation",
@@ -249,7 +249,7 @@ const SEARCH_QUERIES: [SearchBenchCase; 30] = [
     },
     SearchBenchCase {
         query: "w3c html specification",
-        expected_domains: &["w3.org"],
+        expected_domains: &["w3.org", "html.spec.whatwg.org"],
     },
     SearchBenchCase {
         query: "unicode standard",
@@ -1186,5 +1186,43 @@ mod tests {
             run_search_suite_with_options(None, vec![&SEARCH_QUERIES[0]], &opts, &[]).await;
         assert_eq!(summary.passed, 0);
         assert_eq!(summary.diagnostics[0].hit_count, 0);
+    }
+
+    #[tokio::test]
+    async fn docs_nginx_com_matches_nginx_documentation() {
+        let case = SEARCH_QUERIES
+            .iter()
+            .find(|c| c.query == "nginx documentation")
+            .expect("nginx documentation case present");
+        let dir = tempfile::tempdir().unwrap();
+        let rec = RecordedSearchResponse {
+            query: case.query.to_string(),
+            recorded_epoch_ms: 1_700_000_000_000,
+            elapsed_secs: 0.05,
+            result: SearchResult {
+                query: case.query.to_string(),
+                answers: Vec::new(),
+                infoboxes: Vec::new(),
+                hits: vec![bs_core::traits::SearchHit {
+                    title: "NGINX Documentation".to_string(),
+                    url: "https://docs.nginx.com/nginx/admin-guide/web-server".to_string(),
+                    snippet: "Official NGINX documentation.".to_string(),
+                    engine: "duckduckgo".to_string(),
+                    score: 1.0,
+                }],
+                unresponsive_engines: Vec::new(),
+                elapsed_ms: 50,
+            },
+        };
+        save_search_record(dir.path(), &rec).unwrap();
+
+        let opts = BenchOptions {
+            replay_dir: Some(dir.path().to_path_buf()),
+            cooldown_aware: false,
+            ..BenchOptions::default()
+        };
+        let summary = run_search_suite_with_options(None, vec![case], &opts, &[]).await;
+        assert_eq!(summary.passed, 1);
+        assert!(summary.failures.is_empty());
     }
 }

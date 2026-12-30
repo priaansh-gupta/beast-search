@@ -10,6 +10,8 @@ from pathlib import Path
 from typing import Any
 
 from beast_search import (
+    NON_RETRYABLE_ERROR_CODES,
+    RETRYABLE_ERROR_CODES,
     BeastBinaryNotFoundError,
     BeastClient,
     BeastOutputLimitError,
@@ -18,9 +20,12 @@ from beast_search import (
     CallbackHook,
     ErrorEnvelope,
     HookEvent,
+    RuntimeAssetsStatus,
     __version__,
+    is_retryable_error_code,
     resolve_binary,
 )
+import beast_search
 
 
 def _completed(
@@ -39,8 +44,8 @@ def _completed(
 
 
 class TestBinaryResolution(unittest.TestCase):
-    def test_version_is_0_4_9(self) -> None:
-        self.assertEqual(__version__, "0.4.9")
+    def test_version_is_0_5_0(self) -> None:
+        self.assertEqual(__version__, "0.5.0")
 
     def test_explicit_binary_takes_precedence(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -369,6 +374,12 @@ class TestArgBuildingAndNoShell(unittest.TestCase):
             [*prefix, "git", "rust-lang/rust", "--diagram", "--branch", "main", "--subpath", "src", "--limit", "3", "--json"],
         )
 
+        self.client.git("rust-lang/rust", reverse=True, history_file="src/main.rs", limit=5)
+        self.assertEqual(
+            self._last_argv(),
+            [*prefix, "git", "rust-lang/rust", "--reverse", "--history", "src/main.rs", "--limit", "5", "--json"],
+        )
+
 
 class TestHooksAndErrors(unittest.TestCase):
     def setUp(self) -> None:
@@ -507,26 +518,55 @@ class TestConfigAndLocalAiHelpers(unittest.TestCase):
         self.assertEqual(listed["local_ai.tier"], "low")
         self.assertEqual(self.client.config_reset(), "reset config.toml")
 
-    def test_local_ai_helpers(self) -> None:
-        status = self.client.local_ai_status()
-        self.assertEqual(
-            status,
-            {
-                "tier": "low",
-                "extract_model_path": "/models/compact-extract",
-                "vision_model_path": None,
-                "ocr_fallback": True,
-            },
+    def test_runtime_assets_status(self) -> None:
+        self.assertFalse(hasattr(beast_search, "VALID_LOCAL_AI_TIERS"))
+        self.assertFalse(hasattr(beast_search, "LocalAiStatus"))
+        self.assertFalse(hasattr(self.client, "local_ai_status"))
+        self.assertFalse(hasattr(self.client, "local_ai_set_tier"))
+        self.assertFalse(hasattr(self.client, "local_ai_install"))
+        self.assertFalse(hasattr(self.client, "ocr"))
+
+        payload = {
+            "ready": True,
+            "version": "0.5.0",
+            "bytes": 123456,
+            "cache_dir": "/cache/beast-search",
+            "compact_extract_ready": True,
+            "static_embed_ready": False,
+            "last_error": None,
+        }
+        client = BeastClient(
+            binary=self.fake_bin,
+            runner=lambda argv, **_: _completed(argv, stdout=json.dumps(payload)),
         )
-        for tier in ("off", "low", "medium", "high"):
-            out = self.client.local_ai_set_tier(tier)
-            self.assertIn("local_ai.tier", out)
-            self.assertEqual(
-                self.calls[-1],
-                [str(self.fake_bin), "config", "set", "local_ai.tier", tier],
-            )
-        with self.assertRaises(ValueError):
-            self.client.local_ai_set_tier("ultra")
+        status = client.runtime_assets_status()
+        self.assertIsInstance(status, RuntimeAssetsStatus)
+        self.assertEqual(status.to_dict(), payload)
+
+        payload_err = dict(payload, ready=False, last_error="checksum mismatch")
+        client_err = BeastClient(
+            binary=self.fake_bin,
+            runner=lambda argv, **_: _completed(argv, stdout=json.dumps(payload_err)),
+        )
+        status_err = client_err.runtime_assets_status()
+        self.assertFalse(status_err.ready)
+        self.assertEqual(status_err.last_error, "checksum mismatch")
+
+        client_bad = BeastClient(
+            binary=self.fake_bin,
+            runner=lambda argv, **_: _completed(argv, stdout="[]"),
+        )
+        with self.assertRaises(BeastSearchError) as ctx:
+            client_bad.runtime_assets_status()
+        self.assertFalse(ctx.exception.is_retryable())
+
+        client_missing_field = BeastClient(
+            binary=self.fake_bin,
+            runner=lambda argv, **_: _completed(argv, stdout=json.dumps({"ready": True})),
+        )
+        with self.assertRaises(BeastSearchError) as ctx_missing:
+            client_missing_field.runtime_assets_status()
+        self.assertFalse(ctx_missing.exception.is_retryable())
 
 
 class TestWaveDAndEParity(unittest.TestCase):
@@ -854,6 +894,341 @@ class TestWaveDAndEParity(unittest.TestCase):
         self.assertEqual(self.calls[-1], [b, "facebook", "community", "--limit", "5", "--json"])
         self.client.doomscroll("tech", limit=7)
         self.assertEqual(self.calls[-1], [b, "doomscroll", "tech", "--limit", "7", "--json"])
+
+    def test_s1_windows_batch_example_uses_0_5_0(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            shim = Path(tmp) / "bs.CMD"
+            shim.write_text("@echo off\n", encoding="utf-8")
+            with self.assertRaises(BeastBinaryNotFoundError) as ctx:
+                resolve_binary(shim, env={}, platform="win32")
+            self.assertIn("v0.5.0", str(ctx.exception.example))
+            self.assertNotIn("v0.4.10", str(ctx.exception.example))
+            self.assertNotIn("v0.4.9", str(ctx.exception.example))
+
+    def test_s2_doomscroll_trims_and_rejects_empty_query(self) -> None:
+        b = str(self.fake_bin)
+        self.client.doomscroll("  rust news  ", limit=5)
+        self.assertEqual(self.calls[-1], [b, "doomscroll", "rust news", "--limit", "5", "--json"])
+        for bad in ("   \t\n  ", "", None):
+            with self.assertRaises(BeastSearchError) as ctx:
+                self.client.doomscroll(bad, limit=5)
+            self.assertEqual(ctx.exception.code, "INVALID_QUERY")
+            self.assertFalse(ctx.exception.is_retryable())
+            self.assertEqual(ctx.exception.field, "query")
+
+    def test_s4_nested_expected_schema_and_field(self) -> None:
+        schema = {"type": "object", "required": ["query"]}
+        payload = {
+            "error": {
+                "code": "INVALID_VALUE",
+                "message": "bad limit",
+                "retryable": False,
+                "did_you_mean": ["--limit"],
+                "retry_example": "bs search rust --limit 5",
+                "hint": "Use an integer 0..=20",
+                "expected_schema": schema,
+                "field": "limit",
+            }
+        }
+        err = BeastSearchError.from_process_output(
+            command=["bs", "search", "rust", "--limit", "abc"],
+            returncode=2,
+            stderr=json.dumps(payload),
+        )
+        self.assertEqual(err.code, "INVALID_VALUE")
+        self.assertEqual(err.expected_schema, schema)
+        self.assertEqual(err.field, "limit")
+        self.assertEqual(err.hint, "Use an integer 0..=20")
+        self.assertEqual(err.suggestion, "Use an integer 0..=20")
+        self.assertFalse(err.is_retryable())
+        self.assertIsNotNone(err.error_envelope)
+        self.assertEqual(err.error_envelope.expected_schema, schema)
+        self.assertEqual(err.error_envelope.field, "limit")
+
+    def test_s4_trailing_json_recovery_nested_envelope(self) -> None:
+        schema = {
+            "type": "object",
+            "properties": {"limit": {"type": "integer"}},
+            "required": ["limit"],
+        }
+        payload = {
+            "error": {
+                "code": "INVALID_VALUE",
+                "message": "bad limit",
+                "retryable": False,
+                "did_you_mean": ["--limit"],
+                "retry_example": "bs search rust --limit 5",
+                "hint": "Use an integer 0..=20",
+                "expected_schema": schema,
+                "field": "limit",
+            },
+            "exit_code": 2,
+        }
+        # Preceded by log noise and followed by trailing non-JSON text + unrelated object.
+        noisy_stderr = (
+            "WARN: starting command\n"
+            f"{json.dumps(payload)}\n"
+            'INFO: done {"ok": false}\n'
+            "traceback omitted\n"
+        )
+        err = BeastSearchError.from_process_output(
+            command=["bs", "search", "rust", "--limit", "abc"],
+            returncode=2,
+            stderr=noisy_stderr,
+        )
+        self.assertEqual(err.code, "INVALID_VALUE")
+        self.assertEqual(err.why, "bad limit")
+        self.assertEqual(err.expected_schema, schema)
+        self.assertEqual(err.field, "limit")
+        self.assertEqual(err.did_you_mean, ("--limit",))
+        self.assertIsNotNone(err.error_envelope)
+        self.assertEqual(err.error_envelope.expected_schema, schema)
+        self.assertFalse(err.is_retryable())
+
+    def test_s4_trailing_json_recovery_ignores_malformed_braces(self) -> None:
+        payload = {
+            "error": {
+                "code": "RATE_LIMITED",
+                "message": "slow down",
+                "retryable": True,
+                "hint": "Retry with backoff",
+            }
+        }
+        stderr = f"note {{unclosed\n{json.dumps(payload)}\n{{not valid json}}"
+        err = BeastSearchError.from_process_output(
+            command=["bs", "search", "rust"],
+            returncode=1,
+            stderr=stderr,
+        )
+        self.assertEqual(err.code, "RATE_LIMITED")
+        self.assertTrue(err.is_retryable())
+        self.assertEqual(err.hint, "Retry with backoff")
+
+    def test_s4_legacy_flat_did_you_mean_and_hint_fallback(self) -> None:
+        payload = {
+            "error": "unknown flag '--limt'",
+            "why": "flag not recognized",
+            "hint": "Use --limit instead",
+            "did_you_mean": ["--limit"],
+            "example": "bs search rust --limit 5",
+        }
+        err = BeastSearchError.from_process_output(
+            command=["bs", "search", "rust", "--limt", "5"],
+            returncode=2,
+            stderr=json.dumps(payload),
+        )
+        self.assertEqual(err.hint, "Use --limit instead")
+        self.assertEqual(err.suggestion, "Use --limit instead")
+        self.assertEqual(err.did_you_mean, ("--limit",))
+        self.assertIsNotNone(err.error_envelope)
+        self.assertEqual(err.error_envelope.did_you_mean, ("--limit",))
+        self.assertEqual(err.error_envelope.hint, "Use --limit instead")
+        self.assertFalse(err.is_retryable())
+
+    def test_retryable_classification(self) -> None:
+        for code in RETRYABLE_ERROR_CODES:
+            self.assertTrue(is_retryable_error_code(code), code)
+            err = BeastSearchError.from_process_output(
+                command=["bs", "search", "x"],
+                returncode=1,
+                stderr=json.dumps(
+                    {
+                        "error": {
+                            "code": code,
+                            "message": "transient failure",
+                            "retryable": True,
+                            "hint": "Retry later",
+                        }
+                    }
+                ),
+            )
+            self.assertTrue(err.is_retryable())
+        for code in NON_RETRYABLE_ERROR_CODES:
+            self.assertFalse(is_retryable_error_code(code), code)
+        self.assertFalse(is_retryable_error_code("UNKNOWN_NEW_CODE"))
+        self.assertFalse(is_retryable_error_code(None))
+
+    def test_w13_parity_wrappers(self) -> None:
+        b = str(self.fake_bin)
+        self.client.search_batch(["rust", "  go  ", "   "], limit=4)
+        self.assertEqual(self.calls[-1], [b, "search-batch", "rust", "go", "--limit", "4", "--json"])
+        with self.assertRaises(ValueError):
+            self.client.search_batch(["  ", ""])
+
+        self.client.crawl(
+            "https://example.com",
+            depth=1,
+            max_pages=10,
+            concurrency=2,
+            out="out.jsonl",
+            format="jsonl",
+            crawldir="state",
+            robots=True,
+            allowed_domains=["example.com"],
+            css_selector="main",
+        )
+        self.assertEqual(
+            self.calls[-1],
+            [
+                b,
+                "crawl",
+                "https://example.com",
+                "--depth",
+                "1",
+                "--max-pages",
+                "10",
+                "--concurrency",
+                "2",
+                "--out",
+                "out.jsonl",
+                "--format",
+                "jsonl",
+                "--crawldir",
+                "state",
+                "--robots",
+                "--allowed-domain",
+                "example.com",
+                "--css-selector",
+                "main",
+                "--json",
+            ],
+        )
+
+        self.client.map("https://example.com", max_urls=50, no_links=True)
+        self.assertEqual(
+            self.calls[-1],
+            [b, "map", "https://example.com", "--max-urls", "50", "--no-links", "--json"],
+        )
+
+        self.client.batch({"steps": []}, compact=True, no_fallbacks=True)
+        self.assertEqual(
+            self.calls[-1],
+            [b, "batch", '{"steps": []}', "--compact", "--no-fallbacks", "--json"],
+        )
+
+        self.client.dataset("climate", sources=["zenodo", "owid"], limit=3, preview=True)
+        self.assertEqual(
+            self.calls[-1],
+            [b, "dataset", "climate", "--source", "zenodo,owid", "--preview", "--limit", "3", "--json"],
+        )
+
+        self.client.vuln("openssl", sbom_file="sbom.json", format="sarif", limit=5)
+        self.assertEqual(
+            self.calls[-1],
+            [b, "vuln", "openssl", "--sbom-file", "sbom.json", "--format", "sarif", "--limit", "5", "--json"],
+        )
+
+        self.client.site_check("https://example.com", checks=["headers", "tls"])
+        self.assertEqual(
+            self.calls[-1],
+            [b, "site-check", "https://example.com", "--checks", "headers,tls", "--json"],
+        )
+
+        self.client.ui("buttons", framework="react", category="components", style="minimal", theme="list", cro=True, limit=10)
+        self.assertEqual(
+            self.calls[-1],
+            [b, "ui", "buttons", "--framework", "react", "--category", "components", "--style", "minimal", "--theme", "list", "--cro", "--limit", "10", "--json"],
+        )
+
+        self.client.fonts("inter", category="sans-serif", source="google-fonts", pairing="editorial", fontsource=True, scale=True, hygiene=True, base_px=16, ratio="1.25", min_vp=390, max_vp=1440, font_size=16, line_height=1.5, measure=65, limit=5)
+        self.assertEqual(
+            self.calls[-1],
+            [b, "fonts", "inter", "--category", "sans-serif", "--source", "google-fonts", "--pairing", "editorial", "--fontsource", "--scale", "--hygiene", "--base-px", "16", "--ratio", "1.25", "--min-vp", "390", "--max-vp", "1440", "--font-size", "16", "--line-height", "1.5", "--measure", "65", "--limit", "5", "--json"],
+        )
+
+        self.client.apis("weather", category="science", no_auth=True, https=True, cors="yes", check=True, limit=5)
+        self.assertEqual(
+            self.calls[-1],
+            [b, "apis", "weather", "--category", "science", "--no-auth", "--https", "--cors", "yes", "--check", "--limit", "5", "--json"],
+        )
+
+        self.client.free("hosting", category="dev", subcategory="static", stack=True, compare=True, limit=5)
+        self.assertEqual(
+            self.calls[-1],
+            [b, "free", "hosting", "--category", "dev", "--subcategory", "static", "--stack", "--compare", "--limit", "5", "--json"],
+        )
+
+        self.client.skill_search("owner/repo", kind="skill", pin="pin.json", verify_pin="pin.json", limit=4)
+        self.assertEqual(
+            self.calls[-1],
+            [b, "skill-search", "owner/repo", "--kind", "skill", "--pin", "pin.json", "--verify-pin", "pin.json", "--limit", "4", "--json"],
+        )
+
+        self.client.mcp_search("owner/mcp", pin="p.json", verify_pin="p.json", limit=4)
+        self.assertEqual(
+            self.calls[-1],
+            [b, "mcp-search", "owner/mcp", "--pin", "p.json", "--verify-pin", "p.json", "--limit", "4", "--json"],
+        )
+
+        self.client.design("https://example.com", cdp_url="http://127.0.0.1:9222", width=390, height=844, lint="DESIGN.md", export="css", patterns="hero", breakpoints=True)
+        self.assertEqual(
+            self.calls[-1],
+            [b, "design", "https://example.com", "--cdp-url", "http://127.0.0.1:9222", "--width", "390", "--height", "844", "--lint", "DESIGN.md", "--export", "css", "--patterns", "hero", "--breakpoints", "--json"],
+        )
+
+        self.client.linkedin("rust engineer", limit=5, cookie_file="c.txt", cdp_url="http://127.0.0.1:9222")
+        self.assertEqual(
+            self.calls[-1],
+            [b, "linkedin", "rust engineer", "--cookie-file", "c.txt", "--cdp-url", "http://127.0.0.1:9222", "--limit", "5", "--json"],
+        )
+
+        self.client.tiktok("coding", limit=5, cookie_file="c.txt", cdp_url="http://127.0.0.1:9222")
+        self.assertEqual(
+            self.calls[-1],
+            [b, "tiktok", "coding", "--cookie-file", "c.txt", "--cdp-url", "http://127.0.0.1:9222", "--limit", "5", "--json"],
+        )
+
+        self.client.markets("AAPL")
+        self.assertEqual(self.calls[-1], [b, "markets", "AAPL", "--json"])
+        self.client.markets("   ")
+        self.assertEqual(self.calls[-1], [b, "markets", "--json"])
+
+        self.client.sources("list")
+        self.assertEqual(self.calls[-1], [b, "config", "sources", "list"])
+        self.client.sources("init", "news")
+        self.assertEqual(self.calls[-1], [b, "config", "sources", "init", "news"])
+
+        self.client.watch("status", state_file="w.json")
+        self.assertEqual(self.calls[-1], [b, "watch", "status", "--state-file", "w.json", "--json"])
+        self.client.watch("price", "sku-1", price_cents=999, state_file="w.json")
+        self.assertEqual(self.calls[-1], [b, "watch", "price", "sku-1", "--price-cents", "999", "--currency", "USD", "--stock", "unknown", "--state-file", "w.json", "--json"])
+        self.client.watch("page", "p1", body="hello", state_file="w.json")
+        self.assertEqual(self.calls[-1], [b, "watch", "page", "p1", "--body", "hello", "--state-file", "w.json", "--json"])
+        with self.assertRaises(ValueError):
+            self.client.watch("unknown")
+
+        self.client.auth("status")
+        self.assertEqual(self.calls[-1], [b, "auth", "status", "--json"])
+        self.client.analytics("summary")
+        self.assertEqual(self.calls[-1], [b, "analytics", "summary", "--json"])
+        self.client.hook("pre-tool-use", "--ide", "antigravity")
+        self.assertEqual(self.calls[-1], [b, "hook", "pre-tool-use", "--ide", "antigravity"])
+        self.assertNotIn("--json", self.calls[-1])
+
+    def test_hook_parses_json_and_handles_empty_or_plain_output(self) -> None:
+        b = str(self.fake_bin)
+        seen: list[list[str]] = []
+
+        def fake_json_hook(argv: list[str], **_: Any) -> subprocess.CompletedProcess[str]:
+            seen.append(list(argv))
+            return _completed(argv, stdout="{}\n")
+
+        client = BeastClient(binary=self.fake_bin, runner=fake_json_hook)
+        self.assertEqual(client.hook("pre-tool-use", "--ide", "antigravity"), {})
+        self.assertEqual(seen[-1], [b, "hook", "pre-tool-use", "--ide", "antigravity"])
+        self.assertNotIn("--json", seen[-1])
+
+        empty_client = BeastClient(
+            binary=self.fake_bin,
+            runner=lambda argv, **_: _completed(argv, stdout="   \n"),
+        )
+        self.assertEqual(empty_client.hook("stop"), {})
+
+        plain_client = BeastClient(
+            binary=self.fake_bin,
+            runner=lambda argv, **_: _completed(argv, stdout="ok-text\n"),
+        )
+        self.assertEqual(plain_client.hook("stop"), {"output": "ok-text"})
 
     def test_windows_safe_spawn_injection_vectors(self) -> None:
         vectors = [

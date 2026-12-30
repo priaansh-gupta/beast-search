@@ -15,6 +15,7 @@ use bs_core::overlay::{OverlayDiagnostic, OverlayEntry, load_overlay_dir, resolv
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
+pub use crate::design::references::mdn_bcd_url;
 pub use palette_extract::{
     ExtractedPalette, ExtractedSwatch, ImageExtractError, extract_palette_from_bytes,
     extract_palette_from_file, extract_palette_from_rgb,
@@ -1372,6 +1373,7 @@ static PALETTE_CATALOG: LazyLock<Vec<ColorPalette>> =
 
 /// Loads the built-in palettes merged with an optional `colors.toml` / `colors.json` overlay directory.
 #[must_use]
+#[optimize(size)]
 pub fn load_palettes_from_dir(dir: Option<&Path>) -> (Vec<ColorPalette>, Vec<OverlayDiagnostic>) {
     let defaults: Vec<ColorPalette> = CURATED_PALETTES.iter().map(palette_from_def).collect();
     let Some(dir) = dir else {
@@ -1389,6 +1391,7 @@ pub fn palette_count() -> usize {
 /// List curated palettes, optionally filtered by mood, tag, name, or id substring.
 /// If `filter` matches no curated palette but parses as a color literal (e.g. `#3b82f6`),
 /// returns a synthesized harmony palette anchored on that color.
+#[optimize(size)]
 pub fn list_palettes(filter: Option<&str>) -> Vec<ColorPalette> {
     let q = filter
         .map(|s| s.trim().to_ascii_lowercase())

@@ -1,10 +1,10 @@
 # X / Twitter Public Search (`bs x`)
 
-Beast Search (`bs x`) searches public X (formerly Twitter) posts and `@handle` profiles from the CLI or MCP `social` tool. It tries zero-key public lookups first—including FxTwitter and syndication embed fallbacks—and accepts an optional user-supplied `--cookie-file` or `--cdp-url` when X requires a signed-in session.
+Beast Search (`bs x`) searches public X (formerly Twitter) posts and `@handle` profiles from the CLI or MCP `social` tool. It tries zero-key public lookups first, including FxTwitter and syndication embed fallbacks, and accepts an optional user-supplied `--cookie-file` or `--cdp-url` when X requires a signed-in session.
 
 Back to [Docs Index](README.md) · [Communities](communities.md) · [Doomscroll](doomscroll.md) · [LinkedIn](linkedin.md)
 
-## Part 1 — Marketing Overview
+## Part 1: Marketing Overview
 
 Tracking breaking announcements, developer threads, or product launches on X is difficult since API pricing climbed out of reach for individuals and small teams. Meanwhile, browsing manually pulls you into algorithmic feeds full of distractions.
 
@@ -17,7 +17,7 @@ Tracking breaking announcements, developer threads, or product launches on X is 
 
 ---
 
-## Part 2 — Technical Reference
+## Part 2: Technical Reference
 
 ### Architecture (`v0.2.0`)
 
@@ -57,7 +57,7 @@ bs x "https://x.com/rustlang/status/1234567890"
 
 ### MCP Tool
 
-Tool name: `social` with `platform: "x"` (available in `full` — 43 tools, `custom`, and `discover` — 2 tools modes).
+Tool name: `social` with `platform: "x"` (available in `full`, 43 tools, `custom`, and `discover`, 2 tools modes).
 
 **Request:**
 

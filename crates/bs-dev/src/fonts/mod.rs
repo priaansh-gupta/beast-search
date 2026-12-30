@@ -13,6 +13,7 @@ use std::sync::LazyLock;
 use bs_core::overlay::{OverlayDiagnostic, OverlayEntry, load_overlay_dir, resolve_sources_dir};
 use serde::{Deserialize, Serialize};
 
+pub use crate::design::references::gwfh_font_url;
 pub use extended::{
     DEFAULT_FONTSOURCE_CACHE_TTL, FONTSOURCE_METADATA_URL, FontsourceEntry, HygieneCheck,
     TypeScale, TypeScaleRatio, TypeScaleStep, TypographyHygieneReport, audit_typography_hygiene,
@@ -27,6 +28,7 @@ static CATALOG: LazyLock<Vec<FontEntry>> =
 
 /// Loads the embedded font catalog merged with an optional `fonts.toml` / `fonts.json` overlay directory.
 #[must_use]
+#[optimize(size)]
 pub fn load_font_catalog_from_dir(dir: Option<&Path>) -> (Vec<FontEntry>, Vec<OverlayDiagnostic>) {
     let defaults: Vec<FontEntry> = serde_json::from_str(FONTS_JSON)
         .expect("embedded crates/bs-dev/data/fonts.json must be valid");

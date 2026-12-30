@@ -75,6 +75,10 @@ pub fn index_local_docs(
         ))
     })?;
 
+    if max_chunks == 0 {
+        return Ok(Vec::new());
+    }
+
     let mut files = Vec::new();
     if canonical_root.is_file() {
         files.push(canonical_root.clone());
@@ -104,7 +108,7 @@ pub fn index_local_docs(
     }
 
     rank_chunks_bm25(&mut chunks, query);
-    chunks.truncate(max_chunks.max(1));
+    chunks.truncate(max_chunks);
     Ok(chunks)
 }
 

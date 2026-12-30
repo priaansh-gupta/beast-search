@@ -4,11 +4,11 @@ Beast Search (`bs visas`) looks up **official government visa portals** across *
 
 Back to [Docs Index](README.md) · [Universities & Scholarships](academia.md) · [Maps](maps.md)
 
-## Part 1 — Marketing Overview
+## Part 1: Marketing Overview
 
 Searching for visa rules online is surprisingly risky. Lookalike commercial sites often rank above real embassies, imitate official layouts, and charge unnecessary fees or publish outdated income thresholds and closed programs.
 
-`bs visas` solves that problem by returning direct, verified links to **15 official government immigration portals** across **8 visa categories** (tourist, business, digital nomad, startup, investor, work, student, and transit). If a country does not offer a standalone pathway—or if a program has closed—it tells you honestly instead of steering you to third-party brokers.
+`bs visas` solves that problem by returning direct, verified links to **15 official government immigration portals** across **8 visa categories** (tourist, business, digital nomad, startup, investor, work, student, and transit). If a country does not offer a standalone pathway, or if a program has closed, it tells you honestly instead of steering you to third-party brokers.
 
 **Who uses `bs visas`:**
 - **Remote workers & expats** comparing digital-nomad and relocation pathways directly from government portals.
@@ -17,7 +17,7 @@ Searching for visa rules online is surprisingly risky. Lookalike commercial site
 
 ---
 
-## Part 2 — Technical Reference
+## Part 2: Technical Reference
 
 ### Architecture
 
@@ -103,7 +103,7 @@ Tool name: `visas` (available in `full`, `custom`, and `discover` modes; part of
 ### Anti-Spoofing, Rate Limits & Self-Healing Errors
 
 - **Strict URL Guard (`is_official_gov_url`):** Requires `https://`, dot-boundary suffix match against approved government TLDs, and rejects userinfo (`@`), non-443 ports, backslashes, control characters, IP literals, and lookalike domains.
-- **Zero Hardcoded Stale Fees:** Fees, income thresholds, and processing times change frequently and are **never hardcoded** — always verify directly on the returned `official_url`.
+- **Zero Hardcoded Stale Fees:** Fees, income thresholds, and processing times change frequently and are **never hardcoded**: always verify directly on the returned `official_url`.
 - **Live GOV.UK Checks:** Deduplicates shared endpoints and stops cleanly on `captcha_blocked` without attempting any bypass.
 - **Self-Healing Errors:** Passing an unsupported country or visa type returns an `ErrorEnvelope` with valid options and a `retry_example`.
 

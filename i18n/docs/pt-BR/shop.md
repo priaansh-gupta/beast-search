@@ -1,8 +1,10 @@
 # Compras e busca de produtos (`bs shop`)
 
+> <!-- v0.5.0-sync -->**Nota de sincronização `v0.5.0`:** Atualizado para MSRV `1.101`, `14` crates em Rust seguro, MCP de ferramenta única `bs_run` (`53` ações canônicas, `markets` #53), `1` skill unificada + `7` referências e `5,099` testes Rust / `5,170` no total. Consulte a referência canônica em [docs/README.md](../../../docs/README.md).
+
 **Compras e busca de produtos** (`bs shop`) executa busca de produtos sem chaves, resolução de códigos de barras GTIN/EAN/UPC, observações de preços colaborativas, conversão de câmbio em tempo real, links determinísticos de comparação de voos/trens e diagnósticos honestos de WAF/CAPTCHA para marketplaces restritos — combinados ao parser `Money` de ponto fixo em Rust puro e aos extratores estruturados de lojas do `bs-extract::commerce`.
 
-Voltar ao [Índice de Documentação](README.md) · [Ofertas e cupons](deals.md) · [Extração inteligente](extract.md) · [Mapas](maps.md) · [Vistos](visas.md)
+Voltar ao [Índice de Documentação](../../../docs/README.md) · [Ofertas e cupons](deals.md) · [Extração inteligente](extract.md) · [Mapas](../../../docs/maps.md) · [Vistos](../../../docs/visas.md)
 
 ## Parte 1 — Visão geral do produto
 
@@ -131,7 +133,7 @@ bs config set features.shop.enabled false
 
 ### Limites de taxa, segurança e `ErrorEnvelope` autorreparável
 
-- **User-Agent e cache:** Envia `beast-search/0.4.5` (`SHOP_USER_AGENT`) e mantém taxas Frankfurter FX em cache por 24 horas para reduzir carga nos servidores externos.
+- **User-Agent e cache:** Envia `beast-search/0.5.0` (`SHOP_USER_AGENT`) e mantém taxas Frankfurter FX em cache por 24 horas para reduzir carga nos servidores externos.
 - **Proteção SSRF:** Todas as requisições de saída aplicam validação SSRF e revalidação de redirecionamentos.
 - **`ErrorEnvelope` autorreparável:** Valores inválidos em `--kind` ou consultas vazias geram um envelope acionável com `hint` e `retry_example`:
 

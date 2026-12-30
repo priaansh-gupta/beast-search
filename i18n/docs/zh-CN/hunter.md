@@ -2,7 +2,7 @@
 
 **Identity Lookup**（`bs hunter`，别名 `bs osint`）可在 **480 条用户名规则** 中检查账号占用情况，执行 **IANA RDAP** 域名注册查询，通过证书透明度日志（`crt.sh`）枚举被动子域名，使用 **60 条技术指纹** 无浏览器识别站点技术栈，并查询零密钥 **TweetFeed Threat-Intel IOC** 威胁情报源。
 
-返回 [文档索引](README.md) · [技能安全](skill-search.md) · [职位](jobs.md) · [APIs](apis.md)
+返回 [文档索引](README.md) · [技能安全](../../../docs/skill-search.md) · [职位](../../../docs/jobs.md) · [APIs](../../../docs/apis.md)
 
 ## 第 1 部分 — 功能概览
 
@@ -67,4 +67,4 @@ bs hunter --check-ip 203.0.113.10 --json
 - 仅访问被动、公开、零密钥端点；不做主动端口扫描、爆破或私有 WHOIS 去匿名化。
 - MCP 工具名：`osint`（别名 `hunter`），在 `full`（`41` 个工具）、`custom` 与 `discover`（`2` 个工具）模式中可用。
 
-[文档索引](README.md) · [主页](../../README.md)
+[文档索引](README.md) · [主页](../../../README.md)

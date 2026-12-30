@@ -4,7 +4,7 @@ Beast Search (`bs tiktok`) discovers public TikTok videos and creators from the 
 
 Back to [Docs Index](README.md) · [Instagram](insta.md) · [YouTube](youtube.md) · [X](x.md)
 
-## Part 1 — Marketing Overview
+## Part 1: Marketing Overview
 
 Creators, marketers, and trend analysts often need to check what public videos exist around a topic or product without opening a mobile app or paying for a creator-intelligence suite.
 
@@ -19,7 +19,7 @@ Creators, marketers, and trend analysts often need to check what public videos e
 
 ---
 
-## Part 2 — Technical Reference
+## Part 2: Technical Reference
 
 ### Architecture (`v0.2.0`)
 
@@ -60,7 +60,7 @@ bs tiktok "https://www.tiktok.com/@example/video/1234567890" --json
 
 ### MCP Tool
 
-Tool name: `social` with `platform: "tiktok"` (available in `full` — 43 tools, `custom`, and `discover` — 2 tools modes).
+Tool name: `social` with `platform: "tiktok"` (available in `full`, 43 tools, `custom`, and `discover`, 2 tools modes).
 
 **Request:**
 

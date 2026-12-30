@@ -2,7 +2,7 @@
 
 Back to [Docs Index](README.md) · [Shopping](shop.md) · [News](news.md) · [Recipes](recipes.md)
 
-## Part 1 — Marketing Overview
+## Part 1: Marketing Overview
 
 Checking whether a baby product was recalled, reviewing a vehicle's safety history, looking up official drug pricing benchmarks, or scoring a packaged grocery item's ingredients usually sends you across half a dozen cluttered government portals.
 
@@ -15,7 +15,7 @@ Checking whether a baby product was recalled, reviewing a vehicle's safety histo
 
 ---
 
-## Part 2 — Technical Reference
+## Part 2: Technical Reference
 
 ### Mandatory Disclaimer
 
@@ -121,7 +121,7 @@ bs safety "3017620422003" --category food-score --json
 
 ### MCP Tool
 
-Tool name: `safety` (registered in `full` mode — 43 tools, `custom`, and `discover` — 2 tools).
+Tool name: `safety` (registered in `full` mode, 43 tools, `custom`, and `discover`, 2 tools).
 
 **Input Schema:**
 

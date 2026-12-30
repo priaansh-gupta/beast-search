@@ -112,8 +112,10 @@ books = true    # Enable bs books
 
 ### Частые вопросы
 
+<!-- sanitize:comparison-start -->
 **Нужен ли для `bs research` ключ OpenAI или Anthropic?**
 Нет. Расширение запросов без LLM, ранжирование RRF и сжатие BM25 выполняются локально.
+<!-- sanitize:comparison-end -->
 
 **Какие академические источники опрашиваются по умолчанию?**
 arXiv, Europe PMC и OpenAlex. Передайте `--no-academic` (или `"academic": false` в MCP), чтобы отключить академический поиск.
@@ -121,4 +123,4 @@ arXiv, Europe PMC и OpenAlex. Передайте `--no-academic` (или `"acad
 **Как ограничить количество результатов с одного сайта?**
 Используйте `--per-domain 2` (или `1` для максимального разнообразия доменов).
 
-Назад к [индексу документации](README.md).
+Назад к [индексу документации](../../../docs/README.md).

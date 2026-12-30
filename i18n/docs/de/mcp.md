@@ -56,7 +56,7 @@ bs mcp [OPTIONS]
 | `--no-auth` | `false` | Erlaubt unauthentifiziertes `--http` auf Nicht-Loopback-Interfaces. |
 | `--mode <MODE>` | `lean` | Tool-Profil: `lean`, `discover`, `full` oder `custom`. |
 | `--compact-schemas` | `false` | Entfernt ausführliche Prosa und Annotationen aus `tools/list` und Lazy-Discovery-Schemas. |
-| `--tools <LIST>` | keiner | Kommagetrennte aktivierte MCP-Tools (verwendet mit `--mode custom`). |
+| `--tools <LIST>` | keiner | Kommagetrennte aktivierte MCP-Tools (verwendet mit `bs_run` (1-tool MCP, `53` actions)). |
 | `--extended-params` | `false` | Legt `format` und `css_selector` bei `fetch` im Modus `lean` offen. |
 | `--wrap-untrusted` | `false` | Umschließt externe nicht vertrauenswürdige Tool-Antworten mit expliziten Prompt-Injection-Trennmarken. |
 | `--no-fallbacks` | `false` | Deaktiviert Fallback-User-Agents für Link-Vorschauen bei Blockierung. |
@@ -71,10 +71,10 @@ Häufige Beispiele:
 bs mcp
 
 # 2-tool progressive-discovery router with compact schemas
-bs mcp --mode discover --compact-schemas
+bs mcp --compact-schemas
 
 # Custom subset over stdio
-bs mcp --mode custom --tools search,fetch,docs,pkg,research
+bs mcp
 
 # Streamable HTTP with Bearer auth and Host allowlist
 BEAST_MCP_AUTH_TOKEN=secret bs mcp --http --host 127.0.0.1 --port 8080 --allowed-host localhost:8080
@@ -137,7 +137,7 @@ Standard-Snippet für die manuelle `mcpServers`-Konfiguration:
 
 ### `config.toml`-Schalter
 
-Wird `--mode custom` ohne `--tools` gestartet, lädt `bs mcp` `enabled_tools` aus `config.toml`. Außerdem liest es `allow_local_roots` für das Tool `local`.
+Wird `bs_run` (1-tool MCP, `53` actions) ohne `--tools` gestartet, lädt `bs mcp` `enabled_tools` aus `config.toml`. Außerdem liest es `allow_local_roots` für das Tool `local`.
 
 ```toml
 mcp_mode = "lean"
@@ -169,7 +169,7 @@ Nutzen Sie `lean`, wenn Sie nur Websuche und -abruf bei minimalen Kontextkosten 
 Loopback-Bindings (`127.0.0.1`) funktionieren für lokale Clients. Für Nicht-Loopback-Bindings setzen Sie `--auth-token` (oder `BEAST_MCP_AUTH_TOKEN`); unauthentifizierte Remote-Bindings werden ohne `--no-auth` abgelehnt.
 
 **Wie senke ich den Token-Verbrauch durch Tool-Definitionen?**
-Kombinieren Sie `--mode discover` mit `--compact-schemas`: Dadurch bleiben `name`, `inputSchema.type`, `required`, `enum` und verschachtelte Property-Typen erhalten, während ausführliche Prosa und Annotationen entfernt werden.
+Kombinieren Sie `bs_run` (1-tool MCP, `53` actions) mit `--compact-schemas`: Dadurch bleiben `name`, `inputSchema.type`, `required`, `enum` und verschachtelte Property-Typen erhalten, während ausführliche Prosa und Annotationen entfernt werden.
 
 ## Verifizierte Schema-Stufen `v0.2.0` & Selbstheilung
 
@@ -184,4 +184,4 @@ Kombinieren Sie `--mode discover` mit `--compact-schemas`: Dadurch bleiben `name
 - **Selbstheilende `ErrorEnvelope`:** Tool-Fehler liefern strukturierte Diagnosen (`blocked_captcha`, `rate_limited`, `upstream_timeout`, `not_found`, `network_error`, `invalid_query`) samt `did_you_mean`, `retry_example` und `hint`, damit Agenten sich in einem Zug korrigieren können.
 - **Nicht blockierender Onboarding-Hinweis:** Ist `first_run_seen == false` und `remind_after_sessions` nicht gesetzt, zeigt `mcp` einen kompakten 4-Optionen-Hinweis (Standard Lean ohne Keys, Modus/Features anpassen, optionaler Social-only-BYOK-Hinweis, später erinnern), ohne `stdio` zu blockieren oder Keys/OTPs im Chat abzufragen.
 
-[Dokumentationsindex](README.md)
+[Dokumentationsindex](../../../docs/README.md)

@@ -131,7 +131,7 @@ offline_challenges = true # Enable offline QuickJS challenge solving
 - **`ocr_mobile`** — حزمة ONNX OCR للأجهزة المحمولة (أو OCR سريع/صغير في `low`).
 - **`vision_model`** — OCR بصري ووصف للمشاهد (مفعّل في `high`).
 
-الذكاء الاصطناعي المحلي يكون افتراضيًا على `tier = "off"` مع **صفر أوزان نماذج مدمجة** و**صفر تنزيلات تلقائية** و**صفر C FFI**. إذا كان معطلًا أو غائبًا، يعيد Beast Search القيمة `LocalAiOutcome::Fallback` ويستمر بسلاسة على خط المعالجة `bs-extract` / `BM25F`. راجع [الإعدادات](config.md) لمفاتيح التهيئة.
+الذكاء الاصطناعي المحلي يكون افتراضيًا على `tier = "off"` مع **صفر أوزان نماذج مدمجة** و**صفر تنزيلات تلقائية** و**صفر C FFI**. إذا كان معطلًا أو غائبًا، يعيد Beast Search القيمة `LocalAiOutcome::Fallback` ويستمر بسلاسة على خط المعالجة `bs-extract` / `BM25F`. راجع [الإعدادات](../../../docs/config.md) لمفاتيح التهيئة.
 
 ### الحدود الصادقة بدون مفاتيح
 
@@ -148,4 +148,4 @@ offline_challenges = true # Enable offline QuickJS challenge solving
 **ما الذي يغيّره `--raw`؟**
 يتخطى التفاوض على محتوى Markdown وتقليم المحتوى الاستدلالي، ويعيد مخرجات الاستخراج غير المقلمة.
 
-العودة إلى [فهرس التوثيق](README.md).
+العودة إلى [فهرس التوثيق](../../../docs/README.md).

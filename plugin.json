@@ -1,8 +1,8 @@
 {
   "name": "beast-search",
   "displayName": "Beast Search",
-  "version": "0.4.10",
-  "description": "Zero-API-key Rust stealth web search, fetch, extraction, crawling, Hunter recon, news, books, UI/fonts/colors catalogs, and MCP plugin (bs).",
+  "version": "0.5.0",
+  "description": "Zero-key single-binary Rust search, stealth fetch, crawl, and 1-tool MCP server (bs_run, 53 actions) with BYO custom sources + auth, self-healing ErrorEnvelope, markets, jobs, papers, academia, news, and osint.",
   "logo": "assets/bs-logo.png",
   "author": {
     "name": "Priaansh Gupta",

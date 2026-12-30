@@ -153,4 +153,4 @@ Jusqu'à 5 requêtes par commande, avec 1 à 20 résultats renvoyés par requêt
 **Comment restreindre les résultats à un seul site web ?**
 Utilisez `site:example.com` dans votre requête CLI, ou passez `"scope": "example.com"` à l'outil MCP `search`.
 
-Retour à l'[Index de la documentation](README.md).
+Retour à l'[Index de la documentation](../../../docs/README.md).

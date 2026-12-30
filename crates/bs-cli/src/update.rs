@@ -86,7 +86,7 @@ pub async fn run_update(check_only: bool, target_tag: Option<String>, as_json: b
     let sha_url = format!("{archive_url}.sha256");
 
     status_line(
-        false,
+        as_json,
         "update",
         &format!("downloading {latest_tag} ({asset_name})..."),
     );
@@ -94,7 +94,7 @@ pub async fn run_update(check_only: bool, target_tag: Option<String>, as_json: b
     let expected_sha = parse_sha256_file(&String::from_utf8_lossy(&sha_bytes))?;
     let archive_bytes = download_bytes(&fetcher, &archive_url, MAX_ARCHIVE_BYTES).await?;
 
-    status_line(false, "update", "verifying SHA-256 checksum...");
+    status_line(as_json, "update", "verifying SHA-256 checksum...");
 
     let actual_sha = sha256_hex(&archive_bytes);
     if actual_sha != expected_sha {
@@ -117,7 +117,43 @@ pub async fn run_update(check_only: bool, target_tag: Option<String>, as_json: b
         std::fs::create_dir_all(parent)?;
     }
     replace_executable(&target_path, &new_binary)?;
-    println!("Updated bs: v{current} -> {latest_tag}");
+    if as_json {
+        let payload = serde_json::json!({
+            "current": current,
+            "latest": latest_ver,
+            "latest_tag": latest_tag,
+            "updated": true,
+            "path": target_path,
+        });
+        println!(
+            "{}",
+            serde_json::to_string_pretty(&payload).unwrap_or_default()
+        );
+    } else {
+        println!("Updated bs: v{current} -> {latest_tag}");
+    }
+    Ok(())
+}
+
+/// Executes `bs update` with an optional post-update `--setup` hook.
+///
+/// Coordinator wiring hook: once `runtime_fetch` and `cli.rs` `--setup` flag are
+/// connected, pass the setup callback (e.g. local runtime asset refresh and MCP
+/// config refresh) so it runs only after a successful binary update.
+pub async fn run_update_with_setup<F>(
+    check_only: bool,
+    target_tag: Option<String>,
+    as_json: bool,
+    setup: bool,
+    on_setup: F,
+) -> Result<()>
+where
+    F: FnOnce() -> Result<()>,
+{
+    run_update(check_only, target_tag, as_json).await?;
+    if setup && !check_only {
+        on_setup()?;
+    }
     Ok(())
 }
 

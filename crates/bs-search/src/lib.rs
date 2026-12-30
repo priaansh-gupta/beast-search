@@ -20,11 +20,14 @@ use bs_core::{
 };
 
 pub use format::{
-    DEFAULT_LIMIT, MAX_LIMIT, MAX_SNIPPET, SearchQuery, clean_snippet, format_search_result,
-    normalize_country_code, validate_query,
+    DEFAULT_LIMIT, MAX_LIMIT, MAX_SNIPPET, SearchQuery, SummaryCard, build_summary_card,
+    clean_snippet, format_search_result, normalize_country_code, validate_query,
 };
 use health::{EngineHealth, SearchCoalescer};
-pub use rrf::rrf_overlap_warning;
+pub use rrf::{
+    hybrid_rerank_from_models_dir, hybrid_rerank_static_embed, hybrid_rerank_with_embedder,
+    hybrid_rrf_fuse, rrf_overlap_warning,
+};
 pub use similar::build_similar_queries;
 pub use url_norm::{filter_results_by_domains, matches_domain_rule, strip_tracker_params};
 
@@ -93,6 +96,19 @@ impl MetaSearchEngine {
         let health = Arc::new(EngineHealth::with_default_persistence(
             config.circuit_breaker_cooldown,
         ));
+        Self {
+            fetcher,
+            config,
+            health,
+            coalescer: SearchCoalescer::new(),
+        }
+    }
+
+    /// Creates a [`MetaSearchEngine`] with explicit [`MetaSearchConfig`] and in-memory
+    /// circuit-breaker state (no host cache persistence).
+    #[must_use]
+    pub fn with_config_in_memory(fetcher: Arc<dyn Fetcher>, config: MetaSearchConfig) -> Self {
+        let health = Arc::new(EngineHealth::new(config.circuit_breaker_cooldown));
         Self {
             fetcher,
             config,

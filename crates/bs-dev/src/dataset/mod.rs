@@ -2,6 +2,7 @@
 //! Zenodo, OpenML, World Bank v2, Our World in Data (raw CSV catalog), and Data.gov (`DEMO_KEY`).
 
 pub mod adapters;
+pub mod catalogs;
 pub mod parsers;
 pub mod quality;
 
@@ -15,6 +16,13 @@ use bs_core::{
 use serde::{Deserialize, Serialize};
 
 pub use adapters::OWID_CATALOG_CSV_URL;
+pub use catalogs::{
+    EXTENDED_DATASET_CATALOGS, ExtendedDatasetCatalog, ExtendedDatasetHit,
+    aws_open_data_metadata_url, aws_open_data_registry_url, curated_extended_dataset_catalogs,
+    data_europa_search_url, gbif_dataset_search_url, gbif_occurrence_search_url,
+    open_africa_search_url, parse_data_europa_json, parse_gbif_datasets_json,
+    parse_open_africa_json,
+};
 
 /// Supported zero-key open dataset catalogs.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]

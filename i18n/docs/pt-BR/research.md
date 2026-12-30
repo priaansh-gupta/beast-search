@@ -1,5 +1,7 @@
 # Beast Search `research`: Pesquisa profunda multiângulo sem LLM
 
+> <!-- v0.5.0-sync -->**Nota de sincronização `v0.5.0`:** Atualizado para MSRV `1.101`, `14` crates em Rust seguro, MCP de ferramenta única `bs_run` (`53` ações canônicas, `markets` #53), `1` skill unificada + `7` referências e `5,099` testes Rust / `5,170` no total. Consulte a referência canônica em [docs/README.md](../../../docs/README.md).
+
 `bs research` executa pesquisa recursiva multiângulo na web e em APIs de artigos acadêmicos, classifica fontes com Reciprocal Rank Fusion (RRF) orientada à diversidade de domínios, comprime contexto com BM25 e gera citações em linha `[1]..[N]` sem chamar nenhuma API de LLM.
 
 ## Parte 1 — Visão geral do produto
@@ -112,7 +114,9 @@ Exemplo de envelope de erro autorreparável (`--json`):
 
 ### Perguntas frequentes
 
+<!-- sanitize:comparison-start -->
 **`bs research` precisa de chave da OpenAI ou Anthropic?**
+<!-- sanitize:comparison-end -->
 Não. Ele faz expansão de consulta sem LLM, ranking RRF e compressão BM25 localmente.
 
 **Quais fontes acadêmicas são consultadas por padrão?**
@@ -121,4 +125,4 @@ arXiv, Europe PMC e OpenAlex. Passe `--no-academic` (ou `"academic": false` no M
 **Como limito quantos resultados vêm do mesmo site?**
 Use `--per-domain 2` (ou `1` para máxima diversidade de domínios).
 
-Voltar ao [Índice de Documentação](README.md).
+Voltar ao [Índice de Documentação](../../../docs/README.md).

@@ -1026,6 +1026,200 @@ fn auth_hint(
     }
 }
 
+/// Public zero-key Bluesky XRPC API base URL.
+pub const BLUESKY_PUBLIC_API_BASE: &str = "https://public.api.bsky.app/xrpc";
+
+/// Builds a public zero-key Bluesky post search XRPC URL (`public.api.bsky.app`).
+#[must_use]
+pub fn build_bluesky_search_url(query: &str, limit: usize) -> Option<String> {
+    let trimmed = query.trim();
+    if trimmed.is_empty() || limit == 0 {
+        return None;
+    }
+    let capped = limit.clamp(1, 100);
+    Some(format!(
+        "{BLUESKY_PUBLIC_API_BASE}/app.bsky.feed.searchPosts?q={}&limit={capped}",
+        encode_param(trimmed)
+    ))
+}
+
+/// Parses a public Bluesky `app.bsky.feed.searchPosts` JSON payload into [`PlatformPost`] items.
+#[must_use]
+pub fn parse_bluesky_posts_json(val: &Value, limit: usize) -> Vec<PlatformPost> {
+    let Some(posts) = val.get("posts").and_then(Value::as_array) else {
+        return Vec::new();
+    };
+    posts
+        .iter()
+        .take(limit)
+        .filter_map(|p| {
+            let text = p
+                .pointer("/record/text")
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .filter(|s| !s.is_empty())?;
+            let handle = p
+                .pointer("/author/handle")
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .filter(|s| !s.is_empty());
+            let uri = p.get("uri").and_then(Value::as_str).unwrap_or("");
+            let rkey = uri.rsplit('/').next().unwrap_or("");
+            let url = match (handle, rkey) {
+                (Some(h), k) if !k.is_empty() => {
+                    format!("https://bsky.app/profile/{h}/post/{k}")
+                }
+                _ => uri.to_string(),
+            };
+            let title = handle.map_or_else(
+                || truncate_chars(text, 100),
+                |h| format!("@{h}: {}", truncate_chars(text, 80)),
+            );
+            Some(PlatformPost {
+                platform: "bluesky".to_string(),
+                title,
+                url,
+                author: handle.map(|h| format!("@{h}")),
+                snippet: truncate_chars(text, 280),
+                mode: "bluesky_xrpc".to_string(),
+            })
+        })
+        .collect()
+}
+
+/// Validates and normalizes a bare public host name (no scheme, path, query, or whitespace).
+fn normalize_public_host(raw: &str) -> Option<String> {
+    let host = raw
+        .trim()
+        .trim_start_matches("https://")
+        .trim_start_matches("http://")
+        .trim_end_matches('/')
+        .to_ascii_lowercase();
+    if host.is_empty()
+        || !host.contains('.')
+        || host.contains('/')
+        || host.contains('?')
+        || host.contains('#')
+        || host.contains('@')
+        || host.chars().any(char::is_whitespace)
+        || !host
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '.' || c == '-')
+    {
+        return None;
+    }
+    Some(host)
+}
+
+/// Builds a public zero-key Mastodon trends API URL (`statuses`, `tags`, or `links`).
+#[must_use]
+pub fn build_mastodon_trends_url(instance: &str, kind: &str, limit: usize) -> Option<String> {
+    let host = normalize_public_host(instance)?;
+    let endpoint = match kind.trim().to_ascii_lowercase().as_str() {
+        "statuses" | "posts" => "statuses",
+        "tags" | "hashtags" => "tags",
+        "links" | "articles" => "links",
+        _ => return None,
+    };
+    let capped = limit.clamp(1, 40);
+    Some(format!(
+        "https://{host}/api/v1/trends/{endpoint}?limit={capped}"
+    ))
+}
+
+/// Parses a Mastodon `/api/v1/trends/{statuses|tags|links}` JSON array into [`PlatformPost`] items.
+#[must_use]
+pub fn parse_mastodon_trends_json(val: &Value, instance: &str, limit: usize) -> Vec<PlatformPost> {
+    let Some(items) = val.as_array() else {
+        return Vec::new();
+    };
+    let host = normalize_public_host(instance).unwrap_or_else(|| instance.trim().to_string());
+    items
+        .iter()
+        .take(limit)
+        .filter_map(|item| {
+            // Status object
+            if let Some(content) = item.get("content").and_then(Value::as_str) {
+                let plain = crate::util::strip_html_tags(content);
+                let acct = item
+                    .pointer("/account/acct")
+                    .and_then(Value::as_str)
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty());
+                let url = item
+                    .get("url")
+                    .and_then(Value::as_str)
+                    .unwrap_or("")
+                    .to_string();
+                let title = acct.map_or_else(
+                    || truncate_chars(&plain, 100),
+                    |a| format!("@{a}: {}", truncate_chars(&plain, 80)),
+                );
+                return Some(PlatformPost {
+                    platform: "mastodon".to_string(),
+                    title,
+                    url,
+                    author: acct.map(|a| format!("@{a}")),
+                    snippet: truncate_chars(&plain, 280),
+                    mode: "mastodon_trends".to_string(),
+                });
+            }
+            // Tag or link object
+            let name = item
+                .get("title")
+                .or_else(|| item.get("name"))
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .filter(|s| !s.is_empty())?;
+            let url = item
+                .get("url")
+                .and_then(Value::as_str)
+                .map(str::to_string)
+                .unwrap_or_else(|| format!("https://{host}/tags/{name}"));
+            let snippet = item
+                .get("description")
+                .and_then(Value::as_str)
+                .map(|d| truncate_chars(d, 280))
+                .unwrap_or_else(|| format!("Trending on {host}: {name}"));
+            Some(PlatformPost {
+                platform: "mastodon".to_string(),
+                title: name.to_string(),
+                url,
+                author: None,
+                snippet,
+                mode: "mastodon_trends".to_string(),
+            })
+        })
+        .collect()
+}
+
+/// Builds a public zero-key Telegram `/s/` web preview URL for a channel handle or `t.me` URL.
+#[must_use]
+pub fn build_telegram_preview_url(channel: &str) -> Option<String> {
+    let raw = channel.trim();
+    let stripped = raw
+        .strip_prefix("https://t.me/s/")
+        .or_else(|| raw.strip_prefix("http://t.me/s/"))
+        .or_else(|| raw.strip_prefix("https://t.me/"))
+        .or_else(|| raw.strip_prefix("http://t.me/"))
+        .or_else(|| raw.strip_prefix("t.me/s/"))
+        .or_else(|| raw.strip_prefix("t.me/"))
+        .unwrap_or(raw)
+        .trim_start_matches('@')
+        .split(['/', '?', '#'])
+        .next()
+        .unwrap_or("");
+    if stripped.len() < 3
+        || stripped.len() > 64
+        || !stripped
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '_')
+    {
+        return None;
+    }
+    Some(format!("https://t.me/s/{stripped}"))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1455,5 +1649,46 @@ mod tests {
             assert!(res.warnings.is_empty());
             assert_eq!(res.elapsed_ms, 0);
         }
+    }
+
+    #[test]
+    fn bluesky_mastodon_and_telegram_helpers_parse_cleanly() {
+        let bsky_url = build_bluesky_search_url("rust async", 10).expect("bsky url");
+        assert!(bsky_url.starts_with("https://public.api.bsky.app/xrpc/app.bsky.feed.searchPosts"));
+        let bsky_json: Value = serde_json::from_str(
+            r#"{"posts":[{"uri":"at://did:plc:abc/app.bsky.feed.post/3k123","author":{"handle":"ferris.bsky.social"},"record":{"text":"Hello Bluesky!"}}]}"#,
+        )
+        .expect("bsky json");
+        let bsky_posts = parse_bluesky_posts_json(&bsky_json, 5);
+        assert_eq!(bsky_posts.len(), 1);
+        assert_eq!(
+            bsky_posts[0].url,
+            "https://bsky.app/profile/ferris.bsky.social/post/3k123"
+        );
+        assert_eq!(bsky_posts[0].author.as_deref(), Some("@ferris.bsky.social"));
+
+        let masto_url = build_mastodon_trends_url("mastodon.social", "statuses", 5).expect("masto");
+        assert_eq!(
+            masto_url,
+            "https://mastodon.social/api/v1/trends/statuses?limit=5"
+        );
+        assert!(build_mastodon_trends_url("evil/path", "statuses", 5).is_none());
+        let masto_json: Value = serde_json::from_str(
+            r#"[{"url":"https://mastodon.social/@rust/1","account":{"acct":"rust"},"content":"<p>Rust 2026</p>"}]"#,
+        )
+        .expect("masto json");
+        let masto_posts = parse_mastodon_trends_json(&masto_json, "mastodon.social", 5);
+        assert_eq!(masto_posts.len(), 1);
+        assert_eq!(masto_posts[0].snippet, "Rust 2026");
+
+        assert_eq!(
+            build_telegram_preview_url("@rustlang_news").as_deref(),
+            Some("https://t.me/s/rustlang_news")
+        );
+        assert_eq!(
+            build_telegram_preview_url("https://t.me/rustlang_news/42").as_deref(),
+            Some("https://t.me/s/rustlang_news")
+        );
+        assert!(build_telegram_preview_url("ab").is_none());
     }
 }

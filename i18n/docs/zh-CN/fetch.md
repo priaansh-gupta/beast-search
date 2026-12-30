@@ -125,7 +125,7 @@ offline_challenges = true # 启用离线 QuickJS 质询求解
 - **`ocr_mobile`** — 移动端 ONNX OCR 包（或在 `low` 档使用 fast/tiny OCR）。
 - **`vision_model`** — 视觉 OCR 与场景描述（在 `high` 档启用）。
 
-本地 AI 默认处于 `tier = "off"`，**无内置模型权重**、**无自动下载**、**无 C FFI**。若未启用或配置的 Sidecar 二进制缺失，Beast Search 会返回 `LocalAiOutcome::Fallback` 并无缝继续使用纯 Rust 的 `bs-extract` / `BM25F` 管线。配置项详见 [config.md](config.md)。
+本地 AI 默认处于 `tier = "off"`，**无内置模型权重**、**无自动下载**、**无 C FFI**。若未启用或配置的 Sidecar 二进制缺失，Beast Search 会返回 `LocalAiOutcome::Fallback` 并无缝继续使用纯 Rust 的 `bs-extract` / `BM25F` 管线。配置项详见 [config.md](../../../docs/config.md)。
 
 ### 诚实的免密钥边界
 

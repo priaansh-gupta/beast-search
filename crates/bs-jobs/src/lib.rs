@@ -6,14 +6,16 @@
 //!    (Greenhouse, Lever, Ashby, Workday CXS, SmartRecruiters, Workable, Recruitee,
 //!    Personio, Teamtailor, Breezy) plus an embedded registry of 120+ global employers
 //!    and automatic ATS detection from company names or careers URLs.
-//! 2. **Tier 2 (`feeds`)** — Seven free zero-key remote/tech job feeds (RemoteOK,
-//!    Remotive, Arbeitnow, Jobicy, Himalayas, WeWorkRemotely RSS, HN "Who's Hiring").
+//! 2. **Tier 2 (`feeds`)** — Eight free zero-key remote/tech job feeds (RemoteOK,
+//!    Remotive, Arbeitnow, Jobicy, Himalayas, WeWorkRemotely RSS, HN "Who's Hiring",
+//!    LinkedIn guest).
 //! 3. **Tier 3 (`dorks`)** — Declarative registry of 100+ country/regional job boards
 //!    (Global, India, UK/Europe, APAC, Americas, MENA, Africa, with LinkedIn dual-listed)
 //!    routed via `bs_search::MetaSearchEngine` / [`SearchProvider`] with URL
 //!    canonicalization and RRF deduplication.
 
 pub mod ats;
+pub mod boards_loader;
 pub mod csv_export;
 pub mod dorks;
 pub mod facets;
@@ -26,6 +28,7 @@ pub mod rank;
 pub mod registry;
 pub mod simplify;
 pub mod types;
+pub mod xml_safe;
 
 #[cfg(test)]
 mod test_support;
@@ -38,6 +41,16 @@ use std::time::Instant;
 use bs_core::traits::{Fetcher, SearchProvider};
 use bs_search::MetaSearchEngine;
 
+pub use ats::tier1_ext::{
+    MAX_WORKABLE_XML_BYTES, MAX_WORKABLE_XML_ITEMS, Tier1ExtKind, build_bamboohr_url,
+    build_join_url, build_pinpoint_url, build_tier1_ext_url, build_workable_xml_url,
+    parse_bamboohr_careers, parse_join_careers, parse_pinpoint_jobs, parse_tier1_ext,
+    parse_workable_xml,
+};
+pub use boards_loader::{
+    MAX_BOARDS_COUNT, MAX_BOARDS_CSV_BYTES, RuntimeBoardEntry, load_boards_csv_file,
+    parse_boards_csv, parse_crawler_boards_json, prune_gone_boards,
+};
 pub use csv_export::{
     CSV_HEADERS, NormalizedJobRow, escape_csv_field, jobs_to_csv, normalize_for_export,
 };
@@ -47,6 +60,11 @@ pub use facets::{
     classify_employment_type, classify_facets, classify_seniority, classify_work_mode,
     enrich_job_facets, extract_skills,
 };
+pub use feeds::regional::{
+    REGIONAL_ZERO_KEY_FEEDS, RegionalFeedDescriptor, RemoteInTechCompany,
+    build_arbeitsagentur_search_url, build_jobtech_search_url, filter_regional_feeds,
+    parse_remoteintech_companies, regional_feeds,
+};
 pub use intel::{
     AuthenticityFlag, CvMatchResult, JobAuthenticity, JobSnapshotDiff, STALE_POSTING_SECS,
     classify_job_authenticity, diff_job_snapshots, repost_key, score_cv_match,
@@ -54,8 +72,8 @@ pub use intel::{
 pub use jsonld::extract_jsonld_jobs;
 pub use match_score::{MatchScoreReport, score_resume_for_job, score_resume_jd};
 pub use normalize::{
-    ParsedSalary, canonicalize_url, dedup_key, detect_remote, infer_country, parse_salary,
-    strip_html_snippet,
+    NormalizedJobDescription, ParsedSalary, canonicalize_url, dedup_key, detect_remote,
+    infer_country, normalize_job_description, parse_salary, strip_html_snippet,
 };
 pub use rank::{RRF_K, dedup_and_rank, passes_filters, score_job, sort_jobs};
 pub use registry::{
@@ -65,6 +83,9 @@ pub use simplify::{SimplifyListing, parse_simplify_feed};
 pub use types::{
     AtsCompany, AtsPlatform, JobBoardEntry, JobError, JobQuery, JobRecord, JobResult,
     JobSearchResponse, JobSort, JobTier, SourceDiagnostic, TierMask,
+};
+pub use xml_safe::{
+    MAX_XML_BYTES, MAX_XML_DEPTH, MAX_XML_ITEMS, parse_xml_items, parse_xml_items_any,
 };
 
 /// Unified facade for `bs-cli` and `bs-mcp` to dispatch 3-tier job searches.

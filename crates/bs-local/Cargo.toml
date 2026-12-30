@@ -15,12 +15,14 @@ workspace = true
 
 [dependencies]
 flate2 = "1"
+grep-regex.workspace = true
+grep-searcher.workspace = true
 ignore = "0.4"
 notify = "9"
 nucleo = "0.5"
 serde.workspace = true
 serde_json = "1"
-sha2 = "0.11"
+sha2.workspace = true
 tantivy = "0.27"
 tar = "0.4"
 thiserror.workspace = true
@@ -28,4 +30,5 @@ tokio = { workspace = true, features = ["fs", "macros"] }
 zip = { version = "9", default-features = false, features = ["deflate"] }
 
 [dev-dependencies]
+proptest.workspace = true
 tempfile = "3"

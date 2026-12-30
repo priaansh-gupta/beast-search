@@ -114,7 +114,7 @@ Für Teams, die lokale Vision-Modelle zur Web-Extraktion als Sidecar einsetzen m
 - **`ocr_mobile`** (dediziertes OCR)
 - **`vision_model`** (Vision-OCR & Szenenbeschreibung bei `tier = "high"`)
 
-Alle Hooks stehen standardmäßig auf **`off`** — mit null mitgelieferten Modellgewichten, null C-FFI und null automatischen Downloads. Fehlende oder deaktivierte Sidecars liefern `LocalAiOutcome::Fallback` und fallen sauber auf `bs-extract` / `BM25F` zurück. Siehe [Konfiguration](config.md).
+Alle Hooks stehen standardmäßig auf **`off`** — mit null mitgelieferten Modellgewichten, null C-FFI und null automatischen Downloads. Fehlende oder deaktivierte Sidecars liefern `LocalAiOutcome::Fallback` und fallen sauber auf `bs-extract` / `BM25F` zurück. Siehe [Konfiguration](../../../docs/config.md).
 
 ### Ehrliche Grenzen ohne API-Keys
 
@@ -131,4 +131,4 @@ Ja: `bs extract post https://httpbin.org/post out.json -j '{"hello":"world"}'`.
 **Schreibt das MCP-Tool `extract` Dateien auf die Festplatte?**
 Nein. Das MCP-Tool gibt den extrahierten Text direkt an den Aufrufer zurück und unterstützt neben `css_selector` auch `regex`.
 
-Zurück zum [Dokumentationsindex](README.md).
+Zurück zum [Dokumentationsindex](../../../docs/README.md).

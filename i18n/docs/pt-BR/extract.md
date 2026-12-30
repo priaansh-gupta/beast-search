@@ -1,5 +1,7 @@
 # Beast Search `extract`: Requisições HTTP e extração direcionada para arquivo
 
+> <!-- v0.5.0-sync -->**Nota de sincronização `v0.5.0`:** Atualizado para MSRV `1.101`, `14` crates em Rust seguro, MCP de ferramenta única `bs_run` (`53` ações canônicas, `markets` #53), `1` skill unificada + `7` referências e `5,099` testes Rust / `5,170` no total. Consulte a referência canônica em [docs/README.md](../../../docs/README.md).
+
 `bs extract` envia uma requisição HTTP `get`, `post`, `put` ou `delete` com cabeçalhos, corpo ou cookies personalizados e salva o conteúdo extraído em um arquivo. A extensão do arquivo de saída (`.md`, `.txt`, `.html` ou `.json`) escolhe automaticamente o formato.
 
 ## Parte 1 — Visão geral do produto
@@ -114,7 +116,7 @@ Para equipes que optam por sidecars locais de extração web com modelos de vis�
 - **`ocr_mobile`** (OCR dedicado)
 - **`vision_model`** (OCR por visão e legendagem de cena em `tier = "high"`)
 
-Todos os hooks vêm como **`off`** por padrão, com zero pesos de modelo incluídos, zero C FFI e zero downloads automáticos. Sidecars ausentes ou desativados emitem `LocalAiOutcome::Fallback` e recorrem ao `bs-extract` / `BM25F` em Rust puro. Consulte [Configuração](config.md).
+Todos os hooks vêm como **`off`** por padrão, com zero pesos de modelo incluídos, zero C FFI e zero downloads automáticos. Sidecars ausentes ou desativados emitem `LocalAiOutcome::Fallback` e recorrem ao `bs-extract` / `BM25F` em Rust puro. Consulte [Configuração](../../../docs/config.md).
 
 ### Limites honestos sem chaves
 
@@ -131,4 +133,4 @@ Sim: `bs extract post https://httpbin.org/post out.json -j '{"hello":"world"}'`.
 **A ferramenta MCP `extract` grava arquivos no disco?**
 Não. A ferramenta MCP retorna o texto extraído diretamente ao chamador e suporta `regex` além de `css_selector`.
 
-Voltar ao [Índice de Documentação](README.md).
+Voltar ao [Índice de Documentação](../../../docs/README.md).

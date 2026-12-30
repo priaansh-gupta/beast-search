@@ -18,12 +18,17 @@ default = []
 adaptive = ["dep:redb"]
 
 [dependencies]
-bs-core = { version = "0.4.10", path = "../bs-core" }
+bs-core = { version = "0.5.0", path = "../bs-core" }
 cssparser = "0.38"
+dom_smoothie.workspace = true
 ego-tree = "0.11"
 encoding_rs = "0.8"
 html5ever = "0.40"
+jaq-core.workspace = true
+jaq-json.workspace = true
+jaq-std.workspace = true
 memchr = "2"
+pdf_oxide.workspace = true
 precomputed-hash = "0.1"
 redb = { version = "2.6", optional = true }
 regex = "1"
@@ -33,7 +38,8 @@ serde_json = "1"
 url = "2"
 
 [dev-dependencies]
-proptest = "1"
+insta.workspace = true
+proptest.workspace = true
 serde_json = "1"
 tempfile = "3"
 

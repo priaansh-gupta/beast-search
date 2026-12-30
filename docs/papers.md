@@ -4,7 +4,7 @@ Beast Search (`bs papers`) is a free academic paper search CLI for arXiv, OpenAl
 
 Back to [Docs Index](README.md) · [Books](books.md) · [Universities & Scholarships](academia.md) · [Datasets](dataset.md)
 
-## Part 1 — Marketing Overview
+## Part 1: Marketing Overview
 
 Literature reviews often force researchers and engineers into a loop of opening four different academic search tabs, clicking past cookie banners, and manually deduplicating the same preprint. Paid research aggregators bundle those lookups behind enterprise licenses that independent developers, students, and small teams rarely need.
 
@@ -17,7 +17,7 @@ Literature reviews often force researchers and engineers into a loop of opening 
 
 ---
 
-## Part 2 — Technical Reference
+## Part 2: Technical Reference
 
 ### Architecture
 

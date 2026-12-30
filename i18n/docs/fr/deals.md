@@ -2,7 +2,7 @@
 
 **Bons plans et coupons** (`bs deals`) trouve des offres issues de sources vérifiées et des pages officielles de marchands sur CheapShark, le flux RSS OzBargain, le flux RSS DealNews, les URLs propriétaires `/deals`/`/offers`/`/student-discount`/`/sales` et des communautés Reddit sélectionnées — avec une **liste noire stricte de fermes à coupons SEO** et une **provenance `VerifiedStatus` explicite** sur chaque élément.
 
-Retour à l'[Index de la documentation](README.md) · [Achats et recherche de produits](shop.md) · [Offres gratuites et crédits](free.md) · [Communautés](communities.md) · [Reddit](reddit.md)
+Retour à l'[Index de la documentation](../../../docs/README.md) · [Achats et recherche de produits](shop.md) · [Offres gratuites et crédits](../../../docs/free.md) · [Communautés](../../../docs/communities.md) · [Reddit](../../../docs/reddit.md)
 
 ## Partie 1 — Présentation produit
 

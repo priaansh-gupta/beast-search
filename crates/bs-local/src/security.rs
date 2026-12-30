@@ -4,7 +4,9 @@ use crate::error::{LocalError, Result};
 use std::path::{Component, Path, PathBuf};
 
 /// Directory component names that are unconditionally denied.
-const DENIED_DIR_COMPONENTS: &[&str] = &[".git", ".ssh", ".gnupg", ".aws", ".kube", ".azure"];
+const DENIED_DIR_COMPONENTS: &[&str] = &[
+    ".git", ".ssh", ".gnupg", ".aws", ".kube", ".azure", ".gcloud",
+];
 
 /// Exact file names that are unconditionally denied (case-insensitive).
 const DENIED_EXACT_FILENAMES: &[&str] = &[
@@ -12,6 +14,7 @@ const DENIED_EXACT_FILENAMES: &[&str] = &[
     ".npmrc",
     ".pypirc",
     ".htpasswd",
+    ".credentials.json",
     "credentials",
     "credentials.json",
     "secrets.json",
@@ -23,10 +26,72 @@ const DENIED_EXACT_FILENAMES: &[&str] = &[
     "id_dsa",
     "authorized_keys",
     "known_hosts",
+    // IDE / MCP configs
+    ".mcp.json",
+    "mcp.json",
+    "mcp_config.json",
+    "claude_desktop_config.json",
+    "cline_mcp_settings.json",
+    // Cloud / CLI auth
+    "auth.json",
+    "token.json",
+    // Browser DBs
+    "login data",
+    "cookies",
+    "cookies-journal",
+    "web data",
+    "history",
+    "key4.db",
+    // Wallets
+    "wallet.dat",
+    // Shell histories
+    ".bash_history",
+    ".zsh_history",
+    "consolehost_history.txt",
+    // OS hives
+    "ntuser.dat",
+    "sam",
+    "system",
+];
+
+/// Windows reserved device names that are unconditionally denied (case-insensitive,
+/// bare or with any extension / ADS suffix).
+const DENIED_WINDOWS_RESERVED_DEVICES: &[&str] = &[
+    "con", "prn", "aux", "nul", "com1", "com2", "com3", "com4", "com5", "com6", "com7", "com8",
+    "com9", "lpt1", "lpt2", "lpt3", "lpt4", "lpt5", "lpt6", "lpt7", "lpt8", "lpt9",
 ];
 
 /// File extensions that are unconditionally denied (case-insensitive).
-const DENIED_EXTENSIONS: &[&str] = &["pem", "key", "p12", "pfx", "kdbx"];
+const DENIED_EXTENSIONS: &[&str] = &[
+    "pem",
+    "key",
+    "p12",
+    "pfx",
+    "kdbx",
+    "tfstate",
+    "sqlite",
+    "jks",
+    "keystore",
+    "ppk",
+    "ovpn",
+    "asc",
+    "gpg",
+    "keychain",
+    "keychain-db",
+    "keyring",
+];
+
+/// Multi-segment subpath sequences that are unconditionally denied (case-insensitive).
+const DENIED_SUBPATHS: &[&[&str]] = &[
+    &[".docker", "config.json"],
+    &[".config", "gcloud"],
+    &[".config", "gh", "hosts.yml"],
+    &[".codex", "auth.json"],
+    &[".claude", ".credentials.json"],
+    &["bs", "config.toml"],
+    &["library", "keychains"],
+    &[".local", "share", "keyrings"],
+];
 
 /// Security policy governing local filesystem access.
 #[derive(Debug, Clone, Default)]
@@ -98,28 +163,53 @@ impl SecurityPolicy {
 }
 
 /// Returns `true` if `path` matches the strict sensitive-path denylist
-/// (`.git`, `.ssh`, `.env*`, credentials, private keys, etc.).
+/// (`.git`, `.ssh`, `.env*`, credentials, private keys, MCP configs, browser DBs, etc.).
 #[must_use]
 pub fn is_sensitive_path(path: &Path) -> bool {
+    if is_sensitive_path_lexical(path) {
+        return true;
+    }
+
+    // On Windows, expand existing 8.3 short-name paths (e.g. `CLAUDE~1.JSO`, `NTUSER~1.DAT`,
+    // `CREDEN~1.JSO::$DATA`) via `std::fs::canonicalize` in pure safe Rust and re-check the long name.
+    #[cfg(windows)]
+    if contains_windows_short_name_component(path) {
+        let candidate = strip_windows_ads_suffix(path);
+        if let Ok(canonical) = std::fs::canonicalize(&candidate) {
+            let expanded = strip_windows_verbatim_prefix(&canonical);
+            if is_sensitive_path_lexical(&expanded) {
+                return true;
+            }
+        }
+    }
+
+    false
+}
+
+fn is_sensitive_path_lexical(path: &Path) -> bool {
     let raw = path.to_string_lossy();
     let trimmed_raw = raw
         .strip_prefix(r"\\?\UNC\")
         .or_else(|| raw.strip_prefix(r"\\?\"))
+        .or_else(|| raw.strip_prefix(r"\\.\"))
         .unwrap_or(&raw);
-    let mut last_segment: Option<String> = None;
+    let mut segments: Vec<String> = Vec::new();
     for (idx, raw_segment) in trimmed_raw.split(['/', '\\']).enumerate() {
         if raw_segment.is_empty() {
             continue;
         }
         // Strip NTFS alternate data streams (e.g. `.env::$DATA`) without touching drive letters like `C:`.
+        let raw_bytes = raw_segment.as_bytes();
         let without_ads = if idx == 0
-            && raw_segment.len() == 2
-            && raw_segment.as_bytes()[0].is_ascii_alphabetic()
-            && raw_segment.as_bytes()[1] == b':'
+            && raw_bytes.len() == 2
+            && raw_bytes[0].is_ascii_alphabetic()
+            && raw_bytes[1] == b':'
         {
             raw_segment
+        } else if let Some((before, _)) = raw_bytes.split_once(|&b| b == b':') {
+            std::str::from_utf8(before).unwrap_or(raw_segment)
         } else {
-            raw_segment.split(':').next().unwrap_or(raw_segment)
+            raw_segment
         };
         // Strip trailing dots/spaces that Windows ignores when opening filenames.
         let segment = without_ads.trim_end_matches(['.', ' ']);
@@ -130,10 +220,32 @@ pub fn is_sensitive_path(path: &Path) -> bool {
         if DENIED_DIR_COMPONENTS.iter().any(|d| lower == *d) {
             return true;
         }
-        last_segment = Some(lower);
+        if is_windows_reserved_device_name(&lower) {
+            return true;
+        }
+        segments.push(lower);
     }
 
-    if let Some(lower) = last_segment {
+    // Multi-segment subpath checks (e.g. `.docker/config.json`, `.config/gcloud/`, `bs/config.toml`).
+    for denied in DENIED_SUBPATHS {
+        if segments.len() >= denied.len()
+            && segments
+                .windows(denied.len())
+                .any(|w| w.iter().zip(denied.iter()).all(|(a, b)| a == *b))
+        {
+            return true;
+        }
+    }
+
+    // Local app secrets: `beast-search/auth*` (`auth.enc`, etc.).
+    if segments
+        .windows(2)
+        .any(|w| w[0] == "beast-search" && w[1].starts_with("auth"))
+    {
+        return true;
+    }
+
+    if let Some(lower) = segments.last() {
         // `.env`, `.env.local`, `.env.production`, `.envrc`, etc.
         if lower == ".env" || lower.starts_with(".env.") || lower == ".envrc" {
             return true;
@@ -147,6 +259,10 @@ pub fn is_sensitive_path(path: &Path) -> bool {
             return true;
         }
 
+        if lower.ends_with(".tfstate.backup") {
+            return true;
+        }
+
         if let Some((_, ext)) = lower.rsplit_once('.')
             && DENIED_EXTENSIONS.contains(&ext)
         {
@@ -155,6 +271,81 @@ pub fn is_sensitive_path(path: &Path) -> bool {
     }
 
     false
+}
+
+fn is_windows_reserved_device_name(lower_segment: &str) -> bool {
+    let stem = lower_segment
+        .split_once('.')
+        .map_or(lower_segment, |(s, _)| s)
+        .trim_end_matches(' ');
+    DENIED_WINDOWS_RESERVED_DEVICES.contains(&stem)
+}
+
+#[cfg(windows)]
+fn strip_windows_ads_suffix(path: &Path) -> PathBuf {
+    let raw = path.to_string_lossy();
+    let (prefix, rest) = if let Some(r) = raw.strip_prefix(r"\\?\UNC\") {
+        (r"\\?\UNC\", r)
+    } else if let Some(r) = raw.strip_prefix(r"\\?\") {
+        (r"\\?\", r)
+    } else if let Some(r) = raw.strip_prefix(r"\\.\") {
+        (r"\\.\", r)
+    } else {
+        ("", raw.as_ref())
+    };
+    let mut parts: Vec<&str> = Vec::new();
+    for (idx, seg) in rest.split(['/', '\\']).enumerate() {
+        let seg_bytes = seg.as_bytes();
+        let cleaned = if idx == 0
+            && seg_bytes.len() == 2
+            && seg_bytes[0].is_ascii_alphabetic()
+            && seg_bytes[1] == b':'
+        {
+            seg
+        } else if let Some((before, _)) = seg_bytes.split_once(|&b| b == b':') {
+            std::str::from_utf8(before).unwrap_or(seg)
+        } else {
+            seg
+        };
+        parts.push(cleaned.trim_end_matches(['.', ' ']));
+    }
+    PathBuf::from(format!("{prefix}{}", parts.join(r"\")))
+}
+
+#[cfg(windows)]
+fn contains_windows_short_name_component(path: &Path) -> bool {
+    let raw = path.to_string_lossy();
+    let trimmed = raw
+        .strip_prefix(r"\\?\UNC\")
+        .or_else(|| raw.strip_prefix(r"\\?\"))
+        .or_else(|| raw.strip_prefix(r"\\.\"))
+        .unwrap_or(&raw);
+    trimmed.split(['/', '\\']).enumerate().any(|(idx, seg)| {
+        let seg_bytes = seg.as_bytes();
+        let without_ads = if idx == 0
+            && seg_bytes.len() == 2
+            && seg_bytes[0].is_ascii_alphabetic()
+            && seg_bytes[1] == b':'
+        {
+            seg_bytes
+        } else if let Some((before, _)) = seg_bytes.split_once(|&b| b == b':') {
+            before
+        } else {
+            seg_bytes
+        };
+        let trimmed_seg = without_ads
+            .iter()
+            .rposition(|&b| b != b'.' && b != b' ')
+            .map_or(&[][..], |end| &without_ads[..=end]);
+        let stem = trimmed_seg
+            .split_once(|&b| b == b'.')
+            .map_or(trimmed_seg, |(s, _)| s);
+        if let Some((_, tail)) = stem.rsplit_once(|&b| b == b'~') {
+            !tail.is_empty() && tail.iter().all(u8::is_ascii_digit)
+        } else {
+            false
+        }
+    })
 }
 
 /// Resolves `path` strictly for security containment, rejecting symlink loops and
@@ -448,5 +639,82 @@ mod tests {
         let policy = SecurityPolicy::new(vec![dir.path().to_path_buf()]);
         let validated = policy.validate_path(&sub).unwrap();
         assert!(!validated.to_string_lossy().starts_with(r"\\?\"));
+    }
+
+    #[test]
+    fn sensitive_path_blocks_keychains_device_prefixes_and_ads_variants() {
+        assert!(is_sensitive_path(Path::new(
+            "/Users/dev/Library/Keychains/login.keychain-db"
+        )));
+        assert!(is_sensitive_path(Path::new(
+            "/home/dev/.local/share/keyrings/login.keyring"
+        )));
+        assert!(is_sensitive_path(Path::new("/app/custom.keychain")));
+        assert!(is_sensitive_path(Path::new(r"\\.\C:\app\.env")));
+        assert!(is_sensitive_path(Path::new(r"\\.\C:\app\.ssh\id_ed25519")));
+        assert!(is_sensitive_path(Path::new(
+            r"\\?\C:\Users\dev\.aws\credentials::$DATA"
+        )));
+        assert!(is_sensitive_path(Path::new(
+            r"C:\app\credentials.json:stream:$DATA"
+        )));
+        assert!(!is_sensitive_path(Path::new("/repo/src/keychain.rs")));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn windows_short_name_detection_handles_ads_and_trailing_dots() {
+        assert!(contains_windows_short_name_component(Path::new(
+            r"C:\app\CREDEN~1.JSO"
+        )));
+        assert!(contains_windows_short_name_component(Path::new(
+            r"C:\app\CREDEN~1.JSO::$DATA"
+        )));
+        assert!(contains_windows_short_name_component(Path::new(
+            r"\\?\C:\app\CRED~1::$DATA"
+        )));
+        assert!(contains_windows_short_name_component(Path::new(
+            r"C:\app\NTUSER~1.DAT."
+        )));
+        assert!(!contains_windows_short_name_component(Path::new(
+            r"C:\app\normal_file.txt"
+        )));
+        assert_eq!(
+            strip_windows_ads_suffix(Path::new(r"C:\app\CREDEN~1.JSO::$DATA")),
+            PathBuf::from(r"C:\app\CREDEN~1.JSO")
+        );
+    }
+
+    #[test]
+    fn sensitive_path_blocks_mcp_json_and_windows_reserved_devices() {
+        assert!(is_sensitive_path(Path::new("/repo/.cursor/mcp.json")));
+        assert!(is_sensitive_path(Path::new("/repo/.vscode/mcp.json")));
+        assert!(is_sensitive_path(Path::new(r"C:\repo\MCP.JSON")));
+        assert!(!is_sensitive_path(Path::new("/repo/src/mcp.rs")));
+
+        for dev in [
+            "CON",
+            "prn",
+            "Aux",
+            "nul",
+            "COM1",
+            "com9",
+            "LPT1",
+            "lpt9",
+            "con.txt",
+            "NUL.json",
+            "COM3.log.",
+            "LPT2::$DATA",
+            "aux.txt::$DATA",
+        ] {
+            assert!(
+                is_sensitive_path(Path::new(&format!(r"C:\repo\{dev}"))),
+                "expected reserved device path '{dev}' to be denied"
+            );
+        }
+        assert!(is_sensitive_path(Path::new(r"C:\repo\NUL\child.txt")));
+        assert!(!is_sensitive_path(Path::new("/repo/src/config.rs")));
+        assert!(!is_sensitive_path(Path::new("/repo/src/console.rs")));
+        assert!(!is_sensitive_path(Path::new("/repo/com10.txt")));
     }
 }

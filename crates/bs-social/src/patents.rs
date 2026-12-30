@@ -302,6 +302,26 @@ fn parse_patents_dork(
         .collect()
 }
 
+/// Normalizes a patent publication identifier (e.g. `"US 11,234,567 B2"` -> `"US11234567B2"`).
+///
+/// Requires at least 4 ASCII alphanumeric characters starting with a 2-letter country/office code.
+#[must_use]
+pub fn normalize_patent_id(raw: &str) -> Option<String> {
+    let cleaned: String = raw
+        .chars()
+        .filter(|c| !c.is_whitespace() && !matches!(c, '-' | '/' | ',' | '.'))
+        .map(|c| c.to_ascii_uppercase())
+        .collect();
+    let bytes = cleaned.as_bytes();
+    if bytes.len() < 4 || !bytes[0].is_ascii_alphabetic() || !bytes[1].is_ascii_alphabetic() {
+        return None;
+    }
+    bytes
+        .iter()
+        .all(u8::is_ascii_alphanumeric)
+        .then_some(cleaned)
+}
+
 fn extract_patent_id(url: &str) -> Option<String> {
     let parsed = url::Url::parse(url).ok()?;
     let mut segs = parsed.path_segments()?;
@@ -384,5 +404,19 @@ mod tests {
             items[0].abstract_text,
             "Handles zero's \u{2014} fast \u{2019}lookup\u{2019}."
         );
+    }
+
+    #[test]
+    fn normalize_patent_id_cleans_separators_and_validates_office_code() {
+        assert_eq!(
+            normalize_patent_id("us 11,234,567 b2").as_deref(),
+            Some("US11234567B2")
+        );
+        assert_eq!(
+            normalize_patent_id("wo-2025/000001-a1").as_deref(),
+            Some("WO2025000001A1")
+        );
+        assert_eq!(normalize_patent_id("12345"), None);
+        assert_eq!(normalize_patent_id("US"), None);
     }
 }

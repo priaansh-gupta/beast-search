@@ -1,14 +1,14 @@
-# Startups, Investors & Grants — Investors (`bs investors`)
+# Startups, Investors & Grants: Investors (`bs investors`)
 
 Beast Search (`bs investors` or `bs startups --mode investors`) provides zero-key investor discovery powered by **SEC EDGAR `Form D` / `Form C`**, **IARD/SEC AdviserInfo `Form ADV` links**, open investor directories (**OpenVC**, **Colaeb**, **FindFunding.vc**, **FishTank**, **NFX Signal**), and fail-safe `investors` overlays.
 
 Back to [Docs Index](README.md) · [Startups](startups.md) · [Sponsors](sponsors.md) · [Free Tiers & Credits](free.md)
 
-## Part 1 — Marketing Overview
+## Part 1: Marketing Overview
 
 Finding relevant early-stage investors without a commercial CRM subscription usually means combing through spreadsheets, outdated blog lists, and public regulatory filings one tab at a time.
 
-Beast Search gives you a repeatable, zero-key starting point by surfacing public capital-formation filings, direct official adviser lookup links, and open investor directories side by side—grounded in primary public records instead of opaque contact brokers.
+Beast Search gives you a repeatable, zero-key starting point by surfacing public capital-formation filings, direct official adviser lookup links, and open investor directories side by side, grounded in primary public records instead of opaque contact brokers.
 
 Who it's for:
 
@@ -18,7 +18,7 @@ Who it's for:
 
 ---
 
-## Part 2 — Technical Reference
+## Part 2: Technical Reference
 
 ### Architecture
 

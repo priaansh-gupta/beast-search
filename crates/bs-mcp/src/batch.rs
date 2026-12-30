@@ -5,19 +5,28 @@
 //! topological DAG with `$prev.<id>` output substitution, per-host rate-limit
 //! safety, partial-failure resilience, and optional `--compact` output.
 
-use std::collections::{HashMap, HashSet, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
-use tokio::sync::{Mutex, Semaphore};
+use tokio::sync::{Mutex, OwnedSemaphorePermit, Semaphore};
 use tokio::task::JoinSet;
 use url::Url;
 
+pub use bs_core::MAX_CONCURRENT_PER_HOST;
+use bs_core::ssrf::redact_url;
+
 use crate::cache::PageCache;
-use crate::tools::{McpMode, McpServices, execute_leaf_tool};
+use crate::coerce::{
+    check_arg_conflicts, coerce_arguments, normalize_tool_name, parse_params_json_lenient,
+    sanitize_error_detail,
+};
+use crate::protocol::ActionPolicy;
+#[allow(deprecated)]
+use crate::tools::{McpServices, execute_leaf_tool};
 
 /// Maximum number of steps accepted in a single `batch` DAG invocation.
 pub const MAX_BATCH_STEPS: usize = 32;
@@ -25,14 +34,132 @@ pub const MAX_BATCH_STEPS: usize = 32;
 /// Default maximum concurrent steps across distinct hosts.
 pub const DEFAULT_BATCH_CONCURRENCY: usize = 8;
 
-/// Maximum concurrent requests allowed to any single target host.
-pub const MAX_CONCURRENT_PER_HOST: usize = 2;
+/// Default total wall-clock timeout for a single `batch` DAG invocation (ms).
+pub const BATCH_TOTAL_TIMEOUT_MS: u64 = 120_000;
+
+/// Maximum aggregate bytes retained in `outputs_by_id` for `$prev.<id>` substitution (1 MiB).
+pub const MAX_OUTPUTS_BY_ID_BYTES: usize = 1024 * 1024;
 
 /// Minimum spacing between consecutive requests to the same host (ms).
 const PER_HOST_SPACING: Duration = Duration::from_millis(50);
 
 /// Maximum characters per step output in `--compact` mode.
 const COMPACT_PREVIEW_CHARS: usize = 320;
+
+/// Argument keys blocked from `$prev` substitution for `local` to prevent tainted path access.
+const TAINT_BLOCKED_LOCAL_ARGS: &[&str] = &[
+    "roots",
+    "root",
+    "path",
+    "paths",
+    "props",
+    "scan",
+    "dir",
+    "file",
+    "files",
+    "all_drives",
+    "sessions",
+    "allow_local_roots",
+    "query",
+    "q",
+    "search_query",
+];
+
+/// Argument keys blocked from `$prev` substitution for `pkg` to prevent tainted manifest reads.
+const TAINT_BLOCKED_PKG_ARGS: &[&str] = &["manifest"];
+
+/// Argument keys blocked from `$prev` substitution for `colors` to prevent tainted image reads.
+const TAINT_BLOCKED_COLORS_ARGS: &[&str] = &["from_image"];
+
+/// Argument keys blocked from `$prev` substitution for `design` to prevent tainted file reads.
+const TAINT_BLOCKED_DESIGN_ARGS: &[&str] = &["lint"];
+
+/// Argument keys blocked from `$prev` substitution for `skill_search` to prevent tainted local inspection.
+const TAINT_BLOCKED_SKILL_SEARCH_ARGS: &[&str] = &[
+    "target",
+    "verify_pin",
+    "pin",
+    "local_dir",
+    "zip",
+    "mcp_json",
+];
+
+/// Argument keys blocked from `$prev` substitution for `git` to prevent tainted local target access.
+const TAINT_BLOCKED_GIT_ARGS: &[&str] = &[
+    "target",
+    "subpath",
+    "url",
+    "query",
+    "uri",
+    "href",
+    "link",
+    "q",
+    "search_query",
+];
+
+/// Security-sensitive argument keys blocked from `$prev` substitution across all tools.
+const TAINT_BLOCKED_SECURITY_ARGS: &[&str] = &[
+    "allow_local_roots",
+    "ignore_robots",
+    "no_fallbacks",
+    "no_auth",
+    "cdp_url",
+    "allow_actions",
+    "deny_actions",
+    "policy_profile",
+    "wrap_untrusted",
+    "auth_token",
+    "proxy",
+    "proxy_url",
+    "tls_verify",
+    "insecure",
+    "ssrf_bypass",
+    "skip_ssrf",
+    "follow_redirects",
+    "cookie",
+    "cookies",
+    "headers",
+    "authorization",
+];
+
+/// Sensitive key names whose values are scrubbed in step error messages.
+const SECRET_ERROR_KEYS: &[&str] = &[
+    "authorization",
+    "proxy-authorization",
+    "x-api-key",
+    "api_key",
+    "apikey",
+    "api-key",
+    "access_token",
+    "refresh_token",
+    "client_secret",
+    "private_key",
+    "set-cookie",
+    "cookie",
+    "password",
+    "passwd",
+    "secret",
+    "token",
+];
+
+/// Well-known credential prefixes redacted in step error messages.
+const SECRET_TOKEN_PREFIXES: &[&str] = &[
+    "sk-",
+    "ghp_",
+    "gho_",
+    "ghu_",
+    "ghs_",
+    "ghr_",
+    "github_pat_",
+    "xoxb-",
+    "xoxp-",
+    "xoxa-",
+    "xoxr-",
+    "AKIA",
+    "AIza",
+    "glpat-",
+    "hf_",
+];
 
 /// Single step in a [`BatchRequest`] DAG.
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -220,7 +347,7 @@ impl HostRateLimiter {
         &self,
         key: &str,
         max_concurrent: usize,
-    ) -> Result<tokio::sync::OwnedSemaphorePermit, String> {
+    ) -> Result<OwnedSemaphorePermit, String> {
         let slot = {
             let mut guard = self.hosts.lock().await;
             Arc::clone(guard.entry(key.to_string()).or_insert_with(|| {
@@ -245,6 +372,25 @@ impl HostRateLimiter {
             *last = Some(Instant::now());
         }
         Ok(permit)
+    }
+
+    /// Acquires permits for all unique keys in deterministic sorted order to prevent deadlocks.
+    async fn acquire_all(
+        &self,
+        keys: &[(String, usize)],
+    ) -> Result<Vec<OwnedSemaphorePermit>, String> {
+        let mut deduped: BTreeMap<String, usize> = BTreeMap::new();
+        for (key, cap) in keys {
+            deduped
+                .entry(key.clone())
+                .and_modify(|existing| *existing = (*existing).min(*cap))
+                .or_insert(*cap);
+        }
+        let mut permits = Vec::with_capacity(deduped.len());
+        for (key, cap) in deduped {
+            permits.push(self.acquire(&key, cap).await?);
+        }
+        Ok(permits)
     }
 }
 
@@ -296,7 +442,8 @@ pub async fn run_batch(
     run_batch_with_roots(req, services, cache, no_fallbacks, &[]).await
 }
 
-/// Executes a [`BatchRequest`] DAG with `allow_local_roots` for `local` steps.
+/// Executes a [`BatchRequest`] DAG with `allow_local_roots` for `local` steps,
+/// enforcing [`ActionPolicy::from_env`].
 pub async fn run_batch_with_roots(
     req: BatchRequest,
     services: &McpServices,
@@ -304,8 +451,54 @@ pub async fn run_batch_with_roots(
     no_fallbacks: bool,
     allow_local_roots: &[PathBuf],
 ) -> Result<BatchOutcome, String> {
+    let policy = ActionPolicy::from_env();
+    run_batch_with_policy(
+        req,
+        services,
+        cache,
+        no_fallbacks,
+        allow_local_roots,
+        &policy,
+    )
+    .await
+}
+
+/// Executes a [`BatchRequest`] DAG with `allow_local_roots` and an explicit server [`ActionPolicy`].
+pub async fn run_batch_with_policy(
+    req: BatchRequest,
+    services: &McpServices,
+    cache: &PageCache,
+    no_fallbacks: bool,
+    allow_local_roots: &[PathBuf],
+    policy: &ActionPolicy,
+) -> Result<BatchOutcome, String> {
+    run_batch_with_policy_and_limits(
+        req,
+        services,
+        cache,
+        no_fallbacks,
+        allow_local_roots,
+        policy,
+        Duration::from_millis(BATCH_TOTAL_TIMEOUT_MS),
+        MAX_OUTPUTS_BY_ID_BYTES,
+    )
+    .await
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn run_batch_with_policy_and_limits(
+    req: BatchRequest,
+    services: &McpServices,
+    cache: &PageCache,
+    no_fallbacks: bool,
+    allow_local_roots: &[PathBuf],
+    policy: &ActionPolicy,
+    total_timeout: Duration,
+    max_outputs_bytes: usize,
+) -> Result<BatchOutcome, String> {
     let started = Instant::now();
-    let normalized = validate_and_build_dag(req.steps)?;
+    let deadline = tokio::time::Instant::now() + total_timeout;
+    let (normalized, referenced_ids) = validate_and_build_dag_with_policy(req.steps, policy)?;
     let step_count = normalized.len();
 
     let mut dependents: Vec<Vec<usize>> = vec![Vec::new(); step_count];
@@ -323,14 +516,21 @@ pub async fn run_batch_with_roots(
 
     let mut results: Vec<Option<BatchStepResult>> = vec![None; step_count];
     let mut outputs_by_id: HashMap<String, String> = HashMap::new();
+    let mut outputs_bytes: usize = 0;
+    let mut overflowed_outputs: HashSet<String> = HashSet::new();
     let mut failed_or_skipped: HashSet<usize> = HashSet::new();
 
-    let mut ready: VecDeque<usize> = (0..step_count).filter(|&i| in_degree[i] == 0).collect();
+    let mut ready: Vec<usize> = (0..step_count).filter(|&i| in_degree[i] == 0).collect();
     let mut join_set: JoinSet<(usize, BatchStepResult)> = JoinSet::new();
+    let mut timed_out = false;
 
     loop {
-        while let Some(idx) = ready.pop_front() {
+        while let Some(idx) = ready.try_remove(0) {
             let step = &normalized[idx];
+            if tokio::time::Instant::now() >= deadline {
+                timed_out = true;
+                break;
+            }
             if let Some(&bad_dep) = step.deps.iter().find(|d| failed_or_skipped.contains(d)) {
                 let dep_id = &normalized[bad_dep].id;
                 failed_or_skipped.insert(idx);
@@ -345,13 +545,59 @@ pub async fn run_batch_with_roots(
                 for &child in &dependents[idx] {
                     in_degree[child] -= 1;
                     if in_degree[child] == 0 {
-                        ready.push_back(child);
+                        ready.push(child);
                     }
                 }
                 continue;
             }
 
-            let resolved_args = resolve_args(&step.args, &outputs_by_id)?;
+            let resolved_args = match resolve_args_checked(
+                &step.tool,
+                &step.args,
+                &outputs_by_id,
+                &overflowed_outputs,
+                max_outputs_bytes,
+            ) {
+                Ok(args) => args,
+                Err(err) => {
+                    failed_or_skipped.insert(idx);
+                    results[idx] = Some(BatchStepResult {
+                        id: step.id.clone(),
+                        tool: step.tool.clone(),
+                        status: BatchStepStatus::Failed,
+                        output: None,
+                        error: Some(scrub_step_error(&err)),
+                        elapsed_ms: 0,
+                    });
+                    for &child in &dependents[idx] {
+                        in_degree[child] -= 1;
+                        if in_degree[child] == 0 {
+                            ready.push(child);
+                        }
+                    }
+                    continue;
+                }
+            };
+
+            if let Err(err) = check_step_arg_conflicts(&step.tool, &resolved_args) {
+                failed_or_skipped.insert(idx);
+                results[idx] = Some(BatchStepResult {
+                    id: step.id.clone(),
+                    tool: step.tool.clone(),
+                    status: BatchStepStatus::Failed,
+                    output: None,
+                    error: Some(scrub_step_error(&err)),
+                    elapsed_ms: 0,
+                });
+                for &child in &dependents[idx] {
+                    in_degree[child] -= 1;
+                    if in_degree[child] == 0 {
+                        ready.push(child);
+                    }
+                }
+                continue;
+            }
+
             let step_id = step.id.clone();
             let tool = step.tool.clone();
             let select = step.select.clone();
@@ -360,6 +606,7 @@ pub async fn run_batch_with_roots(
             let sem = Arc::clone(&global_sem);
             let limiter = Arc::clone(&host_limiter);
             let local_roots = allow_local_roots.to_vec();
+            let policy_clone = policy.clone();
 
             join_set.spawn(async move {
                 let Ok(_global_permit) = sem.acquire_owned().await else {
@@ -375,10 +622,28 @@ pub async fn run_batch_with_roots(
                         },
                     );
                 };
-                let (host_key, host_cap) = rate_limit_key(&tool, &resolved_args);
-                let _host_permit = match host_key {
-                    Some(k) => match limiter.acquire(&k, host_cap).await {
-                        Ok(p) => Some(p),
+                if !policy_clone.is_allowed(&tool) {
+                    return (
+                        idx,
+                        BatchStepResult {
+                            id: step_id,
+                            tool: tool.clone(),
+                            status: BatchStepStatus::Failed,
+                            output: None,
+                            error: Some(scrub_step_error(&format!(
+                                "ACTION_DENIED_BY_POLICY: {}",
+                                policy_clone.denial_reason(&tool)
+                            ))),
+                            elapsed_ms: 0,
+                        },
+                    );
+                }
+                let host_keys = rate_limit_keys(&tool, &resolved_args);
+                let _host_permits = if host_keys.is_empty() {
+                    Vec::new()
+                } else {
+                    match limiter.acquire_all(&host_keys).await {
+                        Ok(p) => p,
                         Err(err) => {
                             return (
                                 idx,
@@ -387,22 +652,24 @@ pub async fn run_batch_with_roots(
                                     tool,
                                     status: BatchStepStatus::Failed,
                                     output: None,
-                                    error: Some(err),
+                                    error: Some(scrub_step_error(&err)),
                                     elapsed_ms: 0,
                                 },
                             );
                         }
-                    },
-                    None => None,
+                    }
                 };
 
                 let t0 = Instant::now();
+                // Policy enforcement happens above via `ActionPolicy`; `execute_leaf_tool`
+                // still requires the deprecated `McpMode` parameter until `tools.rs` retires it.
+                #[allow(deprecated)]
                 let exec_res = execute_leaf_tool(
                     &tool,
                     &resolved_args,
                     &svc,
                     &cache_clone,
-                    McpMode::Full,
+                    crate::tools::McpMode::Full,
                     true,
                     no_fallbacks,
                     true,
@@ -418,11 +685,12 @@ pub async fn run_batch_with_roots(
                         } else {
                             project_json_output(&out, &select)
                         };
+                        let scrubbed = scrub_step_output(&projected);
                         BatchStepResult {
                             id: step_id,
                             tool,
                             status: BatchStepStatus::Ok,
-                            output: Some(projected),
+                            output: Some(scrubbed),
                             error: None,
                             elapsed_ms,
                         }
@@ -432,7 +700,7 @@ pub async fn run_batch_with_roots(
                         tool,
                         status: BatchStepStatus::Failed,
                         output: None,
-                        error: Some(err),
+                        error: Some(scrub_step_error(&err)),
                         elapsed_ms,
                     },
                 };
@@ -440,13 +708,38 @@ pub async fn run_batch_with_roots(
             });
         }
 
-        let Some(joined) = join_set.join_next().await else {
+        if timed_out {
+            join_set.abort_all();
             break;
+        }
+        if join_set.is_empty() {
+            break;
+        }
+
+        let joined = match tokio::time::timeout_at(deadline, join_set.join_next()).await {
+            Ok(Some(res)) => res,
+            Ok(None) => break,
+            Err(_) => {
+                timed_out = true;
+                join_set.abort_all();
+                break;
+            }
         };
-        let (idx, res) = joined.map_err(|e| format!("batch task panicked: {e}"))?;
+        let (idx, res) = joined
+            .map_err(|e| format!("batch task panicked: {}", scrub_step_error(&e.to_string())))?;
         if res.status == BatchStepStatus::Ok {
-            if let Some(out) = &res.output {
-                outputs_by_id.insert(res.id.clone(), out.clone());
+            if let Some(out) = &res.output
+                && referenced_ids.contains(&res.id)
+                && insert_bounded_output(
+                    &mut outputs_by_id,
+                    &mut outputs_bytes,
+                    res.id.clone(),
+                    out.clone(),
+                    max_outputs_bytes,
+                )
+                .is_err()
+            {
+                overflowed_outputs.insert(res.id.clone());
             }
         } else {
             failed_or_skipped.insert(idx);
@@ -456,7 +749,27 @@ pub async fn run_batch_with_roots(
         for &child in &dependents[idx] {
             in_degree[child] -= 1;
             if in_degree[child] == 0 {
-                ready.push_back(child);
+                ready.push(child);
+            }
+        }
+    }
+
+    if timed_out {
+        let msg = format!(
+            "batch total timeout ({}ms) exceeded",
+            total_timeout.as_millis()
+        );
+        for (idx, slot) in results.iter_mut().enumerate() {
+            if slot.is_none() {
+                let step = &normalized[idx];
+                *slot = Some(BatchStepResult {
+                    id: step.id.clone(),
+                    tool: step.tool.clone(),
+                    status: BatchStepStatus::Failed,
+                    output: None,
+                    error: Some(msg.clone()),
+                    elapsed_ms: u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX),
+                });
             }
         }
     }
@@ -485,7 +798,30 @@ pub async fn run_batch_with_roots(
     })
 }
 
-fn validate_and_build_dag(steps: Vec<BatchStep>) -> Result<Vec<NormalizedStep>, String> {
+fn insert_bounded_output(
+    outputs: &mut HashMap<String, String>,
+    current_bytes: &mut usize,
+    id: String,
+    out: String,
+    max_bytes: usize,
+) -> Result<(), String> {
+    let added = out.len();
+    let existing = outputs.get(&id).map_or(0, String::len);
+    let projected = current_bytes.saturating_sub(existing).saturating_add(added);
+    if projected > max_bytes {
+        return Err(format!(
+            "output for step '{id}' exceeds outputs_by_id cap ({max_bytes} bytes)"
+        ));
+    }
+    *current_bytes = projected;
+    outputs.insert(id, out);
+    Ok(())
+}
+
+fn validate_and_build_dag_with_policy(
+    steps: Vec<BatchStep>,
+    policy: &ActionPolicy,
+) -> Result<(Vec<NormalizedStep>, HashSet<String>), String> {
     if steps.is_empty() {
         return Err("steps must not be empty".to_string());
     }
@@ -513,8 +849,9 @@ fn validate_and_build_dag(steps: Vec<BatchStep>) -> Result<Vec<NormalizedStep>, 
     }
 
     let mut normalized = Vec::with_capacity(steps.len());
+    let mut referenced_ids: HashSet<String> = HashSet::new();
     for (idx, step) in steps.into_iter().enumerate() {
-        let tool = step.tool.trim().to_ascii_lowercase().replace('-', "_");
+        let tool = normalize_tool_name(&step.tool);
         if tool == "batch" {
             return Err(format!(
                 "step '{}' cannot invoke 'batch' recursively",
@@ -525,6 +862,12 @@ fn validate_and_build_dag(steps: Vec<BatchStep>) -> Result<Vec<NormalizedStep>, 
             return Err(format!(
                 "step '{}' references unknown tool '{}'",
                 ids[idx], step.tool
+            ));
+        }
+        if !policy.is_allowed(&tool) {
+            return Err(format!(
+                "ACTION_DENIED_BY_POLICY: {}",
+                policy.denial_reason(&tool)
             ));
         }
 
@@ -541,7 +884,7 @@ fn validate_and_build_dag(steps: Vec<BatchStep>) -> Result<Vec<NormalizedStep>, 
         }
 
         let mut refs = Vec::new();
-        collect_prev_refs_in_map(&step.args, &mut refs);
+        collect_prev_refs_and_check_taint(&tool, &step.args, &mut refs)?;
         for ref_id in refs {
             let &dep_idx = id_to_idx.get(&ref_id).ok_or_else(|| {
                 format!("step '{}' references unknown '$prev.{ref_id}'", ids[idx])
@@ -552,6 +895,7 @@ fn validate_and_build_dag(steps: Vec<BatchStep>) -> Result<Vec<NormalizedStep>, 
                     ids[idx]
                 ));
             }
+            referenced_ids.insert(ref_id);
             dep_indices.insert(dep_idx);
         }
 
@@ -577,14 +921,14 @@ fn validate_and_build_dag(steps: Vec<BatchStep>) -> Result<Vec<NormalizedStep>, 
             children[d].push(s.idx);
         }
     }
-    let mut queue: VecDeque<usize> = (0..n).filter(|&i| in_deg[i] == 0).collect();
+    let mut queue: Vec<usize> = (0..n).filter(|&i| in_deg[i] == 0).collect();
     let mut visited = 0usize;
-    while let Some(u) = queue.pop_front() {
+    while let Some(u) = queue.try_remove(0) {
         visited += 1;
         for &v in &children[u] {
             in_deg[v] -= 1;
             if in_deg[v] == 0 {
-                queue.push_back(v);
+                queue.push(v);
             }
         }
     }
@@ -592,7 +936,7 @@ fn validate_and_build_dag(steps: Vec<BatchStep>) -> Result<Vec<NormalizedStep>, 
         return Err("batch DAG contains a dependency cycle".to_string());
     }
 
-    Ok(normalized)
+    Ok((normalized, referenced_ids))
 }
 
 fn is_valid_step_id(id: &str) -> bool {
@@ -602,28 +946,181 @@ fn is_valid_step_id(id: &str) -> bool {
             .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
 }
 
-fn rate_limit_key(tool: &str, args: &Map<String, Value>) -> (Option<String>, usize) {
+fn is_taint_blocked_arg(tool: &str, key: &str) -> bool {
+    let norm_tool = normalize_tool_name(tool);
+    let norm_key = key.trim().to_ascii_lowercase().replace('-', "_");
+    if TAINT_BLOCKED_SECURITY_ARGS.contains(&norm_key.as_str()) {
+        return true;
+    }
+    match norm_tool.as_str() {
+        "local" => TAINT_BLOCKED_LOCAL_ARGS.contains(&norm_key.as_str()),
+        "pkg" => TAINT_BLOCKED_PKG_ARGS.contains(&norm_key.as_str()),
+        "colors" => TAINT_BLOCKED_COLORS_ARGS.contains(&norm_key.as_str()),
+        "design" => TAINT_BLOCKED_DESIGN_ARGS.contains(&norm_key.as_str()),
+        "skill_search" => TAINT_BLOCKED_SKILL_SEARCH_ARGS.contains(&norm_key.as_str()),
+        "git" => TAINT_BLOCKED_GIT_ARGS.contains(&norm_key.as_str()),
+        _ => false,
+    }
+}
+
+fn check_step_arg_conflicts(tool: &str, args: &Map<String, Value>) -> Result<(), String> {
+    check_arg_conflicts(tool, args)?;
+    let mut merged = Map::new();
+    if let Some(params_val) = args.get("params_json")
+        && !params_val.is_null()
+    {
+        let parsed = parse_params_json_lenient(params_val)?;
+        check_arg_conflicts(tool, &parsed)?;
+        for (k, v) in parsed {
+            merged.insert(k, v);
+        }
+    }
+    for (k, v) in args {
+        if k != "params_json" && !v.is_null() {
+            merged.insert(k.clone(), v.clone());
+        }
+    }
+    let coerced = coerce_arguments(tool, &merged);
+    check_arg_conflicts(tool, &coerced)?;
+    Ok(())
+}
+
+/// Collects all unique rate-limit `(key, max_concurrent)` pairs for a step,
+/// ensuring EVERY URL in `fetch_batch` (including CSV/JSON-array strings and
+/// `params_json` payloads) and URL aliases on single-URL tools are rate-limited.
+fn rate_limit_keys(tool: &str, args: &Map<String, Value>) -> Vec<(String, usize)> {
+    let parsed_params = args
+        .get("params_json")
+        .filter(|v| !v.is_null())
+        .and_then(|v| parse_params_json_lenient(v).ok());
+
     match tool {
-        "search" | "search_batch" => (Some("__search__".to_string()), 1),
+        "search" | "search_batch" => vec![("__search__".to_string(), 1)],
         "fetch" | "extract" | "map" | "design" | "audit" => {
-            let host = args
-                .get("url")
-                .and_then(Value::as_str)
-                .and_then(|u| Url::parse(u.trim()).ok())
-                .and_then(|u| u.host_str().map(str::to_ascii_lowercase));
-            (host, MAX_CONCURRENT_PER_HOST)
+            let mut hosts = BTreeSet::new();
+            for key in ["url", "uri", "href", "link"] {
+                for candidate in [
+                    args.get(key),
+                    parsed_params.as_ref().and_then(|m| m.get(key)),
+                ]
+                .into_iter()
+                .flatten()
+                {
+                    if let Some(host) = extract_url_host(candidate) {
+                        hosts.insert(host);
+                    }
+                }
+            }
+            hosts
+                .into_iter()
+                .map(|h| (h, MAX_CONCURRENT_PER_HOST))
+                .collect()
         }
         "fetch_batch" => {
-            let host = args
-                .get("urls")
-                .and_then(Value::as_array)
-                .and_then(|arr| arr.first())
-                .and_then(Value::as_str)
-                .and_then(|u| Url::parse(u.trim()).ok())
-                .and_then(|u| u.host_str().map(str::to_ascii_lowercase));
-            (host, MAX_CONCURRENT_PER_HOST)
+            let mut hosts = BTreeSet::new();
+            for candidate in [
+                args.get("urls"),
+                parsed_params.as_ref().and_then(|m| m.get("urls")),
+            ]
+            .into_iter()
+            .flatten()
+            {
+                collect_hosts_from_urls_value(candidate, &mut hosts);
+            }
+            hosts
+                .into_iter()
+                .map(|h| (h, MAX_CONCURRENT_PER_HOST))
+                .collect()
         }
-        _ => (None, MAX_CONCURRENT_PER_HOST),
+        _ => Vec::new(),
+    }
+}
+
+fn collect_hosts_from_urls_value(val: &Value, hosts: &mut BTreeSet<String>) {
+    match val {
+        Value::Array(arr) => {
+            for item in arr {
+                if let Some(host) = extract_url_host(item) {
+                    hosts.insert(host);
+                }
+            }
+        }
+        Value::String(s) => {
+            let trimmed = s.trim();
+            if trimmed.starts_with('[')
+                && trimmed.ends_with(']')
+                && let Ok(Value::Array(arr)) = serde_json::from_str::<Value>(trimmed)
+            {
+                collect_hosts_from_urls_value(&Value::Array(arr), hosts);
+                return;
+            }
+            for part in trimmed.split(',') {
+                if let Some(host) = Url::parse(part.trim())
+                    .ok()
+                    .and_then(|u| u.host_str().map(str::to_ascii_lowercase))
+                {
+                    hosts.insert(host);
+                }
+            }
+        }
+        _ => {}
+    }
+}
+
+fn extract_url_host(val: &Value) -> Option<String> {
+    val.as_str()
+        .and_then(|u| Url::parse(u.trim()).ok())
+        .and_then(|u| u.host_str().map(str::to_ascii_lowercase))
+}
+
+fn collect_prev_refs_and_check_taint(
+    tool: &str,
+    map: &Map<String, Value>,
+    out: &mut Vec<String>,
+) -> Result<(), String> {
+    for (k, val) in map {
+        if k == "params_json" && !val.is_null() {
+            let parsed = parse_params_json_lenient(val)?;
+            collect_prev_refs_and_check_taint(tool, &parsed, out)?;
+            continue;
+        }
+        let mut local_refs = Vec::new();
+        collect_prev_refs_in_value(val, &mut local_refs);
+        if !local_refs.is_empty() && is_taint_blocked_arg(tool, k) {
+            return Err(format!(
+                "tainted '$prev' substitution is blocked for '{tool}.{k}'"
+            ));
+        }
+        if let Value::Object(obj) = val {
+            collect_prev_refs_and_check_taint(tool, obj, out)?;
+        } else if let Value::Array(arr) = val {
+            for item in arr {
+                collect_prev_refs_and_check_taint_value(tool, item, out)?;
+            }
+        } else {
+            out.extend(local_refs);
+        }
+    }
+    Ok(())
+}
+
+fn collect_prev_refs_and_check_taint_value(
+    tool: &str,
+    val: &Value,
+    out: &mut Vec<String>,
+) -> Result<(), String> {
+    match val {
+        Value::Object(obj) => collect_prev_refs_and_check_taint(tool, obj, out),
+        Value::Array(arr) => {
+            for item in arr {
+                collect_prev_refs_and_check_taint_value(tool, item, out)?;
+            }
+            Ok(())
+        }
+        other => {
+            collect_prev_refs_in_value(other, out);
+            Ok(())
+        }
     }
 }
 
@@ -686,33 +1183,100 @@ fn scan_id_end(bytes: &[u8], start: usize) -> usize {
     end
 }
 
-fn resolve_args(
+fn resolve_args_checked(
+    tool: &str,
     args: &Map<String, Value>,
     outputs: &HashMap<String, String>,
+    overflowed: &HashSet<String>,
+    max_outputs_bytes: usize,
 ) -> Result<Map<String, Value>, String> {
     let mut resolved = Map::with_capacity(args.len());
     for (k, v) in args {
-        resolved.insert(k.clone(), resolve_value(v, outputs)?);
+        if k == "params_json" && !v.is_null() {
+            let parsed = parse_params_json_lenient(v)?;
+            let resolved_map =
+                resolve_args_checked(tool, &parsed, outputs, overflowed, max_outputs_bytes)?;
+            let next_val = match v {
+                Value::String(_) => Value::String(
+                    serde_json::to_string(&resolved_map)
+                        .map_err(|e| format!("failed to serialize params_json: {e}"))?,
+                ),
+                _ => Value::Object(resolved_map),
+            };
+            resolved.insert(k.clone(), next_val);
+            continue;
+        }
+        let mut refs = Vec::new();
+        collect_prev_refs_in_value(v, &mut refs);
+        if !refs.is_empty() && is_taint_blocked_arg(tool, k) {
+            return Err(format!(
+                "tainted '$prev' substitution is blocked for '{tool}.{k}'"
+            ));
+        }
+        resolved.insert(
+            k.clone(),
+            resolve_value_checked(tool, v, outputs, overflowed, max_outputs_bytes)?,
+        );
     }
     Ok(resolved)
 }
 
-fn resolve_value(val: &Value, outputs: &HashMap<String, String>) -> Result<Value, String> {
+fn resolve_value_checked(
+    tool: &str,
+    val: &Value,
+    outputs: &HashMap<String, String>,
+    overflowed: &HashSet<String>,
+    max_outputs_bytes: usize,
+) -> Result<Value, String> {
     match val {
-        Value::String(s) => resolve_string(s, outputs),
+        Value::String(s) => resolve_string(s, outputs, overflowed, max_outputs_bytes),
         Value::Array(arr) => {
             let mut out = Vec::with_capacity(arr.len());
             for item in arr {
-                out.push(resolve_value(item, outputs)?);
+                out.push(resolve_value_checked(
+                    tool,
+                    item,
+                    outputs,
+                    overflowed,
+                    max_outputs_bytes,
+                )?);
             }
             Ok(Value::Array(out))
         }
-        Value::Object(obj) => Ok(Value::Object(resolve_args(obj, outputs)?)),
+        Value::Object(obj) => Ok(Value::Object(resolve_args_checked(
+            tool,
+            obj,
+            outputs,
+            overflowed,
+            max_outputs_bytes,
+        )?)),
         other => Ok(other.clone()),
     }
 }
 
-fn resolve_string(s: &str, outputs: &HashMap<String, String>) -> Result<Value, String> {
+fn lookup_step_output<'a>(
+    id: &str,
+    outputs: &'a HashMap<String, String>,
+    overflowed: &HashSet<String>,
+    max_outputs_bytes: usize,
+) -> Result<&'a str, String> {
+    if overflowed.contains(id) {
+        return Err(format!(
+            "output for step '{id}' exceeded outputs_by_id cap ({max_outputs_bytes} bytes)"
+        ));
+    }
+    outputs
+        .get(id)
+        .map(String::as_str)
+        .ok_or_else(|| format!("missing output for step '{id}'"))
+}
+
+fn resolve_string(
+    s: &str,
+    outputs: &HashMap<String, String>,
+    overflowed: &HashSet<String>,
+    max_outputs_bytes: usize,
+) -> Result<Value, String> {
     let trimmed = s.trim();
     if let Some(rest) = trimmed.strip_prefix("$prev.").or_else(|| {
         trimmed
@@ -722,9 +1286,7 @@ fn resolve_string(s: &str, outputs: &HashMap<String, String>) -> Result<Value, S
         && is_valid_step_id(id)
         && field == "urls"
     {
-        let raw = outputs
-            .get(id)
-            .ok_or_else(|| format!("missing output for step '{id}'"))?;
+        let raw = lookup_step_output(id, outputs, overflowed, max_outputs_bytes)?;
         let urls: Vec<Value> = extract_urls(raw).into_iter().map(Value::String).collect();
         return Ok(Value::Array(urls));
     }
@@ -739,9 +1301,7 @@ fn resolve_string(s: &str, outputs: &HashMap<String, String>) -> Result<Value, S
                 let end = scan_id_end(bytes, start);
                 if end > start {
                     let id = &s[start..end];
-                    let raw = outputs
-                        .get(id)
-                        .ok_or_else(|| format!("missing output for step '{id}'"))?;
+                    let raw = lookup_step_output(id, outputs, overflowed, max_outputs_bytes)?;
                     let (replacement, next_i) = apply_field_suffix(s, end, raw, false)?;
                     out.push_str(&replacement);
                     i = next_i;
@@ -752,9 +1312,7 @@ fn resolve_string(s: &str, outputs: &HashMap<String, String>) -> Result<Value, S
                 let end = scan_id_end(bytes, start);
                 if end > start {
                     let id = &s[start..end];
-                    let raw = outputs
-                        .get(id)
-                        .ok_or_else(|| format!("missing output for step '{id}'"))?;
+                    let raw = lookup_step_output(id, outputs, overflowed, max_outputs_bytes)?;
                     let (replacement, next_i) = apply_field_suffix(s, end, raw, true)?;
                     out.push_str(&replacement);
                     i = next_i;
@@ -992,5 +1550,901 @@ fn project_path(src: &Value, path: &[&str], dst: &mut Value, depth: usize) -> bo
             any
         }
         _ => false,
+    }
+}
+
+/// Scrubs high-confidence credential tokens from step outputs without altering
+/// normal prose, Markdown formatting, JSON structure, or query-string URLs.
+fn scrub_step_output(raw: &str) -> String {
+    let bearer = scrub_bearer_tokens_strict(raw);
+    scrub_token_prefixes(&bearer)
+}
+
+fn scrub_bearer_tokens_strict(input: &str) -> String {
+    let mut out = String::with_capacity(input.len());
+    let mut i = 0;
+    let bytes = input.as_bytes();
+    while i < bytes.len() {
+        let at_boundary = i == 0 || (!bytes[i - 1].is_ascii_alphanumeric() && bytes[i - 1] != b'_');
+        if at_boundary && input[i..].starts_with("Bearer ") {
+            let tok_start = i + "Bearer ".len();
+            let mut end = tok_start;
+            while end < bytes.len()
+                && !bytes[end].is_ascii_whitespace()
+                && !matches!(
+                    bytes[end],
+                    b',' | b';' | b'"' | b'\'' | b')' | b']' | b'}' | b'|'
+                )
+            {
+                let ch = input[end..].chars().next().unwrap_or_default();
+                end += ch.len_utf8();
+            }
+            let tok = &input[tok_start..end];
+            let looks_like_secret = tok.len() >= 12
+                || tok
+                    .bytes()
+                    .any(|b| b.is_ascii_digit() || b == b'.' || b == b'_');
+            if !tok.is_empty() && looks_like_secret && tok != "[REDACTED]" {
+                out.push_str("Bearer [REDACTED]");
+                i = end;
+                continue;
+            }
+        }
+        let ch = input[i..].chars().next().unwrap_or_default();
+        out.push(ch);
+        i += ch.len_utf8();
+    }
+    out
+}
+
+/// Sanitizes and scrubs secrets (URL credentials/queries, auth schemes, sensitive
+/// key/value pairs, and well-known token prefixes) from batch step error messages.
+fn scrub_step_error(raw: &str) -> String {
+    let base = sanitize_error_detail(raw);
+    let urls = scrub_urls_in_text(&base);
+    let auth = scrub_auth_schemes(&urls);
+    let kv = scrub_secret_kv_pairs(&auth);
+    scrub_token_prefixes(&kv)
+}
+
+fn scrub_urls_in_text(input: &str) -> String {
+    let mut out = String::with_capacity(input.len());
+    for (idx, tok) in input.split(' ').enumerate() {
+        if idx > 0 {
+            out.push(' ');
+        }
+        let lead_len = tok
+            .find(|c: char| !matches!(c, '(' | '[' | '<' | '"' | '\''))
+            .unwrap_or(tok.len());
+        let after_lead = &tok[lead_len..];
+        let trimmed = after_lead.trim_end_matches(|c: char| {
+            matches!(c, ')' | ']' | '>' | '"' | '\'' | ',' | ';' | '.')
+        });
+        let trail = &after_lead[trimmed.len()..];
+        let lower = trimmed.to_ascii_lowercase();
+        if (lower.starts_with("http://") || lower.starts_with("https://"))
+            && (trimmed.contains('@') || trimmed.contains('?'))
+        {
+            out.push_str(&tok[..lead_len]);
+            out.push_str(&redact_url(trimmed));
+            out.push_str(trail);
+        } else {
+            out.push_str(tok);
+        }
+    }
+    out
+}
+
+fn scrub_auth_schemes(input: &str) -> String {
+    let mut out = String::with_capacity(input.len());
+    let mut i = 0;
+    let bytes = input.as_bytes();
+    while i < bytes.len() {
+        let lower_rest = input[i..].to_ascii_lowercase();
+        let matched = if lower_rest.starts_with("bearer ") {
+            Some("Bearer ")
+        } else if lower_rest.starts_with("basic ") {
+            Some("Basic ")
+        } else {
+            None
+        };
+        if let Some(prefix) = matched {
+            let at_boundary =
+                i == 0 || !bytes[i - 1].is_ascii_alphanumeric() && bytes[i - 1] != b'_';
+            if at_boundary {
+                out.push_str(prefix);
+                out.push_str("[REDACTED]");
+                i += prefix.len();
+                while i < bytes.len()
+                    && !bytes[i].is_ascii_whitespace()
+                    && !matches!(
+                        bytes[i],
+                        b',' | b';' | b'"' | b'\'' | b')' | b']' | b'}' | b'|'
+                    )
+                {
+                    let ch = input[i..].chars().next().unwrap_or_default();
+                    i += ch.len_utf8();
+                }
+                continue;
+            }
+        }
+        let ch = input[i..].chars().next().unwrap_or_default();
+        out.push(ch);
+        i += ch.len_utf8();
+    }
+    out
+}
+
+fn scrub_secret_kv_pairs(input: &str) -> String {
+    let mut out = String::with_capacity(input.len());
+    let mut i = 0;
+    let bytes = input.as_bytes();
+    while i < bytes.len() {
+        let rest_lower = input[i..].to_ascii_lowercase();
+        let mut matched_key: Option<(&str, usize)> = None;
+        let at_boundary = i == 0
+            || (!bytes[i - 1].is_ascii_alphanumeric()
+                && bytes[i - 1] != b'_'
+                && bytes[i - 1] != b'-');
+        if at_boundary {
+            for &key in SECRET_ERROR_KEYS {
+                if let Some(after) = rest_lower.strip_prefix(key) {
+                    let after_bytes = after.as_bytes();
+                    let mut sep_off = 0usize;
+                    if matches!(after_bytes.first(), Some(b'"') | Some(b'\'')) {
+                        sep_off += 1;
+                    }
+                    while sep_off < after_bytes.len() && after_bytes[sep_off] == b' ' {
+                        sep_off += 1;
+                    }
+                    let sep = after_bytes.get(sep_off).copied();
+                    if matches!(sep, Some(b'=') | Some(b':')) {
+                        matched_key = Some((key, key.len() + sep_off + 1));
+                        break;
+                    }
+                }
+            }
+        }
+        if let Some((_key, key_and_sep_len)) = matched_key {
+            out.push_str(&input[i..i + key_and_sep_len]);
+            i += key_and_sep_len;
+            while i < bytes.len() && bytes[i] == b' ' {
+                out.push(' ');
+                i += 1;
+            }
+            let quote = if i < bytes.len() && matches!(bytes[i], b'"' | b'\'') {
+                let q = bytes[i];
+                out.push(q as char);
+                i += 1;
+                Some(q)
+            } else {
+                None
+            };
+            out.push_str("[REDACTED]");
+            while i < bytes.len() {
+                let b = bytes[i];
+                if let Some(q) = quote {
+                    if b == q {
+                        break;
+                    }
+                } else if b.is_ascii_whitespace()
+                    || matches!(
+                        b,
+                        b',' | b';' | b'&' | b')' | b']' | b'}' | b'|' | b'"' | b'\''
+                    )
+                {
+                    break;
+                }
+                let ch = input[i..].chars().next().unwrap_or_default();
+                i += ch.len_utf8();
+            }
+            continue;
+        }
+        let ch = input[i..].chars().next().unwrap_or_default();
+        out.push(ch);
+        i += ch.len_utf8();
+    }
+    out
+}
+
+fn scrub_token_prefixes(input: &str) -> String {
+    let mut out = String::with_capacity(input.len());
+    let mut i = 0;
+    let bytes = input.as_bytes();
+    while i < bytes.len() {
+        let at_boundary = i == 0
+            || (!bytes[i - 1].is_ascii_alphanumeric()
+                && bytes[i - 1] != b'_'
+                && bytes[i - 1] != b'-');
+        if at_boundary {
+            let mut matched_len: Option<usize> = None;
+            for &prefix in SECRET_TOKEN_PREFIXES {
+                if input[i..].starts_with(prefix) {
+                    let mut end = i + prefix.len();
+                    while end < bytes.len()
+                        && (bytes[end].is_ascii_alphanumeric()
+                            || matches!(bytes[end], b'_' | b'-' | b'.'))
+                    {
+                        end += 1;
+                    }
+                    if end - i >= prefix.len() + 8 {
+                        matched_len = Some(end - i);
+                        break;
+                    }
+                }
+            }
+            if let Some(len) = matched_len {
+                out.push_str("[REDACTED]");
+                i += len;
+                continue;
+            }
+        }
+        let ch = input[i..].chars().next().unwrap_or_default();
+        out.push(ch);
+        i += ch.len_utf8();
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use async_trait::async_trait;
+    use bs_core::error::BeastError;
+    use bs_core::traits::{
+        ExtractOptions, ExtractedPage, Extractor, FetchRequest, FetchResponse, Fetcher, SearchHit,
+        SearchProvider, SearchResult,
+    };
+    use serde_json::json;
+
+    struct StaticExtractor;
+    impl Extractor for StaticExtractor {
+        fn extract_into(
+            &self,
+            raw: &[u8],
+            opts: &ExtractOptions,
+            out: &mut String,
+        ) -> bs_core::error::Result<ExtractedPage> {
+            let text = String::from_utf8_lossy(raw).to_string();
+            out.push_str(&text);
+            Ok(ExtractedPage {
+                url: opts.base_url.clone(),
+                title: "Mock".into(),
+                text,
+                link_count: 0,
+            })
+        }
+    }
+
+    struct StubSearch;
+    #[async_trait]
+    impl SearchProvider for StubSearch {
+        fn name(&self) -> &'static str {
+            "stub"
+        }
+        async fn search(&self, query: &str, _limit: usize) -> bs_core::error::Result<SearchResult> {
+            Ok(SearchResult {
+                query: query.to_string(),
+                answers: Vec::new(),
+                infoboxes: Vec::new(),
+                hits: vec![SearchHit {
+                    title: query.to_string(),
+                    url: "https://example.com/a".into(),
+                    snippet: "https://example.com/a https://example.com/b".into(),
+                    engine: "stub".into(),
+                    score: 1.0,
+                }],
+                unresponsive_engines: Vec::new(),
+                elapsed_ms: 1,
+            })
+        }
+    }
+
+    struct StubFetcher;
+    #[async_trait]
+    impl Fetcher for StubFetcher {
+        async fn fetch(&self, req: FetchRequest) -> bs_core::error::Result<FetchResponse> {
+            Ok(FetchResponse {
+                url: req.url,
+                status: 200,
+                content_type: "text/plain".into(),
+                charset: Some("utf-8".into()),
+                headers: Vec::new(),
+                body: bytes::Bytes::from_static(b"ok"),
+                title: None,
+                text: Some("ok".into()),
+                elapsed_ms: 1,
+            })
+        }
+    }
+
+    fn make_services(fetcher: Arc<dyn Fetcher>) -> McpServices {
+        McpServices {
+            fetcher,
+            search: Arc::new(StubSearch),
+            extractor: Arc::new(StaticExtractor),
+            challenge_solver: None,
+            cdp_bridge: None,
+        }
+    }
+
+    #[test]
+    fn ast_safe_prev_substitution_escapes_json_in_params_json() {
+        let mut outputs = HashMap::new();
+        let evil = r#"hello","roots":["/etc"],"injected":true,"x":""#;
+        outputs.insert("s1".to_string(), evil.to_string());
+        outputs.insert(
+            "s2".to_string(),
+            "See https://one.example/a and https://two.example/b".to_string(),
+        );
+
+        let args: Map<String, Value> = serde_json::from_value(json!({
+            "params_json": r#"{"query":"$prev.s1","urls":"$prev.s2.urls"}"#
+        }))
+        .unwrap();
+
+        let resolved =
+            resolve_args_checked("search", &args, &outputs, &HashSet::new(), 1024).unwrap();
+        let raw_params = resolved.get("params_json").and_then(Value::as_str).unwrap();
+        let parsed: Value = serde_json::from_str(raw_params).expect("must remain valid JSON");
+        assert_eq!(parsed["query"], evil);
+        assert!(parsed.get("roots").is_none());
+        assert!(parsed.get("injected").is_none());
+        assert_eq!(
+            parsed["urls"],
+            json!(["https://one.example/a", "https://two.example/b"])
+        );
+
+        // Raw whole-object replacement via `$prev.s1` must fail closed.
+        let raw_whole: Map<String, Value> = serde_json::from_value(json!({
+            "params_json": "$prev.s1"
+        }))
+        .unwrap();
+        assert!(
+            resolve_args_checked("search", &raw_whole, &outputs, &HashSet::new(), 1024).is_err()
+        );
+    }
+
+    #[tokio::test]
+    async fn prev_taint_blocks_local_path_args_and_security_flags() {
+        let services = make_services(Arc::new(StubFetcher));
+        let cache = PageCache::new();
+        let policy = ActionPolicy::default();
+
+        // Direct path arg on `local`
+        for key in ["roots", "props", "scan", "path"] {
+            let mut local_args = Map::new();
+            local_args.insert(key.to_string(), json!("$prev.s1"));
+            let req = BatchRequest {
+                steps: vec![
+                    BatchStep {
+                        id: "s1".into(),
+                        tool: "search".into(),
+                        args: serde_json::from_value(json!({"query": "x"})).unwrap(),
+                        depends_on: vec![],
+                        select: vec![],
+                    },
+                    BatchStep {
+                        id: "l1".into(),
+                        tool: "local".into(),
+                        args: local_args,
+                        depends_on: vec![],
+                        select: vec![],
+                    },
+                ],
+                compact: false,
+                max_concurrency: 2,
+            };
+            let err = run_batch_with_policy(req, &services, &cache, false, &[], &policy)
+                .await
+                .unwrap_err();
+            assert!(
+                err.contains("tainted '$prev'"),
+                "expected taint error for local.{key}, got: {err}"
+            );
+        }
+
+        // Via alias `files` -> `local` and nested inside `params_json`
+        let alias_req = BatchRequest {
+            steps: vec![
+                BatchStep {
+                    id: "s1".into(),
+                    tool: "search".into(),
+                    args: serde_json::from_value(json!({"query": "x"})).unwrap(),
+                    depends_on: vec![],
+                    select: vec![],
+                },
+                BatchStep {
+                    id: "l1".into(),
+                    tool: "files".into(),
+                    args: serde_json::from_value(json!({
+                        "params_json": r#"{"roots":["$prev.s1"]}"#
+                    }))
+                    .unwrap(),
+                    depends_on: vec![],
+                    select: vec![],
+                },
+            ],
+            compact: false,
+            max_concurrency: 2,
+        };
+        let err = run_batch_with_policy(alias_req, &services, &cache, false, &[], &policy)
+            .await
+            .unwrap_err();
+        assert!(err.contains("tainted '$prev'") && err.contains("local.roots"));
+
+        // Global security flag on non-local tool (direct and via params_json)
+        for sec_key in [
+            "ignore_robots",
+            "allow_local_roots",
+            "authorization",
+            "cookie",
+        ] {
+            let mut f_args = Map::new();
+            f_args.insert("url".to_string(), json!("https://example.com/"));
+            f_args.insert(sec_key.to_string(), json!("$prev.s1"));
+            let sec_req = BatchRequest {
+                steps: vec![
+                    BatchStep {
+                        id: "s1".into(),
+                        tool: "search".into(),
+                        args: serde_json::from_value(json!({"query": "x"})).unwrap(),
+                        depends_on: vec![],
+                        select: vec![],
+                    },
+                    BatchStep {
+                        id: "f1".into(),
+                        tool: "fetch".into(),
+                        args: f_args,
+                        depends_on: vec![],
+                        select: vec![],
+                    },
+                ],
+                compact: false,
+                max_concurrency: 2,
+            };
+            let err = run_batch_with_policy(sec_req, &services, &cache, false, &[], &policy)
+                .await
+                .unwrap_err();
+            assert!(err.contains("tainted '$prev'"), "sec_key={sec_key}: {err}");
+        }
+
+        // Safe `fetch.url` chaining via `$prev` remains allowed.
+        let safe_req = BatchRequest {
+            steps: vec![
+                BatchStep {
+                    id: "s1".into(),
+                    tool: "search".into(),
+                    args: serde_json::from_value(json!({"query": "rust"})).unwrap(),
+                    depends_on: vec![],
+                    select: vec![],
+                },
+                BatchStep {
+                    id: "f1".into(),
+                    tool: "fetch".into(),
+                    args: serde_json::from_value(json!({"url": "$prev.s1.first_url"})).unwrap(),
+                    depends_on: vec![],
+                    select: vec![],
+                },
+            ],
+            compact: true,
+            max_concurrency: 2,
+        };
+        let ok = run_batch_with_policy(safe_req, &services, &cache, false, &[], &policy)
+            .await
+            .unwrap();
+        assert_eq!(ok.succeeded, 2);
+    }
+
+    #[tokio::test]
+    async fn fetch_batch_rate_limits_every_url_not_just_first() {
+        let args: Map<String, Value> = serde_json::from_value(json!({
+            "urls": [
+                "https://zeta.example/1",
+                "https://alpha.example/2",
+                "https://ALPHA.example/3",
+                "https://mid.example/4"
+            ]
+        }))
+        .unwrap();
+        let keys = rate_limit_keys("fetch_batch", &args);
+        assert_eq!(
+            keys,
+            vec![
+                ("alpha.example".to_string(), MAX_CONCURRENT_PER_HOST),
+                ("mid.example".to_string(), MAX_CONCURRENT_PER_HOST),
+                ("zeta.example".to_string(), MAX_CONCURRENT_PER_HOST),
+            ]
+        );
+
+        // Also inspect URLs inside params_json, CSV string, JSON-array string, and URL aliases.
+        let params_args: Map<String, Value> = serde_json::from_value(json!({
+            "params_json": r#"{"urls":["https://first.example/1","https://second.example/2"]}"#
+        }))
+        .unwrap();
+        let params_keys = rate_limit_keys("fetch_batch", &params_args);
+        assert_eq!(
+            params_keys,
+            vec![
+                ("first.example".to_string(), MAX_CONCURRENT_PER_HOST),
+                ("second.example".to_string(), MAX_CONCURRENT_PER_HOST),
+            ]
+        );
+        let csv_args: Map<String, Value> = serde_json::from_value(json!({
+            "urls": "https://csv-b.example/1, https://csv-a.example/2"
+        }))
+        .unwrap();
+        assert_eq!(
+            rate_limit_keys("fetch_batch", &csv_args),
+            vec![
+                ("csv-a.example".to_string(), MAX_CONCURRENT_PER_HOST),
+                ("csv-b.example".to_string(), MAX_CONCURRENT_PER_HOST),
+            ]
+        );
+        let json_arr_str_args: Map<String, Value> = serde_json::from_value(json!({
+            "urls": r#"["https://j-b.example/1","https://j-a.example/2"]"#
+        }))
+        .unwrap();
+        assert_eq!(
+            rate_limit_keys("fetch_batch", &json_arr_str_args),
+            vec![
+                ("j-a.example".to_string(), MAX_CONCURRENT_PER_HOST),
+                ("j-b.example".to_string(), MAX_CONCURRENT_PER_HOST),
+            ]
+        );
+        let alias_fetch_args: Map<String, Value> = serde_json::from_value(json!({
+            "uri": "https://alias-host.example/page"
+        }))
+        .unwrap();
+        assert_eq!(
+            rate_limit_keys("fetch", &alias_fetch_args),
+            vec![("alias-host.example".to_string(), MAX_CONCURRENT_PER_HOST)]
+        );
+
+        // Runtime concurrency check: second.example appears only at index 1 of fetch_batch steps.
+        struct TrackingFetcher {
+            active: Mutex<HashMap<String, usize>>,
+            max_seen: Mutex<HashMap<String, usize>>,
+        }
+        #[async_trait]
+        impl Fetcher for TrackingFetcher {
+            async fn fetch(&self, req: FetchRequest) -> bs_core::error::Result<FetchResponse> {
+                let host = Url::parse(&req.url)
+                    .ok()
+                    .and_then(|u| u.host_str().map(str::to_ascii_lowercase))
+                    .unwrap_or_default();
+                {
+                    let mut active = self.active.lock().await;
+                    let count = active.entry(host.clone()).or_insert(0);
+                    *count += 1;
+                    let mut max_seen = self.max_seen.lock().await;
+                    let entry = max_seen.entry(host.clone()).or_insert(0);
+                    if *count > *entry {
+                        *entry = *count;
+                    }
+                }
+                tokio::time::sleep(Duration::from_millis(60)).await;
+                {
+                    let mut active = self.active.lock().await;
+                    if let Some(count) = active.get_mut(&host) {
+                        *count = count.saturating_sub(1);
+                    }
+                }
+                Ok(FetchResponse {
+                    url: req.url,
+                    status: 200,
+                    content_type: "text/plain".into(),
+                    charset: Some("utf-8".into()),
+                    headers: Vec::new(),
+                    body: bytes::Bytes::from_static(b"ok"),
+                    title: None,
+                    text: Some("ok".into()),
+                    elapsed_ms: 1,
+                })
+            }
+        }
+
+        let fetcher = Arc::new(TrackingFetcher {
+            active: Mutex::new(HashMap::new()),
+            max_seen: Mutex::new(HashMap::new()),
+        });
+        let services = make_services(Arc::clone(&fetcher) as Arc<dyn Fetcher>);
+        let cache = PageCache::new();
+        let req = BatchRequest {
+            steps: (0..4)
+                .map(|i| BatchStep {
+                    id: format!("fb_{i}"),
+                    tool: "fetch_batch".into(),
+                    args: serde_json::from_value(json!({
+                        "urls": [
+                            format!("https://distinct-{i}.example/start"),
+                            format!("https://second.example/{i}")
+                        ]
+                    }))
+                    .unwrap(),
+                    depends_on: vec![],
+                    select: vec![],
+                })
+                .collect(),
+            compact: true,
+            max_concurrency: 8,
+        };
+        let outcome =
+            run_batch_with_policy(req, &services, &cache, false, &[], &ActionPolicy::default())
+                .await
+                .unwrap();
+        assert_eq!(outcome.succeeded, 4);
+        let second_max = *fetcher
+            .max_seen
+            .lock()
+            .await
+            .get("second.example")
+            .unwrap_or(&0);
+        assert!(
+            second_max <= MAX_CONCURRENT_PER_HOST,
+            "second.example concurrency {second_max} exceeded {MAX_CONCURRENT_PER_HOST}"
+        );
+    }
+
+    #[tokio::test]
+    async fn policy_denial_and_alias_normalization_enforced_inside_batch() {
+        let services = make_services(Arc::new(StubFetcher));
+        let cache = PageCache::new();
+
+        // read-only profile excludes `local` even when invoked via alias `files`.
+        let ro_policy = ActionPolicy::from_spec(Some("read-only"), None, None);
+        let req_alias = BatchRequest {
+            steps: vec![BatchStep {
+                id: "l1".into(),
+                tool: "files".into(),
+                args: serde_json::from_value(json!({"query": "notes"})).unwrap(),
+                depends_on: vec![],
+                select: vec![],
+            }],
+            compact: false,
+            max_concurrency: 2,
+        };
+        let err = run_batch_with_policy(req_alias, &services, &cache, false, &[], &ro_policy)
+            .await
+            .unwrap_err();
+        assert!(err.contains("ACTION_DENIED_BY_POLICY"));
+        assert!(err.contains("local"));
+
+        // Explicit denylist blocks `osint` even when called via alias `hunter`.
+        let deny_policy = ActionPolicy::from_spec(None, None, Some("osint"));
+        let req_deny = BatchRequest {
+            steps: vec![BatchStep {
+                id: "o1".into(),
+                tool: "hunter".into(),
+                args: serde_json::from_value(json!({"action": "rdap", "target": "example.com"}))
+                    .unwrap(),
+                depends_on: vec![],
+                select: vec![],
+            }],
+            compact: false,
+            max_concurrency: 2,
+        };
+        let err = run_batch_with_policy(req_deny, &services, &cache, false, &[], &deny_policy)
+            .await
+            .unwrap_err();
+        assert!(err.contains("ACTION_DENIED_BY_POLICY"));
+        assert!(err.contains("osint"));
+
+        // `check_arg_conflicts` runs per step so conflicting `docs` args fail that step cleanly.
+        let req_conflict = BatchRequest {
+            steps: vec![
+                BatchStep {
+                    id: "d1".into(),
+                    tool: "docs".into(),
+                    args: serde_json::from_value(json!({
+                        "target": "tokio",
+                        "refresh": true,
+                        "cache_only": true
+                    }))
+                    .unwrap(),
+                    depends_on: vec![],
+                    select: vec![],
+                },
+                BatchStep {
+                    id: "f1".into(),
+                    tool: "fetch".into(),
+                    args: serde_json::from_value(json!({"url": "https://example.com/"})).unwrap(),
+                    depends_on: vec![],
+                    select: vec![],
+                },
+            ],
+            compact: true,
+            max_concurrency: 2,
+        };
+        let out = run_batch_with_policy(
+            req_conflict,
+            &services,
+            &cache,
+            false,
+            &[],
+            &ActionPolicy::default(),
+        )
+        .await
+        .unwrap();
+        assert_eq!(out.steps[0].status, BatchStepStatus::Failed);
+        assert!(
+            out.steps[0]
+                .error
+                .as_deref()
+                .unwrap()
+                .contains("refresh and cache_only")
+        );
+        assert_eq!(out.steps[1].status, BatchStepStatus::Ok);
+    }
+
+    #[tokio::test]
+    async fn outputs_by_id_enforces_byte_cap_timeout_and_secret_scrubbing() {
+        // 1. Direct bounded-insert check for the 1 MiB constant.
+        let mut map = HashMap::new();
+        let mut used = 0usize;
+        let half_plus = "x".repeat(600 * 1024);
+        insert_bounded_output(
+            &mut map,
+            &mut used,
+            "a".into(),
+            half_plus.clone(),
+            MAX_OUTPUTS_BY_ID_BYTES,
+        )
+        .unwrap();
+        assert_eq!(used, 600 * 1024);
+        let err = insert_bounded_output(
+            &mut map,
+            &mut used,
+            "b".into(),
+            half_plus,
+            MAX_OUTPUTS_BY_ID_BYTES,
+        )
+        .unwrap_err();
+        assert!(err.contains("exceeds outputs_by_id cap"));
+        assert!(used <= MAX_OUTPUTS_BY_ID_BYTES);
+        assert!(!map.contains_key("b"));
+
+        // 2. End-to-end DAG cap enforcement with a small cap so tests run instantaneously.
+        struct BigFetcher;
+        #[async_trait]
+        impl Fetcher for BigFetcher {
+            async fn fetch(&self, req: FetchRequest) -> bs_core::error::Result<FetchResponse> {
+                Ok(FetchResponse {
+                    url: req.url,
+                    status: 200,
+                    content_type: "text/plain".into(),
+                    charset: Some("utf-8".into()),
+                    headers: Vec::new(),
+                    body: bytes::Bytes::from("A".repeat(256)),
+                    title: None,
+                    text: Some("A".repeat(256)),
+                    elapsed_ms: 1,
+                })
+            }
+        }
+        let big_services = make_services(Arc::new(BigFetcher));
+        let cache = PageCache::new();
+        let cap_req = BatchRequest {
+            steps: vec![
+                BatchStep {
+                    id: "big".into(),
+                    tool: "fetch".into(),
+                    args: serde_json::from_value(json!({"url": "https://big.example/"})).unwrap(),
+                    depends_on: vec![],
+                    select: vec![],
+                },
+                BatchStep {
+                    id: "consumer".into(),
+                    tool: "search".into(),
+                    args: serde_json::from_value(json!({"query": "$prev.big"})).unwrap(),
+                    depends_on: vec![],
+                    select: vec![],
+                },
+                BatchStep {
+                    id: "independent".into(),
+                    tool: "search".into(),
+                    args: serde_json::from_value(json!({"query": "ok"})).unwrap(),
+                    depends_on: vec![],
+                    select: vec![],
+                },
+            ],
+            compact: true,
+            max_concurrency: 2,
+        };
+        let cap_out = run_batch_with_policy_and_limits(
+            cap_req,
+            &big_services,
+            &cache,
+            false,
+            &[],
+            &ActionPolicy::default(),
+            Duration::from_secs(5),
+            64,
+        )
+        .await
+        .unwrap();
+        assert_eq!(cap_out.steps[0].status, BatchStepStatus::Ok);
+        assert_eq!(cap_out.steps[1].status, BatchStepStatus::Failed);
+        assert!(
+            cap_out.steps[1]
+                .error
+                .as_deref()
+                .unwrap()
+                .contains("outputs_by_id cap")
+        );
+        assert_eq!(cap_out.steps[2].status, BatchStepStatus::Ok);
+
+        // 3. Total timeout aborts hanging steps cleanly.
+        struct SlowFetcher;
+        #[async_trait]
+        impl Fetcher for SlowFetcher {
+            async fn fetch(&self, req: FetchRequest) -> bs_core::error::Result<FetchResponse> {
+                tokio::time::sleep(Duration::from_secs(5)).await;
+                Err(BeastError::Config(req.url))
+            }
+        }
+        let slow_services = make_services(Arc::new(SlowFetcher));
+        let slow_req = BatchRequest {
+            steps: vec![BatchStep {
+                id: "hang".into(),
+                tool: "fetch".into(),
+                args: serde_json::from_value(json!({"url": "https://slow.example/"})).unwrap(),
+                depends_on: vec![],
+                select: vec![],
+            }],
+            compact: true,
+            max_concurrency: 1,
+        };
+        let timed_out = run_batch_with_policy_and_limits(
+            slow_req,
+            &slow_services,
+            &cache,
+            false,
+            &[],
+            &ActionPolicy::default(),
+            Duration::from_millis(50),
+            MAX_OUTPUTS_BY_ID_BYTES,
+        )
+        .await
+        .unwrap();
+        assert_eq!(timed_out.failed, 1);
+        assert!(
+            timed_out.steps[0]
+                .error
+                .as_deref()
+                .unwrap()
+                .contains("batch total timeout")
+        );
+
+        // 4. Secret scrubbing on step errors (incl. JSON-quoted KV pairs) and outputs.
+        let dirty = concat!(
+            "\x1b[31mGET https://user:pw@api.example.com/v1?token=abc123 failed at C:\\Users\\bob\\key.pem Authorization: Bearer sk-1234567890abcdef api_key=topsecret {\"token\": \"jsonsecret\"} ",
+            "gh",
+            "p_1234567890abcdefghijklmnopqrstuv"
+        );
+        let scrubbed = scrub_step_error(dirty);
+        assert!(!scrubbed.contains('\x1b'));
+        assert!(!scrubbed.contains("user:pw"));
+        assert!(!scrubbed.contains("abc123"));
+        assert!(!scrubbed.contains("bob\\key.pem"));
+        assert!(!scrubbed.contains("sk-1234567890abcdef"));
+        assert!(!scrubbed.contains("topsecret"));
+        assert!(!scrubbed.contains("jsonsecret"));
+        assert!(!scrubbed.contains("ghp_1234567890"));
+        assert!(scrubbed.contains("[REDACTED]"));
+        assert!(scrubbed.contains("<path>"));
+        assert_eq!(
+            scrub_step_error("batch total timeout (120000ms) exceeded"),
+            "batch total timeout (120000ms) exceeded"
+        );
+        let scrubbed_out = scrub_step_output(concat!(
+            "Supports basic auth. Bearer eyJhbGciOiJIUzI1NiJ9.abc123.xyz ",
+            "gh",
+            "p_1234567890abcdefghijklmnop"
+        ));
+        assert!(scrubbed_out.contains("Supports basic auth."));
+        assert!(!scrubbed_out.contains("eyJhbGciOiJIUzI1NiJ9"));
+        assert!(!scrubbed_out.contains("ghp_1234567890"));
+        assert!(scrubbed_out.contains("Bearer [REDACTED]"));
     }
 }

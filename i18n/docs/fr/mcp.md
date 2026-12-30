@@ -56,7 +56,7 @@ bs mcp [OPTIONS]
 | `--no-auth` | `false` | Autorise `--http` non authentifié sur les interfaces non-loopback. |
 | `--mode <MODE>` | `lean` | Profil d'outils : `lean`, `discover`, `full` ou `custom`. |
 | `--compact-schemas` | `false` | Supprime la prose verbeuse et les annotations de `tools/list` et des schémas de découverte paresseuse. |
-| `--tools <LIST>` | aucun | Outils MCP activés séparés par des virgules (utilisé avec `--mode custom`). |
+| `--tools <LIST>` | aucun | Outils MCP activés séparés par des virgules (utilisé avec `bs_run` (1-tool MCP, `53` actions)). |
 | `--extended-params` | `false` | Expose `format` et `css_selector` sur `fetch` en mode `lean`. |
 | `--wrap-untrusted` | `false` | Enveloppe les réponses d'outils externes non fiables dans des balises explicites contre l'injection de prompt. |
 | `--no-fallbacks` | `false` | Désactive les user-agents de repli d'aperçu de lien en cas de blocage. |
@@ -71,10 +71,10 @@ Exemples courants :
 bs mcp
 
 # 2-tool progressive-discovery router with compact schemas
-bs mcp --mode discover --compact-schemas
+bs mcp --compact-schemas
 
 # Custom subset over stdio
-bs mcp --mode custom --tools search,fetch,docs,pkg,research
+bs mcp
 
 # Streamable HTTP with Bearer auth and Host allowlist
 BEAST_MCP_AUTH_TOKEN=secret bs mcp --http --host 127.0.0.1 --port 8080 --allowed-host localhost:8080
@@ -137,7 +137,7 @@ Extrait standard de configuration manuelle `mcpServers` :
 
 ### Interrupteurs `config.toml`
 
-Lorsque `--mode custom` est exécuté sans `--tools`, `bs mcp` charge `enabled_tools` depuis `config.toml`. Il lit également `allow_local_roots` pour l'outil `local`.
+Lorsque `bs_run` (1-tool MCP, `53` actions) est exécuté sans `--tools`, `bs mcp` charge `enabled_tools` depuis `config.toml`. Il lit également `allow_local_roots` pour l'outil `local`.
 
 ```toml
 mcp_mode = "lean"
@@ -169,7 +169,7 @@ Utilisez `lean` si vous n'avez besoin que de recherche et d'extraction web avec 
 Les écoutes loopback (`127.0.0.1`) fonctionnent pour les clients locaux. Pour les écoutes non-loopback, définissez `--auth-token` (ou `BEAST_MCP_AUTH_TOKEN`) ; une écoute distante non authentifiée est rejetée sauf si vous passez `--no-auth`.
 
 **Comment réduire la consommation de tokens des définitions d'outils ?**
-Combinez `--mode discover` avec `--compact-schemas`, qui conserve `name`, `inputSchema.type`, `required`, `enum` et les types de propriétés imbriqués tout en retirant la prose verbeuse et les annotations.
+Combinez `bs_run` (1-tool MCP, `53` actions) avec `--compact-schemas`, qui conserve `name`, `inputSchema.type`, `required`, `enum` et les types de propriétés imbriqués tout en retirant la prose verbeuse et les annotations.
 
 ## Niveaux de schémas vérifiés `v0.2.0` et autoréparation
 
@@ -184,4 +184,4 @@ Combinez `--mode discover` avec `--compact-schemas`, qui conserve `name`, `input
 - **`ErrorEnvelope` autoréparatrice :** Les erreurs d'outils émettent des diagnostics structurés (`blocked_captcha`, `rate_limited`, `upstream_timeout`, `not_found`, `network_error`, `invalid_query`) avec `did_you_mean`, `retry_example` et `hint` afin que les agents puissent se corriger en un seul tour.
 - **Indice d'intégration non bloquant :** Lorsque `first_run_seen == false` et que `remind_after_sessions` n'est pas défini, `mcp` expose un indice compact à 4 options (Lean sans clé par défaut, personnaliser mode/fonctionnalités, note BYOK optionnelle pour le social uniquement, rappeler plus tard) sans bloquer `stdio` ni demander de clés/OTP dans le chat.
 
-[Index de la documentation](README.md)
+[Index de la documentation](../../../docs/README.md)

@@ -229,6 +229,9 @@ pub fn extract_top_entities_bm25(
 /// Extracts candidate outbound HTTP(S) URLs from raw Markdown or plain text.
 #[must_use]
 pub fn extract_outbound_links(text: &str, max_links: usize) -> Vec<String> {
+    if max_links == 0 {
+        return Vec::new();
+    }
     let mut out = Vec::new();
     let mut seen = HashSet::new();
     let mut rest = text;

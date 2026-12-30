@@ -51,6 +51,132 @@ static RE_HTML_TAGS: LazyLock<Regex> =
 static RE_WHITESPACE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"\s+").expect("whitespace regex compiles"));
 
+static RE_SCRIPT_STYLE: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"(?is)<(?:script|style)\b[^>]*>.*?</(?:script|style)>")
+        .expect("script/style regex compiles")
+});
+
+static RE_BLOCK_BREAKS: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"(?i)</?(?:p|div|li|ul|ol|br|hr|tr|h[1-6])\b[^>]*>")
+        .expect("block break regex compiles")
+});
+
+/// Compact, token-bounded normalized job description extracted from raw HTML/text.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NormalizedJobDescription {
+    /// Cleaned plain-text description bounded to `max_chars`.
+    pub text: String,
+    /// Detected section heading/content pairs (e.g. `("requirements", "...")`).
+    pub sections: Vec<(String, String)>,
+    /// Extracted annual-equivalent salary range when present.
+    pub salary: Option<ParsedSalary>,
+    /// Whether the description signals remote eligibility.
+    pub remote: bool,
+    /// Whether `text` was truncated to fit `max_chars`.
+    pub truncated: bool,
+}
+
+fn recognize_section_header(line: &str) -> Option<&'static str> {
+    let cleaned = line
+        .trim()
+        .trim_end_matches(':')
+        .trim_start_matches(['#', '*', '-', '•'])
+        .trim()
+        .to_ascii_lowercase();
+    if cleaned.is_empty() || cleaned.len() > 40 {
+        return None;
+    }
+    match cleaned.as_str() {
+        "about" | "about us" | "about the role" | "overview" => Some("about"),
+        "responsibilities" | "what you will do" | "what you'll do" | "your role" => {
+            Some("responsibilities")
+        }
+        "requirements" | "qualifications" | "what we are looking for" | "must have" => {
+            Some("requirements")
+        }
+        "nice to have" | "bonus" | "preferred qualifications" | "plus" => Some("nice_to_have"),
+        "benefits" | "perks" | "what we offer" | "compensation" | "salary" => Some("benefits"),
+        _ => None,
+    }
+}
+
+/// Deterministically strips HTML, extracts sections/salary/remote flag, and bounds output size.
+#[must_use]
+pub fn normalize_job_description(raw: &str, max_chars: usize) -> NormalizedJobDescription {
+    if raw.trim().is_empty() {
+        return NormalizedJobDescription {
+            text: String::new(),
+            sections: Vec::new(),
+            salary: None,
+            remote: false,
+            truncated: false,
+        };
+    }
+
+    let unescaped = decode_html_entities_fixed_point(raw);
+    let without_scripts = RE_SCRIPT_STYLE.replace_all(&unescaped, "\n");
+    let with_breaks = RE_BLOCK_BREAKS.replace_all(&without_scripts, "\n");
+    let stripped = RE_HTML_TAGS.replace_all(&with_breaks, " ");
+
+    let mut lines = Vec::new();
+    let mut sections: Vec<(String, String)> = Vec::new();
+    let mut current_heading: Option<&'static str> = None;
+    let mut current_buf: Vec<String> = Vec::new();
+
+    for raw_line in stripped.lines() {
+        let collapsed = RE_WHITESPACE.replace_all(raw_line, " ");
+        let trimmed = collapsed.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        if let Some(heading) = recognize_section_header(trimmed) {
+            if let Some(prev) = current_heading.take()
+                && !current_buf.is_empty()
+            {
+                sections.push((prev.to_string(), current_buf.join(" ")));
+                current_buf.clear();
+            }
+            current_heading = Some(heading);
+            lines.push(trimmed.to_string());
+            continue;
+        }
+        if current_heading.is_some() {
+            current_buf.push(trimmed.to_string());
+        }
+        lines.push(trimmed.to_string());
+    }
+    if let Some(prev) = current_heading
+        && !current_buf.is_empty()
+    {
+        sections.push((prev.to_string(), current_buf.join(" ")));
+    }
+
+    let full_text = lines.join("\n");
+    let salary = parse_salary(&full_text);
+    let remote = detect_remote("", "", Some(&full_text));
+
+    let (text, truncated) = if max_chars == 0 {
+        (String::new(), !full_text.is_empty())
+    } else if full_text.chars().count() <= max_chars {
+        (full_text, false)
+    } else {
+        let mut out: String = full_text
+            .chars()
+            .take(max_chars.saturating_sub(3))
+            .collect();
+        out.push_str("...");
+        (out, true)
+    };
+
+    NormalizedJobDescription {
+        text,
+        sections,
+        salary,
+        remote,
+        truncated,
+    }
+}
+
 fn detect_currency(token: Option<&str>, haystack: &str) -> String {
     let candidate = token.unwrap_or("").trim().to_ascii_uppercase();
     match candidate.as_str() {
@@ -611,5 +737,38 @@ mod tests {
             "Acme",
             None
         ));
+    }
+
+    #[test]
+    fn normalize_job_description_strips_html_extracts_sections_salary_remote_and_bounds() {
+        let raw = r#"
+            <style>.x{color:red}</style>
+            <script>alert(1)</script>
+            <h3>About Us</h3>
+            <p>We are a fully remote distributed team.</p>
+            <h3>Requirements</h3>
+            <ul><li>5+ years Rust</li><li>Postgres &amp; Tokio</li></ul>
+            <h3>Compensation</h3>
+            <p>$150,000 - $190,000 per year</p>
+        "#;
+        let jd = super::normalize_job_description(raw, 500);
+        assert!(!jd.text.contains("alert(1)"));
+        assert!(!jd.text.contains("color:red"));
+        assert!(!jd.text.contains('<'));
+        assert!(jd.remote);
+        assert_eq!(jd.salary.as_ref().and_then(|s| s.min), Some(150_000));
+        assert_eq!(jd.salary.as_ref().and_then(|s| s.max), Some(190_000));
+        assert!(!jd.truncated);
+        assert!(
+            jd.sections
+                .iter()
+                .any(|(k, v)| k == "requirements" && v.contains("Rust"))
+        );
+        assert!(jd.sections.iter().any(|(k, _)| k == "benefits"));
+
+        let bounded = super::normalize_job_description(raw, 40);
+        assert!(bounded.truncated);
+        assert!(bounded.text.chars().count() <= 40);
+        assert!(bounded.text.ends_with("..."));
     }
 }

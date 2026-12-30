@@ -267,6 +267,227 @@ fn is_safe_segment(seg: &str) -> bool {
             .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.'))
 }
 
+/// GitHub user object embedded in release and commit API payloads.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GithubAuthor {
+    /// GitHub username/login.
+    pub login: String,
+    /// Numeric GitHub user ID when available.
+    #[serde(default)]
+    pub id: Option<u64>,
+    /// Profile URL when available.
+    #[serde(default)]
+    pub html_url: Option<String>,
+}
+
+/// Defensive model for GitHub release JSON payloads.
+///
+/// `author` is `Option<GithubAuthor>` because GitHub emits `"author": null`
+/// when the publishing account has been deleted.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GithubRelease {
+    /// Git tag associated with the release.
+    pub tag_name: String,
+    /// Optional release title.
+    #[serde(default)]
+    pub name: Option<String>,
+    /// Optional Markdown release notes.
+    #[serde(default)]
+    pub body: Option<String>,
+    /// Whether the release is a draft.
+    #[serde(default)]
+    pub draft: bool,
+    /// Whether the release is marked as a prerelease.
+    #[serde(default)]
+    pub prerelease: bool,
+    /// ISO-8601 publication timestamp when published.
+    #[serde(default)]
+    pub published_at: Option<String>,
+    /// Publishing user, or `None` when the account is deleted (`"author": null`).
+    #[serde(default)]
+    pub author: Option<GithubAuthor>,
+    /// Canonical web URL for the release.
+    #[serde(default)]
+    pub html_url: Option<String>,
+}
+
+/// Git author metadata nested inside a GitHub commit payload (`commit.author`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GithubCommitAuthorInfo {
+    /// Author display name from git commit metadata.
+    #[serde(default)]
+    pub name: Option<String>,
+    /// Author email from git commit metadata.
+    #[serde(default)]
+    pub email: Option<String>,
+    /// ISO-8601 commit date string.
+    #[serde(default)]
+    pub date: Option<String>,
+}
+
+/// Nested `commit` object inside a GitHub REST API commit entry.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GithubCommitPayload {
+    /// Commit message subject and body.
+    pub message: String,
+    /// Git commit author metadata when present.
+    #[serde(default)]
+    pub author: Option<GithubCommitAuthorInfo>,
+}
+
+/// Defensive model for GitHub REST API commit payloads.
+///
+/// `author` is `Option<GithubAuthor>` because GitHub emits `"author": null`
+/// when the commit email is unlinked or the account has been deleted.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GithubCommit {
+    /// Full commit SHA.
+    pub sha: String,
+    /// Git commit details.
+    pub commit: GithubCommitPayload,
+    /// Linked GitHub account, or `None` when unlinked/deleted (`"author": null`).
+    #[serde(default)]
+    pub author: Option<GithubAuthor>,
+    /// Canonical web URL for the commit.
+    #[serde(default)]
+    pub html_url: Option<String>,
+}
+
+/// Parses a single GitHub release JSON object defensively (tolerating `author: null`).
+pub fn parse_github_release(json: &str) -> Result<GithubRelease, serde_json::Error> {
+    serde_json::from_str(json)
+}
+
+/// Parses a JSON array of GitHub releases defensively (tolerating `author: null`).
+pub fn parse_github_releases(json: &str) -> Result<Vec<GithubRelease>, serde_json::Error> {
+    serde_json::from_str(json)
+}
+
+/// Parses a JSON array of GitHub commits defensively (tolerating `author: null`).
+pub fn parse_github_commits(json: &str) -> Result<Vec<GithubCommit>, serde_json::Error> {
+    serde_json::from_str(json)
+}
+
+/// Normalized commit summary used for Gitql-style filtering.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CommitSummary {
+    /// Commit SHA (short or full).
+    pub sha: String,
+    /// Commit message (subject or full message).
+    pub message: String,
+    /// Author name or login when known.
+    #[serde(default)]
+    pub author: Option<String>,
+    /// ISO-8601 date or timestamp (e.g. `2026-04-01` or `2026-04-01T12:00:00Z`).
+    #[serde(default)]
+    pub date: Option<String>,
+    /// Repository-relative file paths touched by the commit.
+    #[serde(default)]
+    pub paths: Vec<String>,
+}
+
+/// Gitql-style filter matching `--since`, `--author`, and `--path` over commit summaries.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CommitFilter {
+    /// Inclusive lower-bound ISO-8601 date or timestamp (`--since`).
+    #[serde(default)]
+    pub since: Option<String>,
+    /// Case-insensitive substring match on commit author (`--author`).
+    #[serde(default)]
+    pub author: Option<String>,
+    /// POSIX-normalized path prefix or substring match (`--path`).
+    #[serde(default)]
+    pub path: Option<String>,
+}
+
+impl CommitFilter {
+    /// Returns `true` when `commit` satisfies all configured filter predicates.
+    #[must_use]
+    pub fn matches(&self, commit: &CommitSummary) -> bool {
+        if let Some(since_raw) = self
+            .since
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        {
+            let Some(date_raw) = commit
+                .date
+                .as_deref()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+            else {
+                return false;
+            };
+            if date_raw < since_raw {
+                return false;
+            }
+        }
+
+        if let Some(author_raw) = self
+            .author
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        {
+            let needle = author_raw.to_ascii_lowercase();
+            let Some(commit_author) = commit
+                .author
+                .as_deref()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+            else {
+                return false;
+            };
+            if !commit_author.to_ascii_lowercase().contains(&needle) {
+                return false;
+            }
+        }
+
+        if let Some(path_raw) = self
+            .path
+            .as_deref()
+            .map(normalize_filter_path)
+            .filter(|s| !s.is_empty())
+        {
+            let path_matched = commit.paths.iter().any(|p| {
+                let norm = normalize_filter_path(p);
+                norm == path_raw
+                    || norm.starts_with(&format!("{path_raw}/"))
+                    || norm.contains(&path_raw)
+            });
+            if !path_matched {
+                return false;
+            }
+        }
+
+        true
+    }
+
+    /// Returns references to all commits matching this filter, preserving input order.
+    #[must_use]
+    pub fn filter_commits<'a>(&self, commits: &'a [CommitSummary]) -> Vec<&'a CommitSummary> {
+        commits.iter().filter(|c| self.matches(c)).collect()
+    }
+}
+
+/// Filters `commits` using `filter` (`--since`, `--author`, `--path`).
+#[must_use]
+pub fn filter_commits<'a>(
+    commits: &'a [CommitSummary],
+    filter: &CommitFilter,
+) -> Vec<&'a CommitSummary> {
+    filter.filter_commits(commits)
+}
+
+fn normalize_filter_path(raw: &str) -> String {
+    raw.trim()
+        .replace('\\', "/")
+        .trim_start_matches("./")
+        .trim_start_matches('/')
+        .trim_end_matches('/')
+        .to_string()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -340,5 +561,171 @@ mod tests {
         );
         assert!(parse_forge_repo("../evil/repo").is_none());
         assert!(parse_forge_repo("https://codeberg.org/..").is_none());
+    }
+
+    #[test]
+    fn parses_github_release_and_commit_with_null_author() {
+        let releases_json = r#"[
+            {
+                "tag_name": "v1.0.0",
+                "name": "Initial Release",
+                "body": "Notes",
+                "draft": false,
+                "prerelease": false,
+                "published_at": "2026-01-10T00:00:00Z",
+                "author": null,
+                "html_url": "https://github.com/org/repo/releases/tag/v1.0.0"
+            },
+            {
+                "tag_name": "v1.1.0",
+                "name": "Patch",
+                "author": { "login": "octocat", "id": 1 }
+            }
+        ]"#;
+        let releases = parse_github_releases(releases_json).expect("releases with null author");
+        assert_eq!(releases.len(), 2);
+        assert_eq!(releases[0].tag_name, "v1.0.0");
+        assert!(releases[0].author.is_none());
+        assert_eq!(
+            releases[1].author.as_ref().map(|a| a.login.as_str()),
+            Some("octocat")
+        );
+
+        let commits_json = r#"[
+            {
+                "sha": "abc123",
+                "commit": {
+                    "message": "ghost commit",
+                    "author": { "name": "Former Dev", "date": "2026-02-01T12:00:00Z" }
+                },
+                "author": null
+            }
+        ]"#;
+        let commits = parse_github_commits(commits_json).expect("commits with null author");
+        assert_eq!(commits.len(), 1);
+        assert_eq!(commits[0].sha, "abc123");
+        assert!(commits[0].author.is_none());
+        assert_eq!(
+            commits[0]
+                .commit
+                .author
+                .as_ref()
+                .and_then(|a| a.name.as_deref()),
+            Some("Former Dev")
+        );
+    }
+
+    #[test]
+    fn filters_commit_summaries_by_since_author_and_path() {
+        let commits = vec![
+            CommitSummary {
+                sha: "1".to_string(),
+                message: "init".to_string(),
+                author: Some("Alice".to_string()),
+                date: Some("2026-01-15T10:00:00Z".to_string()),
+                paths: vec!["README.md".to_string()],
+            },
+            CommitSummary {
+                sha: "2".to_string(),
+                message: "feat: parser".to_string(),
+                author: Some("Alice Dev".to_string()),
+                date: Some("2026-04-02T09:30:00Z".to_string()),
+                paths: vec!["crates/bs-dev/src/git/forges.rs".to_string()],
+            },
+            CommitSummary {
+                sha: "3".to_string(),
+                message: "chore: docs".to_string(),
+                author: Some("Bob".to_string()),
+                date: Some("2026-04-05T14:00:00Z".to_string()),
+                paths: vec!["crates/bs-dev/src/git/anatomy.rs".to_string()],
+            },
+        ];
+
+        let filter = CommitFilter {
+            since: Some("2026-04-01".to_string()),
+            author: Some("alice".to_string()),
+            path: Some("crates/bs-dev".to_string()),
+        };
+        let matched = filter_commits(&commits, &filter);
+        assert_eq!(matched.len(), 1);
+        assert_eq!(matched[0].sha, "2");
+
+        let empty_filter = CommitFilter::default();
+        assert_eq!(filter_commits(&commits, &empty_filter).len(), 3);
+    }
+
+    #[test]
+    fn handles_missing_author_draft_release_and_windows_filter_paths() {
+        let single_null = r#"{
+            "tag_name": "v2.0.0-rc1",
+            "name": null,
+            "body": null,
+            "draft": true,
+            "prerelease": true,
+            "published_at": null,
+            "author": null
+        }"#;
+        let rel = parse_github_release(single_null).expect("single release with nulls");
+        assert_eq!(rel.tag_name, "v2.0.0-rc1");
+        assert!(rel.draft);
+        assert!(rel.published_at.is_none());
+        assert!(rel.author.is_none());
+
+        let missing_author = r#"{ "tag_name": "v2.0.1" }"#;
+        let rel2 = parse_github_release(missing_author).expect("release omitting author");
+        assert!(rel2.author.is_none());
+
+        let commits = vec![
+            CommitSummary {
+                sha: "a".to_string(),
+                message: "ghost".to_string(),
+                author: None,
+                date: Some("2026-05-01T00:00:00Z".to_string()),
+                paths: vec![r".\crates\bs-dev\src\git\forges.rs".to_string()],
+            },
+            CommitSummary {
+                sha: "b".to_string(),
+                message: "no date".to_string(),
+                author: Some("Alice".to_string()),
+                date: None,
+                paths: vec!["crates/bs-dev/src/git/forges.rs".to_string()],
+            },
+            CommitSummary {
+                sha: "c".to_string(),
+                message: "match".to_string(),
+                author: Some("Alice".to_string()),
+                date: Some("2026-05-02T00:00:00Z".to_string()),
+                paths: vec![r"crates\bs-dev\src\git\forges.rs".to_string()],
+            },
+        ];
+
+        assert_eq!(
+            filter_commits(
+                &commits,
+                &CommitFilter {
+                    author: Some("alice".to_string()),
+                    ..Default::default()
+                }
+            )
+            .iter()
+            .map(|c| c.sha.as_str())
+            .collect::<Vec<_>>(),
+            vec!["b", "c"]
+        );
+
+        assert_eq!(
+            filter_commits(
+                &commits,
+                &CommitFilter {
+                    since: Some("2026-05-01".to_string()),
+                    path: Some("./crates/bs-dev/".to_string()),
+                    ..Default::default()
+                }
+            )
+            .iter()
+            .map(|c| c.sha.as_str())
+            .collect::<Vec<_>>(),
+            vec!["a", "c"]
+        );
     }
 }

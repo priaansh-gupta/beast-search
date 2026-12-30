@@ -18,6 +18,7 @@ pub mod intent;
 pub mod investors;
 pub mod legal;
 pub mod maps;
+pub mod markets;
 pub mod media;
 pub mod music;
 pub mod news;
@@ -117,9 +118,15 @@ pub use music::{
     optional_music_env_vars, search_music,
 };
 pub use news::{
-    FOREX_FACTORY_CALENDAR_URL, ForexFactoryEvent, NewsItem, NewsQuery, NewsSource,
-    build_google_news_url, country_language, detect_country_code, fetch_forex_factory_calendar,
-    filter_forex_factory_events, parse_forex_factory_events, search_news,
+    CHOKEPOINT_REGISTRY, ChokepointInfo, DEFAULT_MAX_ITEMS, FOREX_FACTORY_CALENDAR_URL, FeedFormat,
+    ForexFactoryEvent, GDELT_DOC_API_URL, INTEL_SOURCE_REGISTRY, IntelCategory, IntelDiagnostic,
+    IntelError, IntelItem, IntelQuery, IntelReport, IntelResult, IntelSourceEntry, NewsItem,
+    NewsQuery, NewsSource, RiskLevel, TrendTopic, aggregate_trends, build_gdelt_doc_url,
+    build_google_news_url, classify_risk, country_language, dedupe_items, detect_chokepoints,
+    detect_country_code, fetch_forex_factory_calendar, fetch_gdelt_intel, fetch_intel_brief,
+    filter_forex_factory_events, intel, list_sources, normalize_title_key, normalize_url_key,
+    parse_feed_xml, parse_forex_factory_events, parse_gdelt_doc_json, search_news,
+    sources_by_category,
 };
 pub use news_feeds::{
     NewsFeedEntry, NewsFeedOverlayEntry, load_news_overlay, load_news_overlay_from, news_feeds,

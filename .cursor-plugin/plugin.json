@@ -1,7 +1,7 @@
 {
   "name": "beast-search",
-  "version": "0.4.10",
-  "description": "Zero-dependency Rust stealth web search, fetch, HTML-to-Markdown extraction, crawler, and MCP plugin (bs).",
+  "version": "0.5.0",
+  "description": "Zero-key single-binary Rust search, stealth fetch, crawl, and 1-tool MCP plugin (bs_run, 53 actions) with BYO custom sources + auth, self-healing ErrorEnvelope, markets, jobs, papers, academia, news, and osint.",
   "author": {
     "name": "Priaansh Gupta",
     "url": "https://github.com/priaansh-gupta"
@@ -11,7 +11,7 @@
   "license": "AGPL-3.0-only",
   "logo": "./assets/bs-logo.svg",
   "skills": "./skills/",
-  "rules": "./rules/AGENTS.md",
+  "rules": "./rules/beast-search.md",
   "hooks": "./hooks/hooks.json",
   "mcpServers": "./.mcp.json",
   "variables": {
@@ -56,37 +56,44 @@
       "UNSPLASH_ACCESS_KEY": {
         "type": "string",
         "title": "Unsplash access key (optional)",
-        "description": "Optional BYOK key for Unsplash media search."
+        "description": "Optional BYOK key for Unsplash media search.",
+        "required": false
       },
       "PEXELS_API_KEY": {
         "type": "string",
         "title": "Pexels API key (optional)",
-        "description": "Optional BYOK key for Pexels media search."
+        "description": "Optional BYOK key for Pexels media search.",
+        "required": false
       },
       "PIXABAY_API_KEY": {
         "type": "string",
         "title": "Pixabay API key (optional)",
-        "description": "Optional BYOK key for Pixabay media search."
+        "description": "Optional BYOK key for Pixabay media search.",
+        "required": false
       },
       "FREESOUND_API_KEY": {
         "type": "string",
         "title": "Freesound API key (optional)",
-        "description": "Optional BYOK key for Freesound audio search."
+        "description": "Optional BYOK key for Freesound audio search.",
+        "required": false
       },
       "TENOR_API_KEY": {
         "type": "string",
         "title": "Tenor API key (optional)",
-        "description": "Optional BYOK key for Tenor GIF search."
+        "description": "Optional BYOK key for Tenor GIF search.",
+        "required": false
       },
       "GIPHY_API_KEY": {
         "type": "string",
         "title": "GIPHY API key (optional)",
-        "description": "Optional BYOK key for GIPHY GIF search."
+        "description": "Optional BYOK key for GIPHY GIF search.",
+        "required": false
       },
       "SKETCHFAB_API_TOKEN": {
         "type": "string",
         "title": "Sketchfab API token (optional)",
-        "description": "Optional BYOK token for Sketchfab 3D model search."
+        "description": "Optional BYOK token for Sketchfab 3D model search.",
+        "required": false
       }
     }
   }

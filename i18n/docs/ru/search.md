@@ -153,4 +153,4 @@ bs config set features.search.safe_search true
 **Как ограничить результаты одним сайтом?**
 Используйте `site:example.com` в запросе CLI или передайте `"scope": "example.com"` в инструмент MCP `search`.
 
-Назад к [индексу документации](README.md).
+Назад к [индексу документации](../../../docs/README.md).

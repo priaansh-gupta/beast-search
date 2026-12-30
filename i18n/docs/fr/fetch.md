@@ -131,7 +131,7 @@ Exemple d'enveloppe d'erreur autoréparatrice (`--json`) :
 - **`ocr_mobile`** — pack OCR mobile ONNX (ou OCR rapide/léger sur `low`).
 - **`vision_model`** — OCR par vision et légendage de scène (activé sur `high`).
 
-L'IA locale est réglée par défaut sur `tier = "off"` avec **zéro poids de modèle embarqué**, **zéro téléchargement automatique** et **zéro FFI C**. Si elle est désactivée ou si un binaire sidecar configuré est absent, Beast Search renvoie `LocalAiOutcome::Fallback` et poursuit sans erreur sur le pipeline Rust pur `bs-extract` / `BM25F`. Voir [Configuration](config.md) pour les clés de configuration.
+L'IA locale est réglée par défaut sur `tier = "off"` avec **zéro poids de modèle embarqué**, **zéro téléchargement automatique** et **zéro FFI C**. Si elle est désactivée ou si un binaire sidecar configuré est absent, Beast Search renvoie `LocalAiOutcome::Fallback` et poursuit sans erreur sur le pipeline Rust pur `bs-extract` / `BM25F`. Voir [Configuration](../../../docs/config.md) pour les clés de configuration.
 
 ### Limites honnêtes sans clé
 
@@ -148,4 +148,4 @@ Appelez `fetch` avec `offset: 0`. Chaque réponse est plafonnée à 40 000 carac
 **Que change `--raw` ?**
 Il ignore la négociation de contenu Markdown et l'élagage heuristique, et renvoie la sortie d'extraction brute.
 
-Retour à l'[Index de la documentation](README.md).
+Retour à l'[Index de la documentation](../../../docs/README.md).

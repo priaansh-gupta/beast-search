@@ -105,6 +105,7 @@ pub struct ApiSearchResult {
 
 /// Loads the embedded [`ApiCatalog`] merged with an optional `apis.toml` / `apis.json` overlay directory.
 #[must_use]
+#[optimize(size)]
 pub fn load_api_catalog_from_dir(dir: Option<&Path>) -> (ApiCatalog, Vec<OverlayDiagnostic>) {
     let mut catalog: ApiCatalog =
         serde_json::from_str(APIS_JSON).expect("embedded apis.json must be valid JSON");
@@ -205,6 +206,7 @@ pub fn search_apis(req: &ApiSearchRequest) -> ApiSearchResult {
 
 /// Returns all distinct sorted API categories.
 #[must_use]
+#[optimize(size)]
 pub fn list_api_categories() -> Vec<String> {
     load_api_catalog()
         .apis
@@ -212,6 +214,25 @@ pub fn list_api_categories() -> Vec<String> {
         .map(|a| a.category.clone())
         .collect::<BTreeSet<_>>()
         .into_iter()
+        .collect()
+}
+
+/// Projects curated `awesome-free-llm-apis` entries into [`ApiEntry`] records.
+#[must_use]
+pub fn free_llm_api_entries(zero_key_only: bool) -> Vec<ApiEntry> {
+    crate::free::filter_free_llm_apis(None, zero_key_only)
+        .into_iter()
+        .map(|p| ApiEntry {
+            id: format!("free-llm:{}", p.id),
+            name: p.name.to_string(),
+            category: "Free LLM APIs".to_string(),
+            description: format!("{} — {}", p.auth_note, p.free_tier_limits),
+            url: p.docs_url.to_string(),
+            auth: if p.zero_key { "none" } else { "apiKey" }.to_string(),
+            https: p.docs_url.starts_with("https://"),
+            cors: "unknown".to_string(),
+            tier: "free".to_string(),
+        })
         .collect()
 }
 
@@ -589,5 +610,14 @@ url = "http://169.254.169.254/latest/meta-data"
         assert!(merged.apis.iter().any(|a| a.id == "custom-weather"));
         assert!(!merged.apis.iter().any(|a| a.id == "bad-api"));
         assert!(!diags.is_empty());
+    }
+
+    #[test]
+    fn projects_zero_key_free_llm_entries() {
+        let keyless = free_llm_api_entries(true);
+        assert!(keyless.len() >= 2);
+        assert!(keyless.iter().all(|e| e.auth == "none" && e.tier == "free"));
+        let all = free_llm_api_entries(false);
+        assert!(all.len() > keyless.len());
     }
 }

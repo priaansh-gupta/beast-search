@@ -1,10 +1,10 @@
 # Shopping & Product Lookup (`bs shop`)
 
-**Shopping & Product Lookup** (`bs shop`) runs zero-key product search, GTIN/EAN/UPC barcode resolution, crowd-sourced price observations, live FX conversion, deterministic flight/train comparison links, and honest WAF/CAPTCHA diagnostics for gated marketplaces—paired with `bs-extract::commerce`'s pure-Rust fixed-point `Money` parser and structured merchant extractors.
+**Shopping & Product Lookup** (`bs shop`) runs zero-key product search, GTIN/EAN/UPC barcode resolution, crowd-sourced price observations, live FX conversion, deterministic flight/train comparison links, and honest WAF/CAPTCHA diagnostics for gated marketplaces, paired with `bs-extract::commerce`'s pure-Rust fixed-point `Money` parser and structured merchant extractors.
 
 Back to [Docs Index](README.md) · [Deals & Coupons](deals.md) · [Smart Extract](extract.md) · [Maps](maps.md) · [Visas](visas.md)
 
-## Part 1 — Marketing Overview
+## Part 1: Marketing Overview
 
 Comparing prices across countries, verifying a barcode against open nutrition/product catalogs, or checking whether a listing is genuinely cheaper after shipping and currency conversion usually means clicking through ad-heavy aggregators and fighting bot walls.
 
@@ -19,7 +19,7 @@ When reading merchant pages directly, Beast Search computes exact landed and uni
 
 ---
 
-## Part 2 — Technical Reference
+## Part 2: Technical Reference
 
 ### Architecture (`v0.2.0`)
 
@@ -131,7 +131,7 @@ bs config set features.shop.enabled false
 
 ### Rate Limits, Safety & Self-Healing `ErrorEnvelope`
 
-- **User-Agent & Caching:** Sends `beast-search/0.4.5` (`SHOP_USER_AGENT`) and caches Frankfurter FX rates for 24 hours to minimize upstream load.
+- **User-Agent & Caching:** Sends `beast-search/0.5.0` (`SHOP_USER_AGENT`) and caches Frankfurter FX rates for 24 hours to minimize upstream load.
 - **SSRF Protection:** All outbound requests enforce SSRF validation and redirect re-validation.
 - **Self-Healing `ErrorEnvelope`:** Invalid `--kind` values or empty queries emit an actionable envelope with `hint` and `retry_example`:
 

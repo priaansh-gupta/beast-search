@@ -1587,6 +1587,44 @@ pub fn list_visa_portals() -> Vec<VisaPortalRecord> {
     VISA_PORTALS.iter().map(VisaPortalRecord::from).collect()
 }
 
+/// Additional official government immigration/visa portal tuples `(iso2, url, allowed_suffixes)`
+/// used to validate anti-spoofing coverage across extra jurisdictions beyond the core 15.
+pub const ADDITIONAL_OFFICIAL_GOV_PORTALS: &[(&str, &str, &[&str])] = &[
+    ("NZ", "https://www.immigration.govt.nz/", &[".govt.nz"]),
+    (
+        "IE",
+        "https://www.irishimmigration.ie/",
+        &[".irishimmigration.ie", ".gov.ie"],
+    ),
+    (
+        "CH",
+        "https://www.sem.admin.ch/sem/en/home.html",
+        &[".admin.ch"],
+    ),
+    ("NL", "https://ind.nl/en", &["ind.nl", ".overheid.nl"]),
+    (
+        "SE",
+        "https://www.migrationsverket.se/English.html",
+        &[".migrationsverket.se"],
+    ),
+    ("NO", "https://www.udi.no/en/", &[".udi.no"]),
+    ("DK", "https://www.nyidanmark.dk/en-GB", &[".nyidanmark.dk"]),
+    ("KR", "https://www.visa.go.kr/", &[".go.kr"]),
+    ("BR", "https://www.gov.br/mre/pt-br", &[".gov.br"]),
+    ("ZA", "https://www.dha.gov.za/", &[".gov.za"]),
+    ("TW", "https://www.boca.gov.tw/", &[".gov.tw"]),
+    ("ID", "https://www.imigrasi.go.id/", &[".go.id"]),
+];
+
+/// Returns `true` when every URL in [`ADDITIONAL_OFFICIAL_GOV_PORTALS`] passes
+/// [`is_official_gov_url`] against its configured allowlisted suffixes.
+#[must_use]
+pub fn verify_additional_official_gov_portals() -> bool {
+    ADDITIONAL_OFFICIAL_GOV_PORTALS
+        .iter()
+        .all(|(_iso2, url, suffixes)| is_official_gov_url(url, suffixes))
+}
+
 /// Normalizes a country name, ISO-2 code, or common alias to our canonical ISO-2 code.
 #[must_use]
 fn normalize_country_code(country_or_code: &str) -> String {
@@ -2183,5 +2221,30 @@ mod tests {
 
         let unknown = search_visas(None, VisaLookupQuery::new("Atlantis")).await;
         assert!(matches!(unknown, Err(SocialError::InvalidInput(_))));
+    }
+
+    #[test]
+    fn additional_country_portals_pass_official_gov_url_validation() {
+        assert!(ADDITIONAL_OFFICIAL_GOV_PORTALS.len() >= 10);
+        assert!(verify_additional_official_gov_portals());
+        for (iso2, url, suffixes) in ADDITIONAL_OFFICIAL_GOV_PORTALS {
+            assert!(
+                is_official_gov_url(url, suffixes),
+                "expected {iso2} portal {url} to pass is_official_gov_url"
+            );
+            let http_downgrade = url.replacen("https://", "http://", 1);
+            assert!(
+                !is_official_gov_url(&http_downgrade, suffixes),
+                "expected HTTP downgrade for {iso2} to be rejected"
+            );
+        }
+        assert!(!is_official_gov_url(
+            "https://immigration-nz.com/",
+            &[".govt.nz"]
+        ));
+        assert!(!is_official_gov_url(
+            "https://visa.go.kr.evil.example/",
+            &[".go.kr"]
+        ));
     }
 }

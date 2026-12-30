@@ -16,7 +16,7 @@
       "tool": "git",
       "args": {
         "query": "retrieval augmented generation benchmark implementation",
-        "mode": "anatomy",
+        "anatomy": true,
         "limit": 8
       }
     },

@@ -158,6 +158,24 @@ pub fn estimate_tokens_saved(raw_tokens: usize, anatomy_tokens: usize) -> TokenS
     }
 }
 
+/// Returns `true` when `path` is a high-signal repository documentation file
+/// (`AGENTS.md`, `README*`, `CONTRIBUTING*`, `CHANGELOG*`, case-insensitive basename).
+#[must_use]
+pub fn is_priority_doc(path: &str) -> bool {
+    let base = path.rsplit(['/', '\\']).next().unwrap_or(path);
+    let lower = base.to_ascii_lowercase();
+    matches!(
+        lower.as_str(),
+        "agents.md"
+            | "readme.md"
+            | "readme"
+            | "contributing.md"
+            | "contributing"
+            | "changelog.md"
+            | "changelog"
+    )
+}
+
 /// Per-file anatomy entry combining summary, exported symbols, centrality, and line count.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct FileAnatomy {
@@ -175,6 +193,8 @@ pub struct FileAnatomy {
     pub fan_in: usize,
     /// Outgoing dependency count.
     pub fan_out: usize,
+    /// Estimated token count of the full file (`bs_core::compact::estimate_tokens`).
+    pub estimated_tokens: usize,
     /// Token count of the skeletonized file.
     pub skeleton_tokens: usize,
     /// FNV-1a content fingerprint used for incremental caching.
@@ -301,6 +321,7 @@ pub fn build_repo_anatomy_cached(
                 pagerank_score,
                 fan_in,
                 fan_out,
+                estimated_tokens: estimate_tokens(&f.content),
                 skeleton_tokens: estimate_tokens(&cached.skeleton),
                 content_fingerprint: cached.fingerprint,
             }
@@ -374,8 +395,14 @@ fn render_anatomy_markdown(
             format!(" — {}", f.summary)
         };
         out.push(format!(
-            "- `{}` ({} lines, rank {:.4}, in:{}/out:{}){}",
-            f.path, f.lines, f.pagerank_score, f.fan_in, f.fan_out, summary_suffix
+            "- `{}` ({} lines, ~{} tok, rank {:.4}, in:{}/out:{}){}",
+            f.path,
+            f.lines,
+            f.estimated_tokens,
+            f.pagerank_score,
+            f.fan_in,
+            f.fan_out,
+            summary_suffix
         ));
         for sym in &f.exported_symbols {
             out.push(format!(
@@ -693,5 +720,40 @@ fn private_helper() -> i32 {
         assert_eq!(py_syms.len(), 1);
         assert_eq!(py_syms[0].name, "compute");
         assert_eq!((py_syms[0].start_line, py_syms[0].end_line), (1, 3));
+    }
+
+    #[test]
+    fn recognizes_agents_md_priority_doc_and_exposes_per_file_tokens() {
+        assert!(is_priority_doc("AGENTS.md"));
+        assert!(is_priority_doc("docs/agents.md"));
+        assert!(is_priority_doc("README.md"));
+        assert!(is_priority_doc("CONTRIBUTING.md"));
+        assert!(is_priority_doc("CHANGELOG.md"));
+        assert!(!is_priority_doc("src/lib.rs"));
+
+        let req = crate::git::RepoIngestRequest::new("demo/repo");
+        let digest = ingest_entries(
+            &req,
+            &[
+                (
+                    "AGENTS.md".to_string(),
+                    "# Agent Guide\nUse cargo check.\n".to_string(),
+                ),
+                ("src/main.rs".to_string(), "fn main() {}\n".to_string()),
+            ],
+        )
+        .expect("digest");
+        let report = build_repo_anatomy(&digest, 2_000);
+        let agents = report
+            .files
+            .iter()
+            .find(|f| f.path == "AGENTS.md")
+            .expect("AGENTS.md in anatomy");
+        assert!(agents.estimated_tokens > 0);
+        assert!(
+            report
+                .rendered_markdown
+                .contains(&format!("~{} tok", agents.estimated_tokens))
+        );
     }
 }

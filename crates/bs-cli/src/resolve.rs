@@ -1,8 +1,7 @@
 #![forbid(unsafe_code)]
 //! Target URL normalization and keyword-to-URL resolution helpers.
 
-#[path = "input_heal.rs"]
-pub mod input_heal;
+pub use crate::input_heal;
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -289,11 +288,9 @@ pub async fn resolve_reddit_target(
             return Ok(hit.url.clone());
         }
     }
-    if let Some(top) = result.hits.first() {
-        log_resolved(trimmed, &top.url);
-        return Ok(top.url.clone());
-    }
-    Ok(trimmed.to_string())
+    Err(BeastError::Config(format!(
+        "could not resolve reddit keyword \"{trimmed}\" to a Reddit thread URL (0 matching hits)"
+    )))
 }
 
 /// Normalizes an `x` target (URL, bare `x.com/...`, `@handle`, or plain keyword).

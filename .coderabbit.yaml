@@ -24,12 +24,12 @@ reviews:
         - Require concise `///` docstrings on new public types, functions, and modules.
     - path: "crates/bs-mcp/**/*.rs"
       instructions: |
-        - Ensure `tool_definitions(McpMode::Lean, false)` stays under the 1,100-character schema budget.
+        - Ensure the 1-tool `bs_run` MCP schema stays under the 4,745 B minified budget.
         - Verify `PageCache` keys account for any new fetch/extraction options so cached responses never collide.
         - Reject unbounded runtime or arbitrary disk-write parameters on MCP tools.
     - path: "**/Cargo.toml"
       instructions: |
-        - Verify any new dependency uses a permissive license compatible with `MIT OR Apache-2.0` (never GPL/AGPL) and does not break `cargo-zigbuild` Linux `musl` static builds.
+        - Verify any new dependency uses a license compatible with `AGPL-3.0-only` and does not break `cargo-zigbuild` Linux `musl` static builds.
     - path: ".github/workflows/**"
       instructions: |
         - Check least-privilege `permissions:` blocks, secret handling, and that temporary files are written outside `artifacts/`.

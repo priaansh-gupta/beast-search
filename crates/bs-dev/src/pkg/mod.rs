@@ -15,6 +15,9 @@ use std::path::Path;
 use bs_core::{Result, traits::Fetcher};
 use serde::{Deserialize, Serialize};
 
+pub use crate::docs::references::{
+    ReferenceSource, curated_doc_and_pkg_references, lookup_doc_pkg_reference,
+};
 pub use actions_lint::{LintSeverity, WorkflowFinding, lint_github_workflow};
 pub use manifest::{ManifestDep, parse_manifest_by_name, scan_manifest_file};
 pub use osv::{OSV_QUERYBATCH_URL, PkgAdvisory, check_advisories};

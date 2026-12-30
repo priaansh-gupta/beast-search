@@ -5,6 +5,7 @@ use serde_json::Value;
 
 use crate::normalize::{detect_remote, infer_country, parse_salary, strip_html_snippet};
 use crate::types::{AtsCompany, JobError, JobRecord, JobResult, JobTier};
+use crate::xml_safe::{MAX_XML_BYTES, MAX_XML_ITEMS, parse_xml_items};
 
 fn json_err(source: &str, err: serde_json::Error) -> JobError {
     JobError::Parse {
@@ -199,19 +200,20 @@ pub fn parse_breezy(company: &AtsCompany, body: &str) -> JobResult<Vec<JobRecord
     Ok(out)
 }
 
-/// Parses Personio public XML feed (`https://{slug}.jobs.personio.de/xml`).
+/// Parses Personio public XML feed (`https://{slug}.jobs.personio.de/xml`) via `quick-xml 0.42`.
 pub fn parse_personio_xml(company: &AtsCompany, xml: &str) -> JobResult<Vec<JobRecord>> {
     let source = format!("personio:{}", company.slug);
-    let mut out = Vec::new();
-    for block in split_xml_blocks(xml, "position") {
-        let Some(title) = extract_xml_tag(block, "name") else {
+    let items = parse_xml_items(xml, "position", MAX_XML_BYTES, MAX_XML_ITEMS, &source)?;
+    let mut out = Vec::with_capacity(items.len());
+    for fields in items {
+        let Some(title) = fields.get("name").cloned() else {
             continue;
         };
-        let id = extract_xml_tag(block, "id").unwrap_or_default();
+        let id = fields.get("id").cloned().unwrap_or_default();
         let apply_url = format!("{}/job/{id}", company.board_url.trim_end_matches('/'));
-        let office = extract_xml_tag(block, "office").unwrap_or_default();
-        let posted = extract_xml_tag(block, "createdAt");
-        let desc = extract_xml_tag(block, "value").unwrap_or_default();
+        let office = fields.get("office").cloned().unwrap_or_default();
+        let posted = fields.get("createdAt").cloned();
+        let desc = fields.get("value").cloned().unwrap_or_default();
         let snippet = strip_html_snippet(&desc, 240);
         let salary = parse_salary(&desc).or_else(|| parse_salary(&title));
         let remote = detect_remote(&office, &title, snippet.as_deref());
@@ -241,19 +243,20 @@ pub fn parse_personio_xml(company: &AtsCompany, xml: &str) -> JobResult<Vec<JobR
     Ok(out)
 }
 
-/// Parses Teamtailor public RSS feed (`https://{slug}.teamtailor.com/jobs.rss`).
+/// Parses Teamtailor public RSS feed (`https://{slug}.teamtailor.com/jobs.rss`) via `quick-xml 0.42`.
 pub fn parse_teamtailor_rss(company: &AtsCompany, xml: &str) -> JobResult<Vec<JobRecord>> {
     let source = format!("teamtailor:{}", company.slug);
-    let mut out = Vec::new();
-    for block in split_xml_blocks(xml, "item") {
-        let Some(title) = extract_xml_tag(block, "title") else {
+    let items = parse_xml_items(xml, "item", MAX_XML_BYTES, MAX_XML_ITEMS, &source)?;
+    let mut out = Vec::with_capacity(items.len());
+    for fields in items {
+        let Some(title) = fields.get("title").cloned() else {
             continue;
         };
-        let Some(apply_url) = extract_xml_tag(block, "link") else {
+        let Some(apply_url) = fields.get("link").cloned() else {
             continue;
         };
-        let posted = extract_xml_tag(block, "pubDate");
-        let desc = extract_xml_tag(block, "description").unwrap_or_default();
+        let posted = fields.get("pubDate").cloned();
+        let desc = fields.get("description").cloned().unwrap_or_default();
         let snippet = strip_html_snippet(&desc, 240);
         let remote = detect_remote("", &title, snippet.as_deref());
         let salary = parse_salary(&desc).or_else(|| parse_salary(&title));

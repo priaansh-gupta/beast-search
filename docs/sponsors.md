@@ -1,14 +1,14 @@
-# Startups, Investors & Grants — Sponsors (`bs sponsors`)
+# Startups, Investors & Grants: Sponsors (`bs sponsors`)
 
 Beast Search (`bs sponsors` or `bs startups --mode sponsors`) finds public sponsors, open-source backers, event funders, and foundation grantmakers with zero API keys, logins, or anti-bot bypasses.
 
 Back to [Docs Index](README.md) · [Startups](startups.md) · [Investors](investors.md) · [Free Tiers & Credits](free.md)
 
-## Part 1 — Marketing Overview
+## Part 1: Marketing Overview
 
-Open-source maintainers, conference organizers, and podcast producers spend hours chasing down who actively funds projects in their space. Much of that information is already public — inside OpenCollective ledgers, GitHub Sponsors pages, event JSON-LD metadata, and IRS Form 990 nonprofit filings — just spread across five incompatible sites.
+Open-source maintainers, conference organizers, and podcast producers spend hours chasing down who actively funds projects in their space. Much of that information is already public, inside OpenCollective ledgers, GitHub Sponsors pages, event JSON-LD metadata, and IRS Form 990 nonprofit filings, just spread across five incompatible sites.
 
-`bs sponsors` gathers those public funding signals in one pass. Supply a topic, an optional project handle, or a public event link to discover documented backers, sponsors, and nonprofit funders—plus ready-made search suggestions when direct hits are sparse.
+`bs sponsors` gathers those public funding signals in one pass. Supply a topic, an optional project handle, or a public event link to discover documented backers, sponsors, and nonprofit funders, plus ready-made search suggestions when direct hits are sparse.
 
 **Who uses `bs sponsors`:**
 - **Open-source maintainers** identifying organizations that actively fund projects in their ecosystem.
@@ -17,7 +17,7 @@ Open-source maintainers, conference organizers, and podcast producers spend hour
 
 ---
 
-## Part 2 — Technical Reference
+## Part 2: Technical Reference
 
 ### Architecture
 

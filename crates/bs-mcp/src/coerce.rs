@@ -98,6 +98,162 @@ const ARRAY_KEYS: &[&str] = &[
     "engines",
 ];
 
+/// Normalizes a tool or `bs_run` action name, mapping legacy/platform aliases to canonical names.
+#[must_use]
+pub fn normalize_tool_name(raw: &str) -> String {
+    let norm = raw.trim().to_ascii_lowercase().replace('-', "_");
+    match norm.as_str() {
+        "x" | "twitter" | "linkedin" | "insta" | "instagram" | "tiktok" | "facebook" | "fb" => {
+            "social".to_string()
+        }
+        "hunter" => "osint".to_string(),
+        "mcp_search" | "skill" => "skill_search".to_string(),
+        "files" => "local".to_string(),
+        "cve" | "sec" => "vuln".to_string(),
+        "seo" => "audit".to_string(),
+        _ => norm,
+    }
+}
+
+/// Top-level `bs_run` fields forwarded into the unwrapped action arguments when non-null.
+const BS_RUN_FORWARD_FIELDS: &[&str] = &[
+    "query",
+    "url",
+    "urls",
+    "limit",
+    "format",
+    "text_only",
+    "budget_tokens",
+    "max_chars",
+    "wrap_untrusted",
+    "batch",
+];
+
+/// Unwrapped `bs_run` invocation after alias normalization, lenient `params_json`
+/// parsing, field merging, and pre-validation coercion.
+#[derive(Debug, Clone)]
+pub(crate) struct UnwrappedBsRun {
+    /// Canonical normalized action name.
+    pub action: String,
+    /// Original raw `action` string supplied by the caller.
+    pub raw_action: String,
+    /// Merged, coerced argument map for the target action.
+    pub args: Map<String, Value>,
+}
+
+/// Removes trailing commas immediately before `}` or `]` outside double-quoted JSON strings.
+fn strip_trailing_commas(input: &str) -> String {
+    let bytes = input.as_bytes();
+    let mut out = String::with_capacity(input.len());
+    let mut in_string = false;
+    let mut escaped = false;
+    let mut i = 0usize;
+    while i < bytes.len() {
+        let ch = input[i..].chars().next().unwrap_or('\0');
+        let ch_len = ch.len_utf8();
+        if in_string {
+            out.push(ch);
+            if escaped {
+                escaped = false;
+            } else if ch == '\\' {
+                escaped = true;
+            } else if ch == '"' {
+                in_string = false;
+            }
+            i += ch_len;
+            continue;
+        }
+        if ch == '"' {
+            in_string = true;
+            out.push(ch);
+            i += ch_len;
+            continue;
+        }
+        if ch == ',' {
+            let rest = input[i + ch_len..].trim_start();
+            if rest.starts_with('}') || rest.starts_with(']') {
+                i += ch_len;
+                continue;
+            }
+        }
+        out.push(ch);
+        i += ch_len;
+    }
+    out
+}
+
+/// Leniently parses `params_json`, accepting either a JSON object, `null`, or a JSON
+/// object string (recovering gracefully from trailing commas).
+pub(crate) fn parse_params_json_lenient(value: &Value) -> Result<Map<String, Value>, String> {
+    match value {
+        Value::Null => Ok(Map::new()),
+        Value::Object(map) => Ok(map.clone()),
+        Value::String(raw) => {
+            let trimmed = raw.trim();
+            if trimmed.is_empty() {
+                return Ok(Map::new());
+            }
+            let parsed = serde_json::from_str::<Value>(trimmed).or_else(|orig_err| {
+                let cleaned = strip_trailing_commas(trimmed);
+                if cleaned != trimmed {
+                    serde_json::from_str::<Value>(&cleaned).map_err(|_| orig_err)
+                } else {
+                    Err(orig_err)
+                }
+            });
+            match parsed {
+                Ok(Value::Object(map)) => Ok(map),
+                Ok(_) => Err("params_json must decode to a JSON object".to_string()),
+                Err(e) => Err(format!("invalid params_json: {e}")),
+            }
+        }
+        _ => Err("params_json must be a JSON object string or object".to_string()),
+    }
+}
+
+/// Unwraps a `bs_run` invocation into a canonical normalized action and merged,
+/// coerced argument map.
+pub(crate) fn unwrap_bs_run(raw_args: &Map<String, Value>) -> Result<UnwrappedBsRun, String> {
+    let raw_action = raw_args
+        .get("action")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .ok_or_else(|| "missing required 'action' string for bs_run".to_string())?
+        .to_string();
+    let action = normalize_tool_name(&raw_action);
+
+    let mut merged = match raw_args.get("params_json") {
+        None | Some(Value::Null) => Map::new(),
+        Some(v) => parse_params_json_lenient(v)?,
+    };
+
+    for &field in BS_RUN_FORWARD_FIELDS {
+        if let Some(val) = raw_args.get(field)
+            && !val.is_null()
+        {
+            merged.insert(field.to_string(), val.clone());
+        }
+    }
+
+    // Preserve any extra caller-supplied keys (e.g. `dedup_seen` or typoed fields for `did_you_mean`).
+    for (k, v) in raw_args {
+        if k == "action" || k == "params_json" || BS_RUN_FORWARD_FIELDS.contains(&k.as_str()) {
+            continue;
+        }
+        if !v.is_null() {
+            merged.entry(k.clone()).or_insert_with(|| v.clone());
+        }
+    }
+
+    let args = coerce_arguments(&action, &merged);
+    Ok(UnwrappedBsRun {
+        action,
+        raw_action,
+        args,
+    })
+}
+
 /// Applies lenient pre-validation coercion for LLM-generated tool arguments:
 /// - Unambiguous key aliases (only when the canonical key is absent or `null`)
 /// - Numeric strings (`"10"` -> `10`, `"0.5"` -> `0.5`)
@@ -108,7 +264,7 @@ pub(crate) fn coerce_arguments(
     raw_args: &Map<String, Value>,
 ) -> Map<String, Value> {
     let mut out = raw_args.clone();
-    let norm_tool = tool_name.trim().to_ascii_lowercase().replace('-', "_");
+    let norm_tool = normalize_tool_name(tool_name);
 
     // 1. Apply unambiguous global aliases only when canonical key is absent/null.
     for &(alias, canonical) in GLOBAL_ALIASES {
@@ -210,7 +366,42 @@ pub(crate) fn check_arg_conflicts(
     tool_name: &str,
     args: &Map<String, Value>,
 ) -> Result<(), String> {
-    let norm = tool_name.trim().to_ascii_lowercase().replace('-', "_");
+    let norm = normalize_tool_name(tool_name);
+    if let Some(limit_val) = args.get("limit")
+        && !limit_val.is_null()
+        && let Some(n) = limit_val.as_i64()
+        && n < 0
+    {
+        return Err(format!(
+            "invalid limit {n}: negative values are not allowed (expected 0..=100)"
+        ));
+    }
+    if let Some(limit_val) = args.get("limit")
+        && let Some(f) = limit_val.as_f64()
+        && f < 0.0
+    {
+        return Err(format!(
+            "invalid limit {f}: negative values are not allowed (expected 0..=100)"
+        ));
+    }
+    if let Some(Value::Array(urls)) = args.get("urls")
+        && urls.len() > crate::tools::MAX_BATCH_URLS
+    {
+        return Err(format!(
+            "urls exceeds maximum of {} items (got {})",
+            crate::tools::MAX_BATCH_URLS,
+            urls.len()
+        ));
+    }
+    if let Some(Value::Array(batch)) = args.get("batch")
+        && batch.len() > crate::batch::MAX_BATCH_STEPS
+    {
+        return Err(format!(
+            "batch exceeds maximum of {} steps (got {})",
+            crate::batch::MAX_BATCH_STEPS,
+            batch.len()
+        ));
+    }
     match norm.as_str() {
         "docs" => {
             let refresh = args
@@ -393,7 +584,7 @@ fn is_internal_fs_path(token: &str) -> bool {
 /// answering: (1) what failed, (2) why, and (3) exact accepted format + working retry example.
 pub(crate) fn format_self_healing_error(tool_name: &str, raw_error: &str) -> String {
     let safe_tool = tool_name.trim();
-    let norm = safe_tool.to_ascii_lowercase().replace('-', "_");
+    let norm = normalize_tool_name(safe_tool);
     let detail = sanitize_error_detail(raw_error);
     let lower = detail.to_ascii_lowercase();
 
@@ -470,6 +661,7 @@ pub(crate) fn format_self_healing_error(tool_name: &str, raw_error: &str) -> Str
     format!("Tool '{safe_tool}' failed: {detail}\nWhy: {why}\nFix: {fix}")
 }
 
+#[optimize(size)]
 fn default_retry_hint(norm_tool: &str) -> &'static str {
     match norm_tool {
         "search" => {
@@ -641,5 +833,73 @@ mod tests {
         assert!(!formatted.contains("0x7ff"));
         assert!(!formatted.contains("backtrace"));
         assert!(!formatted.contains('\x1b'));
+    }
+
+    #[test]
+    fn normalize_tool_name_maps_all_v050_aliases() {
+        for alias in [
+            "x",
+            "twitter",
+            "linkedin",
+            "insta",
+            "instagram",
+            "tiktok",
+            "fb",
+            "facebook",
+            "X",
+        ] {
+            assert_eq!(normalize_tool_name(alias), "social", "alias={alias}");
+        }
+        assert_eq!(normalize_tool_name("hunter"), "osint");
+        assert_eq!(normalize_tool_name("mcp_search"), "skill_search");
+        assert_eq!(normalize_tool_name("mcp-search"), "skill_search");
+        assert_eq!(normalize_tool_name("skill"), "skill_search");
+        assert_eq!(normalize_tool_name("files"), "local");
+        assert_eq!(normalize_tool_name("cve"), "vuln");
+        assert_eq!(normalize_tool_name("sec"), "vuln");
+        assert_eq!(normalize_tool_name("seo"), "audit");
+        assert_eq!(normalize_tool_name("site-check"), "site_check");
+    }
+
+    #[test]
+    fn unwrap_bs_run_parses_params_json_object_and_trailing_commas() {
+        let from_str = serde_json::from_value::<Map<String, Value>>(json!({
+            "action": "hunter",
+            "query": null,
+            "params_json": r#"{"target":"example.com","kind":"rdap",}"#,
+            "limit": 5,
+            "dedup_seen": "true"
+        }))
+        .unwrap();
+        let u1 = unwrap_bs_run(&from_str).expect("unwrap trailing comma string");
+        assert_eq!(u1.action, "osint");
+        assert_eq!(u1.args.get("target"), Some(&json!("example.com")));
+        assert_eq!(u1.args.get("kind"), Some(&json!("rdap")));
+        assert_eq!(u1.args.get("limit"), Some(&json!(5)));
+        assert_eq!(u1.args.get("dedup_seen"), Some(&json!(true)));
+        assert!(!u1.args.contains_key("query"));
+
+        let from_obj = serde_json::from_value::<Map<String, Value>>(json!({
+            "action": "x",
+            "params_json": {"platform": "x", "query": "rust"},
+            "limit": "3"
+        }))
+        .unwrap();
+        let u2 = unwrap_bs_run(&from_obj).expect("unwrap object params_json");
+        assert_eq!(u2.action, "social");
+        assert_eq!(u2.args.get("query"), Some(&json!("rust")));
+        assert_eq!(u2.args.get("limit"), Some(&json!(3)));
+
+        // Escaped comma inside a quoted string must be preserved.
+        let escaped = parse_params_json_lenient(&json!(r#"{"note":"a,}",}"#))
+            .expect("preserve string contents");
+        assert_eq!(escaped.get("note"), Some(&json!("a,}")));
+
+        // Negative limit rejected.
+        let bad_limit = serde_json::from_value::<Map<String, Value>>(json!({
+            "limit": -2
+        }))
+        .unwrap();
+        assert!(check_arg_conflicts("search", &bad_limit).is_err());
     }
 }

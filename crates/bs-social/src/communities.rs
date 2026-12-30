@@ -1917,6 +1917,219 @@ fn dedup_warnings_with_counts(warnings: Vec<String>) -> Vec<String> {
         .collect()
 }
 
+/// Supported federated community platforms for zero-key search URL building and JSON parsing.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum FediverseKind {
+    /// Lemmy (`/api/v3/search`).
+    Lemmy,
+    /// PieFed (`/api/alpha/search`).
+    PieFed,
+    /// Mbin (`/api/magazines`).
+    Mbin,
+    /// Misskey (`/api/channels/search`).
+    Misskey,
+}
+
+fn normalize_fediverse_host(raw: &str) -> Option<String> {
+    let host = raw
+        .trim()
+        .trim_start_matches("https://")
+        .trim_start_matches("http://")
+        .trim_end_matches('/')
+        .to_ascii_lowercase();
+    if host.is_empty()
+        || !host.contains('.')
+        || host.contains('/')
+        || host.contains('?')
+        || host.contains('#')
+        || host.contains('@')
+        || host.chars().any(char::is_whitespace)
+        || !host
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '.' || c == '-')
+    {
+        return None;
+    }
+    Some(host)
+}
+
+/// Builds a public zero-key community search URL for Lemmy, PieFed, Mbin, or Misskey.
+#[must_use]
+pub fn build_fediverse_community_search_url(
+    kind: FediverseKind,
+    instance: &str,
+    query: &str,
+    limit: usize,
+) -> Option<String> {
+    let host = normalize_fediverse_host(instance)?;
+    let trimmed = query.trim();
+    if trimmed.is_empty() || limit == 0 {
+        return None;
+    }
+    let q = encode_param(trimmed);
+    let capped = limit.clamp(1, 50);
+    Some(match kind {
+        FediverseKind::Lemmy => {
+            format!("https://{host}/api/v3/search?q={q}&type_=Communities&limit={capped}")
+        }
+        FediverseKind::PieFed => {
+            format!("https://{host}/api/alpha/search?q={q}&type_=Communities&limit={capped}")
+        }
+        FediverseKind::Mbin => format!("https://{host}/api/magazines?q={q}&perPage={capped}"),
+        FediverseKind::Misskey => {
+            format!("https://{host}/api/channels/search?query={q}&limit={capped}")
+        }
+    })
+}
+
+/// Parses Lemmy, PieFed, Mbin, or Misskey community search JSON into [`CommunityHit`] entries.
+#[must_use]
+pub fn parse_fediverse_communities_json(
+    kind: FediverseKind,
+    val: &Value,
+    instance: &str,
+    limit: usize,
+) -> Vec<CommunityHit> {
+    let host = normalize_fediverse_host(instance).unwrap_or_else(|| instance.trim().to_string());
+    let now = current_utc_timestamp();
+    let source = match kind {
+        FediverseKind::Lemmy => "lemmy_api",
+        FediverseKind::PieFed => "piefed_api",
+        FediverseKind::Mbin => "mbin_api",
+        FediverseKind::Misskey => "misskey_api",
+    };
+
+    match kind {
+        FediverseKind::Lemmy | FediverseKind::PieFed => val
+            .get("communities")
+            .and_then(Value::as_array)
+            .map(|arr| {
+                arr.iter()
+                    .take(limit)
+                    .filter_map(|entry| {
+                        let c = entry.get("community").unwrap_or(entry);
+                        let name = c
+                            .get("title")
+                            .or_else(|| c.get("name"))
+                            .and_then(Value::as_str)?
+                            .trim()
+                            .to_string();
+                        let url = c
+                            .get("actor_id")
+                            .or_else(|| c.get("url"))
+                            .and_then(Value::as_str)
+                            .map(str::to_string)
+                            .unwrap_or_else(|| {
+                                let slug = c.get("name").and_then(Value::as_str).unwrap_or(&name);
+                                format!("https://{host}/c/{slug}")
+                            });
+                        let topic = c
+                            .get("description")
+                            .and_then(Value::as_str)
+                            .map(|d| truncate_chars(d, 260))
+                            .unwrap_or_default();
+                        let member_count = entry
+                            .pointer("/counts/subscribers")
+                            .or_else(|| c.get("subscribers"))
+                            .and_then(Value::as_u64);
+                        let activity_hint = activity_hint_from_counts(member_count, None);
+                        Some(CommunityHit {
+                            community: name,
+                            platform: CommunityPlatform::Lemmy,
+                            url,
+                            topic,
+                            member_count,
+                            online_count: None,
+                            activity_hint,
+                            persona: None,
+                            confidence: 0.65,
+                            source: source.to_string(),
+                            last_checked: now.clone(),
+                        })
+                    })
+                    .collect()
+            })
+            .unwrap_or_default(),
+        FediverseKind::Mbin => val
+            .get("items")
+            .and_then(Value::as_array)
+            .or_else(|| val.as_array())
+            .map(|arr| {
+                arr.iter()
+                    .take(limit)
+                    .filter_map(|m| {
+                        let slug = m.get("name").and_then(Value::as_str)?;
+                        let title = m
+                            .get("title")
+                            .and_then(Value::as_str)
+                            .filter(|s| !s.trim().is_empty())
+                            .unwrap_or(slug)
+                            .to_string();
+                        let url = m
+                            .get("apId")
+                            .and_then(Value::as_str)
+                            .map(str::to_string)
+                            .unwrap_or_else(|| format!("https://{host}/m/{slug}"));
+                        let topic = m
+                            .get("description")
+                            .and_then(Value::as_str)
+                            .map(|d| truncate_chars(d, 260))
+                            .unwrap_or_default();
+                        let member_count = m.get("subscriptionsCount").and_then(Value::as_u64);
+                        let activity_hint = activity_hint_from_counts(member_count, None);
+                        Some(CommunityHit {
+                            community: title,
+                            platform: CommunityPlatform::Forum,
+                            url,
+                            topic,
+                            member_count,
+                            online_count: None,
+                            activity_hint,
+                            persona: None,
+                            confidence: 0.6,
+                            source: source.to_string(),
+                            last_checked: now.clone(),
+                        })
+                    })
+                    .collect()
+            })
+            .unwrap_or_default(),
+        FediverseKind::Misskey => val
+            .as_array()
+            .map(|arr| {
+                arr.iter()
+                    .take(limit)
+                    .filter_map(|ch| {
+                        let id = ch.get("id").and_then(Value::as_str)?;
+                        let name = ch.get("name").and_then(Value::as_str)?.to_string();
+                        let topic = ch
+                            .get("description")
+                            .and_then(Value::as_str)
+                            .map(|d| truncate_chars(d, 260))
+                            .unwrap_or_default();
+                        let member_count = ch.get("usersCount").and_then(Value::as_u64);
+                        let activity_hint = activity_hint_from_counts(member_count, None);
+                        Some(CommunityHit {
+                            community: name,
+                            platform: CommunityPlatform::Forum,
+                            url: format!("https://{host}/channels/{id}"),
+                            topic,
+                            member_count,
+                            online_count: None,
+                            activity_hint,
+                            persona: None,
+                            confidence: 0.6,
+                            source: source.to_string(),
+                            last_checked: now.clone(),
+                        })
+                    })
+                    .collect()
+            })
+            .unwrap_or_default(),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -2259,5 +2472,59 @@ mod tests {
             "expected deduplicated (x2) warning, got: {:?}",
             report.warnings
         );
+    }
+
+    #[test]
+    fn fediverse_community_search_urls_and_parsers_work() {
+        assert_eq!(
+            build_fediverse_community_search_url(FediverseKind::Lemmy, "lemmy.world", "rust", 10)
+                .as_deref(),
+            Some("https://lemmy.world/api/v3/search?q=rust&type_=Communities&limit=10")
+        );
+        assert_eq!(
+            build_fediverse_community_search_url(FediverseKind::PieFed, "piefed.social", "rust", 5)
+                .as_deref(),
+            Some("https://piefed.social/api/alpha/search?q=rust&type_=Communities&limit=5")
+        );
+        assert_eq!(
+            build_fediverse_community_search_url(FediverseKind::Mbin, "kbin.social", "rust", 8)
+                .as_deref(),
+            Some("https://kbin.social/api/magazines?q=rust&perPage=8")
+        );
+        assert_eq!(
+            build_fediverse_community_search_url(FediverseKind::Misskey, "misskey.io", "rust", 6)
+                .as_deref(),
+            Some("https://misskey.io/api/channels/search?query=rust&limit=6")
+        );
+        assert!(
+            build_fediverse_community_search_url(FediverseKind::Lemmy, "bad/host", "rust", 5)
+                .is_none()
+        );
+
+        let lemmy_json: Value = serde_json::from_str(
+            r#"{"communities":[{"community":{"name":"rust","title":"Rust","actor_id":"https://lemmy.world/c/rust","description":"Rust lang"},"counts":{"subscribers":4200}}]}"#,
+        )
+        .expect("lemmy json");
+        let lemmy_hits =
+            parse_fediverse_communities_json(FediverseKind::Lemmy, &lemmy_json, "lemmy.world", 5);
+        assert_eq!(lemmy_hits.len(), 1);
+        assert_eq!(lemmy_hits[0].member_count, Some(4200));
+
+        let mbin_json: Value = serde_json::from_str(
+            r#"{"items":[{"name":"rust","title":"Rust Mag","subscriptionsCount":300}]}"#,
+        )
+        .expect("mbin json");
+        let mbin_hits =
+            parse_fediverse_communities_json(FediverseKind::Mbin, &mbin_json, "kbin.social", 5);
+        assert_eq!(mbin_hits.len(), 1);
+        assert_eq!(mbin_hits[0].url, "https://kbin.social/m/rust");
+
+        let mk_json: Value =
+            serde_json::from_str(r#"[{"id":"ch1","name":"Rustaceans","usersCount":150}]"#)
+                .expect("mk json");
+        let mk_hits =
+            parse_fediverse_communities_json(FediverseKind::Misskey, &mk_json, "misskey.io", 5);
+        assert_eq!(mk_hits.len(), 1);
+        assert_eq!(mk_hits[0].url, "https://misskey.io/channels/ch1");
     }
 }

@@ -4,7 +4,7 @@ Beast Search (`bs linkedin`) discovers public LinkedIn profiles and posts from t
 
 Back to [Docs Index](README.md) · [Jobs](jobs.md) · [X](x.md) · [Instagram](insta.md)
 
-## Part 1 — Marketing Overview
+## Part 1: Marketing Overview
 
 Checking a company's leadership background, a public profile, or a public announcement on LinkedIn usually hits a hard login wall after two clicks. Commercial enrichment APIs fill that gap with per-credit pricing that rarely fits occasional research.
 
@@ -18,7 +18,7 @@ Who it's for:
 
 ---
 
-## Part 2 — Technical Reference
+## Part 2: Technical Reference
 
 ### Architecture (`v0.2.0`)
 
@@ -57,7 +57,7 @@ bs linkedin "https://www.linkedin.com/company/example/" --json
 
 ### MCP Tool
 
-Tool name: `social` with `platform: "linkedin"` (available in `full` — 39 tools, `custom`, and `discover` — 2 tools modes).
+Tool name: `social` with `platform: "linkedin"` (available in `full`, 39 tools, `custom`, and `discover`, 2 tools modes).
 
 **Request:**
 

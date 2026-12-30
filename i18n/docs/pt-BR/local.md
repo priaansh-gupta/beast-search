@@ -1,5 +1,7 @@
 # Busca de arquivos locais, inteligência somente leitura e sessões de IA (`bs local`)
 
+> <!-- v0.5.0-sync -->**Nota de sincronização `v0.5.0`:** Atualizado para MSRV `1.101`, `14` crates em Rust seguro, MCP de ferramenta única `bs_run` (`53` ações canônicas, `markets` #53), `1` skill unificada + `7` referências e `5,099` testes Rust / `5,170` no total. Consulte a referência canônica em [docs/README.md](../../../docs/README.md).
+
 `bs local` (aliases `bs find` / `bs files`) busca arquivos locais do projeto por caminho fuzzy, conteúdo BM25 Tantivy ou ranking híbrido, monitora diretórios aprovados em tempo real, consulta logs de sessões locais de código de IA em nove provedores e oferece **inteligência de arquivos 100% somente leitura** (`--props`, `--all-drives`, `--list-archive`, `--duplicates`, `--scan`, `--check-scanners`). Ele impõe uma lista de permissão `allow_local_roots` fail-closed e bloqueia caminhos sensíveis como `.git`, `.ssh`, `.env*` e arquivos de credenciais.
 
 ## Parte 1 — Visão geral do produto
@@ -176,7 +178,9 @@ Error: bs local requires <query> or --sessions / --watch
 Não. `features.local.enabled` começa como `false` e `allow_local_roots` começa vazio, então você precisa passar `--root` / `--allow-local-root` explicitamente ou salvar raízes em `config.toml`.
 
 **Quais assistentes de código de IA `--sessions` pesquisa?**
-Ele descobre logs locais do Claude Code (`~/.claude/projects`), Claude Desktop, OpenAI Codex (`~/.codex/sessions`), Cursor, Antigravity (`~/.gemini/antigravity/brain`), Pi, Prime Agent, Google AI Studio e Gemini CLI.
+Ele descobre logs locais do <!-- sanitize:comparison-start -->
+Claude Code (`~/.claude/projects`), Claude Desktop, OpenAI Codex (`~/.codex/sessions`), Cursor, Antigravity (`~/.gemini/antigravity/brain`), Pi, Prime Agent, Google AI Studio e Gemini CLI.
+<!-- sanitize:comparison-end -->
 
 **Posso rodar `bs local` dentro do MCP?**
 Sim, mas apenas depois de adicionar diretórios permitidos em `allow_local_roots` no `config.toml` e habilitar a ferramenta `local` no modo `full`, `discover` ou `custom`.
@@ -210,4 +214,4 @@ bs local --scan ./download.bin --json
 bs local --check-scanners
 ```
 
-Voltar ao [Índice de Documentação](README.md).
+Voltar ao [Índice de Documentação](../../../docs/README.md).

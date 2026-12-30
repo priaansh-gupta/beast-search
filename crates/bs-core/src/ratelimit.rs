@@ -10,6 +10,9 @@ use tokio::{sync::Mutex, time::Instant};
 
 use crate::error::{BeastError, Result};
 
+/// Canonical maximum concurrent requests allowed to any single target host.
+pub const MAX_CONCURRENT_PER_HOST: usize = 2;
+
 const MAX_HOST_BUCKETS: usize = 4096;
 
 /// Token bucket rate limiter with fractional refill and burst capacity.

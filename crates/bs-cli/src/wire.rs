@@ -171,7 +171,9 @@ use bs_crawl::{CrawlFormat, MapConfig, Spider, SpiderConfig, map_site};
 use bs_extract::BeastExtractor;
 use bs_mcp::http::{HttpConfig, serve_http};
 use bs_mcp::stdio::serve_stdio;
-use bs_mcp::tools::{McpMode, McpServices, validate_cdp_url};
+#[allow(deprecated)]
+use bs_mcp::tools::McpMode;
+use bs_mcp::tools::{McpServices, validate_cdp_url};
 use bs_mcp::{McpConfig, McpServer};
 use bs_search::{MAX_LIMIT, MetaSearchEngine, format_search_result};
 use serde_json::json;
@@ -523,6 +525,97 @@ fn extract_body(
     Ok((page.title, page.text))
 }
 
+/// Resolves the platform cache directory for local runtime assets (read-only; zero disk writes).
+#[must_use]
+pub fn runtime_assets_cache_dir() -> PathBuf {
+    let base = std::env::var_os("XDG_CACHE_HOME")
+        .map(PathBuf::from)
+        .or_else(|| std::env::var_os("LOCALAPPDATA").map(PathBuf::from))
+        .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".cache")))
+        .unwrap_or_else(std::env::temp_dir);
+    base.join("beast-search").join("runtime-assets")
+}
+
+/// Computes total byte size of regular files inside `dir` (read-only; bounded depth).
+fn dir_total_bytes(dir: &Path, depth: u8) -> u64 {
+    if depth == 0 {
+        return 0;
+    }
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return 0;
+    };
+    let mut total: u64 = 0;
+    for entry in entries.flatten() {
+        let Ok(meta) = entry.metadata() else {
+            continue;
+        };
+        if meta.is_file() {
+            total = total.saturating_add(meta.len());
+        } else if meta.is_dir() {
+            total = total.saturating_add(dir_total_bytes(&entry.path(), depth - 1));
+        }
+    }
+    total
+}
+
+/// Builds the read-only `runtime_assets_status` JSON payload matching
+/// `schema/runtime_assets_status_v050.json` with zero disk writes.
+#[must_use]
+pub fn collect_runtime_assets_status(cache_dir: &Path) -> serde_json::Value {
+    let mut version = String::new();
+    let mut bytes: u64 = 0;
+    let mut compact_extract_ready = false;
+    let mut static_embed_ready = false;
+    let mut last_error: Option<String> = None;
+
+    if cache_dir.is_dir() {
+        bytes = dir_total_bytes(cache_dir, 4);
+        compact_extract_ready = cache_dir.join("compact_extract").exists();
+        static_embed_ready = cache_dir.join("static_embed").exists();
+        let manifest_path = cache_dir.join("manifest.json");
+        if manifest_path.is_file() {
+            match std::fs::read_to_string(&manifest_path) {
+                Ok(raw) => match serde_json::from_str::<serde_json::Value>(&raw) {
+                    Ok(val) => {
+                        if let Some(v) = val.get("version").and_then(serde_json::Value::as_str) {
+                            version = v.to_string();
+                        }
+                    }
+                    Err(e) => last_error = Some(format!("invalid runtime assets manifest: {e}")),
+                },
+                Err(e) => last_error = Some(format!("failed to read runtime assets manifest: {e}")),
+            }
+        }
+    }
+    let ready = compact_extract_ready && static_embed_ready && last_error.is_none();
+    json!({
+        "ready": ready,
+        "version": version,
+        "bytes": bytes,
+        "cache_dir": cache_dir.display().to_string(),
+        "compact_extract_ready": compact_extract_ready,
+        "static_embed_ready": static_embed_ready,
+        "last_error": last_error,
+    })
+}
+
+/// Executes `bs status [--json]` with zero disk writes.
+pub fn run_status(as_json: bool) -> Result<()> {
+    let cache_dir = runtime_assets_cache_dir();
+    let payload = collect_runtime_assets_status(&cache_dir);
+    let ready = payload["ready"].as_bool().unwrap_or(false);
+    let bytes = payload["bytes"].as_u64().unwrap_or(0);
+    let compact_ready = payload["compact_extract_ready"].as_bool().unwrap_or(false);
+    let embed_ready = payload["static_embed_ready"].as_bool().unwrap_or(false);
+    let last_error = payload["last_error"].as_str().unwrap_or("none");
+    let summary = format!(
+        "runtime_assets_status: ready={ready}, compact_extract_ready={compact_ready}, static_embed_ready={embed_ready}, bytes={bytes}, cache_dir={}, last_error={last_error}",
+        cache_dir.display()
+    );
+    print_json_or_pretty(&payload, as_json, &summary);
+    Ok(())
+}
+
 /// Executes `bs extract`.
 #[allow(clippy::too_many_arguments)]
 pub async fn run_extract(
@@ -537,8 +630,51 @@ pub async fn run_extract(
     cookies: Option<String>,
     impersonate: &str,
     timeout_secs: u64,
+    mode: Option<String>,
+    sampling: Option<String>,
+    jq: Option<String>,
     as_json: bool,
 ) -> Result<()> {
+    if let Some(m) = mode.as_deref() {
+        let lower = m.trim().to_ascii_lowercase();
+        if !matches!(
+            lower.as_str(),
+            "auto" | "structured" | "markdown" | "json_ld" | "tables"
+        ) {
+            return Err(BeastError::Config(format!(
+                "invalid --mode '{m}' for bs extract (expected auto, structured, markdown, json_ld, or tables)"
+            )));
+        }
+        if !matches!(lower.as_str(), "auto" | "markdown") {
+            return Err(BeastError::Config(format!(
+                "unsupported --mode '{lower}' for bs extract (supported: auto, markdown)"
+            )));
+        }
+    }
+    if let Some(s) = sampling.as_deref() {
+        let lower = s.trim().to_ascii_lowercase();
+        if !matches!(
+            lower.as_str(),
+            "prefix" | "head-middle-tail" | "head_middle_tail"
+        ) {
+            return Err(BeastError::Config(format!(
+                "invalid --sampling '{s}' for bs extract (expected prefix or head-middle-tail)"
+            )));
+        }
+        return Err(BeastError::Config(format!(
+            "unsupported --sampling '{lower}' for bs extract"
+        )));
+    }
+    if let Some(expr) = jq.as_deref() {
+        if expr.trim().is_empty() {
+            return Err(BeastError::Config(
+                "invalid --jq for bs extract: expression must not be empty".to_string(),
+            ));
+        }
+        return Err(BeastError::Config(
+            "unsupported --jq for bs extract; use --json with an external jq filter".to_string(),
+        ));
+    }
     let svc = build_services(true)?;
     let mut req = FetchRequest::get(url);
     req.method = match method {
@@ -671,9 +807,12 @@ pub(crate) fn build_crawl_error_payload(
     stats: &bs_crawl::CrawlStats,
 ) -> serde_json::Value {
     serde_json::json!({
+        "code": "CRAWL_FAILED",
         "error": msg,
         "why": "Every requested page failed or was blocked during crawl.",
         "hint": "Verify the target URL is a public http/https host reachable from this machine.",
+        "example": "bs crawl https://example.com --depth 1 --max-pages 5 --json",
+        "exit_code": 1,
         "stats": stats,
     })
 }
@@ -828,7 +967,12 @@ pub async fn run_map(url: &str, max_urls: usize, no_links: bool, as_json: bool) 
 }
 
 /// Executes `bs mcp`.
-#[allow(clippy::too_many_arguments)]
+#[inline]
+fn should_warn_legacy_mcp_flags(explicit_mode: bool, explicit_tools: bool) -> bool {
+    explicit_mode || explicit_tools
+}
+
+#[allow(clippy::too_many_arguments, deprecated)]
 pub async fn run_mcp(
     http: bool,
     host: String,
@@ -847,30 +991,27 @@ pub async fn run_mcp(
     max_chars: Option<usize>,
     budget_tokens: Option<usize>,
 ) -> Result<()> {
+    static MCP_LEGACY_FLAGS_WARN: std::sync::Once = std::sync::Once::new();
+    let explicit_legacy_flags = should_warn_legacy_mcp_flags(mode.is_some(), !tools.is_empty());
+    if explicit_legacy_flags {
+        MCP_LEGACY_FLAGS_WARN.call_once(|| {
+            eprintln!(
+                "warn [mcp] --mode and --tools are deprecated and ignored; serving the unified `bs_run` MCP tool unconditionally (use action policy filtering instead)."
+            );
+        });
+    }
     if let Some(raw_cdp) = &cdp_url {
         validate_cdp_url(raw_cdp)?;
     }
     let svc = build_services(true)?;
     let loaded_cfg = crate::config::BsConfig::load().unwrap_or_default();
-    let effective_mode = mode.unwrap_or(match loaded_cfg.mcp_mode {
-        crate::config::ConfigMcpMode::Lean => McpModeArg::Lean,
-        crate::config::ConfigMcpMode::Full => McpModeArg::Full,
-        crate::config::ConfigMcpMode::Custom => McpModeArg::Custom,
-    });
-    let (mcp_mode, enabled_tools) = match effective_mode {
-        McpModeArg::Lean => (McpMode::Lean, Vec::new()),
-        McpModeArg::Discover => (McpMode::Discover, Vec::new()),
-        McpModeArg::Full => (McpMode::Full, Vec::new()),
-        McpModeArg::Custom => {
-            let list = if tools.is_empty() {
-                loaded_cfg.enabled_tools
-            } else {
-                tools
-            };
-            (McpMode::Custom, list)
-        }
-    };
-    let server = McpServer::new(
+    let _ = loaded_cfg.mcp_mode;
+    let _ = &loaded_cfg.enabled_tools;
+    let (mcp_mode, enabled_tools) = (McpMode::Lean, Vec::new());
+    // Use `with_policy` instead of `new` so `mcp_mode = "full"` / `enabled_tools` loaded from
+    // `config.toml` do not emit the `--mode/--tools` deprecation warning when the user passed no
+    // legacy CLI flags.
+    let server = McpServer::with_policy(
         McpServices {
             fetcher: svc.fetcher,
             search: svc.search,
@@ -893,6 +1034,7 @@ pub async fn run_mcp(
             show_onboarding_hint: !loaded_cfg.first_run_seen
                 && loaded_cfg.remind_after_sessions.is_none(),
         },
+        bs_mcp::ActionPolicy::from_env(),
     );
 
     if http {
@@ -916,6 +1058,14 @@ pub async fn run_mcp(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn legacy_mcp_flag_warning_only_fires_for_explicit_cli_flags() {
+        assert!(!should_warn_legacy_mcp_flags(false, false));
+        assert!(should_warn_legacy_mcp_flags(true, false));
+        assert!(should_warn_legacy_mcp_flags(false, true));
+        assert!(should_warn_legacy_mcp_flags(true, true));
+    }
 
     fn sample_payload() -> serde_json::Value {
         let items: Vec<serde_json::Value> = (0..10)

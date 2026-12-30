@@ -257,20 +257,123 @@ fn sniff_zip_kind(bytes: &[u8]) -> Option<DocKind> {
 }
 
 // ---------------------------------------------------------------------------
-// PDF extraction & classification
+// PDF extraction & classification (`pdf_oxide` primary + pure-Rust fallback)
 // ---------------------------------------------------------------------------
 
+#[optimize(speed)]
 fn extract_pdf(bytes: &[u8], limits: ExtractLimits) -> Result<ExtractedDoc, String> {
     if !is_pdf_magic(bytes) {
         return Err("missing PDF magic header".to_string());
     }
 
-    let pages = count_pdf_pages(bytes).max(1);
     let has_images = contains_subslice(bytes, b"/Subtype /Image")
         || contains_subslice(bytes, b"/Subtype/Image")
         || contains_subslice(bytes, b"/DCTDecode")
         || contains_subslice(bytes, b"/JPXDecode")
         || contains_subslice(bytes, b"/CCITTFaxDecode");
+
+    // Primary path: real pure-Rust `pdf_oxide` extraction (`icc-qcms`, no C FFI).
+    if let Ok(pdf_doc) = pdf_oxide::PdfDocument::from_bytes(bytes.to_vec()) {
+        if pdf_doc.is_encrypted() {
+            let pages = pdf_doc.page_count().unwrap_or(1).max(1);
+            return Ok(ExtractedDoc {
+                kind: DocKind::Pdf,
+                text: String::new(),
+                markdown: String::new(),
+                pages_or_sheets: pages,
+                is_scanned: true,
+                truncated: false,
+            });
+        }
+        if let Ok(pages) = pdf_doc.page_count()
+            && pages > 0
+        {
+            let opts = pdf_oxide::converters::ConversionOptions::default();
+            let mut truncated = false;
+            let mut raw_text = String::new();
+            let mut raw_md = String::new();
+            let mut pages_with_text = 0usize;
+
+            for page_idx in 0..pages.min(limits.max_entries) {
+                match pdf_doc.extract_text(page_idx) {
+                    Ok(page_text) => {
+                        if page_text.chars().any(|c| c.is_alphanumeric()) {
+                            pages_with_text += 1;
+                        }
+                        if !page_text.trim().is_empty() {
+                            append_limited(
+                                &mut raw_text,
+                                page_text.trim(),
+                                limits.max_output_bytes,
+                                &mut truncated,
+                            );
+                            if !truncated {
+                                raw_text.push('\n');
+                            }
+                        }
+                    }
+                    Err(_) => continue,
+                }
+                if truncated {
+                    break;
+                }
+            }
+            if pages > limits.max_entries {
+                truncated = true;
+            }
+
+            if !truncated
+                && let Ok(md_all) = pdf_doc.to_markdown_all(&opts)
+                && !md_all.trim().is_empty()
+            {
+                let mut md_trunc = false;
+                append_limited(
+                    &mut raw_md,
+                    md_all.trim(),
+                    limits.max_output_bytes,
+                    &mut md_trunc,
+                );
+                truncated |= md_trunc;
+            }
+
+            let cleaned = normalize_whitespace(&raw_text);
+            let alnum_count = cleaned.chars().filter(|c| c.is_alphanumeric()).count();
+            if alnum_count > 0 || !has_images {
+                // Honor scanned-vs-text signal: image-heavy PDFs with minimal text
+                // or zero pages containing alphanumeric operators are `Scanned`.
+                let is_scanned = pages_with_text == 0
+                    || alnum_count == 0
+                    || (has_images && alnum_count < pages.saturating_mul(20));
+                let markdown = if raw_md.is_empty() {
+                    cleaned.clone()
+                } else {
+                    raw_md
+                };
+                if alnum_count > 0 || has_images {
+                    return Ok(ExtractedDoc {
+                        kind: DocKind::Pdf,
+                        text: cleaned,
+                        markdown,
+                        pages_or_sheets: pages,
+                        is_scanned,
+                        truncated,
+                    });
+                }
+            }
+        }
+    }
+
+    // Safe fallback for malformed, xref-less, or minimal synthetic PDFs.
+    extract_pdf_stream_fallback(bytes, limits, has_images)
+}
+
+#[optimize(speed)]
+fn extract_pdf_stream_fallback(
+    bytes: &[u8],
+    limits: ExtractLimits,
+    has_images: bool,
+) -> Result<ExtractedDoc, String> {
+    let pages = count_pdf_pages(bytes).max(1);
 
     let mut total_decompressed = 0usize;
     let mut streams_seen = 0usize;
@@ -2024,5 +2127,71 @@ mod tests {
         assert_eq!(classify_from_needs_ocr(1, 0), PdfClassification::Scanned);
         assert_eq!(classify_from_needs_ocr(0, 3), PdfClassification::Scanned);
         assert_eq!(classify_from_needs_ocr(2, 5), PdfClassification::Scanned);
+    }
+
+    /// Build a valid PDF with proper xref table and trailer so `pdf_oxide` parses it directly.
+    fn build_valid_pdf(text: &str) -> Vec<u8> {
+        let content = format!("BT\n/F1 12 Tf\n72 720 Td\n({text}) Tj\nET\n");
+        let mut pdf = Vec::from(b"%PDF-1.4\n".as_slice());
+        let mut offsets = Vec::new();
+
+        let objects = [
+            "1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n".to_string(),
+            "2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n".to_string(),
+            "3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>\nendobj\n".to_string(),
+            "4 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>\nendobj\n".to_string(),
+            format!(
+                "5 0 obj\n<< /Length {} >>\nstream\n{content}endstream\nendobj\n",
+                content.len()
+            ),
+        ];
+
+        for obj in &objects {
+            offsets.push(pdf.len());
+            pdf.extend_from_slice(obj.as_bytes());
+        }
+
+        let xref_offset = pdf.len();
+        pdf.extend_from_slice(
+            format!("xref\n0 {}\n0000000000 65535 f \n", objects.len() + 1).as_bytes(),
+        );
+        for off in offsets {
+            pdf.extend_from_slice(format!("{off:010} 00000 n \n").as_bytes());
+        }
+        pdf.extend_from_slice(
+            format!(
+                "trailer\n<< /Size {} /Root 1 0 R >>\nstartxref\n{xref_offset}\n%%EOF\n",
+                objects.len() + 1
+            )
+            .as_bytes(),
+        );
+        pdf
+    }
+
+    #[test]
+    fn pdf_oxide_extracts_valid_pdf_and_handles_malformed_safely() {
+        let valid_pdf = build_valid_pdf("Hello Oxide PDF Engine");
+        assert_eq!(classify_pdf(&valid_pdf), PdfClassification::TextBased);
+        let doc = extract_binary_doc(&valid_pdf, DocKind::Pdf).expect("valid PDF must extract");
+        assert_eq!(doc.kind, DocKind::Pdf);
+        assert_eq!(doc.pages_or_sheets, 1);
+        assert!(!doc.is_scanned);
+        assert!(
+            doc.text.contains("Hello Oxide PDF Engine"),
+            "unexpected text: {:?}",
+            doc.text
+        );
+        assert!(!doc.markdown.is_empty());
+
+        // Malformed header must return an Err rather than panicking.
+        let err = extract_binary_doc(b"not a pdf at all", DocKind::Pdf).unwrap_err();
+        assert!(err.contains("missing PDF magic"));
+
+        // Truncated/corrupt PDF with valid header falls back cleanly without panicking.
+        let corrupt = b"%PDF-1.4\n1 0 obj << /Type /Page /Contents 99 0 R >>\nstream\n\x00\xff\n";
+        let fallback =
+            extract_binary_doc(corrupt, DocKind::Pdf).expect("corrupt PDF must fail safe");
+        assert_eq!(fallback.kind, DocKind::Pdf);
+        assert!(fallback.is_scanned);
     }
 }

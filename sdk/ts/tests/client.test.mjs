@@ -4,11 +4,11 @@ import { describe, it } from "node:test";
 import {
   BeastClient,
   BeastSearchError,
+  CLI_TIMEOUT_GRACE_MS,
   binaryNameForPlatform,
   parseErrorEnvelope,
   resolveBinary,
   resolveInvocation,
-  validateLocalAiTier,
 } from "../src/index.ts";
 
 describe("resolveBinary", () => {
@@ -210,6 +210,7 @@ describe("BeastClient", () => {
     await client.colors("contrast", { a: "#000000", b: "#ffffff" });
     await client.pkg("serde", { ecosystem: "crates", advisories: true });
     await client.git("owner/repo", { diagram: true, limit: 5 });
+    await client.git("owner/repo", { reverse: true, historyFile: "src/main.rs", limit: 5 });
 
     assert.deepEqual(calls[0].args, ["search", "rust async", "--limit", "5", "--json"]);
     assert.deepEqual(calls[1].args, [
@@ -287,36 +288,54 @@ describe("BeastClient", () => {
       "--json",
     ]);
     assert.deepEqual(calls[11].args, ["git", "owner/repo", "--diagram", "--limit", "5", "--json"]);
+    assert.deepEqual(calls[12].args, [
+      "git",
+      "owner/repo",
+      "--reverse",
+      "--history",
+      "src/main.rs",
+      "--limit",
+      "5",
+      "--json",
+    ]);
   });
 
-  it("handles Wave 5 config and localAi helpers", async () => {
+  it("handles Wave 5 config and runtimeAssetsStatus helpers", async () => {
     const calls = [];
+    const statusPayload = {
+      ready: true,
+      version: "0.5.0",
+      bytes: 1024,
+      cache_dir: "/tmp/bs-cache",
+      compact_extract_ready: true,
+      static_embed_ready: true,
+      last_error: null,
+    };
     const client = new BeastClient({
       binary: "/mock/bs",
       runner: async (opts) => {
         calls.push(opts.args);
-        if (opts.args[1] === "get") return { stdout: "low\n", stderr: "", exitCode: 0 };
+        if (opts.args[0] === "status") {
+          return { stdout: JSON.stringify(statusPayload), stderr: "", exitCode: 0 };
+        }
+        if (opts.args[1] === "get") return { stdout: "lean\n", stderr: "", exitCode: 0 };
         if (opts.args[1] === "set") return { stdout: "updated\n", stderr: "", exitCode: 0 };
         if (opts.args[1] === "list") {
-          return { stdout: "mode = lean\nlocal_ai.tier = low\n", stderr: "", exitCode: 0 };
+          return { stdout: "mode = lean\n", stderr: "", exitCode: 0 };
         }
         return { stdout: "reset /tmp/config.toml\n", stderr: "", exitCode: 0 };
       },
     });
 
-    assert.equal(await client.configGet("local_ai.tier"), "low");
+    assert.equal(await client.configGet("mode"), "lean");
     assert.equal(await client.configSet("mode", "full"), "updated");
-    assert.deepEqual(await client.configList(), { mode: "lean", "local_ai.tier": "low" });
+    assert.deepEqual(await client.configList(), { mode: "lean" });
     assert.equal((await client.configReset()).reset, true);
-    assert.deepEqual(await client.localAiStatus(), { tier: "low", enabled: true, raw: "low" });
-    assert.deepEqual(await client.localAiSetTier("high"), {
-      tier: "high",
-      enabled: true,
-      raw: "updated",
-    });
-
-    assert.throws(() => validateLocalAiTier("ultra"), BeastSearchError);
-    await assert.rejects(() => client.localAiSetTier("ultra"), BeastSearchError);
+    const status = await client.runtimeAssetsStatus();
+    assert.deepEqual(status, statusPayload);
+    assert.deepEqual(calls[4], ["status", "--json"]);
+    assert.equal("localAiStatus" in client, false);
+    assert.equal("localAiSetTier" in client, false);
   });
 
   it("invokes lifecycle hooks in order and emits BeastSearchError on failure", async () => {
@@ -597,5 +616,346 @@ describe("BeastClient", () => {
       ["facebook", "community", "--limit", "5", "--json"],
       ["doomscroll", "tech", "--platform", "news", "--limit", "5", "--json"],
     ]);
+  });
+
+  it("separates CLI --timeout grace from commands without --timeout", async () => {
+    const seen = [];
+    const client = new BeastClient({
+      binary: "/mock/bs",
+      timeoutMs: 12_000,
+      runner: async (opts) => {
+        seen.push({ args: opts.args, timeoutMs: opts.timeoutMs });
+        return { stdout: JSON.stringify({ ok: true }), stderr: "", exitCode: 0 };
+      },
+    });
+
+    assert.equal(CLI_TIMEOUT_GRACE_MS, 5_000);
+    await client.search("q");
+    await client.search("q", { timeoutMs: 1 });
+    await client.fetch("https://example.com", { timeoutMs: 10_000 });
+    await client.extract("get", "https://example.com", "out.md", { timeoutSec: 15 });
+    await client.extract("get", "https://example.com", "out.md", {
+      timeoutSec: 15,
+      timeoutMs: 25_000,
+    });
+
+    assert.equal(seen[0].timeoutMs, 12_000);
+    assert.equal(seen[1].timeoutMs, 1);
+    assert.deepEqual(seen[2].args, ["fetch", "https://example.com", "--timeout", "10000", "--json"]);
+    assert.equal(seen[2].timeoutMs, 10_000 + CLI_TIMEOUT_GRACE_MS);
+    assert.deepEqual(seen[3].args, [
+      "extract",
+      "get",
+      "https://example.com",
+      "out.md",
+      "--timeout",
+      "15",
+    ]);
+    assert.equal(seen[3].timeoutMs, 15_000 + CLI_TIMEOUT_GRACE_MS);
+    assert.equal(seen[4].timeoutMs, 25_000 + CLI_TIMEOUT_GRACE_MS);
+  });
+
+  it("closes stdin in default runner so stdin-reading hooks return immediately", async () => {
+    const script = "let d=''; process.stdin.on('data',c=>d+=c); process.stdin.on('end',()=>process.stdout.write('{}'));";
+    const client = new BeastClient({
+      binary: process.execPath,
+      timeoutMs: 2_000,
+    });
+    const start = Date.now();
+    const res = await client.runRaw("inline-stdin-eof", ["-e", script]);
+    const elapsed = Date.now() - start;
+    assert.equal(res.exitCode, 0);
+    assert.equal(res.stdout, "{}");
+    assert.ok(elapsed < 1_500, `expected immediate EOF return, took ${elapsed}ms`);
+  });
+
+  it("rejects with TIMEOUT when default runner kills a timed-out command", async () => {
+    const client = new BeastClient({
+      binary: process.execPath,
+    });
+    await assert.rejects(
+      () => client.runRaw("slow-inline", ["-e", "setTimeout(()=>{}, 5000)"], 100),
+      (err) => {
+        assert.ok(err instanceof BeastSearchError);
+        assert.equal(err.code, "TIMEOUT");
+        assert.match(err.why ?? "", /timed out after 100ms/);
+        return true;
+      },
+    );
+  });
+
+  it("trims and rejects empty/whitespace query in doomscroll with INVALID_QUERY", async () => {
+    const calls = [];
+    const client = new BeastClient({
+      binary: "/mock/bs",
+      runner: async ({ args }) => {
+        calls.push(args);
+        return { stdout: JSON.stringify({ ok: true }), stderr: "", exitCode: 0 };
+      },
+    });
+
+    await client.doomscroll("   rust   ", { platform: "news" });
+    assert.deepEqual(calls, [["doomscroll", "rust", "--platform", "news", "--json"]]);
+
+    for (const bad of ["   \t  ", "", undefined]) {
+      await assert.rejects(
+        () => client.doomscroll(bad, { limit: 3 }),
+        (err) => {
+          assert.ok(err instanceof BeastSearchError);
+          assert.equal(err.code, "INVALID_QUERY");
+          assert.equal(err.retryable, false);
+          assert.equal(err.field, "query");
+          return true;
+        },
+      );
+    }
+    assert.equal(calls.length, 1);
+  });
+
+  it("decodes S4 error fields, propagates hint, and recovers trailing JSON", async () => {
+    const schema = { type: "object", required: ["query"] };
+    const nested = parseErrorEnvelope(
+      [
+        "WARN retrying transient DNS lookup",
+        JSON.stringify({
+          error: {
+            code: "INVALID_VALUE",
+            message: "limit must be between 0 and 20",
+            retryable: false,
+            did_you_mean: ["--limit"],
+            retry_example: "bs search rust --limit 10",
+            hint: "Pass a value in 0..=20.",
+            expected_schema: schema,
+            field: "--limit",
+          },
+          exit_code: 2,
+        }),
+      ].join("\n"),
+    );
+    assert.equal(nested.code, "INVALID_VALUE");
+    assert.equal(nested.retryable, false);
+    assert.equal(nested.hint, "Pass a value in 0..=20.");
+    assert.equal(nested.suggestion, "Pass a value in 0..=20.");
+    assert.deepEqual(nested.expected_schema, schema);
+    assert.equal(nested.field, "--limit");
+
+    const err = new BeastSearchError(nested, { exitCode: 2 });
+    assert.deepEqual(err.expectedSchema, schema);
+    assert.equal(err.field, "--limit");
+    assert.equal(err.suggestion, "Pass a value in 0..=20.");
+    assert.match(err.message, /suggestion: Pass a value in 0\.\.=20\./);
+
+    const flat = parseErrorEnvelope(
+      JSON.stringify({
+        error: "RATE_LIMITED",
+        why: "upstream returned 429",
+        hint: "Retry after backoff.",
+        retryable: true,
+        did_you_mean: ["search"],
+        expected_schema: schema,
+        field: "query",
+      }),
+    );
+    assert.equal(flat.code, "RATE_LIMITED");
+    assert.equal(flat.retryable, true);
+    assert.equal(flat.suggestion, "Retry after backoff.");
+    assert.equal(flat.hint, "Retry after backoff.");
+    assert.deepEqual(flat.did_you_mean, ["search"]);
+    assert.deepEqual(flat.expected_schema, schema);
+    assert.equal(flat.field, "query");
+
+    const client = new BeastClient({
+      binary: "/mock/bs",
+      runner: async () => ({
+        stdout: "INFO cache warm\nWARN fallback engine used\n{\"ok\":true,\"count\":2}\n",
+        stderr: "",
+        exitCode: 0,
+      }),
+    });
+    assert.deepEqual(await client.search("trailing"), { ok: true, count: 2 });
+  });
+
+  it("builds args for v0.5.0 CLI parity wrappers", async () => {
+    const calls = [];
+    const client = new BeastClient({
+      binary: "/mock/bs",
+      runner: async ({ args }) => {
+        calls.push(args);
+        return { stdout: JSON.stringify({ ok: true }), stderr: "", exitCode: 0 };
+      },
+    });
+
+    await client.searchBatch(["rust", "go"], { limit: 4, textOnly: true });
+    await client.crawl("https://example.com", {
+      depth: 2,
+      maxPages: 10,
+      concurrency: 3,
+      out: "crawl.jsonl",
+      format: "jsonl",
+      crawldir: ".crawl",
+      robots: true,
+      allowedDomains: ["example.com"],
+      cssSelector: "article",
+    });
+    await client.map("https://example.com", { maxUrls: 50, noLinks: true });
+    await client.batch("@batch.json", { compact: true, noFallbacks: true });
+    await client.dataset("climate", { sources: ["zenodo", "owid"], limit: 5, preview: true });
+    await client.vuln("CVE-2024-0001", { format: "sarif", limit: 3 });
+    await client.siteCheck("https://example.com", { checks: ["headers", "tls"] });
+    await client.ui("table", { framework: "react", theme: "minimal", cro: true, limit: 10 });
+    await client.fonts("inter", { category: "sans-serif", scale: true, basePx: 16, ratio: "1.25", limit: 5 });
+    await client.apis("weather", { noAuth: true, https: true, cors: "yes", check: true, limit: 8 });
+    await client.free("hosting", { category: "dev", stack: true, compare: true, limit: 6 });
+    await client.skillSearch("browser", { kind: "skill", pin: "pin.json", limit: 5 });
+    await client.mcpSearch("search", { kind: "mcp", verifyPin: "pin.json", limit: 5 });
+    await client.design("https://example.com", { width: 1280, height: 720, export: "dtcg", breakpoints: true });
+    await client.linkedin("rust engineer", { limit: 4 });
+    await client.tiktok("coding", { limit: 4 });
+    await client.markets("AAPL");
+
+    assert.deepEqual(calls, [
+      ["search-batch", "rust", "go", "--limit", "4", "--text-only", "--json"],
+      [
+        "crawl",
+        "https://example.com",
+        "--depth",
+        "2",
+        "--max-pages",
+        "10",
+        "--concurrency",
+        "3",
+        "--out",
+        "crawl.jsonl",
+        "--format",
+        "jsonl",
+        "--crawldir",
+        ".crawl",
+        "--robots",
+        "--allowed-domain",
+        "example.com",
+        "--css-selector",
+        "article",
+        "--json",
+      ],
+      ["map", "https://example.com", "--max-urls", "50", "--no-links", "--json"],
+      ["batch", "@batch.json", "--compact", "--no-fallbacks", "--json"],
+      ["dataset", "climate", "--source", "zenodo,owid", "--limit", "5", "--preview", "--json"],
+      ["vuln", "CVE-2024-0001", "--format", "sarif", "--limit", "3", "--json"],
+      ["site-check", "https://example.com", "--checks", "headers,tls", "--json"],
+      ["ui", "table", "--framework", "react", "--theme", "minimal", "--cro", "--limit", "10", "--json"],
+      ["fonts", "inter", "--category", "sans-serif", "--scale", "--base-px", "16", "--ratio", "1.25", "--limit", "5", "--json"],
+      ["apis", "weather", "--no-auth", "--https", "--cors", "yes", "--check", "--limit", "8", "--json"],
+      ["free", "hosting", "--category", "dev", "--stack", "--compare", "--limit", "6", "--json"],
+      ["skill-search", "browser", "--kind", "skill", "--pin", "pin.json", "--limit", "5", "--json"],
+      ["mcp-search", "search", "--kind", "mcp", "--verify-pin", "pin.json", "--limit", "5", "--json"],
+      ["design", "https://example.com", "--width", "1280", "--height", "720", "--export", "dtcg", "--breakpoints", "--json"],
+      ["linkedin", "rust engineer", "--limit", "4", "--json"],
+      ["tiktok", "coding", "--limit", "4", "--json"],
+      ["markets", "AAPL", "--json"],
+    ]);
+  });
+
+  it("builds args for v0.5.0 auth, analytics, and hook wrappers", async () => {
+    const calls = [];
+    const client = new BeastClient({
+      binary: "/mock/bs",
+      runner: async ({ args }) => {
+        calls.push(args);
+        return { stdout: JSON.stringify({ ok: true }), stderr: "", exitCode: 0 };
+      },
+    });
+
+    await client.authStatus("x");
+    await client.authSet("x", {
+      acceptTos: true,
+      allowPlaintextAuthFile: true,
+      stdin: true,
+      fromEnv: "X_COOKIE",
+    });
+    await client.authRemove("x");
+    await client.authVerify("x");
+
+    await client.analyticsRecord("search", {
+      domain: "web",
+      detail: "rust",
+      spool: "spool.ndjson",
+    });
+    await client.analyticsQuery({
+      event: "search",
+      domain: "web",
+      since: 1700000000,
+      limit: 25,
+      spool: "spool.ndjson",
+    });
+    await client.analyticsSummary({ since: 1700000000, spool: "spool.ndjson" });
+    await client.analyticsPrune({ olderThanSecs: 86400, spool: "spool.ndjson" });
+
+    await client.hook("pre-tool-use", { ide: "antigravity" });
+
+    assert.deepEqual(calls, [
+      ["auth", "status", "x", "--json"],
+      [
+        "auth",
+        "set",
+        "x",
+        "--accept-tos",
+        "--allow-plaintext-auth-file",
+        "--stdin",
+        "--from-env",
+        "X_COOKIE",
+        "--json",
+      ],
+      ["auth", "remove", "x", "--json"],
+      ["auth", "verify", "x", "--json"],
+      ["analytics", "record", "search", "--domain", "web", "--detail", "rust", "--spool", "spool.ndjson", "--json"],
+      [
+        "analytics",
+        "query",
+        "--event",
+        "search",
+        "--domain",
+        "web",
+        "--since",
+        "1700000000",
+        "--limit",
+        "25",
+        "--spool",
+        "spool.ndjson",
+        "--json",
+      ],
+      ["analytics", "summary", "--since", "1700000000", "--spool", "spool.ndjson", "--json"],
+      ["analytics", "prune", "--older-than-secs", "86400", "--spool", "spool.ndjson", "--json"],
+      ["hook", "pre-tool-use", "--ide", "antigravity"],
+    ]);
+  });
+
+  it("verifies RuntimeAssetsStatus matches the 7-field v0.5.0 schema", async () => {
+    const payload = {
+      ready: false,
+      version: "",
+      bytes: 0,
+      cache_dir: "C:\\cache\\beast-search",
+      compact_extract_ready: false,
+      static_embed_ready: false,
+      last_error: null,
+    };
+    const client = new BeastClient({
+      binary: "/mock/bs",
+      runner: async () => ({ stdout: JSON.stringify(payload), stderr: "", exitCode: 0 }),
+    });
+    const status = await client.runtimeAssetsStatus();
+    assert.deepEqual(
+      Object.keys(status).sort(),
+      [
+        "bytes",
+        "cache_dir",
+        "compact_extract_ready",
+        "last_error",
+        "ready",
+        "static_embed_ready",
+        "version",
+      ],
+    );
+    assert.equal(status.last_error, null);
   });
 });

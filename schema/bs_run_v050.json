@@ -1,0 +1,251 @@
+{
+  "name": "bs_run",
+  "description": "Zero-key read-only Rust search, stealth fetch, research, docs, packages, news, social, media, OSINT, jobs, startups, shop, stateless watch/diff, safety, legal, global markets, analytics query & optional local intel. Use action='help' with query='<action>' for flags/examples.",
+  "annotations": {
+    "readOnlyHint": true,
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "openWorldHint": true
+  },
+  "inputSchema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "action",
+      "query",
+      "url",
+      "urls",
+      "limit",
+      "format",
+      "text_only",
+      "budget_tokens",
+      "max_chars",
+      "wrap_untrusted",
+      "params_json",
+      "batch"
+    ],
+    "properties": {
+      "action": {
+        "type": "string",
+        "description": "One of 53 canonical read-only actions (markets = #53). Use 'help' with query='<action>' for compact action schema and examples.",
+        "enum": [
+          "search",
+          "search_batch",
+          "fetch",
+          "fetch_batch",
+          "extract",
+          "map",
+          "research",
+          "batch",
+          "git",
+          "docs",
+          "pkg",
+          "dataset",
+          "apis",
+          "free",
+          "ui",
+          "fonts",
+          "colors",
+          "design",
+          "audit",
+          "news",
+          "reddit",
+          "youtube",
+          "social",
+          "doomscroll",
+          "intent",
+          "communities",
+          "media",
+          "music",
+          "papers",
+          "patents",
+          "books",
+          "academia",
+          "jobs",
+          "startups",
+          "investors",
+          "sponsors",
+          "maps",
+          "visas",
+          "shop",
+          "deals",
+          "watch",
+          "prospects",
+          "safety",
+          "legal",
+          "markets",
+          "osint",
+          "vuln",
+          "site_check",
+          "skill_search",
+          "local",
+          "analytics",
+          "status",
+          "help"
+        ]
+      },
+      "query": {
+        "type": ["string", "null"],
+        "description": "Primary search query, identifier, or target action name when action='help'."
+      },
+      "url": {
+        "type": ["string", "null"],
+        "description": "Single public HTTP(S) target URL."
+      },
+      "urls": {
+        "type": ["array", "null"],
+        "items": { "type": "string" },
+        "description": "List of public HTTP(S) URLs. Max 8 URLs (enforced server-side)."
+      },
+      "limit": {
+        "type": ["integer", "null"],
+        "description": "Maximum results. Clamped 1..=100 (0 short-circuits empty with zero network calls; negative values return INVALID_ARGS)."
+      },
+      "format": {
+        "type": ["string", "null"],
+        "description": "Optional output format hint (e.g. 'json', 'markdown', 'sarif', 'text')."
+      },
+      "text_only": {
+        "type": ["boolean", "null"],
+        "description": "Return compact plain text/markdown without extra metadata when true."
+      },
+      "budget_tokens": {
+        "type": ["integer", "null"],
+        "description": "Approximate response token budget. Clamped 64..=32000 (enforced server-side)."
+      },
+      "max_chars": {
+        "type": ["integer", "null"],
+        "description": "Maximum response character length. Clamped 256..=120000 (enforced server-side)."
+      },
+      "wrap_untrusted": {
+        "type": ["boolean", "null"],
+        "description": "Wrap externally fetched content in untrusted-data boundary delimiters when true."
+      },
+      "params_json": {
+        "type": ["string", "null"],
+        "description": "Optional JSON object string of action-specific parameters (run action='help' for keys; git supports reverse boolean and history_file string; for batch: {compact, max_concurrency}; watch diff previous_snapshot <= 512 KiB)."
+      },
+      "batch": {
+        "type": ["array", "null"],
+        "description": "DAG steps for action='batch'. Max 32 steps (enforced server-side; max_concurrency clamped 1..=16; total timeout 120000 ms; outputs_by_id <= 1 MiB).",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "id",
+            "action",
+            "query",
+            "url",
+            "urls",
+            "limit",
+            "format",
+            "text_only",
+            "budget_tokens",
+            "max_chars",
+            "wrap_untrusted",
+            "params_json",
+            "depends_on",
+            "select"
+          ],
+          "properties": {
+            "id": {
+              "type": ["string", "null"],
+              "description": "Unique step identifier referenced by depends_on and $prev.<id>."
+            },
+            "action": {
+              "type": "string",
+              "description": "Leaf read-only action (52 actions; recursive 'batch' is disallowed).",
+              "enum": [
+                "search",
+                "search_batch",
+                "fetch",
+                "fetch_batch",
+                "extract",
+                "map",
+                "research",
+                "git",
+                "docs",
+                "pkg",
+                "dataset",
+                "apis",
+                "free",
+                "ui",
+                "fonts",
+                "colors",
+                "design",
+                "audit",
+                "news",
+                "reddit",
+                "youtube",
+                "social",
+                "doomscroll",
+                "intent",
+                "communities",
+                "media",
+                "music",
+                "papers",
+                "patents",
+                "books",
+                "academia",
+                "jobs",
+                "startups",
+                "investors",
+                "sponsors",
+                "maps",
+                "visas",
+                "shop",
+                "deals",
+                "watch",
+                "prospects",
+                "safety",
+                "legal",
+                "markets",
+                "osint",
+                "vuln",
+                "site_check",
+                "skill_search",
+                "local",
+                "analytics",
+                "status",
+                "help"
+              ]
+            },
+            "query": { "type": ["string", "null"] },
+            "url": { "type": ["string", "null"] },
+            "urls": {
+              "type": ["array", "null"],
+              "items": { "type": "string" },
+              "description": "Max 8 URLs (enforced server-side)."
+            },
+            "limit": {
+              "type": ["integer", "null"],
+              "description": "Clamped 1..=100 (enforced server-side)."
+            },
+            "format": { "type": ["string", "null"] },
+            "text_only": { "type": ["boolean", "null"] },
+            "budget_tokens": {
+              "type": ["integer", "null"],
+              "description": "Clamped 64..=32000 (enforced server-side)."
+            },
+            "max_chars": {
+              "type": ["integer", "null"],
+              "description": "Clamped 256..=120000 (enforced server-side)."
+            },
+            "wrap_untrusted": { "type": ["boolean", "null"] },
+            "params_json": { "type": ["string", "null"] },
+            "depends_on": {
+              "type": ["array", "null"],
+              "items": { "type": "string" },
+              "description": "Step IDs that must complete before this step runs."
+            },
+            "select": {
+              "type": ["array", "null"],
+              "items": { "type": "string" },
+              "description": "Optional field projection paths retained from step output."
+            }
+          }
+        }
+      }
+    }
+  }
+}

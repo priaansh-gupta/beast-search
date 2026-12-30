@@ -4,7 +4,7 @@ Beast Search (`bs facebook`) searches public Facebook pages and posts directly f
 
 Back to [Docs Index](README.md) · [Communities](communities.md) · [Instagram](insta.md) · [X](x.md)
 
-## Part 1 — Marketing Overview
+## Part 1: Marketing Overview
 
 Local businesses, community groups, and event organizers often publish their hours, announcements, and links only on a public Facebook page. Opening those pages in a desktop browser usually triggers login overlays and tracking redirects.
 
@@ -18,7 +18,7 @@ Who it's for:
 
 ---
 
-## Part 2 — Technical Reference
+## Part 2: Technical Reference
 
 ### Architecture (`v0.2.0`)
 

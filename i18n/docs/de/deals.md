@@ -2,7 +2,7 @@
 
 **Angebote & Gutscheine** (`bs deals`) findet verifizierte Quellenangebote und offizielle Händler-Aktionsseiten über CheapShark, OzBargain RSS, DealNews RSS, First-Party-URLs (`/deals`/`/offers`/`/student-discount`/`/sales`) und kuratierte Reddit-Deal-Communities — mit einer strikten **Blocklist gegen SEO-Gutscheinfarmen** und expliziter **`VerifiedStatus`-Herkunft** für jeden Eintrag.
 
-Zurück zum [Dokumentationsindex](README.md) · [Einkaufen & Produktsuche](shop.md) · [Gratis-Tarife & Credits](free.md) · [Communities](communities.md) · [Reddit](reddit.md)
+Zurück zum [Dokumentationsindex](../../../docs/README.md) · [Einkaufen & Produktsuche](shop.md) · [Gratis-Tarife & Credits](../../../docs/free.md) · [Communities](../../../docs/communities.md) · [Reddit](../../../docs/reddit.md)
 
 ## Teil 1 — Produktüberblick
 

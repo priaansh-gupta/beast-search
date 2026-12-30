@@ -1,7 +1,7 @@
 {
   "$schema": "https://anthropic.com/claude-code/marketplace.schema.json",
   "name": "beast-search",
-  "description": "Zero-dependency Rust stealth web search, fetch, HTML-to-Markdown extraction, crawler, and ultra-lean MCP plugin.",
+  "description": "Zero-dependency Rust stealth web search, fetch, HTML-to-Markdown extraction, crawler, and single-tool bs_run MCP plugin.",
   "owner": {
     "name": "Priaansh Gupta",
     "url": "https://github.com/priaansh-gupta"
@@ -9,8 +9,8 @@
   "plugins": [
     {
       "name": "beast-search",
-      "description": "Lean 930-char MCP server (search, fetch) bundled with cross-IDE SKILL.md workflows and Rust CLI tools.",
-      "version": "0.2.0",
+      "description": "Single-tool bs_run MCP server (53 read-only actions) bundled with cross-IDE SKILL.md workflows and Rust CLI tools.",
+      "version": "0.5.0",
       "license": "AGPL-3.0-only",
       "source": "./"
     }

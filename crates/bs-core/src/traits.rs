@@ -94,6 +94,12 @@ pub struct FetchRequest {
     /// Allow non-text/binary `Content-Type` payloads (e.g. `application/octet-stream` for `bs update`).
     #[serde(default)]
     pub allow_binary: bool,
+    /// Additional header names to strip on cross-origin redirects.
+    #[serde(default)]
+    pub sensitive_headers: Vec<String>,
+    /// Additional query parameter names to strip on cross-origin redirects.
+    #[serde(default)]
+    pub sensitive_query_params: Vec<String>,
 }
 
 impl Default for FetchRequest {
@@ -115,6 +121,8 @@ impl Default for FetchRequest {
             proxy: None,
             negotiate_markdown: false,
             allow_binary: false,
+            sensitive_headers: Vec::new(),
+            sensitive_query_params: Vec::new(),
         }
     }
 }

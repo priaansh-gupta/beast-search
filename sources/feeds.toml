@@ -1,0 +1,175 @@
+# Beast Search declarative zero-key RSS, Atom, and OPML feed registry.
+# License: AGPL-3.0-only
+#
+# All entries are public syndication feeds or open OPML catalogs requiring
+# zero mandatory API keys.
+
+schema_version = 2
+domain = "feeds"
+disclaimer = "Syndicated public feed metadata only. Content belongs to its respective publishers; verify facts and timestamps at the linked origin."
+disable = []
+
+[[sources]]
+id = "tidings-rss-opml"
+name = "Tidings RSS OPML Catalog"
+region = "global"
+country = "GLOBAL"
+kind = "opml"
+category = "opml-catalog"
+format = "opml"
+parser_kind = "xml_opml"
+auth = "none"
+license = "CC0-1.0"
+tier = "A-ruzstd"
+enabled = true
+ttl_secs = 604800
+etag_enabled = true
+url = "https://github.com/fuxiaoai/tidings-rss"
+attribution_url = "https://github.com/fuxiaoai/tidings-rss"
+notes = "Curated OPML RSS feed metadata catalog under CC0-1.0."
+
+[[sources]]
+id = "kagi-small-web-opml"
+name = "Kagi Small Web Feed List"
+region = "global"
+country = "GLOBAL"
+kind = "opml"
+category = "opml-catalog"
+format = "text"
+parser_kind = "text"
+auth = "none"
+license = "MIT"
+tier = "B-runtime"
+enabled = true
+ttl_secs = 604800
+etag_enabled = true
+url = "https://raw.githubusercontent.com/kagisearch/smallweb/main/smallweb.txt"
+refresh_url = "https://raw.githubusercontent.com/kagisearch/smallweb/main/smallweb.txt"
+attribution_url = "https://github.com/kagisearch/smallweb"
+notes = "Runtime-cached list of independent web RSS and Atom feeds."
+
+[[sources]]
+id = "hn-frontpage-rss"
+name = "Hacker News Front Page RSS"
+region = "global"
+country = "GLOBAL"
+kind = "rss-feed"
+category = "technology"
+format = "rss"
+parser_kind = "rss"
+auth = "none"
+license = "CC0-1.0"
+tier = "C-live-api"
+enabled = true
+ttl_secs = 900
+etag_enabled = true
+url = "https://hnrss.org/frontpage"
+xml_url = "https://hnrss.org/frontpage"
+html_url = "https://news.ycombinator.com/"
+attribution_url = "https://hnrss.org/"
+notes = "Public RSS mirror of the Hacker News front page."
+
+[[sources]]
+id = "lobsters-rss"
+name = "Lobsters Computing News RSS"
+region = "global"
+country = "GLOBAL"
+kind = "rss-feed"
+category = "technology"
+format = "rss"
+parser_kind = "rss"
+auth = "none"
+license = "Custom-Public"
+tier = "C-live-api"
+enabled = true
+ttl_secs = 900
+etag_enabled = true
+url = "https://lobste.rs/rss"
+xml_url = "https://lobste.rs/rss"
+html_url = "https://lobste.rs/"
+attribution_url = "https://lobste.rs/"
+notes = "Public technology link-aggregation RSS feed."
+
+[[sources]]
+id = "github-blog-rss"
+name = "GitHub Blog RSS"
+region = "global"
+country = "GLOBAL"
+kind = "rss-feed"
+category = "engineering"
+format = "rss"
+parser_kind = "rss"
+auth = "none"
+license = "Custom-Public"
+tier = "C-live-api"
+enabled = true
+ttl_secs = 3600
+etag_enabled = true
+url = "https://github.blog/feed/"
+xml_url = "https://github.blog/feed/"
+html_url = "https://github.blog/"
+attribution_url = "https://github.blog/"
+notes = "Official GitHub engineering, product, and security blog feed."
+
+[[sources]]
+id = "rust-blog-atom"
+name = "Rust Official Blog Atom Feed"
+region = "global"
+country = "GLOBAL"
+kind = "rss-feed"
+category = "engineering"
+format = "atom"
+parser_kind = "atom"
+auth = "none"
+license = "Apache-2.0"
+tier = "C-live-api"
+enabled = true
+ttl_secs = 3600
+etag_enabled = true
+url = "https://blog.rust-lang.org/feed.xml"
+xml_url = "https://blog.rust-lang.org/feed.xml"
+html_url = "https://blog.rust-lang.org/"
+attribution_url = "https://blog.rust-lang.org/"
+notes = "Official Rust programming language release announcements and updates."
+
+[[sources]]
+id = "eff-deeplinks-rss"
+name = "EFF Deeplinks RSS"
+region = "global"
+country = "GLOBAL"
+kind = "rss-feed"
+category = "privacy-policy"
+format = "rss"
+parser_kind = "rss"
+auth = "none"
+license = "CC-BY-3.0-US"
+tier = "C-live-api"
+enabled = true
+ttl_secs = 3600
+etag_enabled = true
+url = "https://www.eff.org/rss/updates.xml"
+xml_url = "https://www.eff.org/rss/updates.xml"
+html_url = "https://www.eff.org/deeplinks"
+attribution_url = "https://www.eff.org/"
+notes = "Electronic Frontier Foundation digital rights and policy updates."
+
+[[sources]]
+id = "w3c-news-rss"
+name = "W3C News RSS"
+region = "global"
+country = "GLOBAL"
+kind = "rss-feed"
+category = "standards"
+format = "rss"
+parser_kind = "rss"
+auth = "none"
+license = "Custom-Public"
+tier = "C-live-api"
+enabled = true
+ttl_secs = 3600
+etag_enabled = true
+url = "https://www.w3.org/blog/news/feed/"
+xml_url = "https://www.w3.org/blog/news/feed/"
+html_url = "https://www.w3.org/news/"
+attribution_url = "https://www.w3.org/"
+notes = "Official World Wide Web Consortium standards news and publications."

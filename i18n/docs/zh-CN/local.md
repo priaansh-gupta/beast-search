@@ -55,4 +55,4 @@ bs local --check-scanners
 - **敏感路径黑名单：** 无条件拦截 `.git`、`.ssh`、`.gnupg`、`.aws`、`.kube`、`.azure` 以及 `.pem`、`.key`、`.p12`、`.pfx`、`.kdbx` 等密钥与凭据文件。
 - **100% 本地与零密钥：** 不发起任何网络请求，不上传、不自动执行任何被扫描文件。
 
-[文档索引](README.md) · [主页](../../README.md)
+[文档索引](README.md) · [主页](../../../README.md)

@@ -12,7 +12,7 @@
     },
     {
       "id": "primary_sources",
-      "tool": "sources",
+      "tool": "search",
       "args": {
         "query": "local-first software CRDT",
         "limit": 8

@@ -7,9 +7,11 @@ pub mod arch_map;
 pub mod diagram;
 pub mod diff_radius;
 pub mod forges;
+pub mod history;
 pub mod ingest;
 pub mod redact;
 pub mod registry;
+pub mod reverse;
 pub mod skeleton;
 pub mod wiki;
 
@@ -19,7 +21,7 @@ pub use anatomy::{
     AnatomyEdge, CachedFileAnatomy, ContentFingerprintCache, ExportedSymbol, FileAnatomy,
     RepoAnatomyReport, TokenSavingsReceipt, build_repo_anatomy, build_repo_anatomy_cached,
     build_repo_anatomy_with_diff, content_fingerprint, estimate_tokens_saved,
-    extract_exported_symbols,
+    extract_exported_symbols, is_priority_doc,
 };
 pub use arch_advise::{
     ArchAdvisorReport, ArchAdvisorRequest, ArchDecision, CapacityEstimate, FailureMode,
@@ -32,7 +34,17 @@ pub use arch_map::{
 
 pub use diagram::{DiagramEdge, DiagramNode, RepoDiagram, build_mermaid_diagram};
 pub use diff_radius::{BlastRadiusReport, FileDiffStat, RiskLevel, analyze_diff_blast_radius};
-pub use forges::{ForgeRepo, GitForge, parse_forge_repo};
+pub use forges::{
+    CommitFilter, CommitSummary, ForgeRepo, GitForge, GithubAuthor, GithubCommit,
+    GithubCommitAuthorInfo, GithubCommitPayload, GithubRelease, filter_commits, parse_forge_repo,
+    parse_github_commits, parse_github_release, parse_github_releases,
+};
+pub use history::{
+    DEFAULT_HISTORY_LIMIT, DEFAULT_HISTORY_REF, FileHistoryCommit, FileHistoryReport,
+    MAX_HISTORY_LIMIT, clamp_history_limit, get_file_history, get_github_file_history,
+    get_local_file_history, githistory_url_for_repo, github_file_commits_url, validate_git_ref,
+    validate_history_file_path,
+};
 pub use ingest::{
     estimate_tokens, format_token_count, github_commits_url, github_compare_url,
     github_pr_diff_url, ingest_entries, ingest_local_dir, ingest_zip_bytes, render_digest_sections,
@@ -42,7 +54,11 @@ pub use registry::{
     AwesomeEntry, AwesomeResult, EcosystemKind, EcosystemPackage, EcosystemSearchRequest,
     EcosystemSearchResult, search_awesome, search_ecosystem,
 };
-pub use skeleton::{skeletonize_for_ext, skeletonize_source};
+pub use reverse::{RepoReversePrompt, build_reverse_prompt, gitreverse_url_for_repo};
+pub use skeleton::{
+    EntityDiffSummary, diff_source_entities, extract_skeleton_symbols, skeletonize_for_ext,
+    skeletonize_source,
+};
 pub use wiki::{ModuleDoc, RepoWiki, build_repo_wiki};
 
 /// Safety limits for repository ingestion to prevent zip-bomb and memory exhaustion.
@@ -52,9 +68,9 @@ pub struct IngestLimits {
     pub max_file_size_bytes: usize,
     /// Maximum directory nesting depth (default: 20).
     pub max_directory_depth: usize,
-    /// Maximum total number of files ingested (default: 10,000).
+    /// Maximum total number of files ingested (default: 500).
     pub max_files: usize,
-    /// Maximum total uncompressed bytes across all files (default: 500 MiB).
+    /// Maximum total uncompressed bytes across all files (default: 2 MiB).
     pub max_total_size_bytes: usize,
 }
 
@@ -84,6 +100,9 @@ pub struct RepoIngestRequest {
     pub compress: bool,
     /// Optional glob/pattern exclusions in addition to `.gitignore`.
     pub exclude_patterns: Vec<String>,
+    /// Disable default secret redaction on ingested file contents (`--no-redact`).
+    #[serde(default)]
+    pub no_redact: bool,
     /// Bomb-cap limits.
     pub limits: IngestLimits,
 }
@@ -99,6 +118,7 @@ impl RepoIngestRequest {
             subpath: None,
             compress: false,
             exclude_patterns: Vec::new(),
+            no_redact: false,
             limits: IngestLimits::default(),
         }
     }

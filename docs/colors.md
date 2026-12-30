@@ -1,14 +1,14 @@
-# Fonts & Colors — Color Math, Palette Extract & WCAG/APCA (`bs colors`)
+# Fonts & Colors: Color Math, Palette Extract & WCAG/APCA (`bs colors`)
 
 `bs colors` is a deterministic offline **`png color palette extractor wcag apca cli`** for color-space conversion (HEX, RGB, HSL, OKLCH), WCAG/APCA contrast checks (`--combos`), pure-safe-Rust PNG palette extraction (`--from-image` with a `32 MiB` inflate guard), `shadcn/ui` CSS theme output (`--shadcn`), Delta-E, harmony, mixing, and OKLCH shade ramps.
 
 Back to [Docs Index](README.md) · [Fonts](fonts.md) · [Design Tokens](design.md) · [UI Libraries](ui.md)
 
-## Part 1 — Marketing Overview
+## Part 1: Marketing Overview
 
 Checking whether text is readable against a background, building an evenly spaced shade ramp, pulling a dominant palette out of a brand image, or preparing light and dark theme variables should not require opening a slow web calculator or trusting guesswork.
 
-Beast Search brings accurate color engineering straight into your workflow—offline and instant. Convert brand colors into modern perceptual color spaces, check industry-standard accessibility contrast pairings, extract clean palettes directly from brand images, and emit ready-to-use light and dark theme styles.
+Beast Search brings accurate color engineering straight into your workflow, offline and instant. Convert brand colors into modern perceptual color spaces, check industry-standard accessibility contrast pairings, extract clean palettes directly from brand images, and emit ready-to-use light and dark theme styles.
 
 Who it's for:
 
@@ -18,7 +18,7 @@ Who it's for:
 
 ---
 
-## Part 2 — Technical Reference
+## Part 2: Technical Reference
 
 ### Architecture
 

@@ -1,12 +1,12 @@
 # Benchmarks & Live Smoke Matrix (`bs bench`)
 
-`bs bench` runs live bot-detection fetch benchmarks (`61` sites in `v0.4.0` reference run), authoritative-domain search benchmarks (`30` queries), and a CLI smoke matrix (`--smoke`) with Peak RSS reporting and JSON output. It lets maintainers and power users measure real-world pass rates, median and p95 latency, and memory footprint directly from the binary.
+`bs bench` runs live bot-detection fetch benchmarks, authoritative-domain search benchmarks (`30` queries), and a CLI smoke matrix (`--smoke`) with Peak RSS reporting and JSON output. It lets maintainers and power users measure real-world pass rates, median and p95 latency, and memory footprint directly from the binary.
 
-## Part 1 — Marketing Overview
+## Part 1: Marketing Overview
 
 Scrapers and search wrappers often look fast on a single demo link and quietly regress across real websites protected by bot filters, rate limits, or shifting page layouts. Without a repeatable, polite benchmark, drops in reliability, latency, or memory slip into releases unnoticed.
 
-Beast Search gives you transparent, repeatable performance numbers—and lets you record live responses once and replay them offline with zero network calls so testing never hammers your home IP.
+Beast Search gives you transparent, repeatable performance numbers, and lets you record live responses once and replay them offline with zero network calls so testing never hammers your home IP.
 
 Who it's for:
 
@@ -16,13 +16,13 @@ Who it's for:
 
 ---
 
-## Part 2 — Technical Reference
+## Part 2: Technical Reference
 
-In the verified `v0.4.0` reference run (`27.774 MiB` / `29,123,072` B stripped Fat-LTO binary, `93.57 ms` median warm startup, `15` pure-safe-Rust crates, `918` passed / `0` failed / `0` ignored tests):
+In `v0.5.0` (built with Rust `1.101.0`, `14` pure safe-Rust crates), locked release benchmark results are recorded in [`benchmarks/v0.5.0.json`](../benchmarks/v0.5.0.json) alongside cold-start, `bs status --json`, `mcp` stdio latency/RSS, and `static-embed` metrics (with `compact_extract` honestly marked disabled/deterministic-fallback). Run `bs bench` locally to measure live performance on your own host and network:
 
-- **Live search (`--search`):** **`30 / 30` (`100.0%`)**, `0.6729 s` median, `0.9598 s` p95, `20.28 MiB` RSS.
-- **Bot-protected fetch (`--bots`):** **`43 / 61` (`70.49%`)** batch run (`1.1136 s` median, `3.2257 s` p95, `36.47 MiB` RSS); `www.manomano.it/` verified **PASS** (`fai da te`) on single clean paced fetch → **`44 / 61` (`72.13%`)**.
-- **HTML parse (`bs_5000`):** `1.1084 ms` avg (`0.7468 ms` parse, `0.2188 ms` `css_texts(.item)`), **`34.0×` faster** than Python `BeautifulSoup4 + html5lib` (`37.70 ms` baseline).
+- **Live search (`--search`):** 30-query authoritative-domain meta-search suite with median, p95, and Peak RSS.
+- **Bot-protected fetch (`--bots`):** Stealth TLS fetch suite against `testdata/bots_sites.json` with median, p95, and Peak RSS.
+- **CLI smoke matrix (`--smoke`):** End-to-end exit-code and stdout verification across core subcommands.
 
 ### Architecture Diagram
 
@@ -31,7 +31,7 @@ flowchart LR
     A["bs bench (CLI)"] --> B{"Suite Selection"}
     B -- "--smoke" --> C["run_smoke (CLI subprocess matrix)"]
     C --> D["PASS / WARN / FAIL Report"]
-    B -- "--bots" --> E["bots_sites.json (61 sites in v0.4.0 run)"]
+    B -- "--bots" --> E["bots_sites.json"]
     E --> F["Semaphore (concurrency)"]
     F --> G["BeastFetcher::fetch"]
     B -- "--search" --> H["SEARCH_QUERIES (30 queries)"]
@@ -54,7 +54,7 @@ bs bench [OPTIONS]
 
 | Flag | Default | Description |
 | --- | --- | --- |
-| `--bots` | `true` if neither `--bots` nor `--search` is set | Run the bot-detection benchmark (`testdata/bots_sites.json`, 61 sites in `v0.4.0`). |
+| `--bots` | `true` if neither `--bots` nor `--search` is set | Run the bot-detection benchmark (`testdata/bots_sites.json`). |
 | `--search` | `true` if neither `--bots` nor `--search` is set | Run the 30-query authoritative-domain search benchmark. |
 | `--smoke` | `false` | Run the live-trial CLI smoke matrix across commands (`PASS` / `WARN` / `FAIL`). |
 | `--bots-file <PATH>` | embedded `testdata/bots_sites.json` | Custom path to a `bots_sites.json` fixture file. |
@@ -98,21 +98,21 @@ bs bench --bots --bots-file ./my_sites.json --json
     "total": 61,
     "passed": 43,
     "pass_rate_pct": 70.49,
-    "median_secs": 1.1136,
-    "p95_secs": 3.2257,
+    "median_secs": 1.3303,
+    "p95_secs": 3.8353,
     "failures": []
   },
   "search": {
     "total": 30,
     "passed": 30,
     "pass_rate_pct": 100.0,
-    "median_secs": 0.6729,
-    "p95_secs": 0.9598,
+    "median_secs": 0.7049,
+    "p95_secs": 1.1692,
     "replayed_queries": 0,
     "recorded_queries": 30,
     "failures": []
   },
-  "peak_rss_bytes": 38241280
+  "peak_rss_bytes": 39084032
 }
 ```
 

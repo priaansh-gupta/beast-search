@@ -2,9 +2,9 @@
 
 `bs config` views, updates, lists, and resets Beast Search's persistent `config.toml` file. It runs as an interactive Control Center in a terminal or as scriptable dot-key commands (`get`, `set`, `list`, `show`, `reset`) in automation.
 
-## Part 1 — Marketing Overview
+## Part 1: Marketing Overview
 
-Managing dozens of settings through scattered environment variables or endless command flags gets messy fast. Teams also need clear control—disabling noisy sources, keeping local file access locked down until explicitly approved, and choosing which tools an AI assistant can see.
+Managing dozens of settings through scattered environment variables or endless command flags gets messy fast. Teams also need clear control, disabling noisy sources, keeping local file access locked down until explicitly approved, and choosing which tools an AI assistant can see.
 
 Beast Search keeps every preference in one readable, backed-up configuration file with an interactive Control Center and scriptable shortcuts. Every change saves safely with an automatic backup so rolling back a bad edit takes seconds, and privacy-sensitive features stay switched off by default until you opt in.
 
@@ -16,7 +16,7 @@ Who it's for:
 
 ---
 
-## Part 2 — Technical Reference
+## Part 2: Technical Reference
 
 ### Architecture Diagram
 
@@ -24,9 +24,9 @@ Who it's for:
 flowchart LR
     CMD["bs config (TUI or get/set/list/show/reset)"] --> CFG["BsConfig (50+ dot-keys)"]
     CFG --> VAL["Validation (tool allowlist + SSRF webhook check)"]
-    VAL --> AI["local_ai tier (off by default, zero weights)"]
+    VAL --> RT["local_runtime (static-embed + deterministic extract)"]
     VAL --> ATOM["Atomic write + config.toml.bak backup"]
-    AI --> ATOM
+    RT --> ATOM
     ATOM --> PATH["OS config dir / beast-search / config.toml"]
     PATH --> RT["bs CLI & bs mcp runtime"]
 ```
@@ -144,14 +144,7 @@ ansi = true
 first_run_seen = false
 # remind_after_sessions = 5
 
-[local_ai]
-tier = "off"                       # off | low | medium | high (default: off)
-# extract_model_path = ""          # optional compact_extract sidecar path
-# vision_model_path = ""           # optional vision_model sidecar path
-ocr_fallback = false               # optional ocr_mobile fallback flag
-```
-
-> **Local AI sidecar note (`crates/bs-core/src/local_ai.rs`):** Optional sidecar hooks support `compact_extract` (extract/embed/route), `ocr_mobile` (dedicated ONNX OCR), and `vision_model` (vision OCR & scene captioning on `high`) via JSON-over-stdio (`LocalAiConfig`: `tier`, `ocr_bin`, `extract_bin`, `embed_bin`, `models_dir` defaulting to `~/.beast-search/models`, `timeout_ms = 15000`). **Zero bundled weights, zero automatic downloads, zero C FFI.** When disabled or absent, calls degrade gracefully to pure-Rust `bs-extract` / `BM25F` (`LocalAiOutcome::Fallback`).
+> **Local runtime note (`docs/runtime.md`):** On-device semantic indexing uses `static-embed` (`~29 MiB` cached on disk, `~3.7 MiB` packed in memory, integrity-verified with SHA-256, zero cloud calls), with automatic offline fallback via `--offline`, `--no-fetch-runtime`, or `BS_OFFLINE=1`. Structured extraction runs via fast deterministic parsers with zero neural extraction download in `v0.5.0`. See [Local Runtime & Status](runtime.md).
 
 ### Scriptable Examples & Self-Healing Errors
 

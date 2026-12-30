@@ -21,11 +21,12 @@ pub mod types;
 pub mod window;
 
 pub use bm25::{
-    FIELD_WEIGHT_BODY, FIELD_WEIGHT_HEADING, FIELD_WEIGHT_TITLE, FIELD_WEIGHT_URL_SLUG,
-    HierarchicalChunk, chunk_markdown_by_heading, chunk_markdown_with_hierarchy,
-    compress_passages_bm25, compress_passages_bm25_with_mode, compute_idf, estimate_hapax_density,
-    estimate_tokens, extract_url_slug_tokens, format_breadcrumb, looks_like_code_query,
-    resolve_idf_mode,
+    Bm25FieldWeights, FIELD_WEIGHT_BODY, FIELD_WEIGHT_HEADING, FIELD_WEIGHT_TITLE,
+    FIELD_WEIGHT_URL_SLUG, HierarchicalChunk, block_source_refs, chunk_markdown_by_heading,
+    chunk_markdown_with_hierarchy, compress_passages_bm25, compress_passages_bm25_with_mode,
+    compute_idf, estimate_hapax_density, estimate_tokens, excerpt_head_middle_tail,
+    extract_url_slug_tokens, format_breadcrumb, looks_like_code_query, pack_passages_budget,
+    pack_passages_with_excerpt_fallback, resolve_idf_mode,
 };
 pub use cite::{
     build_citations, build_citations_with_time_filter, detect_conflicts, extract_publication_date,
@@ -37,9 +38,11 @@ pub use decompose::{
 pub use pipeline::ResearchEngine;
 pub use render::render_dossier_markdown;
 pub use rerank::{
-    MINHASH_PERMUTATIONS, RankedBatch, SHINGLE_WIDTH, derive_domain, exact_jaccard_5shingle,
-    fuse_with_domain_cap, fuse_with_domain_cap_and_diagnostics, minhash_signature,
-    minhash_similarity, normalize_doc_url, rerank_mmr, rrf_overlap_diagnostic, shingle_hashes_5,
+    HitsScore, MINHASH_PERMUTATIONS, RankedBatch, SHINGLE_WIDTH, compute_hits_scores,
+    dedup_comments, derive_domain, exact_jaccard_5shingle, funnel_mix_u64, fuse_with_domain_cap,
+    fuse_with_domain_cap_and_diagnostics, minhash_signature, minhash_similarity, normalize_doc_url,
+    rerank_mmr, rrf_overlap_diagnostic, select_longest_body_with_comments, shingle_hashes_5,
+    total_body_and_comments_len,
 };
 pub use router::{
     FallbackMeta, FreshnessWindow, MAX_AUTO_CATEGORIES, MAX_ROUTER_QUERY_BYTES, ResearchCategory,
@@ -49,15 +52,15 @@ pub use router::{
     score_with_confidence,
 };
 pub use types::{
-    AngleQuery, CitationEntry, CompressedPassage, ConflictFinding, ConflictKind,
+    AngleQuery, CitationEntry, Comment, CompressedPassage, ConflictFinding, ConflictKind,
     DEFAULT_BUDGET_TOKENS, DEFAULT_DEDUP_THRESHOLD, DEFAULT_DEPTH, DEFAULT_MAX_STEPS,
     DEFAULT_MMR_LAMBDA, DEFAULT_PER_DOMAIN, DEFAULT_REFERENCE_YEAR, DEFAULT_RRF_K,
     DEFAULT_STALE_AFTER_YEARS, IdfMode, MAX_DEPTH, ResearchAngle, ResearchConfig, ResearchDocument,
-    ResearchDossier, ResearchError, ResearchResult, SourceKind,
+    ResearchDossier, ResearchError, ResearchResult, ResearchRunMetrics, SourceKind,
 };
 pub use window::{
     CivilDate, DEFAULT_RESEARCH_SOURCES, DateMatch, DateRange, DurationSpec, DurationUnit,
-    ResearchSource, TimeFilter,
+    ResearchSource, TimeFilter, filter_strictly_before_date, is_strictly_before_iso_date,
 };
 
 #[cfg(test)]
@@ -196,5 +199,31 @@ mod tests {
         assert!(!dossier.conflicts.is_empty());
         assert!(dossier.summary_markdown.contains("## Key Findings"));
         assert!(dossier.summary_markdown.contains("## Sources"));
+    }
+
+    #[tokio::test]
+    async fn offline_mode_skips_network_providers_and_emits_warning() {
+        let seen = Arc::new(Mutex::new(Vec::new()));
+        let config = ResearchConfig {
+            offline: true,
+            include_academic: true,
+            budget_tokens: 200,
+            ..Default::default()
+        };
+        let engine = ResearchEngine::with_search_provider(
+            Arc::new(MockFetcher),
+            Arc::new(MockSearch {
+                seen_queries: Arc::clone(&seen),
+            }),
+            config,
+        );
+
+        let dossier = engine
+            .research("offline cag crag test")
+            .await
+            .expect("dossier");
+        assert!(seen.lock().expect("lock").is_empty());
+        assert_eq!(dossier.selected_sources, 0);
+        assert!(dossier.warnings.iter().any(|w| w.contains("offline mode")));
     }
 }

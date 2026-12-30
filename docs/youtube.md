@@ -1,10 +1,10 @@
 # YouTube Search, RSS & Transcripts (`bs youtube`)
 
-Beast Search (`bs youtube`) searches public YouTube videos via zero-key `ytInitialData`, reads channel Atom RSS feeds, lists all public caption tracks (`--list-tracks`), and extracts video transcripts with timestamped quote search—no YouTube Data API key and no local video download.
+Beast Search (`bs youtube`) searches public YouTube videos via zero-key `ytInitialData`, reads channel Atom RSS feeds, lists all public caption tracks (`--list-tracks`), and extracts video transcripts with timestamped quote search, no YouTube Data API key and no local video download.
 
 Back to [Docs Index](README.md) · [Doomscroll](doomscroll.md) · [Reddit](reddit.md) · [News](news.md)
 
-## Part 1 — Marketing Overview
+## Part 1: Marketing Overview
 
 A great technical talk or product walkthrough is often buried inside a 90-minute video. Scrubbing through a timeline in a browser is slow, and quota-limited APIs run out fast on automated research tasks.
 
@@ -17,7 +17,7 @@ A great technical talk or product walkthrough is often buried inside a 90-minute
 
 ---
 
-## Part 2 — Technical Reference
+## Part 2: Technical Reference
 
 ### Architecture (`v0.2.0`)
 
@@ -73,7 +73,7 @@ bs youtube "dQw4w9WgXcQ" --transcript --lang en --quote "never gonna" --json
 
 ### MCP Tool
 
-Tool name: `youtube` (available in `full` — 43 tools, `custom`, and `discover` — 2 tools modes).
+Tool name: `youtube` (available in `full`, 43 tools, `custom`, and `discover`, 2 tools modes).
 
 **Request:**
 

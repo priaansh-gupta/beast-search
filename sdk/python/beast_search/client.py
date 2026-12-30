@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 import json
 import os
 import re
@@ -20,11 +21,52 @@ from .errors import (
 )
 from .hooks import HookEvent, HookManager, SdkHook
 
-VALID_LOCAL_AI_TIERS: tuple[str, ...] = ("off", "low", "medium", "high")
 DEFAULT_TIMEOUT: float = 60.0
 DEFAULT_MAX_OUTPUT_BYTES: int = 16 * 1024 * 1024
 
 ProcessRunner = Callable[..., subprocess.CompletedProcess[str]]
+
+
+@dataclass(frozen=True)
+class RuntimeAssetsStatus:
+    """Read-only payload returned by ``bs status --json``.
+
+    Matches ``schema/runtime_assets_status_v050.json``.
+    """
+
+    ready: bool
+    version: str
+    bytes: int
+    cache_dir: str
+    compact_extract_ready: bool
+    static_embed_ready: bool
+    last_error: str | None = None
+
+    @classmethod
+    def from_dict(cls, data: Mapping[str, Any]) -> RuntimeAssetsStatus:
+        """Construct a ``RuntimeAssetsStatus`` from a parsed JSON dictionary."""
+        raw_error = data.get("last_error")
+        return cls(
+            ready=bool(data["ready"]),
+            version=str(data["version"]),
+            bytes=int(data["bytes"]),
+            cache_dir=str(data["cache_dir"]),
+            compact_extract_ready=bool(data["compact_extract_ready"]),
+            static_embed_ready=bool(data["static_embed_ready"]),
+            last_error=str(raw_error) if raw_error is not None else None,
+        )
+
+    def to_dict(self) -> dict[str, Any]:
+        """Serialize this status payload to a JSON-compatible dictionary."""
+        return {
+            "ready": self.ready,
+            "version": self.version,
+            "bytes": self.bytes,
+            "cache_dir": self.cache_dir,
+            "compact_extract_ready": self.compact_extract_ready,
+            "static_embed_ready": self.static_embed_ready,
+            "last_error": self.last_error,
+        }
 
 
 def _is_windows(platform: str | None = None) -> bool:
@@ -175,7 +217,7 @@ def resolve_binary(
                     "Point BS_BIN or BS_BINARY_PATH directly to the native bs.exe binary "
                     "(e.g. ~/.cache/beast-search/v*/bs.exe)."
                 ),
-                example='set BS_BINARY_PATH="%USERPROFILE%\\.cache\\beast-search\\v0.4.9\\bs.exe"',
+                example='set BS_BINARY_PATH="%USERPROFILE%\\.cache\\beast-search\\v0.5.0\\bs.exe"',
             )
         return str(path)
 
@@ -271,8 +313,6 @@ def resolve_binary(
     )
 
 
-def _parse_bool(value: str) -> bool:
-    return value.strip().lower() in {"true", "1", "yes", "on"}
 
 
 class BeastClient:
@@ -357,6 +397,7 @@ class BeastClient:
             proc = self._runner(
                 argv,
                 shell=False,
+                stdin=subprocess.DEVNULL,
                 capture_output=True,
                 text=True,
                 encoding="utf-8",
@@ -840,6 +881,8 @@ class BeastClient:
         compress: bool = False,
         diagram: bool = False,
         wiki: bool = False,
+        reverse: bool = False,
+        history_file: str | None = None,
         search: str | None = None,
         awesome: bool = False,
         branch: str | None = None,
@@ -858,6 +901,10 @@ class BeastClient:
             args.append("--diagram")
         if wiki:
             args.append("--wiki")
+        if reverse:
+            args.append("--reverse")
+        if history_file:
+            args.extend(["--history", history_file])
         if search:
             args.extend(["--search", search])
         if awesome:
@@ -870,7 +917,7 @@ class BeastClient:
         return self._run_json("git", args, timeout=timeout)
 
     # ------------------------------------------------------------------
-    # Wave 5: config & local AI helpers
+    # Wave 5: config & runtime assets status (W03)
     # ------------------------------------------------------------------
 
     def config_get(self, key: str, *, timeout: float | None = None) -> str:
@@ -910,24 +957,28 @@ class BeastClient:
         """Reset Beast Search's ``config.toml`` to defaults."""
         return self._run_raw("config.reset", ["config", "reset"], timeout=timeout).strip()
 
-    def local_ai_status(self, *, timeout: float | None = None) -> dict[str, Any]:
-        """Return the current ``local_ai.*`` configuration status."""
-        cfg = self.config_list(timeout=timeout)
-        return {
-            "tier": cfg.get("local_ai.tier", "off"),
-            "extract_model_path": cfg.get("local_ai.extract_model_path") or None,
-            "vision_model_path": cfg.get("local_ai.vision_model_path") or None,
-            "ocr_fallback": _parse_bool(cfg.get("local_ai.ocr_fallback", "false")),
-        }
+    def runtime_assets_status(self, *, timeout: float | None = None) -> RuntimeAssetsStatus:
+        """Read-only local runtime asset status via ``bs status --json``.
 
-    def local_ai_set_tier(self, tier: str, *, timeout: float | None = None) -> str:
-        """Set ``local_ai.tier`` to one of ``off``, ``low``, ``medium``, or ``high``."""
-        normalized = tier.strip().lower()
-        if normalized not in VALID_LOCAL_AI_TIERS:
-            raise ValueError(
-                f"invalid local_ai tier {tier!r} (expected one of: {', '.join(VALID_LOCAL_AI_TIERS)})"
+        Matches ``schema/runtime_assets_status_v050.json``.
+        """
+        payload = self._run_json("status", ["status", "--json"], timeout=timeout)
+        if not isinstance(payload, Mapping):
+            raise BeastSearchError(
+                "invalid status payload from 'bs status --json'",
+                why="Expected a JSON object matching schema/runtime_assets_status_v050.json.",
+                suggestion="Upgrade bs to v0.5.0+ and retry 'bs status --json'.",
+                retryable=False,
             )
-        return self.config_set("local_ai.tier", normalized, timeout=timeout)
+        try:
+            return RuntimeAssetsStatus.from_dict(payload)
+        except (KeyError, TypeError, ValueError) as exc:
+            raise BeastSearchError(
+                f"invalid status payload from 'bs status --json': {exc}",
+                why="Missing or malformed field in RuntimeAssetsStatus JSON payload.",
+                suggestion="Upgrade bs to v0.5.0+ and retry 'bs status --json'.",
+                retryable=False,
+            ) from exc
 
     # ------------------------------------------------------------------
     # Wave D & Wave E: academia, startups, config sources, communities, music, sponsors
@@ -1546,8 +1597,510 @@ class BeastClient:
         timeout: float | None = None,
     ) -> Any:
         """Fetch curated doomscroll feed via ``bs doomscroll``."""
-        args = ["doomscroll"]
+        trimmed = query.strip() if query is not None else ""
+        if not trimmed:
+            raise BeastSearchError(
+                "INVALID_QUERY",
+                why="doomscroll query must not be empty or whitespace",
+                suggestion="Provide a non-empty topic or keyword.",
+                example='client.doomscroll("rust", limit=10)',
+                code="INVALID_QUERY",
+                retryable=False,
+                hint="Provide a non-empty topic or keyword.",
+                retry_example='client.doomscroll("rust", limit=10)',
+                field="query",
+                command=("doomscroll",),
+            )
+        args = ["doomscroll", trimmed, "--limit", str(limit), "--json"]
+        return self._run_json("doomscroll", args, timeout=timeout)
+
+    # ------------------------------------------------------------------
+    # Command wrapper parity (W13)
+    # ------------------------------------------------------------------
+
+    def search_batch(
+        self,
+        queries: Sequence[str],
+        *,
+        limit: int = 8,
+        timeout: float | None = None,
+    ) -> Any:
+        """Run up to 5 meta-search queries via ``bs search-batch``."""
+        cleaned = [q.strip() for q in queries if q and q.strip()]
+        if not cleaned:
+            raise ValueError("search_batch requires at least one non-empty query")
+        args = ["search-batch", *cleaned, "--limit", str(limit), "--json"]
+        return self._run_json("search-batch", args, timeout=timeout)
+
+    def crawl(
+        self,
+        url: str,
+        *,
+        depth: int = 2,
+        max_pages: int = 500,
+        concurrency: int = 4,
+        out: str | os.PathLike[str] | None = None,
+        format: str | None = None,
+        crawldir: str | os.PathLike[str] | None = None,
+        robots: bool = False,
+        allowed_domains: Sequence[str] | None = None,
+        css_selector: str | None = None,
+        timeout: float | None = None,
+    ) -> Any:
+        """Crawl a site via ``bs crawl``."""
+        args = [
+            "crawl",
+            url,
+            "--depth",
+            str(depth),
+            "--max-pages",
+            str(max_pages),
+            "--concurrency",
+            str(concurrency),
+        ]
+        if out is not None:
+            args.extend(["--out", str(out)])
+        if format is not None:
+            args.extend(["--format", format])
+        if crawldir is not None:
+            args.extend(["--crawldir", str(crawldir)])
+        if robots:
+            args.append("--robots")
+        if allowed_domains:
+            for domain in allowed_domains:
+                args.extend(["--allowed-domain", domain])
+        if css_selector:
+            args.extend(["--css-selector", css_selector])
+        args.append("--json")
+        return self._run_json("crawl", args, timeout=timeout)
+
+    def map(
+        self,
+        url: str,
+        *,
+        max_urls: int = 200,
+        no_links: bool = False,
+        timeout: float | None = None,
+    ) -> Any:
+        """Discover site URLs via ``bs map``."""
+        args = ["map", url, "--max-urls", str(max_urls)]
+        if no_links:
+            args.append("--no-links")
+        args.append("--json")
+        return self._run_json("map", args, timeout=timeout)
+
+    def batch(
+        self,
+        spec: str | Mapping[str, Any],
+        *,
+        compact: bool = False,
+        no_fallbacks: bool = False,
+        timeout: float | None = None,
+    ) -> Any:
+        """Execute a heterogeneous multi-step DAG batch via ``bs batch``."""
+        spec_arg = spec if isinstance(spec, str) else json.dumps(spec)
+        args = ["batch", spec_arg]
+        if compact:
+            args.append("--compact")
+        if no_fallbacks:
+            args.append("--no-fallbacks")
+        args.append("--json")
+        return self._run_json("batch", args, timeout=timeout)
+
+    def dataset(
+        self,
+        query: str,
+        *,
+        sources: Sequence[str] | None = None,
+        limit: int = 5,
+        preview: bool = False,
+        timeout: float | None = None,
+    ) -> Any:
+        """Search zero-key open datasets via ``bs dataset``."""
+        args = ["dataset", query]
+        if sources:
+            args.extend(["--source", ",".join(sources)])
+        if preview:
+            args.append("--preview")
+        args.extend(["--limit", str(limit), "--json"])
+        return self._run_json("dataset", args, timeout=timeout)
+
+    def vuln(
+        self,
+        query: str | None = None,
+        *,
+        sbom_file: str | os.PathLike[str] | None = None,
+        format: str = "json",
+        limit: int = 10,
+        timeout: float | None = None,
+    ) -> Any:
+        """Search public vulnerability advisories via ``bs vuln``."""
+        args = ["vuln"]
         if query:
             args.append(query)
+        if sbom_file is not None:
+            args.extend(["--sbom-file", str(sbom_file)])
+        args.extend(["--format", format, "--limit", str(limit), "--json"])
+        return self._run_json("vuln", args, timeout=timeout)
+
+    def site_check(
+        self,
+        url: str,
+        *,
+        checks: Sequence[str] | None = None,
+        timeout: float | None = None,
+    ) -> Any:
+        """Run passive HTTP/TLS/DNS/reputation checks via ``bs site-check``."""
+        args = ["site-check", url]
+        if checks:
+            args.extend(["--checks", ",".join(checks)])
+        args.append("--json")
+        return self._run_json("site-check", args, timeout=timeout)
+
+    def ui(
+        self,
+        query: str | None = None,
+        *,
+        framework: str | None = None,
+        category: str | None = None,
+        style: str | None = None,
+        theme: str | None = None,
+        cro: bool = False,
+        limit: int = 25,
+        timeout: float | None = None,
+    ) -> Any:
+        """Search open-source UI libraries, theme presets, and CRO frameworks via ``bs ui``."""
+        args = ["ui"]
+        if query:
+            args.append(query)
+        if framework:
+            args.extend(["--framework", framework])
+        if category:
+            args.extend(["--category", category])
+        if style:
+            args.extend(["--style", style])
+        if theme:
+            args.extend(["--theme", theme])
+        if cro:
+            args.append("--cro")
         args.extend(["--limit", str(limit), "--json"])
-        return self._run_json("doomscroll", args, timeout=timeout)
+        return self._run_json("ui", args, timeout=timeout)
+
+    def fonts(
+        self,
+        query: str | None = None,
+        *,
+        category: str | None = None,
+        source: str | None = None,
+        pairing: str | None = None,
+        fontsource: bool = False,
+        scale: bool = False,
+        hygiene: bool = False,
+        base_px: float | None = None,
+        ratio: str | None = None,
+        min_vp: float | None = None,
+        max_vp: float | None = None,
+        font_size: float | None = None,
+        line_height: float | None = None,
+        measure: int | None = None,
+        limit: int = 25,
+        timeout: float | None = None,
+    ) -> Any:
+        """Search open-source fonts, pairings, and typography scales via ``bs fonts``."""
+        args = ["fonts"]
+        if query:
+            args.append(query)
+        if category:
+            args.extend(["--category", category])
+        if source:
+            args.extend(["--source", source])
+        if pairing:
+            args.extend(["--pairing", pairing])
+        if fontsource:
+            args.append("--fontsource")
+        if scale:
+            args.append("--scale")
+        if hygiene:
+            args.append("--hygiene")
+        if base_px is not None:
+            args.extend(["--base-px", str(base_px)])
+        if ratio is not None:
+            args.extend(["--ratio", ratio])
+        if min_vp is not None:
+            args.extend(["--min-vp", str(min_vp)])
+        if max_vp is not None:
+            args.extend(["--max-vp", str(max_vp)])
+        if font_size is not None:
+            args.extend(["--font-size", str(font_size)])
+        if line_height is not None:
+            args.extend(["--line-height", str(line_height)])
+        if measure is not None:
+            args.extend(["--measure", str(measure)])
+        args.extend(["--limit", str(limit), "--json"])
+        return self._run_json("fonts", args, timeout=timeout)
+
+    def apis(
+        self,
+        query: str | None = None,
+        *,
+        category: str | None = None,
+        no_auth: bool = False,
+        https: bool = False,
+        cors: str | None = None,
+        check: bool = False,
+        limit: int = 25,
+        timeout: float | None = None,
+    ) -> Any:
+        """Search curated free/public APIs via ``bs apis``."""
+        args = ["apis"]
+        if query:
+            args.append(query)
+        if category:
+            args.extend(["--category", category])
+        if no_auth:
+            args.append("--no-auth")
+        if https:
+            args.append("--https")
+        if cors:
+            args.extend(["--cors", cors])
+        if check:
+            args.append("--check")
+        args.extend(["--limit", str(limit), "--json"])
+        return self._run_json("apis", args, timeout=timeout)
+
+    def free(
+        self,
+        query: str | None = None,
+        *,
+        category: str | None = None,
+        subcategory: str | None = None,
+        stack: bool = False,
+        compare: bool = False,
+        limit: int = 25,
+        timeout: float | None = None,
+    ) -> Any:
+        """Search curated free tiers and credit programs via ``bs free``."""
+        args = ["free"]
+        if query:
+            args.append(query)
+        if category:
+            args.extend(["--category", category])
+        if subcategory:
+            args.extend(["--subcategory", subcategory])
+        if stack:
+            args.append("--stack")
+        if compare:
+            args.append("--compare")
+        args.extend(["--limit", str(limit), "--json"])
+        return self._run_json("free", args, timeout=timeout)
+
+    def skill_search(
+        self,
+        target: str,
+        *,
+        kind: str | None = None,
+        pin: str | os.PathLike[str] | None = None,
+        verify_pin: str | os.PathLike[str] | None = None,
+        limit: int = 10,
+        timeout: float | None = None,
+    ) -> Any:
+        """Discover, audit, and SHA-256 pin agent skills/MCP packages via ``bs skill-search``."""
+        args = ["skill-search", target]
+        if kind:
+            args.extend(["--kind", kind])
+        if pin is not None:
+            args.extend(["--pin", str(pin)])
+        if verify_pin is not None:
+            args.extend(["--verify-pin", str(verify_pin)])
+        args.extend(["--limit", str(limit), "--json"])
+        return self._run_json("skill-search", args, timeout=timeout)
+
+    def mcp_search(
+        self,
+        target: str,
+        *,
+        pin: str | os.PathLike[str] | None = None,
+        verify_pin: str | os.PathLike[str] | None = None,
+        limit: int = 10,
+        timeout: float | None = None,
+    ) -> Any:
+        """Discover, audit, and SHA-256 pin MCP packages via ``bs mcp-search``."""
+        args = ["mcp-search", target]
+        if pin is not None:
+            args.extend(["--pin", str(pin)])
+        if verify_pin is not None:
+            args.extend(["--verify-pin", str(verify_pin)])
+        args.extend(["--limit", str(limit), "--json"])
+        return self._run_json("mcp-search", args, timeout=timeout)
+
+    def design(
+        self,
+        url: str | None = None,
+        *,
+        cdp_url: str | None = None,
+        width: int = 1920,
+        height: int = 1080,
+        lint: str | os.PathLike[str] | None = None,
+        export: str | None = None,
+        patterns: str | None = None,
+        breakpoints: bool = False,
+        timeout: float | None = None,
+    ) -> Any:
+        """Extract a ``DESIGN.md`` token/style spec via ``bs design``."""
+        args = ["design"]
+        if url:
+            args.append(url)
+        if cdp_url:
+            args.extend(["--cdp-url", cdp_url])
+        args.extend(["--width", str(width), "--height", str(height)])
+        if lint is not None:
+            args.extend(["--lint", str(lint)])
+        if export:
+            args.extend(["--export", export])
+        if patterns is not None:
+            args.extend(["--patterns", patterns])
+        if breakpoints:
+            args.append("--breakpoints")
+        args.append("--json")
+        return self._run_json("design", args, timeout=timeout)
+
+    def linkedin(
+        self,
+        query: str,
+        *,
+        limit: int = 10,
+        cookie_file: str | os.PathLike[str] | None = None,
+        cdp_url: str | None = None,
+        timeout: float | None = None,
+    ) -> Any:
+        """Search public LinkedIn profiles and posts via ``bs linkedin``."""
+        args = ["linkedin", query]
+        if cookie_file is not None:
+            args.extend(["--cookie-file", str(cookie_file)])
+        if cdp_url:
+            args.extend(["--cdp-url", cdp_url])
+        args.extend(["--limit", str(limit), "--json"])
+        return self._run_json("linkedin", args, timeout=timeout)
+
+    def tiktok(
+        self,
+        query: str,
+        *,
+        limit: int = 10,
+        cookie_file: str | os.PathLike[str] | None = None,
+        cdp_url: str | None = None,
+        timeout: float | None = None,
+    ) -> Any:
+        """Search public TikTok videos and creators via ``bs tiktok``."""
+        args = ["tiktok", query]
+        if cookie_file is not None:
+            args.extend(["--cookie-file", str(cookie_file)])
+        if cdp_url:
+            args.extend(["--cdp-url", cdp_url])
+        args.extend(["--limit", str(limit), "--json"])
+        return self._run_json("tiktok", args, timeout=timeout)
+
+    def markets(
+        self,
+        query: str | None = None,
+        *,
+        timeout: float | None = None,
+    ) -> Any:
+        """Query global markets data via ``bs markets``."""
+        args = ["markets"]
+        trimmed = query.strip() if query is not None else ""
+        if trimmed:
+            args.append(trimmed)
+        args.append("--json")
+        return self._run_json("markets", args, timeout=timeout)
+
+    def sources(
+        self,
+        action: str = "list",
+        name: str | None = None,
+        *,
+        timeout: float | None = None,
+    ) -> str:
+        """Manage overlay sources via ``bs config sources <action> [name]``."""
+        args = ["config", "sources", action]
+        if name:
+            args.append(name)
+        return self._run_raw("config.sources", args, timeout=timeout).strip()
+
+    def watch(
+        self,
+        action: str,
+        key: str | None = None,
+        *,
+        price_cents: int | None = None,
+        currency: str = "USD",
+        stock: str = "unknown",
+        url: str | None = None,
+        body: str | None = None,
+        state_file: str | os.PathLike[str] | None = None,
+        timeout: float | None = None,
+    ) -> Any:
+        """Unified dispatcher for ``bs watch`` (``status``, ``price``, ``page``)."""
+        normalized = action.strip().lower()
+        if normalized == "status":
+            return self.watch_status(state_file=state_file, timeout=timeout)
+        if normalized == "price":
+            if not key or price_cents is None:
+                raise ValueError("watch('price', ...) requires key and price_cents")
+            return self.watch_price(
+                key,
+                price_cents=price_cents,
+                currency=currency,
+                stock=stock,
+                url=url,
+                state_file=state_file,
+                timeout=timeout,
+            )
+        if normalized == "page":
+            if not key:
+                raise ValueError("watch('page', ...) requires key")
+            return self.watch_page(
+                key,
+                url=url,
+                body=body,
+                state_file=state_file,
+                timeout=timeout,
+            )
+        raise ValueError(
+            f"invalid watch action {action!r} (expected one of: status, price, page)"
+        )
+
+    def auth(
+        self,
+        action: str,
+        *extra_args: str,
+        timeout: float | None = None,
+    ) -> Any:
+        """Invoke ``bs auth <action>`` (thin wrapper pending CLI subcommand wire)."""
+        args = ["auth", action, *extra_args, "--json"]
+        return self._run_json("auth", args, timeout=timeout)
+
+    def analytics(
+        self,
+        *extra_args: str,
+        timeout: float | None = None,
+    ) -> Any:
+        """Invoke ``bs analytics``."""
+        args = ["analytics", *extra_args, "--json"]
+        return self._run_json("analytics", args, timeout=timeout)
+
+    def hook(
+        self,
+        action: str,
+        *extra_args: str,
+        timeout: float | None = None,
+    ) -> Any:
+        """Invoke native fail-open IDE hook handler ``bs hook <event>`` (no ``--json`` flag)."""
+        args = ["hook", action, *extra_args]
+        stdout = self._run_raw("hook", args, timeout=timeout).strip()
+        if not stdout:
+            return {}
+        try:
+            return json.loads(stdout)
+        except json.JSONDecodeError:
+            return {"output": stdout}

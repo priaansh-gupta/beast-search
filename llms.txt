@@ -1,126 +1,137 @@
 # Beast Search (`bs`)
 
-> Zero-key, single-binary Rust (`27.774 MiB`, `93.57 ms` warm startup) web search, stealth TLS fetcher (`--preset`), Markdown extractor, bounded crawler, categorized deep research router (`--category`, `--country`), `Shopping & Coupons` (`bs shop`, `bs deals`), price/restock/page/JSONPath watch (`bs watch`), Lead Finder (`bs prospects`), Consumer Safety (`bs safety`), legal search (`bs legal`), agent skill security scanner, 3-tier job search (`120` ATS parsers + `399` multi-board specs + curated tech job feed), `Identity Lookup` (`bs hunter`/`bs osint` + `site_check` + `vuln`), docs/dataset/package lookup, legal OA `Papers, Books & Patents`, `Universities & Scholarships` (`bs academia`), `Travel, Visas & Maps` (`bs visas`, `bs maps`), `Startups, Investors & Grants` (`bs startups`, `bs investors`, `bs free`), `Events, Vendors & Sponsors` (`bs sponsors`), `bs communities`, `Media, Music & Sound` (`bs media`, `bs music --kind sfx`), **258** verified RSS/Atom news feeds + OPML 2.0, **14** fail-safe `sources/` overlays, `Git Intelligence` (`--arch`/`--advise`/`--anatomy`), design/UI/`Fonts & Colors` (`1,700+` Fontsource), 4-signal zero-key SEO/GEO/AEO/CRO/`--a11y` audits, read-only local file intel (`props`, MIME spoof, archives, duplicates, threat scan) & AI session search, batch DAGs + `10` `recipes/*.json` presets, and **47**-tool MCP server (`--mode lean|discover|full|custom`, spill-file truncation hint, self-healing `ErrorEnvelope`). Version `0.4.9`. **15** pure-safe-Rust crates (`#![forbid(unsafe_code)]`, `0` `unsafe {` blocks), optional off-by-default `Vision, OCR & Embeddings` sidecar hooks, licensed **`AGPL-3.0-only`** (commercial dual license available).
+> Zero-key, single-binary pure safe-Rust (`v0.5.0`, MSRV `1.101` / Rust `1.101.0`, Edition `2024`, `AGPL-3.0-only`) web search, stealth TLS fetcher, Markdown extractor, bounded crawler, zero-LLM deep research router, and **1-tool MCP server** (`bs_run`, `readOnlyHint: true`, **53** canonical read-only actions, `52` leaf `batch` actions, `markets` #53). Zero API credits, zero mandatory API keys, zero Node/Python/Chromium runtimes. Built across **14** pure-safe-Rust crates (`#![forbid(unsafe_code)]`, `0` `unsafe` blocks; `bs-news` merged into `bs-social::news`), **1** unified skill + **7** lazy `references/`, **10** real `ruzstd` Tier-A data packs (`636,640 B` / `15 MiB` cap), and **`5,099+` Rust tests** (`+ 71` Go/Py/TS = **`5,170`** unique automated tests).
 
-Repository: https://github.com/priaansh-gupta/beast-search
-npm package: `@priaansh-gupta/beast-search`
-crates.io binary crate: `bs-cli`
-Container: `ghcr.io/priaansh-gupta/beast-search:latest`
-MCP Registry: `io.github.priaansh-gupta/beast-search`
-License: `AGPL-3.0-only` ([LICENSE](LICENSE)) · [CLA](CLA.md) · [Security](SECURITY.md)
+- Repository: https://github.com/priaansh-gupta/beast-search
+- npm package: `@priaansh-gupta/beast-search`
+- PyPI CLI launcher: `beast-search-cli`
+- crates.io binary crate: `bs-cli`
+- Container: `ghcr.io/priaansh-gupta/beast-search:latest`
+- MCP Registry: `io.github.priaansh-gupta/beast-search`
+- License: `AGPL-3.0-only` ([LICENSE](LICENSE)) · [CLA](CLA.md) · [Security](SECURITY.md)
 
-## Verified `v0.4.0` Metrics
+## Verified `v0.5.0` Facts & Engineering Posture
 
-- **Binary:** `27.774 MiB` (`29,123,072` B) stripped Fat-LTO `bs.exe` (`bs 0.4.0`), `93.57 ms` median warm startup (`86.45`–`130.43 ms`)
-- **Live search (`--search`):** `30/30` (`100.0%`), `0.6729 s` med, `0.9598 s` p95, `20.28 MiB` Peak RSS (`21,262,336` B)
-- **Bot-protected fetch (`--bots`):** `43/61` (`70.49%`) batch run (`1.1136 s` med, `3.2257 s` p95, `36.47 MiB` RSS); single clean paced probe of `www.manomano.it/` verified **PASS** (`fai da te`), matching **`44/61` (`72.13%`)** (`Cloudflare 10/16`, `Akamai 8/8`, `PX 6/6`, `AWS WAF 3/3`, `Anubis 3/3`, `In-house 7/8`, `Kasada 2/3`, `DataDome 5/11`, `Imperva 0/2`, `Fastly 0/1`)
-- **HTML parse (`bs_5000`):** `1.1084 ms` avg (`0.7468 ms` parse, `0.2188 ms` CSS; `34.0×` faster than `Python BS4 + html5lib (37.70 ms)`)
-- **MCP (`47` tools):** supports `--mode lean|discover|full|custom` (`+site_check`, `+vuln`, `+patents`, `+legal`)
-- **Tests & security:** `918` passed / `0` failed / `0` ignored across `15` pure-safe-Rust crates (`#![forbid(unsafe_code)]`, `0` `unsafe {` blocks); `cargo-audit` runs in CI (`security-deep.yml`)
+- **Toolchain & Workspace:** Rust `1.101.0` (MSRV `1.101`, Edition `2024`, `trim-paths = "object"` in `[profile.release]`), **14** pure-safe-Rust crates (`#![forbid(unsafe_code)]`, `0` `unsafe` blocks, `0` new mandatory C FFI).
+- **Automated Tests:** `5,099` unique Rust tests (`53` doc-tests) + `71` SDK tests (`11` Go, `35` Python, `25` TypeScript) = **`5,170` total** (`0` failing, `0` ignored).
+- **1-Tool MCP Server (`bs_run`):** `readOnlyHint: true`, `destructiveHint: false`, `idempotentHint: true`, **53** canonical read-only actions (`52` leaf `batch` actions, `markets` #53), strict JSON Schema (`strict: true`), spill-file truncation hints, and **self-healing `ErrorEnvelope`** (`code`, `message`, `retryable`, `did_you_mean`, `retry_example`, `hint`).
+- **Highlighted Workflows:** **BYO custom sources + `bs auth` (`source:<id>`)** for adding your own authenticated/private endpoints cleanly via OS keyring; **self-healing `ErrorEnvelope`** for automatic agent recovery; plus **`markets`** (#53 macro/trade indicators), **`jobs`** (pure-Rust ATS parsers & CSV), **`papers`** (arXiv/OpenAlex/Europe PMC/BibTeX), **`academia`** (universities, scholarships, tests, exchanges), **`news`** (streaming RSS/Atom/OPML 2.0), and **`osint`/`hunter`** (passive recon, RDAP, CT, IOC, `site_check`, `vuln`).
+- **On-Device Intelligence (`local_runtime`):**
+  - `static-embed` (**shipped**): custom-packed local runtime for instant CPU semantic indexing (`~29 MiB` cached on disk, `~3.7 MiB` packed, integrity-verified SHA-256, zero cloud calls, graceful offline fallback).
+  - `compact-extract` (**deterministic fallback**): `compact_extract_ready: false`; structured extraction runs pure-Rust deterministic parsers (JSON-LD, hydration blobs, HTML tables, DOM density, PDF/markup extractors) with zero neural extraction download.
+- **Data Packs & Overlays:** **10** real `ruzstd` Tier-A packs (`636,640` B compressed / `15,728,640` B cap = `4.05%`), **14** fail-safe `sources/` overlays, plus **BYO custom sources** with `bs auth` (`source:<id>`) credential scoping.
+- **Measured `benchmarks/v0.5.0.json` (PGO + fresh-IP live):** `44.74 MiB` (`46,909,440` B) PGO release binary, `53.74 ms` median cold start (`--version`), `55.86 ms` median `status --json`, `0.18 ms` `p50` / `0.31 ms` `p95` across `200` offline `bs_run` MCP calls, `11.71 MiB` RSS (`0.10%` 1k-req soak drift, `0` errors). Fresh-IP live suites: **`30/30` search** post-oracle-sync (`29/30` pre-sync; `docs.nginx.com` was #1), **`43/61` bots (`70.49%`)**, med `1.33 s` / p95 `3.84 s`, Peak RSS `37.27 MiB` (`Akamai` 8/8, `PerimeterX` 6/6, `Anubis` 3/3, `AWS WAF` 3/3).
+- **Security Posture:** Zero mandatory API keys; fail-closed `allow_local_roots = []` across every local-path MCP action; fail-closed OS keyring (`bs auth`, AEAD `auth.enc` fallback only with explicit opt-in); pinned DNS SSRF guard (`MAX_REDIRECTS = 5`); offline sandboxed JS challenge solver (`16 MiB` heap / `256 KiB` stack / `5 s` interrupt).
 
 ## Core Docs & Legal
 
 - [README](README.md): Overview, quickstart, feature matrix, IDE setup, SDKs, security model
-- [Features Reference](FEATURES.md): Full command, flag, crate, and safety catalog
-- [Benchmarks](BENCHMARKS.md): Full 61-site bot matrix, 30-query search suite, HTML parse, and MCP payload tables
+- [Features Reference](FEATURES.md): Complete command, `bs_run` action, crate, and safety catalog
+- [Benchmarks](BENCHMARKS.md): Cold-start, MCP latency, RSS, and HTML parse tables
 - [Installation Guide](INSTALLATION.md): `npx`, `npm`, `cargo`, static binaries, SHA-256 verification, Docker, HTTP MCP
-- [FAQ](FAQ.md): 144 answer-first Q&As across 16 domains + 9 factual open-source comparisons
-- [Security Policy](SECURITY.md): Vulnerability reporting, SSRF guard, QuickJS-NG sandbox, safe Rust posture
+- [FAQ](FAQ.md): Answer-first Q&As across all domains and factual comparisons
+- [Upgrading Guide](UPGRADING.md): Migration notes for `v0.5.0` (`bs_run`, `14` crates, MSRV `1.101`)
+- [Governance](GOVERNANCE.md): Project governance and contribution model
+- [Maintainers](MAINTAINERS.md): Active maintainers and triage roles
+- [Security Policy](SECURITY.md): Vulnerability reporting, SSRF guard, sandbox, remote asset URLs & SHA-256 digests
 - [CLA](CLA.md): Contributor License Agreement and commercial dual-licensing inquiry path
 - [LICENSE](LICENSE): `AGPL-3.0-only` license text
-- [Changelog](CHANGELOG.md): Release history (`0.1.0` through `0.4.9`)
-- [Config Schema](schema/beast-v1.json): JSON Schema for `config.toml` and optional `local_ai` sidecars
-- [Full LLM Reference](llms-full.txt): Self-contained plain-Markdown mirror of `v0.4.9` + all FAQs
-- [Docs Index (63 files: 62 Guides + README)](docs/README.md)
+- [Changelog](CHANGELOG.md): Release history through `0.5.0`
+- [Config Schema](schema/beast-v1.json): JSON Schema for `config.toml`
+- [MCP Tool Schema](schema/bs_run_v050.json): JSON Schema for the 1-tool `bs_run` MCP interface (`53` actions)
+- [Full LLM Reference](llms-full.txt): Self-contained plain-Markdown mirror
+- [Docs Index](docs/README.md)
+
+## `v0.5.0` Platform & Operations Guides (`docs/`)
+
+- [auth.md](docs/auth.md): `bs auth` fail-closed OS keyring, **`source:<id>`** BYO custom-source credential scoping, redacted `Debug` output, and explicit AEAD plaintext fallback
+- [analytics.md](docs/analytics.md): `bs analytics` local usage store and optional read-only `GET`-only stats queries
+- [hooks.md](docs/hooks.md): `bs hook` native Rust lifecycle hooks
+- [runtime.md](docs/runtime.md): `local_runtime` (`static-embed` on-device semantic indexing + deterministic extraction fallback) and `bs status --json`
+- [monitoring.md](docs/monitoring.md): Source overlay monitoring and weekly non-blocking canary checks
 
 ## SDKs (4 Languages)
 
-- [Rust SDK (`crates/bs-sdk`)](crates/bs-sdk/): Safe embeddable Rust SDK plus 14 workspace crates (`#![forbid(unsafe_code)]`)
-- [Python SDK (`sdk/python/`)](sdk/python/): Typed Python wrapper (`beast-search`)
-- [TypeScript SDK (`sdk/ts/`)](sdk/ts/): Typed TypeScript/Node wrapper (`@priaansh-gupta/beast-search-sdk`)
+- [Rust SDK (`crates/bs-sdk`)](crates/bs-sdk/): Safe embeddable Rust SDK plus 13 workspace crates (`14` total, `#![forbid(unsafe_code)]`)
+- [Python SDK (`sdk/python/`)](sdk/python/): Zero-dependency typed Python wrapper (`beast-search`)
+- [TypeScript SDK (`sdk/ts/`)](sdk/ts/): Zero-runtime-dependency TypeScript/ESM wrapper (`@priaansh-gupta/beast-search-sdk`)
 - [Go SDK (`sdk/go/`)](sdk/go/): Typed Go wrapper
 
-## Agent Skills (`skills/`, 31 Domain Skills)
+## Unified Agent Skill (`skills/`, 1 Skill + 7 Lazy References)
 
-`academia`, `apis`, `audit`, `beast-search`, `books`, `colors`, `communities`, `dataset`, `design`, `docs`, `fetch`, `files`, `fonts`, `free`, `git`, `hunter`, `investors`, `jobs`, `media`, `music`, `news`, `papers`, `patents`, `pkg`, `research`, `search`, `sources`, `sponsors`, `startups`, `ui`, `visas` (each at `skills/<name>/SKILL.md`).
+- `skills/beast-search/SKILL.md`
+- References: `academia-security.md`, `auth-safety.md`, `business-life.md`, `dev-design-audit.md`, `local-analytics.md`, `research-web.md`, `social-media-news.md`
 
-## All 62 Feature Guides (`docs/`)
+## All 68 Feature Guides (`docs/`)
 
 ### Core Web, Research & Configuration (12)
 - [search.md](docs/search.md): Concurrent zero-key meta-search with RRF (`k=60`) and `BS_SEARXNG_URL` hook
 - [fetch.md](docs/fetch.md): Stealth TLS/HTTP2 page fetching (`--preset`), Markdown extraction, `@eN` refs
-- [extract.md](docs/extract.md): HTTP requests with CSS selector, JSONPath, main-content, and file export
+- [extract.md](docs/extract.md): HTTP requests with CSS selector, `jaq` JSON filter, main-content, PDF, and file export
 - [crawl.md](docs/crawl.md): Bounded site crawling with `redb` spill, `AutoThrottle`, and `robots.txt`
 - [map.md](docs/map.md): Site URL discovery via `/llms.txt`, `/robots.txt`, and sitemaps
 - [batch.md](docs/batch.md): Concurrent DAG workflows (up to 32 steps) with `$prev.<id>` chaining
-- [recipes.md](docs/recipes.md): 10 ready-to-run JSON DAG presets in `recipes/*.json`
+- [recipes.md](docs/recipes.md): Ready-to-run JSON DAG presets in `recipes/*.json`
 - [research.md](docs/research.md): 4-stage zero-LLM research router with `[1]..[N]` citations
 - [docs.md](docs/docs.md): Live library docs, `--llms`, `--diff`, and `--stackoverflow`
-- [config.md](docs/config.md): Persistent `config.toml` toggles, Control Center, and dot-keys
-- [sources.md](docs/sources.md): 14 fail-safe overlay domains and OPML 2.0 feed imports
+- [config.md](docs/config.md): Persistent `config.toml` toggles and dot-keys
+- [sources.md](docs/sources.md): **BYO custom sources** (`source:<id>` with `bs auth`), 14 fail-safe overlay domains, 10 Tier-A `ruzstd` packs, and OPML 2.0 imports
 - [sdk.md](docs/sdk.md): Safe Rust SDK with typed builders, hooks, and SSRF-safe webhooks
 
 ### Developer, Audit, Security & Design (11)
 - [skill-search.md](docs/skill-search.md): Static agent skill security scanner and SHA-256 rug-pull pinning
-- [git.md](docs/git.md): `Git Intelligence`: multi-forge ingest, Mermaid, `--arch` PageRank, `--advise` ADR, `--anatomy` repo structure
+- [git.md](docs/git.md): Multi-forge ingest, Mermaid, `--arch` PageRank, `--advise` ADR, `--anatomy` repo structure, `--reverse`, `--history`
 - [pkg.md](docs/pkg.md): 12 registries, OSV advisories, `--latest`, `--check-manifest`, `--upgrade-plan`
-- [audit.md](docs/audit.md): 4-signal zero-key keywords, 125+ SEO/GEO/AEO/CRO rules, and `--a11y`
-- [hunter.md](docs/hunter.md): `Identity Lookup` (`bs hunter`/`bs osint`): passive OSINT v2, 480 handle rules, 60 tech fingerprints, RDAP, CT subdomains, IOC, `site_check`, and `vuln`
+- [audit.md](docs/audit.md): 4-signal zero-key keywords, 125+ SEO/GEO/AEO/CRO rules, SARIF export, and `--a11y`
+- [hunter.md](docs/hunter.md): Passive OSINT (`bs hunter`/`bs osint`), handle rules, tech fingerprints, RDAP, CT subdomains, IOC, `site_check`, and `vuln`
 - [design.md](docs/design.md): `DESIGN.md` extraction, `--lint`, `--export dtcg|css|tailwind`, `--breakpoints`
-- [ui.md](docs/ui.md): 156 UI libraries (782 entries), 50 themes, and 23 CRO frameworks
-- [fonts.md](docs/fonts.md): `Fonts & Colors`: 113 curated + 1,700+ Fontsource fonts, `--scale`, `--hygiene`
+- [ui.md](docs/ui.md): 156 UI libraries, 50 themes, and 23 CRO frameworks
+- [fonts.md](docs/fonts.md): 113 curated + 1,700+ Fontsource fonts, `--scale`, `--hygiene`
 - [colors.md](docs/colors.md): Color math, WCAG/APCA, `--from-image` PNG extract (`32 MiB` guard), `--shadcn`
-- [apis.md](docs/apis.md): 125 curated public APIs across 30 categories with live `--check` probes
+- [apis.md](docs/apis.md): Curated public APIs across 30 categories with live `--check` probes
 - [free.md](docs/free.md): Curated free tiers & startup credits with `--stack` and `--compare`
 
-### Data, Jobs, Social & Discovery (30)
-- [jobs.md](docs/jobs.md): 120 dedicated pure-Rust ATS parsers + 399 multi-board specs, curated tech job feed, `match_score`, RFC 4180 CSV (formula-injection neutralization)
-- [papers.md](docs/papers.md): `Papers, Books & Patents`: arXiv, OpenAlex, Semantic Scholar, Europe PMC (legal OA)
+### Data, Jobs, Social, Markets & Discovery (31)
+- [jobs.md](docs/jobs.md): Pure-Rust ATS parsers, multi-board specs, `match_score`, RFC 4180 CSV (formula-injection safe)
+- [papers.md](docs/papers.md): arXiv, OpenAlex, Semantic Scholar, Europe PMC (legal open-access)
 - [patents.md](docs/patents.md): Zero-key patent search by keyword, assignee, or inventor
-- [academia.md](docs/academia.md): `Universities & Scholarships`: `uni`, `scholarships` (`.ics`), `tests`, `exchanges`, 10 visas
+- [academia.md](docs/academia.md): `uni`, `scholarships` (`.ics`), `tests`, `exchanges`, student visa portals
 - [books.md](docs/books.md): Legal open-access and public-domain libraries with `--extract`/`--download`
 - [dataset.md](docs/dataset.md): Hugging Face, Zenodo, OpenML, World Bank v2, OWID, Data.gov v4
-- [news.md](docs/news.md): 258 verified RSS/Atom feeds (32 countries), OPML 2.0, Forex Factory, dev feeds
-- [reddit.md](docs/reddit.md): `Reddit & Discord`: zero-key PullPush/Arctic Shift fallbacks and optional OAuth
-- [youtube.md](docs/youtube.md): `YouTube, IG & Facebook`: `--list-tracks` captions, transcripts, optional `compact_stt`
-- [x.md](docs/x.md): `X & Threads`: public discovery with FxTwitter and syndication fallbacks
+- [news.md](docs/news.md): Verified RSS/Atom feeds via streaming `quick-xml` & `feed-rs`, OPML 2.0, dev feeds
+- [reddit.md](docs/reddit.md): Zero-key PullPush/Arctic Shift fallbacks and optional OAuth
+- [youtube.md](docs/youtube.md): `--list-tracks` captions and public transcripts
+- [x.md](docs/x.md): Public discovery with FxTwitter and syndication fallbacks
 - [linkedin.md](docs/linkedin.md): Public LinkedIn profile and post discovery
 - [insta.md](docs/insta.md): Public Instagram profile and post discovery
 - [facebook.md](docs/facebook.md): Public Facebook page and post discovery
-- [tiktok.md](docs/tiktok.md): Public TikTok video and creator discovery (ISP-block fallback note)
+- [tiktok.md](docs/tiktok.md): Public TikTok video and creator discovery
 - [doomscroll.md](docs/doomscroll.md): Multi-platform trend radar across Reddit, News, YouTube, GitHub, and X
 - [intent.md](docs/intent.md): Pain points, alternatives, how-to intent, and `DemandSummary`
-- [communities.md](docs/communities.md): `Events & Communities`: Discord, Threads, WhatsApp, Reddit, FB, X, Lemmy, Matrix
-- [music.md](docs/music.md): `Media, Music & Sound`: MusicBrainz, Cover Art, LRCLIB, Radio, `--kind sfx`
-- [sponsors.md](docs/sponsors.md): `Events, Vendors & Sponsors`: OpenCollective v2, GH Sponsors HTML, JSON-LD, ProPublica Form 990
-- [shop.md](docs/shop.md): `Shopping & Coupons`: Open Facts, Open Prices, Wikidata GTIN, FX, travel links, WAF diagnostics
-- [deals.md](docs/deals.md): `Shopping & Coupons`: CheapShark, OzBargain/DealNews RSS, official offers, coupon-farm blocklist
-- [investors.md](docs/investors.md): `Startups, Investors & Grants`: SEC EDGAR Form D/C, Form ADV links, open dirs
-- [visas.md](docs/visas.md): `Travel, Visas & Maps`: 15 official gov visa portals, 8 types, anti-spoofing guard
+- [communities.md](docs/communities.md): Public community discovery across open and social platforms
+- [music.md](docs/music.md): MusicBrainz, Cover Art, LRCLIB, Radio, `--kind sfx`
+- [sponsors.md](docs/sponsors.md): OpenCollective v2, GitHub Sponsors HTML, JSON-LD, ProPublica Form 990
+- [shop.md](docs/shop.md): Open Facts, Open Prices, Wikidata GTIN, FX, travel links, WAF diagnostics
+- [deals.md](docs/deals.md): CheapShark, OzBargain/DealNews RSS, official offers, coupon-farm blocklist
+- [investors.md](docs/investors.md): SEC EDGAR Form D/C, Form ADV links, open directories
+- [visas.md](docs/visas.md): 15 official government visa portals, 8 types, anti-spoofing guard
 - [startups.md](docs/startups.md): `--mode launches|funding|funded|launch|sponsors|investors`
 - [media.md](docs/media.md): Zero-key Wikimedia, Openverse, NASA, Archive, Met CC0, AIC, Iconify, Poly Haven
 - [maps.md](docs/maps.md): OpenStreetMap Nominatim/Overpass (`--preset`) and Google Maps links
-- [prospects.md](docs/prospects.md): Ethical public-signal B2B/B2C discovery (`sources/leads.toml`; zero personal email/LinkedIn scraping)
+- [prospects.md](docs/prospects.md): Ethical public-signal B2B/B2C discovery (`sources/leads.toml`)
 - [legal.md](docs/legal.md): Official legislation, regulation, and case-law search across 7 jurisdictions
-- [safety.md](docs/safety.md): openFDA, DailyMed v2, RxNorm, CPSC, NHTSA, CFPB, NADAC, Open Food Facts 0–100 score
+- [safety.md](docs/safety.md): openFDA, DailyMed v2, RxNorm, CPSC, NHTSA, CFPB, NADAC, Open Food Facts score
 - [events-calc.md](docs/events-calc.md): Deterministic venue layout sizer, Hamilton budget splitter, and RFP generator
+- [markets.md](docs/markets.md): Read-only global macro, trade, and market indicators (`--country`, `--category`, `--limit`, `--offline`) with mandatory disclaimer
 
-### Local Files, MCP & Operations (9)
-- [local.md](docs/local.md): Read-only file intel (`--props`, MIME spoof, archives, duplicates, `--scan`) & 9 AI sessions
-- [watch.md](docs/watch.md): Local ATL price tracking, restock flips, JSONPath/CSS watch (`16 MiB` cap), and SHA-256 page-diff snapshots
-- [mcp.md](docs/mcp.md): MCP server (`stdio` / Streamable HTTP), 47 tools, `--mode lean|discover|full|custom`, spill files, `ErrorEnvelope`
-- [skills.md](docs/skills.md): Bundled 31 skill definitions and plugin integration guidance
+### Local Files, MCP, Operations & Platform (14)
+- [local.md](docs/local.md): Read-only file intel (`--props`, MIME spoof, archives, duplicates, `--scan`, streaming `grep-searcher`) & AI sessions
+- [watch.md](docs/watch.md): Local ATL price tracking, restock flips, JSONPath/CSS watch, and SHA-256 page-diff snapshots
+- [mcp.md](docs/mcp.md): MCP server (`stdio` / Streamable HTTP), 1-tool `bs_run` (`53` actions, `markets` #53), spill files, `ErrorEnvelope`
+- [skills.md](docs/skills.md): Unified `skills/beast-search/SKILL.md` + 7 lazy `references/`
 - [install-mcp.md](docs/install-mcp.md): `bs install` IDE registration wizard and `--dry-run`
 - [uninstall.md](docs/uninstall.md): Surgical `bs uninstall` removal preserving sibling MCP servers
 - [bench.md](docs/bench.md): Live search, bot-detection, HTML parse, and smoke benchmarks
 - [update.md](docs/update.md): `bs update --check` and verified GitHub Release self-update
 - [shell.md](docs/shell.md): Interactive `bs>` REPL session
-
-## Security & Privacy Summary
-
-- Zero mandatory API keys; optional social/media BYOK tokens (`required: false`) use host-native masked fields or env vars and are redacted in `Debug` logs.
-- Optional `Vision, OCR & Embeddings` sidecar hooks (`compact_extract`, `vision_model`, `ocr_mobile`, `compact_stt` 7-EU-language CPU hook) are off by default with zero bundled weights and zero C FFI.
-- SSRF guard + pinned DNS + redirect re-validation (`MAX_REDIRECTS = 5`) + `bs_core::ssrf::is_public_ip` webhook checks.
-- Offline QuickJS-NG sandbox (`16 MiB` heap / `256 KiB` stack / `5 s` interrupt).
-- Fail-closed `bs local` (`allow_local_roots`) with sensitive-path denylist and read-only threat/archive inspection.
-- License: `AGPL-3.0-only` ([LICENSE](LICENSE)), Commercial Dual License available ([CLA.md](CLA.md)).
+- [auth.md](docs/auth.md), [analytics.md](docs/analytics.md), [hooks.md](docs/hooks.md), [runtime.md](docs/runtime.md), [monitoring.md](docs/monitoring.md)

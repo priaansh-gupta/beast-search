@@ -745,11 +745,165 @@ pub fn parse_wayback_cdx_latest(json_body: &[u8]) -> Option<(String, String)> {
     Some((ts, orig))
 }
 
-/// Parses a `Retry-After` delta-seconds header value, clamped to [`MAX_RETRY_AFTER_SECS`].
+/// Parses a `Retry-After` header value using the current wall-clock time.
+///
+/// Supports both integer delay-seconds and HTTP-date formats (RFC 9110 IMF-fixdate,
+/// RFC 850, and asctime), clamped safely to [`MAX_RETRY_AFTER_SECS`].
 #[must_use]
 pub fn parse_retry_after(value: &str) -> Option<Duration> {
-    let secs = value.trim().parse::<u64>().ok()?;
-    Some(Duration::from_secs(secs.min(MAX_RETRY_AFTER_SECS)))
+    parse_retry_after_at(value, now_epoch_secs())
+}
+
+/// Deterministic parser for a `Retry-After` header value relative to `now_epoch_secs`.
+///
+/// Supports:
+/// - Integer delay-seconds (e.g. `"12"`, `" 0 "`, clamped to [`MAX_RETRY_AFTER_SECS`]).
+/// - RFC 9110 IMF-fixdate (e.g. `"Wed, 21 Oct 2015 07:28:00 GMT"`).
+/// - Obsolete RFC 850 (e.g. `"Sunday, 06-Nov-94 08:49:37 GMT"`).
+/// - Obsolete asctime (e.g. `"Sun Nov  6 08:49:37 1994"`).
+///
+/// Past HTTP-dates return `Some(Duration::ZERO)`. Empty, negative, or malformed inputs
+/// return `None`.
+#[must_use]
+pub fn parse_retry_after_at(value: &str, now_epoch_secs: u64) -> Option<Duration> {
+    let trimmed = value.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+
+    if trimmed.bytes().all(|b| b.is_ascii_digit()) {
+        let secs = trimmed.parse::<u64>().ok()?;
+        return Some(Duration::from_secs(secs.min(MAX_RETRY_AFTER_SECS)));
+    }
+
+    let target_secs = parse_http_date_epoch_secs(trimmed)?;
+    let delta_secs = target_secs.saturating_sub(now_epoch_secs);
+    Some(Duration::from_secs(delta_secs.min(MAX_RETRY_AFTER_SECS)))
+}
+
+fn now_epoch_secs() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs())
+}
+
+fn parse_http_date_epoch_secs(raw: &str) -> Option<u64> {
+    parse_imf_or_rfc850_epoch_secs(raw).or_else(|| parse_asctime_epoch_secs(raw))
+}
+
+fn parse_imf_or_rfc850_epoch_secs(raw: &str) -> Option<u64> {
+    let after_comma = raw.split_once(',').map_or(raw, |(_, rest)| rest).trim();
+    let mut parts = after_comma.split_ascii_whitespace();
+    let first = parts.next()?;
+    let (day, month_str, year, time_str) = if first.contains('-') {
+        // RFC 850: DD-Mon-YY HH:MM:SS GMT
+        let mut dparts = first.split('-');
+        let day: u32 = dparts.next()?.parse().ok()?;
+        let month_str = dparts.next()?;
+        let yy: i64 = dparts.next()?.parse().ok()?;
+        if dparts.next().is_some() || !(0..=99).contains(&yy) {
+            return None;
+        }
+        let year = if yy >= 70 { 1900 + yy } else { 2000 + yy };
+        let time_str = parts.next()?;
+        (day, month_str, year, time_str)
+    } else {
+        // IMF-fixdate: DD Mon YYYY HH:MM:SS GMT
+        let day: u32 = first.parse().ok()?;
+        let month_str = parts.next()?;
+        let year: i64 = parts.next()?.parse().ok()?;
+        let time_str = parts.next()?;
+        (day, month_str, year, time_str)
+    };
+    let tz = parts.next()?;
+    if parts.next().is_some() || !tz.eq_ignore_ascii_case("GMT") {
+        return None;
+    }
+    civil_time_to_epoch_secs(year, month_str, day, time_str)
+}
+
+fn parse_asctime_epoch_secs(raw: &str) -> Option<u64> {
+    // asctime: Wkd Mon SP*DD HH:MM:SS YYYY
+    let mut parts = raw.split_ascii_whitespace();
+    let _weekday = parts.next()?;
+    let month_str = parts.next()?;
+    let day: u32 = parts.next()?.parse().ok()?;
+    let time_str = parts.next()?;
+    let year: i64 = parts.next()?.parse().ok()?;
+    if parts.next().is_some() {
+        return None;
+    }
+    civil_time_to_epoch_secs(year, month_str, day, time_str)
+}
+
+fn civil_time_to_epoch_secs(year: i64, month_str: &str, day: u32, time_str: &str) -> Option<u64> {
+    let month: u32 = match month_str.to_ascii_lowercase().as_str() {
+        "jan" => 1,
+        "feb" => 2,
+        "mar" => 3,
+        "apr" => 4,
+        "may" => 5,
+        "jun" => 6,
+        "jul" => 7,
+        "aug" => 8,
+        "sep" => 9,
+        "oct" => 10,
+        "nov" => 11,
+        "dec" => 12,
+        _ => return None,
+    };
+
+    if !(1970..=9999).contains(&year) || !(1..=31).contains(&day) {
+        return None;
+    }
+    if day > days_in_month(year, month) {
+        return None;
+    }
+
+    let mut time_parts = time_str.split(':');
+    let hour: u64 = time_parts.next()?.parse().ok()?;
+    let minute: u64 = time_parts.next()?.parse().ok()?;
+    let second: u64 = time_parts.next()?.parse().ok()?;
+    if time_parts.next().is_some() || hour > 23 || minute > 59 || second > 59 {
+        return None;
+    }
+
+    let days = days_from_civil(year, month, day);
+    if days < 0 {
+        return None;
+    }
+    (days as u64)
+        .checked_mul(86_400)?
+        .checked_add(hour * 3_600)?
+        .checked_add(minute * 60)?
+        .checked_add(second)
+}
+
+fn is_leap_year(year: i64) -> bool {
+    (year % 4 == 0 && year % 100 != 0) || year % 400 == 0
+}
+
+fn days_in_month(year: i64, month: u32) -> u32 {
+    match month {
+        1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
+        4 | 6 | 9 | 11 => 30,
+        2 if is_leap_year(year) => 29,
+        2 => 28,
+        _ => 0,
+    }
+}
+
+/// Howard Hinnant's civil-to-days algorithm (days since 1970-01-01).
+fn days_from_civil(year: i64, month: u32, day: u32) -> i64 {
+    let y = if month <= 2 { year - 1 } else { year };
+    let era = y.div_euclid(400);
+    let yoe = y.rem_euclid(400);
+    let m = i64::from(month);
+    let d = i64::from(day);
+    let mp = if m > 2 { m - 3 } else { m + 9 };
+    let doy = (153 * mp + 2) / 5 + d - 1;
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    era * 146_097 + doe - 719_468
 }
 
 /// Finds and parses a `Retry-After` header value from a response header slice.
@@ -1064,16 +1218,74 @@ mod tests {
     #[test]
     fn retry_after_jitter_and_aimd_pacer_behave_predictably() {
         assert_eq!(parse_retry_after("12"), Some(Duration::from_secs(12)));
+        assert_eq!(parse_retry_after(" 0 "), Some(Duration::ZERO));
         assert_eq!(
             parse_retry_after("99999"),
             Some(Duration::from_secs(MAX_RETRY_AFTER_SECS))
         );
+        assert_eq!(parse_retry_after("-5"), None);
         assert_eq!(parse_retry_after("invalid"), None);
+
+        // HTTP-date formats: IMF-fixdate, RFC 850, asctime, past date, cap, invalid calendar date.
+        let imf_epoch = 1_445_412_480u64; // Wed, 21 Oct 2015 07:28:00 GMT
+        assert_eq!(
+            parse_retry_after_at("Wed, 21 Oct 2015 07:28:00 GMT", imf_epoch - 120),
+            Some(Duration::from_secs(120))
+        );
+        assert_eq!(
+            parse_retry_after_at("Wed, 21 Oct 2015 07:28:00 GMT", imf_epoch + 60),
+            Some(Duration::ZERO)
+        );
+        assert_eq!(
+            parse_retry_after_at("Wed, 21 Oct 2015 07:28:00 GMT", imf_epoch - 99_999),
+            Some(Duration::from_secs(MAX_RETRY_AFTER_SECS))
+        );
+        let rfc850_epoch = 784_111_777u64; // Sun, 06 Nov 1994 08:49:37 GMT
+        assert_eq!(
+            parse_retry_after_at("Sunday, 06-Nov-94 08:49:37 GMT", rfc850_epoch - 45),
+            Some(Duration::from_secs(45))
+        );
+        assert_eq!(
+            parse_retry_after_at("Sun Nov  6 08:49:37 1994", rfc850_epoch - 30),
+            Some(Duration::from_secs(30))
+        );
+        let leap_epoch = 1_709_208_000u64; // Thu, 29 Feb 2024 12:00:00 GMT
+        assert_eq!(
+            parse_retry_after_at("Thu, 29 Feb 2024 12:00:00 GMT", leap_epoch - 15),
+            Some(Duration::from_secs(15))
+        );
+        assert_eq!(
+            parse_retry_after_at("Sun, 31 Feb 2026 00:00:00 GMT", leap_epoch),
+            None
+        );
+        assert_eq!(
+            parse_retry_after_at("Sat, 29 Feb 2025 12:00:00 GMT", leap_epoch),
+            None
+        );
+        // Past date through live parse_retry_after() yields Some(0).
+        assert_eq!(
+            parse_retry_after("Wed, 21 Oct 2015 07:28:00 GMT"),
+            Some(Duration::ZERO)
+        );
 
         let headers = vec![("Retry-After".to_string(), "5".to_string())];
         assert_eq!(
             parse_retry_after_header(&headers),
             Some(Duration::from_secs(5))
+        );
+        // Case-insensitive Retry-After lookup and 429/503 rate-limit classification.
+        let ci_headers = vec![("retry-after".to_string(), "17".to_string())];
+        assert_eq!(
+            parse_retry_after_header(&ci_headers),
+            Some(Duration::from_secs(17))
+        );
+        assert_eq!(
+            classify_block(429, &ci_headers, b"Too Many Requests"),
+            BlockKind::RateLimited
+        );
+        assert_eq!(
+            classify_block(503, &ci_headers, b"rate limit exceeded"),
+            BlockKind::RateLimited
         );
 
         let jittered =

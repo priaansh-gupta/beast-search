@@ -408,6 +408,146 @@ pub fn list_legal_sources(country: Option<LegalJurisdiction>) -> Vec<&'static Le
         .collect()
 }
 
+/// Descriptor for an additional curated zero-key official international legal portal.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+pub struct GlobalLegalEndpoint {
+    /// Stable unique endpoint identifier.
+    pub id: &'static str,
+    /// ISO-3166 alpha-2 country or region code (`FR`, `NZ`, `SG`, `IN`, `BR`, `ZA`, `CH`, `NL`, etc.).
+    pub country_code: &'static str,
+    /// Official portal display name.
+    pub name: &'static str,
+    /// Primary legal document kind.
+    pub kind: LegalSourceKind,
+    /// Wire or portal format (`rss`, `atom`, `json`, `xml`, `html`).
+    pub format: &'static str,
+    /// Canonical HTTPS official government or court portal URL.
+    pub url: &'static str,
+    /// Whether access requires zero API keys.
+    pub zero_key: bool,
+}
+
+/// Additional curated zero-key official legal endpoints broadening international coverage
+/// beyond the primary [`LEGAL_SOURCE_REGISTRY`] dispatch list.
+pub const GLOBAL_LEGAL_ENDPOINTS: &[GlobalLegalEndpoint] = &[
+    GlobalLegalEndpoint {
+        id: "fr-legifrance",
+        country_code: "FR",
+        name: "FR Légifrance",
+        kind: LegalSourceKind::Legislation,
+        format: "html",
+        url: "https://www.legifrance.gouv.fr/",
+        zero_key: true,
+    },
+    GlobalLegalEndpoint {
+        id: "nz-legislation",
+        country_code: "NZ",
+        name: "NZ Parliamentary Counsel Office Legislation",
+        kind: LegalSourceKind::Legislation,
+        format: "xml",
+        url: "https://www.legislation.govt.nz/",
+        zero_key: true,
+    },
+    GlobalLegalEndpoint {
+        id: "sg-sso-legislation",
+        country_code: "SG",
+        name: "SG Singapore Statutes Online",
+        kind: LegalSourceKind::Legislation,
+        format: "html",
+        url: "https://sso.agc.gov.sg/",
+        zero_key: true,
+    },
+    GlobalLegalEndpoint {
+        id: "in-india-code",
+        country_code: "IN",
+        name: "IN India Code Digital Repository",
+        kind: LegalSourceKind::Legislation,
+        format: "html",
+        url: "https://www.indiacode.nic.in/",
+        zero_key: true,
+    },
+    GlobalLegalEndpoint {
+        id: "br-planalto-legislacao",
+        country_code: "BR",
+        name: "BR Portal da Legislação (Planalto)",
+        kind: LegalSourceKind::Legislation,
+        format: "html",
+        url: "https://www4.planalto.gov.br/legislacao/",
+        zero_key: true,
+    },
+    GlobalLegalEndpoint {
+        id: "za-gov-documents",
+        country_code: "ZA",
+        name: "ZA Government Legislation & Gazettes",
+        kind: LegalSourceKind::OfficialJournal,
+        format: "html",
+        url: "https://www.gov.za/documents",
+        zero_key: true,
+    },
+    GlobalLegalEndpoint {
+        id: "ch-fedlex",
+        country_code: "CH",
+        name: "CH Fedlex Federal Law",
+        kind: LegalSourceKind::Legislation,
+        format: "html",
+        url: "https://www.fedlex.admin.ch/",
+        zero_key: true,
+    },
+    GlobalLegalEndpoint {
+        id: "nl-overheid-wetten",
+        country_code: "NL",
+        name: "NL wetten.overheid.nl",
+        kind: LegalSourceKind::Legislation,
+        format: "xml",
+        url: "https://wetten.overheid.nl/",
+        zero_key: true,
+    },
+    GlobalLegalEndpoint {
+        id: "ie-electronic-statute-book",
+        country_code: "IE",
+        name: "IE Irish Statute Book",
+        kind: LegalSourceKind::Legislation,
+        format: "html",
+        url: "https://www.irishstatutebook.ie/",
+        zero_key: true,
+    },
+    GlobalLegalEndpoint {
+        id: "us-supremecourt-opinions",
+        country_code: "US",
+        name: "US Supreme Court Opinions",
+        kind: LegalSourceKind::CaseLaw,
+        format: "html",
+        url: "https://www.supremecourt.gov/opinions/opinions.aspx",
+        zero_key: true,
+    },
+];
+
+/// Lists additional global zero-key legal endpoints, optionally filtered by ISO-2 country code.
+#[must_use]
+pub fn list_global_legal_endpoints(
+    country_code: Option<&str>,
+) -> Vec<&'static GlobalLegalEndpoint> {
+    let needle = country_code
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_ascii_uppercase);
+    GLOBAL_LEGAL_ENDPOINTS
+        .iter()
+        .filter(|entry| {
+            needle
+                .as_deref()
+                .is_none_or(|cc| entry.country_code.eq_ignore_ascii_case(cc))
+        })
+        .collect()
+}
+
+/// Returns total curated zero-key legal endpoints across both primary and global registries.
+#[must_use]
+pub fn zero_key_legal_endpoint_count() -> usize {
+    LEGAL_SOURCE_REGISTRY.iter().filter(|e| e.zero_key).count()
+        + GLOBAL_LEGAL_ENDPOINTS.iter().filter(|e| e.zero_key).count()
+}
+
 /// Query parameters for [`search_legal`].
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct LegalQuery {
@@ -1834,5 +1974,22 @@ mod tests {
         let filtered = filter_legal_docs_by_query(docs, "GPL-3.0");
         assert_eq!(filtered.len(), 1);
         assert!(filtered[0].title.contains("GPL-3.0"));
+    }
+
+    #[test]
+    fn global_legal_endpoints_broaden_zero_key_international_coverage() {
+        let all = list_global_legal_endpoints(None);
+        assert!(all.len() >= 10);
+        assert!(
+            all.iter()
+                .all(|e| e.zero_key && e.url.starts_with("https://"))
+        );
+        assert!(zero_key_legal_endpoint_count() >= LEGAL_SOURCE_REGISTRY.len() + all.len());
+        for code in ["FR", "NZ", "SG", "IN", "BR", "ZA", "CH", "NL", "IE"] {
+            assert!(
+                !list_global_legal_endpoints(Some(code)).is_empty(),
+                "missing global legal endpoint for {code}"
+            );
+        }
     }
 }

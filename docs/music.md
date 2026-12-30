@@ -4,11 +4,11 @@ Beast Search (`bs music`) provides zero-key search for **tracks, albums, artists
 
 Back to [Docs Index](README.md) · [Media](media.md) · [Books](books.md)
 
-## Part 1 — Marketing Overview
+## Part 1: Marketing Overview
 
-Looking up track credits, synced lyrics, high-resolution cover art, a live radio stream, or a clean ambient sound effect normally means hopping across five sites—several of which lock information behind paid tiers or fading endpoints.
+Looking up track credits, synced lyrics, high-resolution cover art, a live radio stream, or a clean ambient sound effect normally means hopping across five sites, several of which lock information behind paid tiers or fading endpoints.
 
-Beast Search brings open music and audio discovery into one zero-key lookup. Combine artist and release metadata, cover art, listening trends, synced lyrics, live radio streams, and open-license sound effects—with clear license notices right alongside every result.
+Beast Search brings open music and audio discovery into one zero-key lookup. Combine artist and release metadata, cover art, listening trends, synced lyrics, live radio streams, and open-license sound effects, with clear license notices right alongside every result.
 
 Who it's for:
 
@@ -18,7 +18,7 @@ Who it's for:
 
 ---
 
-## Part 2 — Technical Reference
+## Part 2: Technical Reference
 
 ### Architecture (`v0.2.0`)
 
@@ -89,7 +89,7 @@ bs music "lofi beats" --source itunes --limit 5 --json
 
 ### MCP Tool
 
-Tool name: `music` (available in `full` — **39 tools**, `custom`, and `discover` — **2 tools** modes).
+Tool name: `music` (available in `full`, **39 tools**, `custom`, and `discover`, **2 tools** modes).
 
 **Request:**
 

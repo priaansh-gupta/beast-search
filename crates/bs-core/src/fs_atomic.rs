@@ -34,17 +34,20 @@ pub fn atomic_write_with_backup(path: &Path, content: &str) -> Result<()> {
     atomic_write_utf8(path, content)
 }
 
-/// Atomically writes UTF-8 content without BOM to `path` via a sibling temporary file.
+pub(crate) fn next_temp_nonce() -> u64 {
+    TEMP_COUNTER.fetch_add(1, Ordering::Relaxed)
+}
+
+/// Atomically writes raw bytes to `path` via a sibling PID+nonce temporary file.
 ///
-/// Retries transient Windows `PermissionDenied` rename failures (e.g. antivirus or indexer
-/// locks) with bounded backoff (`10, 20, 50, 100, 200ms`) and always cleans up the temp file
-/// on failure without deleting the existing destination file.
+/// Retries transient Windows `PermissionDenied` rename failures with bounded backoff
+/// and always removes the temporary file on error without touching the destination.
 ///
 /// # Errors
 ///
 /// Returns an I/O error if creating the parent directory, writing/syncing the temporary
 /// file, or renaming it into place fails after retries.
-pub fn atomic_write_utf8(path: &Path, content: &str) -> Result<()> {
+pub fn atomic_write_bytes(path: &Path, bytes: &[u8]) -> Result<()> {
     let parent = path
         .parent()
         .filter(|p| !p.as_os_str().is_empty())
@@ -55,12 +58,12 @@ pub fn atomic_write_utf8(path: &Path, content: &str) -> Result<()> {
         .file_name()
         .and_then(|n| n.to_str())
         .unwrap_or("config");
-    let seq = TEMP_COUNTER.fetch_add(1, Ordering::Relaxed);
+    let seq = next_temp_nonce();
     let tmp_path = parent.join(format!(".{file_name}.{}.{seq}.tmp", std::process::id()));
 
     let write_res = (|| -> Result<()> {
         let mut file = std::fs::File::create(&tmp_path)?;
-        file.write_all(content.as_bytes())?;
+        file.write_all(bytes)?;
         file.sync_all()?;
         drop(file);
         rename_with_retry(&tmp_path, path)
@@ -72,7 +75,21 @@ pub fn atomic_write_utf8(path: &Path, content: &str) -> Result<()> {
     write_res
 }
 
-fn rename_with_retry(src: &Path, dst: &Path) -> Result<()> {
+/// Atomically writes UTF-8 content without BOM to `path` via a sibling temporary file.
+///
+/// Retries transient Windows `PermissionDenied` rename failures (e.g. antivirus or indexer
+/// locks) with bounded backoff (`10, 20, 50, 100, 200ms`) and always cleans up the temp file
+/// on failure without deleting the existing destination file.
+///
+/// # Errors
+///
+/// Returns an I/O error if creating the parent directory, writing/syncing the temporary
+/// file, or renaming it into place fails after retries.
+pub fn atomic_write_utf8(path: &Path, content: &str) -> Result<()> {
+    atomic_write_bytes(path, content.as_bytes())
+}
+
+pub(crate) fn rename_with_retry(src: &Path, dst: &Path) -> Result<()> {
     const BACKOFFS_MS: [u64; 5] = [10, 20, 50, 100, 200];
     let mut last_err = None;
     for delay_ms in BACKOFFS_MS {

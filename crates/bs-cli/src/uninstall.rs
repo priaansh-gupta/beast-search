@@ -6,8 +6,9 @@ use std::path::{Path, PathBuf};
 use bs_core::error::{BeastError, Result};
 
 use crate::install_mcp::{
-    McpClient, atomic_write_utf8, client_config_path, find_toml_section_range, json_top_key,
-    read_json_object_strict, resolve_appdata_dir, resolve_home_dir,
+    McpClient, atomic_write_utf8, client_config_path, copilot_instructions_path,
+    find_toml_section_range, has_copilot_instructions_block, json_top_key, read_json_object_strict,
+    remove_copilot_instructions_block, resolve_appdata_dir, resolve_home_dir,
 };
 
 const CODEX_SECTION_HEADER: &str = "[mcp_servers.beast-search]";
@@ -68,7 +69,13 @@ pub fn inspect_installed_beast_clients(
         .into_iter()
         .map(|client| {
             let path = client_config_path(client, &home, &appdata);
-            let state = probe_client_installed(client, &path);
+            let mut state = probe_client_installed(client, &path);
+            if client == McpClient::Vscode
+                && state == InstalledState::NotInstalled
+                && has_copilot_instructions_block(&copilot_instructions_path(&home))
+            {
+                state = InstalledState::Installed;
+            }
             InstalledClientInfo {
                 client,
                 path,
@@ -138,6 +145,9 @@ fn is_beast_plugin_dir(plugin_dir: &Path) -> bool {
     }
     plugin_dir.join("plugin.json").is_file()
         || plugin_dir.join("mcp_config.json").is_file()
+        || plugin_dir.join("hooks").join("hooks.json").is_file()
+        || plugin_dir.join("rules").join("beast-search.md").is_file()
+        // Legacy v0.4.x plugin layout fallback so older installs uninstall cleanly.
         || plugin_dir.join("hooks.json").is_file()
         || plugin_dir.join("rules").join("AGENTS.md").is_file()
 }
@@ -170,6 +180,37 @@ pub fn uninstall_mcp_configs_for_clients(
         let report = match client {
             McpClient::Antigravity => uninstall_antigravity_plugin(&path, dry_run)?,
             McpClient::Codex => uninstall_codex_toml(&path, dry_run)?,
+            McpClient::Vscode => {
+                let top_key = json_top_key(client).unwrap_or("servers");
+                let mut report = uninstall_json_config(client, &path, top_key, dry_run)?;
+                let copilot_path = copilot_instructions_path(&home);
+                if dry_run {
+                    if has_copilot_instructions_block(&copilot_path) {
+                        report.removed = true;
+                        if report.detail == "not installed" {
+                            report.detail =
+                                "would remove beast-search block from copilot-instructions.md"
+                                    .to_string();
+                        } else {
+                            report.detail.push_str(
+                                "; would remove beast-search block from copilot-instructions.md",
+                            );
+                        }
+                    }
+                } else if remove_copilot_instructions_block(&copilot_path)? {
+                    report.removed = true;
+                    report.modified = true;
+                    if report.detail == "not installed" {
+                        report.detail =
+                            "removed beast-search block from copilot-instructions.md".to_string();
+                    } else {
+                        report
+                            .detail
+                            .push_str("; removed beast-search block from copilot-instructions.md");
+                    }
+                }
+                report
+            }
             _ => {
                 let top_key = json_top_key(client).unwrap_or("mcpServers");
                 uninstall_json_config(client, &path, top_key, dry_run)?
@@ -347,4 +388,148 @@ fn uninstall_codex_toml(path: &Path, dry_run: bool) -> Result<UninstallReport> {
 #[must_use]
 pub fn binary_uninstall_instructions() -> &'static str {
     "To uninstall the `bs` binary itself:\n  - npm:   npm uninstall -g @priaansh-gupta/beast-search\n  - cargo: cargo uninstall bs-cli\n  - cache: remove ~/.cache/beast-search/ (optional)\n\nVerify removal:\n  - bs uninstall --dry-run   (should report no installed clients)\n  - bs --version             (should report command not found after binary removal)"
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::cli::McpModeArg;
+    use crate::install_mcp::{
+        has_copilot_instructions_block, install_mcp_configs_for_clients,
+        upsert_copilot_instructions,
+    };
+
+    #[test]
+    fn antigravity_plugin_detection_accepts_v050_and_legacy_layouts() {
+        let tmp = tempfile::tempdir().unwrap();
+        let modern = tmp.path().join("modern").join("beast-search");
+        std::fs::create_dir_all(modern.join("rules")).unwrap();
+        std::fs::write(modern.join("rules").join("beast-search.md"), "# rules\n").unwrap();
+        assert!(is_beast_plugin_dir(&modern));
+
+        let modern_hooks = tmp.path().join("modern-hooks").join("beast-search");
+        std::fs::create_dir_all(modern_hooks.join("hooks")).unwrap();
+        std::fs::write(modern_hooks.join("hooks").join("hooks.json"), "{}\n").unwrap();
+        assert!(is_beast_plugin_dir(&modern_hooks));
+
+        let legacy = tmp.path().join("legacy").join("beast-search");
+        std::fs::create_dir_all(legacy.join("rules")).unwrap();
+        std::fs::write(legacy.join("rules").join("AGENTS.md"), "# legacy\n").unwrap();
+        assert!(is_beast_plugin_dir(&legacy));
+    }
+
+    #[test]
+    fn vscode_uninstall_removes_mcp_entry_and_copilot_marker_block() {
+        let tmp = tempfile::tempdir().unwrap();
+        install_mcp_configs_for_clients(
+            &[McpClient::Vscode],
+            Path::new(r"C:\Users\Jane Doe\bin\bs.exe"),
+            McpModeArg::Lean,
+            &[],
+            false,
+            Some(tmp.path()),
+            Some(tmp.path()),
+        )
+        .unwrap();
+
+        let copilot = copilot_instructions_path(tmp.path());
+        assert!(has_copilot_instructions_block(&copilot));
+
+        let dry = uninstall_mcp_configs_for_clients(
+            &[McpClient::Vscode],
+            true,
+            Some(tmp.path()),
+            Some(tmp.path()),
+        )
+        .unwrap();
+        assert!(dry[0].removed);
+        assert!(!dry[0].modified);
+        assert!(has_copilot_instructions_block(&copilot));
+
+        let real = uninstall_mcp_configs_for_clients(
+            &[McpClient::Vscode],
+            false,
+            Some(tmp.path()),
+            Some(tmp.path()),
+        )
+        .unwrap();
+        assert!(real[0].removed);
+        assert!(real[0].modified);
+        assert!(!copilot.exists());
+
+        // Re-running uninstall is an idempotent no-op.
+        let again = uninstall_mcp_configs_for_clients(
+            &[McpClient::Vscode],
+            false,
+            Some(tmp.path()),
+            Some(tmp.path()),
+        )
+        .unwrap();
+        assert!(!again[0].removed);
+        assert!(!again[0].modified);
+    }
+
+    #[test]
+    fn inspect_detects_copilot_marker_only_install_and_uninstalls_it() {
+        let tmp = tempfile::tempdir().unwrap();
+        let copilot = copilot_instructions_path(tmp.path());
+        assert!(upsert_copilot_instructions(&copilot).unwrap());
+
+        let infos = inspect_installed_beast_clients(Some(tmp.path()), Some(tmp.path())).unwrap();
+        let vscode = infos
+            .iter()
+            .find(|i| i.client == McpClient::Vscode)
+            .unwrap();
+        assert_eq!(vscode.state, InstalledState::Installed);
+
+        let removed = uninstall_mcp_configs_for_clients(
+            &[McpClient::Vscode],
+            false,
+            Some(tmp.path()),
+            Some(tmp.path()),
+        )
+        .unwrap();
+        assert!(removed[0].removed);
+        assert!(removed[0].modified);
+        assert!(!copilot.exists());
+    }
+
+    #[test]
+    fn uninstall_preserves_siblings_and_refuses_malformed_json() {
+        let tmp = tempfile::tempdir().unwrap();
+        let cursor_path = client_config_path(McpClient::Cursor, tmp.path(), tmp.path());
+        std::fs::create_dir_all(cursor_path.parent().unwrap()).unwrap();
+        std::fs::write(
+            &cursor_path,
+            r#"{"mcpServers":{"other":{"command":"other"},"beast-search":{"command":"bs","args":["mcp"]}},"unrelated":true}"#,
+        )
+        .unwrap();
+
+        let reports = uninstall_mcp_configs_for_clients(
+            &[McpClient::Cursor],
+            false,
+            Some(tmp.path()),
+            Some(tmp.path()),
+        )
+        .unwrap();
+        assert!(reports[0].removed);
+        let parsed: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(&cursor_path).unwrap()).unwrap();
+        assert!(parsed["mcpServers"]["other"].is_object());
+        assert!(parsed["mcpServers"].get("beast-search").is_none());
+        assert_eq!(parsed["unrelated"], serde_json::json!(true));
+
+        let bad_content = "{not valid json";
+        std::fs::write(&cursor_path, bad_content).unwrap();
+        assert!(
+            uninstall_mcp_configs_for_clients(
+                &[McpClient::Cursor],
+                false,
+                Some(tmp.path()),
+                Some(tmp.path()),
+            )
+            .is_err()
+        );
+        assert_eq!(std::fs::read_to_string(&cursor_path).unwrap(), bad_content);
+    }
 }

@@ -2,7 +2,7 @@
 
 **Achats et recherche de produits** (`bs shop`) exécute une recherche de produits sans clé, la résolution de codes-barres GTIN/EAN/UPC, la consultation d'observations de prix participatives, la conversion de devises en temps réel, la génération déterministe de liens de comparaison vols/trains et des diagnostics WAF/CAPTCHA honnêtes pour les places de marché restreintes — le tout associé au parseur `Money` en virgule fixe Rust pur et aux extracteurs marchands structurés de `bs-extract::commerce`.
 
-Retour à l'[Index de la documentation](README.md) · [Bons plans et coupons](deals.md) · [Extraction intelligente](extract.md) · [Cartes](maps.md) · [Visas](visas.md)
+Retour à l'[Index de la documentation](../../../docs/README.md) · [Bons plans et coupons](deals.md) · [Extraction intelligente](extract.md) · [Cartes](../../../docs/maps.md) · [Visas](../../../docs/visas.md)
 
 ## Partie 1 — Présentation produit
 

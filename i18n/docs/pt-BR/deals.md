@@ -1,8 +1,10 @@
 # Ofertas e cupons (`bs deals`)
 
+> <!-- v0.5.0-sync -->**Nota de sincronização `v0.5.0`:** Atualizado para MSRV `1.101`, `14` crates em Rust seguro, MCP de ferramenta única `bs_run` (`53` ações canônicas, `markets` #53), `1` skill unificada + `7` referências e `5,099` testes Rust / `5,170` no total. Consulte a referência canônica em [docs/README.md](../../../docs/README.md).
+
 **Ofertas e cupons** (`bs deals`) encontra promoções de fontes verificadas e páginas oficiais de lojistas no CheapShark, RSS do OzBargain, RSS do DealNews, URLs próprias `/deals`/`/offers`/`/student-discount`/`/sales` e comunidades selecionadas do Reddit — com uma **lista de bloqueio rigorosa de fazendas de cupons SEO** e **procedência `VerifiedStatus` explícita** em cada item.
 
-Voltar ao [Índice de Documentação](README.md) · [Compras e busca de produtos](shop.md) · [Camadas gratuitas e créditos](free.md) · [Comunidades](communities.md) · [Reddit](reddit.md)
+Voltar ao [Índice de Documentação](../../../docs/README.md) · [Compras e busca de produtos](shop.md) · [Camadas gratuitas e créditos](../../../docs/free.md) · [Comunidades](../../../docs/communities.md) · [Reddit](../../../docs/reddit.md)
 
 ## Parte 1 — Visão geral do produto
 

@@ -1,0 +1,363 @@
+# Beast Search declarative zero-key Applicant Tracking System (ATS) job board registry.
+# License: AGPL-3.0-only
+#
+# All entries are public company job board APIs or curated open catalogs
+# requiring zero mandatory API keys and zero authentication-wall scraping.
+
+schema_version = 2
+domain = "ats"
+disclaimer = "Public company job postings and open job board references only. Availability and posting status may change without notice; verify directly with the employer."
+disable = []
+
+[[sources]]
+id = "greenhouse-boards"
+name = "Greenhouse Public Job Boards API"
+region = "global"
+country = "GLOBAL"
+kind = "ats"
+category = "ats-api"
+format = "json"
+parser_kind = "json"
+auth = "none"
+license = "Custom-Public"
+tier = "C-live-api"
+enabled = true
+ttl_secs = 3600
+etag_enabled = true
+url = "https://boards-api.greenhouse.io/v1/boards"
+query_url = "https://boards-api.greenhouse.io/v1/boards/{board}/jobs"
+attribution_url = "https://developers.greenhouse.io/job-board.html"
+notes = "Public zero-key Greenhouse job board postings JSON API."
+
+[[sources]]
+id = "lever-postings"
+name = "Lever Public Job Postings API"
+region = "global"
+country = "GLOBAL"
+kind = "ats"
+category = "ats-api"
+format = "json"
+parser_kind = "json"
+auth = "none"
+license = "Custom-Public"
+tier = "C-live-api"
+enabled = true
+ttl_secs = 3600
+etag_enabled = true
+url = "https://api.lever.co/v0/postings"
+query_url = "https://api.lever.co/v0/postings/{company}?mode=json"
+attribution_url = "https://github.com/lever/postings-api"
+notes = "Public zero-key Lever job postings JSON API."
+
+[[sources]]
+id = "ashby-job-board"
+name = "Ashby Public Job Board API"
+region = "global"
+country = "GLOBAL"
+kind = "ats"
+category = "ats-api"
+format = "json"
+parser_kind = "json"
+auth = "none"
+license = "Custom-Public"
+tier = "C-live-api"
+enabled = true
+ttl_secs = 3600
+etag_enabled = true
+url = "https://api.ashbyhq.com/posting-api/job-board"
+query_url = "https://api.ashbyhq.com/posting-api/job-board/{board}"
+attribution_url = "https://developers.ashbyhq.com/"
+notes = "Public zero-key Ashby hosted job board postings JSON API."
+
+[[sources]]
+id = "workable-widget"
+name = "Workable Public Job Widget API"
+region = "global"
+country = "GLOBAL"
+kind = "ats"
+category = "ats-api"
+format = "json"
+parser_kind = "json"
+auth = "none"
+license = "Custom-Public"
+tier = "C-live-api"
+enabled = true
+ttl_secs = 3600
+etag_enabled = true
+url = "https://apply.workable.com/api/v1/widget/accounts"
+query_url = "https://apply.workable.com/api/v1/widget/accounts/{account}"
+attribution_url = "https://www.workable.com/"
+notes = "Public zero-key Workable careers widget JSON endpoint."
+
+[[sources]]
+id = "smartrecruiters-postings"
+name = "SmartRecruiters Public Postings API"
+region = "global"
+country = "GLOBAL"
+kind = "ats"
+category = "ats-api"
+format = "json"
+parser_kind = "json"
+auth = "none"
+license = "Custom-Public"
+tier = "C-live-api"
+enabled = true
+ttl_secs = 3600
+etag_enabled = true
+url = "https://api.smartrecruiters.com/v1/companies"
+query_url = "https://api.smartrecruiters.com/v1/companies/{company}/postings"
+attribution_url = "https://dev.smartrecruiters.com/"
+notes = "Public zero-key SmartRecruiters job postings JSON API."
+
+[[sources]]
+id = "recruitee-offers"
+name = "Recruitee Public Offers API"
+region = "global"
+country = "GLOBAL"
+kind = "ats"
+category = "ats-api"
+format = "json"
+parser_kind = "json"
+auth = "none"
+license = "Custom-Public"
+tier = "C-live-api"
+enabled = true
+ttl_secs = 3600
+etag_enabled = true
+url = "https://api.recruitee.com/c"
+query_url = "https://api.recruitee.com/c/{company}/offers"
+attribution_url = "https://docs.recruitee.com/"
+notes = "Public zero-key Recruitee open job offers JSON endpoint."
+
+[[sources]]
+id = "awesome-job-boards"
+name = "Awesome Job Boards Catalog"
+region = "global"
+country = "GLOBAL"
+kind = "job-board-catalog"
+category = "directory"
+format = "text"
+parser_kind = "text"
+auth = "none"
+license = "CC0-1.0"
+tier = "A-ruzstd"
+enabled = true
+ttl_secs = 604800
+etag_enabled = true
+url = "https://github.com/emredurukn/awesome-job-boards"
+attribution_url = "https://github.com/emredurukn/awesome-job-boards"
+notes = "Curated public job board directory under CC0-1.0."
+
+[[sources]]
+id = "storesignalhq-ats-boards"
+name = "StoreSignalHQ ATS Job Boards Directory"
+region = "global"
+country = "GLOBAL"
+kind = "ats-directory"
+category = "directory"
+format = "json"
+parser_kind = "json"
+auth = "none"
+license = "CC-BY-4.0"
+tier = "B-runtime"
+enabled = true
+ttl_secs = 86400
+etag_enabled = true
+url = "https://github.com/storesignalhq/ats-job-boards"
+attribution_url = "https://github.com/storesignalhq/ats-job-boards"
+notes = "Runtime-cached catalog of 31,685+ public company ATS job board slugs (boards.csv)."
+
+[[sources]]
+id = "bamboohr-careers"
+name = "BambooHR Public Careers JSON API"
+region = "global"
+country = "GLOBAL"
+kind = "ats"
+category = "ats-api"
+format = "json"
+parser_kind = "json"
+auth = "none"
+license = "Custom-Public"
+tier = "C-live-api"
+enabled = true
+ttl_secs = 3600
+etag_enabled = true
+url = "https://www.bamboohr.com/"
+query_url = "https://{subdomain}.bamboohr.com/careers/list"
+attribution_url = "https://www.bamboohr.com/"
+notes = "Public zero-key BambooHR careers/list JSON endpoint."
+
+[[sources]]
+id = "pinpoint-jobs"
+name = "Pinpoint Public Jobs JSON API"
+region = "global"
+country = "GLOBAL"
+kind = "ats"
+category = "ats-api"
+format = "json"
+parser_kind = "json"
+auth = "none"
+license = "Custom-Public"
+tier = "C-live-api"
+enabled = true
+ttl_secs = 3600
+etag_enabled = true
+url = "https://www.pinpointhq.com/"
+query_url = "https://{subdomain}.pinpointhq.com/jobs.json"
+attribution_url = "https://www.pinpointhq.com/"
+notes = "Public zero-key Pinpoint jobs.json endpoint."
+
+[[sources]]
+id = "join-careers"
+name = "JOIN.com Public Careers (JSON / JSON-LD)"
+region = "europe"
+country = "DE"
+kind = "ats"
+category = "ats-api"
+format = "json"
+parser_kind = "json"
+auth = "none"
+license = "Custom-Public"
+tier = "C-live-api"
+enabled = true
+ttl_secs = 3600
+etag_enabled = true
+url = "https://join.com/companies"
+query_url = "https://join.com/companies/{company}"
+attribution_url = "https://join.com/"
+notes = "Public zero-key JOIN.com careers JSON / schema.org JobPosting JSON-LD."
+
+[[sources]]
+id = "jobtech-dev"
+name = "JobTech Dev (Sweden Arbetsformedlingen)"
+region = "europe"
+country = "SE"
+kind = "job-api"
+category = "public-agency"
+format = "json"
+parser_kind = "json"
+auth = "none"
+license = "CC0-1.0"
+tier = "C-live-api"
+enabled = true
+ttl_secs = 3600
+etag_enabled = true
+url = "https://jobsearch.api.jobtechdev.se/search"
+query_url = "https://jobsearch.api.jobtechdev.se/search?q={query}&limit={limit}"
+attribution_url = "https://jobtechdev.se/"
+notes = "Public Swedish JobTech Dev JobSearch API; zero API key required."
+
+[[sources]]
+id = "arbeitsagentur"
+name = "Bundesagentur fuer Arbeit (Arbeitsagentur)"
+region = "europe"
+country = "DE"
+kind = "job-api"
+category = "public-agency"
+format = "json"
+parser_kind = "json"
+auth = "none"
+license = "Custom-Public"
+tier = "C-live-api"
+enabled = true
+ttl_secs = 3600
+etag_enabled = true
+url = "https://rest.arbeitsagentur.de/jobboerse/jobsuche-service/pc/v4/jobs"
+query_url = "https://rest.arbeitsagentur.de/jobboerse/jobsuche-service/pc/v4/jobs?was={query}&size={limit}"
+attribution_url = "https://www.arbeitsagentur.de/"
+notes = "Public German Federal Employment Agency job search metadata endpoint."
+
+[[sources]]
+id = "fourdayweek-rss"
+name = "4DayWeek.io Remote RSS"
+region = "global"
+country = "GLOBAL"
+kind = "rss"
+category = "remote-jobs"
+format = "xml"
+parser_kind = "xml"
+auth = "none"
+license = "Custom-Public"
+tier = "C-live-api"
+enabled = true
+ttl_secs = 3600
+etag_enabled = true
+url = "https://4dayweek.io/rss"
+attribution_url = "https://4dayweek.io/"
+notes = "Public zero-key RSS feed of 4-day-week and flexible remote roles."
+
+[[sources]]
+id = "ai-dev-jobs-rss"
+name = "AI Dev Jobs Remote RSS"
+region = "global"
+country = "GLOBAL"
+kind = "rss"
+category = "remote-jobs"
+format = "xml"
+parser_kind = "xml"
+auth = "none"
+license = "Custom-Public"
+tier = "C-live-api"
+enabled = true
+ttl_secs = 3600
+etag_enabled = true
+url = "https://aidevjobs.com/rss"
+attribution_url = "https://aidevjobs.com/"
+notes = "Public zero-key RSS feed for remote AI/ML engineering roles."
+
+[[sources]]
+id = "weworkremotely-rss"
+name = "WeWorkRemotely Remote Jobs RSS"
+region = "global"
+country = "GLOBAL"
+kind = "rss"
+category = "remote-jobs"
+format = "xml"
+parser_kind = "xml"
+auth = "none"
+license = "Custom-Public"
+tier = "C-live-api"
+enabled = true
+ttl_secs = 3600
+etag_enabled = true
+url = "https://weworkremotely.com/remote-jobs.rss"
+attribution_url = "https://weworkremotely.com/"
+notes = "Public zero-key WeWorkRemotely RSS job feed parsed via quick-xml 0.42."
+
+[[sources]]
+id = "nodesk-rss"
+name = "NoDesk Remote Jobs RSS"
+region = "global"
+country = "GLOBAL"
+kind = "rss"
+category = "remote-jobs"
+format = "xml"
+parser_kind = "xml"
+auth = "none"
+license = "Custom-Public"
+tier = "C-live-api"
+enabled = true
+ttl_secs = 3600
+etag_enabled = true
+url = "https://nodesk.co/remote-jobs/index.xml"
+attribution_url = "https://nodesk.co/remote-jobs/"
+notes = "Public zero-key NoDesk remote jobs RSS feed."
+
+[[sources]]
+id = "remoteintech-directory"
+name = "Remote In Tech Company Directory"
+region = "global"
+country = "GLOBAL"
+kind = "job-board-catalog"
+category = "directory"
+format = "text"
+parser_kind = "text"
+auth = "none"
+license = "ISC"
+tier = "B-runtime"
+enabled = true
+ttl_secs = 604800
+etag_enabled = true
+url = "https://github.com/remoteintech/remote-jobs"
+attribution_url = "https://github.com/remoteintech/remote-jobs"
+notes = "Open-source directory of 876+ remote-friendly tech employers (ISC with MIT/SIL components)."

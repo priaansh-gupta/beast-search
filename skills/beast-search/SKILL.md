@@ -1,53 +1,32 @@
 ---
 name: beast-search
-description: "Zero-key Rust search, fetch, research, shopping, deals, communities, music, sponsors, academia, jobs, audits."
+description: "Zero-key Rust web search, stealth fetch, research, and 53 read-only bs_run actions. Route domain details to references/*.md."
 license: "AGPL-3.0-only"
-compatibility: "Requires bs binary (cargo install bs-cli) or npx -y @priaansh-gupta/beast-search"
+compatibility: "Requires bs CLI (cargo install bs-cli or npx -y @priaansh-gupta/beast-search) or MCP bs_run."
 ---
 
-# Beast Search (`bs`) — Router Skill
+# Beast Search (`bs`) — Unified Skill Router
 
-## 1. Scope
-- **Use when:** You need zero-key web search, stealth Markdown fetch, deep research, communities, music/radio/lyrics, sponsors, academia/visas, startups, jobs, OSINT, docs, packages, media, design, SEO/GEO/AEO audits, or local file search.
-- **Do NOT use when:** Accessing authenticated private dashboards, personal browser cookies, or solving interactive CAPTCHAs/Turnstile gates.
+Use **Beast Search** (`bs_run` MCP tool — 53 read-only actions, `readOnlyHint: true` — or CLI `bs <cmd> --json`) for zero-key search, stealth Markdown fetch, research, audits, and local read-only inspection.
 
-## 2. Intent Decision Table
+## Calling Conventions
+- **MCP (`bs_run`)**: Call `{"action":"help"}` for the 53-action index or `{"action":"help","query":"<action>"}` for params and examples. Pass common fields (`query`, `url`, `urls`, `limit`, `format`, `text_only`, `budget_tokens`, `max_chars`, `wrap_untrusted`) directly and action-specific options in `params_json`.
+- **Context hygiene**: Default to `text_only: true`, explicit `budget_tokens` (`64..=32000`), and `wrap_untrusted: true` on external content.
+- **Batching**: Combine independent lookups in one `action: "batch"` DAG (up to 32 steps, 52 leaf actions; recursive `batch` disallowed).
+- **CLI fallback**: Run `bs <cmd> --json` (or `npx -y @priaansh-gupta/beast-search <cmd> --json`).
+- **Self-healing**: On `isError: true`, read `ErrorEnvelope` (`code`, `message`, `retryable`, `did_you_mean`, `retry_example`, `hint`, `expected_schema`, `field`) and adjust once. Stop blind retries when `retryable: false`.
+- **Boundaries**: Never request/paste API keys or OTPs; never bypass SSRF guards, login walls, or CAPTCHAs/Turnstile gates.
 
-| Intent | CLI | MCP (`full`: 41 tools) |
+## Lazy Reference Routing
+
+Load only the reference guide matching your current task:
+
+| Domain | Reference Guide | Actions / Topics |
 | :--- | :--- | :--- |
-| Web search / fetch | `bs search`, `bs fetch`, `bs map`, `bs crawl` | `search`, `fetch`, `map`, `search_batch` |
-| Deep research (4-stage router) | `bs research <query>` | `research` |
-| Communities (Discord/Threads/WA/Reddit/FB/X) | `bs communities <query>` | `communities` |
-| Music, cover art, lyrics, radio & SFX | `bs music <query> [--kind sfx]` | `music` |
-| Sponsors & foundation funders | `bs sponsors <query>` | `sponsors` |
-| Investors & SEC EDGAR Form D/C | `bs investors <query>` | `investors` |
-| Official travel & visa portals (15 govs) | `bs visas --country <ISO2>` | `visas` |
-| Universities, scholarships, exams, visas | `bs academia <subcommand>` | `academia` |
-| Startups, funding & launch directories | `bs startups <query>` | `startups` |
-| Jobs, Identity Lookup & IOCs | `bs jobs`, `bs hunter` (`osint`) | `jobs`, `osint` |
-| Shopping & Product Lookup | `bs shop <query> [--kind product\|barcode\|flights\|trains]` | `shop` |
-| Deals & Coupons (blocklist + provenance) | `bs deals [query] [--category tech\|games\|student\|...]` | `deals` |
-| Docs, packages, datasets & skills | `bs docs`, `bs pkg`, `bs dataset`, `bs skill-search` | `docs`, `pkg`, `dataset` |
-| News, media, books, papers & patents | `bs news`, `bs media`, `bs books`, `bs papers`, `bs patents` | `news`, `media`, `books`, `papers`, `patents` |
-| Design, UI, fonts, colors & audits | `bs design`, `bs ui`, `bs fonts`, `bs colors`, `bs audit` | `design`, `ui`, `fonts`, `colors`, `audit` |
-| Batch DAGs & custom overlays | `bs batch`, `bs config sources` | `batch` |
-
-## 3. Canonical `--json` Commands
-
-```bash
-bs search "rust async traits" --limit 5 --json
-bs fetch https://docs.rs/tokio/latest/tokio/ --format md --budget-tokens 4000 --json
-bs research "speculative decoding benchmarks" --depth 2 --budget-tokens 6000 --json
-bs communities "rust" --platform discord --limit 5 --json
-bs sponsors "tokio" --handle tokio-rs --limit 5 --json
-```
-
-## 4. Error-Recovery Table
-
-| Symptom | Exact Fix |
-| :--- | :--- |
-| `bs` not found on PATH | Run via `npx -y @priaansh-gupta/beast-search <cmd>` |
-| MCP tool missing in `lean` mode | Use `bs mcp --mode discover` (2 tools, meta-router) or `--mode full` (41 tools) |
-| Truncated MCP output / spill hint | Read the cited spill file or re-run with `--budget-tokens <N>` / `--text-only` |
-| `isError: true` / structured error | Inspect `did_you_mean`, `retry_example`, and `hint` fields in `ErrorEnvelope` |
-| Gated social source warning | Read `warnings[]`; pass optional `--cookie-file` / env vars only if user opts in |
+| Web & research | [research-web.md](references/research-web.md) | `search`, `search_batch`, `fetch`, `fetch_batch`, `extract`, `map`, `research`, `batch`, `crawl` (CLI) |
+| Dev, design & audits | [dev-design-audit.md](references/dev-design-audit.md) | `git`, `docs`, `pkg`, `dataset`, `apis`, `free`, `ui`, `fonts`, `colors`, `design`, `audit` |
+| Social, news & media | [social-media-news.md](references/social-media-news.md) | `news`, `reddit`, `youtube`, `social`, `doomscroll`, `intent`, `communities`, `media`, `music` |
+| Academia & security | [academia-security.md](references/academia-security.md) | `papers`, `patents`, `books`, `academia`, `osint`/`hunter`, `vuln`, `site_check`, `skill_search` |
+| Business & life | [business-life.md](references/business-life.md) | `jobs`, `startups`, `investors`, `sponsors`, `maps`, `visas`, `shop`, `deals`, `watch`, `prospects`, `safety`, `legal`, `markets` |
+| Local files & analytics | [local-analytics.md](references/local-analytics.md) | `local` (fail-closed `allow_local_roots = []`), `analytics` (read-only over MCP) |
+| Auth, quotas & overlays | [auth-safety.md](references/auth-safety.md) | Burner-account setup, `bs auth`, quota ledger, `sources/*.toml` overlays, policy & SSRF |

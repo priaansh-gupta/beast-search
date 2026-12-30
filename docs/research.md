@@ -2,7 +2,7 @@
 
 `bs research` runs recursive multi-angle research across web search and academic paper APIs, ranks sources with domain-diversity Reciprocal Rank Fusion (RRF), compresses context with BM25, and outputs `[1]..[N]` inline citations without calling any LLM API.
 
-## Part 1 — Marketing Overview
+## Part 1: Marketing Overview
 
 Deep-research products typically lock you into monthly subscriptions or burn large LLM token budgets just to gather and deduplicate sources. Most of the time, you already have a capable assistant or your own judgment; what you actually need is a ranked, citation-ready evidence pack pulled from diverse domains.
 
@@ -15,7 +15,7 @@ Deep-research products typically lock you into monthly subscriptions or burn lar
 
 ---
 
-## Part 2 — Technical Reference
+## Part 2: Technical Reference
 
 ### Architecture Diagram
 
@@ -135,7 +135,9 @@ Example self-healing error envelope (`--json`):
 
 ### FAQs
 
+<!-- sanitize:comparison-start -->
 **Does `bs research` require an OpenAI or Anthropic key?**
+<!-- sanitize:comparison-end -->
 No. It performs zero-LLM query expansion, RRF ranking, and BM25 compression locally.
 
 **Which academic sources does it query by default?**

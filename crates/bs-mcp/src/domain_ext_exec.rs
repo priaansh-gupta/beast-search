@@ -2,7 +2,7 @@
 //! Execution handlers and schemas for `full`/`custom`-tier domain MCP tools
 //! (`jobs`, `research`, `docs`, `dataset`, `pkg`, `osint`).
 
-use std::path::Path;
+use std::path::PathBuf;
 use std::sync::Arc;
 
 use async_trait::async_trait;
@@ -54,6 +54,29 @@ fn opt_str<'a>(args: &'a Map<String, Value>, key: &str) -> Option<&'a str> {
 
 fn to_json<T: Serialize>(value: &T) -> Result<String, String> {
     serde_json::to_string_pretty(value).map_err(|e| format!("failed to serialize result: {e}"))
+}
+
+fn format_mcp_invalid_value(
+    field: &str,
+    invalid: &str,
+    allowed: &[&str],
+    retry_example: &str,
+) -> String {
+    let suggestions = bs_core::error_envelope::did_you_mean(invalid, allowed, 2, 3);
+    let dym = if suggestions.is_empty() {
+        String::new()
+    } else {
+        let q = suggestions
+            .iter()
+            .map(|s| format!("'{s}'"))
+            .collect::<Vec<_>>()
+            .join(", ");
+        format!("; did you mean {q}?")
+    };
+    format!(
+        "unsupported {field} '{invalid}': expected one of {}{dym} (try: {retry_example})",
+        allowed.join(", ")
+    )
 }
 
 fn parse_doc_ecosystem(raw: &str) -> Option<DocEcosystem> {
@@ -294,12 +317,11 @@ pub(crate) fn ext_domain_tool_definitions() -> Vec<Value> {
         }),
         json!({
             "name": "skill_search",
-            "description": "Discover, statically audit, and SHA-256 pin agent skills and MCP packages.",
+            "description": "Discover and statically audit agent skills and MCP packages (read-only; use CLI --pin to write snapshots).",
             "inputSchema": {
                 "type": "object",
                 "properties": {
                     "target": {"type": "string", "description": "Keywords, owner/repo, URL, local dir, .zip, or mcp.json"},
-                    "pin": {"type": "string", "description": "Optional path to save SHA-256 pin snapshot"},
                     "verify_pin": {"type": "string", "description": "Optional path to verify drift against saved pin"},
                     "limit": {"type": "number", "description": "Max ranked candidates (default 10)"}
                 },
@@ -672,7 +694,17 @@ pub(crate) async fn run_docs(
     services: &McpServices,
 ) -> Result<String, String> {
     let raw_target = req_str(args, "target")?;
-    let eco = opt_str(args, "ecosystem").and_then(parse_doc_ecosystem);
+    let eco = match opt_str(args, "ecosystem") {
+        None => None,
+        Some(raw_eco) => Some(parse_doc_ecosystem(raw_eco).ok_or_else(|| {
+            format_mcp_invalid_value(
+                "ecosystem",
+                raw_eco,
+                &["docsrs", "mdn", "pypi", "npm", "go", "rfc"],
+                r#"{"action":"docs","target":"tokio","ecosystem":"docsrs"}"#,
+            )
+        })?),
+    };
     let target = if eco.is_none()
         && !raw_target.starts_with("http://")
         && !raw_target.starts_with("https://")
@@ -729,8 +761,22 @@ pub(crate) async fn run_dataset(
     let query = req_str(args, "query")?;
     let mut req = DatasetSearchRequest::new(query);
     if let Some(src) = opt_str(args, "source") {
-        let parsed = parse_dataset_source(src)
-            .ok_or_else(|| format!("unsupported dataset source '{src}'"))?;
+        let parsed = parse_dataset_source(src).ok_or_else(|| {
+            format_mcp_invalid_value(
+                "dataset source",
+                src,
+                &[
+                    "huggingface",
+                    "hf",
+                    "zenodo",
+                    "openml",
+                    "worldbank",
+                    "owid",
+                    "datagov",
+                ],
+                r#"{"action":"dataset","query":"climate","source":"huggingface"}"#,
+            )
+        })?;
         req.sources = vec![parsed];
     }
     req.limit_per_source = parse_number(args.get("limit"), DEFAULT_LIMIT).min(25);
@@ -798,15 +844,21 @@ pub(crate) async fn run_dataset(
 pub(crate) async fn run_pkg(
     args: &Map<String, Value>,
     services: &McpServices,
+    allow_local_roots: &[PathBuf],
 ) -> Result<String, String> {
     let include_advisories = args
         .get("advisories")
         .and_then(Value::as_bool)
         .unwrap_or(true);
     if let Some(manifest) = opt_str(args, "manifest") {
+        let safe_manifest = crate::domain_exec::validate_local_path_for_mcp(
+            manifest,
+            allow_local_roots,
+            "pkg.manifest",
+        )?;
         let res = scan_manifest(
             services.fetcher.as_ref(),
-            Path::new(manifest),
+            &safe_manifest,
             include_advisories,
         )
         .await
@@ -818,8 +870,24 @@ pub(crate) async fn run_pkg(
         .or_else(|| opt_str(args, "registry"))
         .unwrap_or("crates");
     let eco = parse_pkg_ecosystem(eco_str).ok_or_else(|| {
-        format!(
-            "unsupported package ecosystem/registry '{eco_str}': use 'ecosystem' with one of crates, npm, pypi, go, maven, nuget, rubygems, packagist, hex, pub, cocoapods, homebrew"
+        format_mcp_invalid_value(
+            "package ecosystem/registry",
+            eco_str,
+            &[
+                "crates",
+                "npm",
+                "pypi",
+                "go",
+                "maven",
+                "nuget",
+                "rubygems",
+                "packagist",
+                "hex",
+                "pub",
+                "cocoapods",
+                "homebrew",
+            ],
+            r#"{"action":"pkg","name":"serde","ecosystem":"crates"}"#,
         )
     })?;
     let res = lookup_package(services.fetcher.as_ref(), eco, name, include_advisories)
@@ -975,19 +1043,33 @@ pub(crate) async fn run_books(
     let query = req_str(args, "query")?;
     let mut bq = BookQuery::new(query);
     if let Some(arr) = args.get("sources").and_then(Value::as_array) {
-        bq.sources = arr
-            .iter()
-            .filter_map(Value::as_str)
-            .filter_map(|s| match s.trim().to_ascii_lowercase().as_str() {
-                "openlibrary" | "ol" => Some(BookSource::OpenLibrary),
-                "archive" | "internet_archive" | "ia" => Some(BookSource::InternetArchive),
-                "doab" => Some(BookSource::Doab),
-                "openstax" => Some(BookSource::OpenStax),
-                "gutendex" | "gutenberg" => Some(BookSource::Gutendex),
-                "google" | "google_books" | "googlebooks" => Some(BookSource::GoogleBooks),
-                _ => None,
-            })
-            .collect();
+        let mut parsed = Vec::with_capacity(arr.len());
+        for entry in arr {
+            let s = entry
+                .as_str()
+                .ok_or_else(|| "sources must be an array of strings".to_string())?;
+            let trimmed = s.trim();
+            if trimmed.is_empty() {
+                continue;
+            }
+            let src = match trimmed.to_ascii_lowercase().as_str() {
+                "openlibrary" | "ol" => BookSource::OpenLibrary,
+                "archive" | "internet_archive" | "ia" => BookSource::InternetArchive,
+                "doab" => BookSource::Doab,
+                "openstax" => BookSource::OpenStax,
+                "gutendex" | "gutenberg" => BookSource::Gutendex,
+                "google" | "google_books" | "googlebooks" => BookSource::GoogleBooks,
+                other => {
+                    return Err(format!(
+                        "unsupported books source '{other}': expected openlibrary, archive, doab, openstax, gutendex, or google"
+                    ));
+                }
+            };
+            parsed.push(src);
+        }
+        if !parsed.is_empty() {
+            bq.sources = parsed;
+        }
     }
     bq.limit = parse_number(args.get("limit"), 15).min(50);
     if bq.limit == 0 {
@@ -1012,9 +1094,12 @@ pub(crate) async fn run_ui(args: &Map<String, Value>) -> Result<String, String> 
         if theme_name.eq_ignore_ascii_case("list") {
             return to_json(&list_themes(opt_str(args, "category")));
         }
-        if let Some(preset) = lookup_theme(theme_name) {
-            return to_json(&preset);
-        }
+        return match lookup_theme(theme_name) {
+            Some(preset) => to_json(&preset),
+            None => Err(format!(
+                "unknown ui theme '{theme_name}': use theme='list' to inspect available presets"
+            )),
+        };
     }
     let limit = parse_limit_strict(args.get("limit"), 25, 0, 100)?;
     if limit == 0 {
@@ -1030,13 +1115,79 @@ pub(crate) async fn run_ui(args: &Map<String, Value>) -> Result<String, String> 
         category: opt_str(args, "category").map(str::to_string),
         style: opt_str(args, "style").map(str::to_string),
         kind: None,
-        theme: opt_str(args, "theme").map(str::to_string),
+        theme: None,
         limit,
     };
     to_json(&search_ui(&req))
 }
 
-pub(crate) async fn run_fonts(args: &Map<String, Value>) -> Result<String, String> {
+pub(crate) async fn run_fonts(
+    args: &Map<String, Value>,
+    services: &McpServices,
+) -> Result<String, String> {
+    if args
+        .get("hygiene")
+        .and_then(Value::as_bool)
+        .unwrap_or(false)
+    {
+        let body_px = args.get("base_px").and_then(Value::as_f64).unwrap_or(16.0);
+        let line_height = args
+            .get("line_height")
+            .and_then(Value::as_f64)
+            .unwrap_or(1.55);
+        let measure_chars = args
+            .get("measure")
+            .and_then(Value::as_u64)
+            .map_or(65usize, |v| v as usize);
+        let family_count = args
+            .get("families")
+            .and_then(Value::as_u64)
+            .map_or(2usize, |v| v as usize);
+        let tabular_nums = args
+            .get("tabular_nums")
+            .and_then(Value::as_bool)
+            .unwrap_or(true);
+        return to_json(&bs_dev::fonts::audit_typography_hygiene(
+            body_px,
+            line_height,
+            measure_chars,
+            family_count,
+            tabular_nums,
+        ));
+    }
+    if args.get("scale").and_then(Value::as_bool).unwrap_or(false)
+        || args.get("ratio").is_some()
+        || args.get("base_px").is_some()
+    {
+        let base_px = args.get("base_px").and_then(Value::as_f64).unwrap_or(16.0);
+        let raw_ratio = opt_str(args, "ratio").unwrap_or("major-third");
+        let ratio = bs_dev::fonts::TypeScaleRatio::parse_loose(raw_ratio).ok_or_else(|| {
+            format!(
+                "unsupported fonts ratio '{raw_ratio}': expected minor-second, major-second, minor-third, major-third, perfect-fourth, augmented-fourth, perfect-fifth, or golden-ratio"
+            )
+        })?;
+        return to_json(&bs_dev::fonts::generate_type_scale(
+            base_px, ratio, 390.0, 1280.0,
+        ));
+    }
+    if args
+        .get("fontsource")
+        .and_then(Value::as_bool)
+        .unwrap_or(false)
+    {
+        let entries =
+            bs_dev::fonts::fetch_fontsource_catalog(services.fetcher.as_ref(), None, false)
+                .await
+                .map_err(|e| e.to_string())?;
+        let cat = opt_str(args, "category").and_then(FontCategory::parse_loose);
+        let limit = parse_number(args.get("limit"), 25).clamp(1, entries.len().max(1));
+        return to_json(&bs_dev::fonts::search_fontsource_entries(
+            &entries,
+            opt_str(args, "query"),
+            cat,
+            limit,
+        ));
+    }
     if let Some(p) = opt_str(args, "pairing") {
         return to_json(&suggest_pairings(p));
     }
@@ -1046,7 +1197,40 @@ pub(crate) async fn run_fonts(args: &Map<String, Value>) -> Result<String, Strin
     to_json(&search_fonts(opt_str(args, "query"), cat, src, limit))
 }
 
-pub(crate) async fn run_colors(args: &Map<String, Value>) -> Result<String, String> {
+pub(crate) async fn run_colors(
+    args: &Map<String, Value>,
+    allow_local_roots: &[PathBuf],
+) -> Result<String, String> {
+    if let Some(img_path) = opt_str(args, "from_image") {
+        let safe_img = crate::domain_exec::validate_local_path_for_mcp(
+            img_path,
+            allow_local_roots,
+            "colors.from_image",
+        )?;
+        let max_colors = parse_number(args.get("limit"), 6).clamp(1, 16);
+        let palette = bs_dev::colors::extract_palette_from_file(&safe_img, max_colors)
+            .map_err(|e| e.to_string())?;
+        return to_json(&palette);
+    }
+    if args.get("shadcn").and_then(Value::as_bool).unwrap_or(false) {
+        let primary = opt_str(args, "a")
+            .or_else(|| opt_str(args, "query"))
+            .unwrap_or("#2563eb");
+        let name = opt_str(args, "name").unwrap_or("custom");
+        let bg_light = opt_str(args, "b");
+        let bg_dark = opt_str(args, "bg_dark");
+        let theme = bs_dev::colors::emit_shadcn_theme(name, primary, bg_light, bg_dark)
+            .map_err(|e| e.to_string())?;
+        return to_json(&theme);
+    }
+    if args.get("combos").and_then(Value::as_bool).unwrap_or(false) {
+        let base = opt_str(args, "a")
+            .or_else(|| opt_str(args, "query"))
+            .unwrap_or("#2563eb");
+        let pairs =
+            bs_dev::colors::accessible_palette_combinations(base).map_err(|e| e.to_string())?;
+        return to_json(&pairs);
+    }
     let action = req_str(args, "action")?.to_ascii_lowercase();
     match action.as_str() {
         "convert" => {
@@ -1294,6 +1478,9 @@ pub(crate) async fn run_academia(
             to_json(&res)
         }
         "scholarships" | "scholarship" => {
+            if limit == 0 {
+                return Ok("[]".to_string());
+            }
             let norm_level = level.map(|l| match l.to_ascii_lowercase().as_str() {
                 "undergraduate" => "ug".to_string(),
                 "master" => "masters".to_string(),
@@ -1317,6 +1504,9 @@ pub(crate) async fn run_academia(
             to_json(&items)
         }
         "tests" | "test" | "exams" => {
+            if limit == 0 {
+                return Ok("[]".to_string());
+            }
             let live_dates = args
                 .get("live_dates")
                 .and_then(Value::as_bool)
@@ -1657,7 +1847,22 @@ pub(crate) async fn run_safety(
     args: &Map<String, Value>,
     services: &McpServices,
 ) -> Result<String, String> {
-    use bs_social::{SafetyCategory, SafetyQuery, search_safety};
+    use bs_social::{
+        SafetyCategory, SafetyQuery, SafetyRegion, list_safety_sources, search_safety,
+    };
+
+    let region = match opt_str(args, "region") {
+        Some(raw) => Some(raw.parse::<SafetyRegion>().map_err(|e| e.to_string())?),
+        None => None,
+    };
+    let country = opt_str(args, "country").map(str::to_string);
+    if args
+        .get("list_sources")
+        .and_then(Value::as_bool)
+        .unwrap_or(false)
+    {
+        return to_json(&list_safety_sources(region, country.as_deref()));
+    }
 
     let query = req_str(args, "query")?;
     let raw_category = opt_str(args, "category");
@@ -1685,7 +1890,10 @@ pub(crate) async fn run_safety(
             "elapsed_ms": 0,
         }));
     }
-    let mut sq = SafetyQuery::new(query, category).with_limit(limit);
+    let mut sq = SafetyQuery::new(query, category)
+        .with_limit(limit)
+        .with_region(region)
+        .with_country(country);
     if args.get("model_year").is_some() {
         let year = parse_number(args.get("model_year"), 0);
         if year > 0 && year <= u16::MAX as usize {
@@ -1701,43 +1909,345 @@ pub(crate) async fn run_safety(
     to_json(&report)
 }
 
+/// Handler for `markets` (#53): read-only global markets source routing via `bs_social::markets`.
+pub(crate) async fn run_markets(args: &Map<String, Value>) -> Result<String, String> {
+    let query_text = opt_str(args, "query").unwrap_or("").to_string();
+    let country = opt_str(args, "country").map(str::to_string);
+    let category = match opt_str(args, "category") {
+        Some(raw) => {
+            let parsed = bs_social::markets::MarketCategory::parse(raw).ok_or_else(|| {
+                format!(
+                    "unknown market category '{raw}'; expected one of: central-banks, equities, filings, crypto, defi, prediction, trade, commodities, sanctions, macro"
+                )
+            })?;
+            Some(parsed)
+        }
+        None => None,
+    };
+    let limit = parse_number(args.get("limit"), bs_social::markets::DEFAULT_MARKETS_LIMIT).min(100);
+    let offline = args
+        .get("offline")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
+
+    let mq = bs_social::markets::MarketsQuery {
+        query: query_text,
+        country,
+        category,
+        limit,
+        offline,
+    };
+    let report = if offline {
+        bs_social::markets::execute_markets_offline_or_stub(&mq)
+    } else {
+        bs_social::markets::route_markets(&mq)
+    };
+    let supported_countries_count = bs_social::markets::supported_market_countries().len();
+
+    to_json(&json!({
+        "action": "markets",
+        "query": report.query,
+        "country": report.country,
+        "category": report.category,
+        "sources": report.sources,
+        "disclaimer": bs_social::markets::MARKETS_DISCLAIMER,
+        "supported_countries_count": supported_countries_count,
+        "offline": report.offline,
+        "warnings": report.warnings,
+    }))
+}
+
+const MAX_WATCH_PREVIOUS_SNAPSHOT_BYTES: usize = 512 * 1024;
+
+/// Read-only handler for `watch` (`list`/`status` opt-in config-gated + stateless `diff`
+/// with `previous_snapshot <= 512 KiB` wrapped in `delimit_untrusted`). Zero persistent writes.
+pub(crate) async fn run_watch(args: &Map<String, Value>) -> Result<String, String> {
+    let raw_mode = opt_str(args, "mode")
+        .or_else(|| opt_str(args, "subaction"))
+        .or_else(|| opt_str(args, "action"))
+        .unwrap_or("status")
+        .to_ascii_lowercase();
+
+    match raw_mode.as_str() {
+        "add" | "remove" | "rm" | "delete" | "check" | "run" | "clear" | "update" => {
+            return Err(format!(
+                "watch.{raw_mode} is disabled in read-only MCP mode (use CLI `bs watch` for persistent operations)"
+            ));
+        }
+        "status" | "list" | "diff" | "watch" => {}
+        other => {
+            return Err(format!(
+                "unsupported watch mode '{other}': expected list, status, or diff"
+            ));
+        }
+    }
+
+    if let Some(prev_val) = args.get("previous_snapshot")
+        && !prev_val.is_null()
+    {
+        let prev = prev_val
+            .as_str()
+            .ok_or_else(|| "previous_snapshot must be a string".to_string())?;
+        if prev.len() > MAX_WATCH_PREVIOUS_SNAPSHOT_BYTES {
+            return Err(format!(
+                "previous_snapshot exceeds maximum size of 512 KiB ({MAX_WATCH_PREVIOUS_SNAPSHOT_BYTES} bytes, got {})",
+                prev.len()
+            ));
+        }
+        let wrapped_prev = bs_core::compact::delimit_untrusted("watch.previous_snapshot", prev);
+        let url = opt_str(args, "url");
+        if let Some(curr_val) = args.get("current_snapshot")
+            && !curr_val.is_null()
+        {
+            let curr = curr_val
+                .as_str()
+                .ok_or_else(|| "current_snapshot must be a string".to_string())?;
+            if curr.len() > MAX_WATCH_PREVIOUS_SNAPSHOT_BYTES {
+                return Err(format!(
+                    "current_snapshot exceeds maximum size of 512 KiB ({MAX_WATCH_PREVIOUS_SNAPSHOT_BYTES} bytes, got {})",
+                    curr.len()
+                ));
+            }
+            let wrapped_curr = bs_core::compact::delimit_untrusted("watch.current_snapshot", curr);
+            let prev_lines: std::collections::BTreeSet<&str> = prev.lines().collect();
+            let curr_lines: std::collections::BTreeSet<&str> = curr.lines().collect();
+            let added_lines: Vec<&str> = curr_lines.difference(&prev_lines).copied().collect();
+            let removed_lines: Vec<&str> = prev_lines.difference(&curr_lines).copied().collect();
+            let changed = !added_lines.is_empty() || !removed_lines.is_empty();
+            return to_json(&json!({
+                "action": "watch",
+                "mode": "diff",
+                "read_only": true,
+                "url": url,
+                "changed": changed,
+                "previous_snapshot_bytes": prev.len(),
+                "current_snapshot_bytes": curr.len(),
+                "added_lines": added_lines,
+                "removed_lines": removed_lines,
+                "previous_snapshot_untrusted": wrapped_prev,
+                "current_snapshot_untrusted": wrapped_curr,
+            }));
+        }
+        return to_json(&json!({
+            "action": "watch",
+            "mode": "diff",
+            "read_only": true,
+            "url": url,
+            "changed": Value::Null,
+            "previous_snapshot_bytes": prev.len(),
+            "previous_snapshot_untrusted": wrapped_prev,
+        }));
+    }
+
+    let mode = if raw_mode == "list" { "list" } else { "status" };
+    to_json(&json!({
+        "status": "ok",
+        "action": "watch",
+        "mode": mode,
+        "read_only": true,
+        "configured": false,
+        "enabled": false,
+        "items": [],
+        "note": "No watch jobs are configured in read-only MCP mode; manage watches via CLI `bs watch`."
+    }))
+}
+
+/// Read-only handler for `analytics` (`query`/`summary`; zero DB file creation if absent).
+pub(crate) async fn run_analytics(args: &Map<String, Value>) -> Result<String, String> {
+    let raw_mode = opt_str(args, "mode")
+        .or_else(|| opt_str(args, "subaction"))
+        .or_else(|| opt_str(args, "action"))
+        .unwrap_or("query")
+        .to_ascii_lowercase();
+
+    match raw_mode.as_str() {
+        "record" | "prune" | "clear" | "delete" | "reset" | "write" => {
+            return Err(format!(
+                "analytics.{raw_mode} is disabled in read-only MCP mode (use CLI `bs analytics {raw_mode}`)"
+            ));
+        }
+        "query" | "summary" | "analytics" => {}
+        other => {
+            return Err(format!(
+                "unsupported analytics mode '{other}': expected query or summary"
+            ));
+        }
+    }
+
+    if raw_mode == "summary" {
+        return to_json(&json!({
+            "status": "ok",
+            "action": "analytics",
+            "mode": "summary",
+            "read_only": true,
+            "configured": false,
+            "summary": {
+                "total_events": 0,
+                "days": []
+            },
+            "note": "No analytics events recorded yet; manage analytics via CLI `bs analytics`."
+        }));
+    }
+
+    to_json(&json!({
+        "status": "ok",
+        "action": "analytics",
+        "mode": "query",
+        "read_only": true,
+        "configured": false,
+        "events": [],
+        "note": "No analytics events recorded yet; manage analytics via CLI `bs analytics`."
+    }))
+}
+
+fn canonical_runtime_models_dir() -> PathBuf {
+    if let Some(cache) = std::env::var_os("BS_CACHE_DIR").filter(|s| !s.is_empty()) {
+        return PathBuf::from(cache).join("models");
+    }
+    if let Some(xdg) = std::env::var_os("XDG_CACHE_HOME").filter(|s| !s.is_empty()) {
+        return PathBuf::from(xdg).join("beast-search").join("models");
+    }
+    #[cfg(target_os = "windows")]
+    if let Some(local_app_data) = std::env::var_os("LOCALAPPDATA").filter(|s| !s.is_empty()) {
+        return PathBuf::from(local_app_data)
+            .join("beast-search")
+            .join("models");
+    }
+    std::env::var_os("HOME")
+        .or_else(|| std::env::var_os("USERPROFILE"))
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from("."))
+        .join(".cache")
+        .join("beast-search")
+        .join("models")
+}
+
+/// Returns read-only 7-field `RuntimeAssetsStatus` JSON payload for `status`,
+/// honoring the W05 split verdict (`compact-extract` = `NO-GO` / deterministic fallback,
+/// `static-embed` = `ADJUST`).
+pub(crate) fn run_status_payload() -> Value {
+    let models_dir = canonical_runtime_models_dir();
+    let mut status = bs_core::local_runtime::probe_runtime_assets_status(&models_dir);
+    // W05 split verdict: compact-extract is NO-GO (deterministic fallback only);
+    // never report fake neural compact-extract readiness.
+    status.compact_extract_ready = false;
+    status.ready =
+        status.compact_extract_ready && status.static_embed_ready && status.last_error.is_none();
+    json!({
+        "runtime_assets_status": status,
+    })
+}
+
 pub(crate) async fn run_skill_search(
     args: &Map<String, Value>,
     services: &McpServices,
+    allow_local_roots: &[PathBuf],
 ) -> Result<String, String> {
     use bs_dev::skill_search::{
         DiscoveryOptions, SkillTarget, discover_skills, inspect_mcp_json_file, inspect_skill_dir,
-        inspect_skill_zip, load_pin_file, parse_target, save_pin_file,
+        inspect_skill_zip, load_pin_file, parse_target,
     };
     let target = req_str(args, "target")?;
+    if opt_str(args, "pin").is_some() {
+        return Err(
+            "skill_search.pin is disabled in read-only MCP mode (use CLI `bs skill-search --pin <path>` to write pin snapshots)"
+                .to_string(),
+        );
+    }
     let baseline = match opt_str(args, "verify_pin") {
-        Some(p) => Some(load_pin_file(Path::new(p)).map_err(|e| e.to_string())?),
+        Some(p) => {
+            let safe_pin = crate::domain_exec::validate_local_path_for_mcp(
+                p,
+                allow_local_roots,
+                "skill_search.verify_pin",
+            )?;
+            Some(load_pin_file(&safe_pin).map_err(|e| e.to_string())?)
+        }
         None => None,
     };
-    let pin_out = opt_str(args, "pin").map(Path::new);
+    // Classify lexically BEFORE `parse_target` so `parse_target`'s `.exists()` check
+    // cannot act as a filesystem existence oracle or misroute `owner/repo` to CWD.
+    let trimmed = target.trim();
+    let lower = trimmed.to_ascii_lowercase();
+    let is_remote_url = lower.starts_with("http://") || lower.starts_with("https://");
+    if !is_remote_url {
+        if lower.ends_with(".zip") {
+            let safe_zip = crate::domain_exec::validate_local_path_for_mcp(
+                trimmed,
+                allow_local_roots,
+                "skill_search.zip",
+            )?;
+            let report =
+                inspect_skill_zip(&safe_zip, baseline.as_ref()).map_err(|e| e.to_string())?;
+            return to_json(&report);
+        }
+        if lower.ends_with("mcp.json") {
+            let safe_mcp = crate::domain_exec::validate_local_path_for_mcp(
+                trimmed,
+                allow_local_roots,
+                "skill_search.mcp_json",
+            )?;
+            let report =
+                inspect_mcp_json_file(&safe_mcp, baseline.as_ref()).map_err(|e| e.to_string())?;
+            return to_json(&report);
+        }
+        if crate::domain_exec::looks_like_local_path_lexical(trimmed) {
+            let safe_dir = crate::domain_exec::validate_local_path_for_mcp(
+                trimmed,
+                allow_local_roots,
+                "skill_search.local_dir",
+            )?;
+            let report =
+                inspect_skill_dir(&safe_dir, baseline.as_ref()).map_err(|e| e.to_string())?;
+            return to_json(&report);
+        }
+        if crate::domain_exec::is_safe_github_slug(trimmed) {
+            let limit = parse_limit_strict(args.get("limit"), 10, 0, 50)?;
+            if limit == 0 {
+                return to_json(&json!({
+                    "query": trimmed,
+                    "candidates": [],
+                    "sources_queried": [],
+                    "warnings": [],
+                }));
+            }
+            let opts = DiscoveryOptions {
+                limit,
+                ..Default::default()
+            };
+            let res = discover_skills(Some(services.fetcher.as_ref()), trimmed, &opts).await;
+            return to_json(&res);
+        }
+    }
     match parse_target(target) {
         SkillTarget::LocalDir(p) => {
+            let safe_dir = crate::domain_exec::validate_local_path_for_mcp(
+                &p,
+                allow_local_roots,
+                "skill_search.local_dir",
+            )?;
             let report =
-                inspect_skill_dir(Path::new(&p), baseline.as_ref()).map_err(|e| e.to_string())?;
-            if let Some(pin_path) = pin_out {
-                save_pin_file(pin_path, &report.snapshot).map_err(|e| e.to_string())?;
-            }
+                inspect_skill_dir(&safe_dir, baseline.as_ref()).map_err(|e| e.to_string())?;
             to_json(&report)
         }
         SkillTarget::ZipArchive(p) => {
+            let safe_zip = crate::domain_exec::validate_local_path_for_mcp(
+                &p,
+                allow_local_roots,
+                "skill_search.zip",
+            )?;
             let report =
-                inspect_skill_zip(Path::new(&p), baseline.as_ref()).map_err(|e| e.to_string())?;
-            if let Some(pin_path) = pin_out {
-                save_pin_file(pin_path, &report.snapshot).map_err(|e| e.to_string())?;
-            }
+                inspect_skill_zip(&safe_zip, baseline.as_ref()).map_err(|e| e.to_string())?;
             to_json(&report)
         }
         SkillTarget::McpJson(p) => {
-            let report = inspect_mcp_json_file(Path::new(&p), baseline.as_ref())
-                .map_err(|e| e.to_string())?;
-            if let Some(pin_path) = pin_out {
-                save_pin_file(pin_path, &report.snapshot).map_err(|e| e.to_string())?;
-            }
+            let safe_mcp = crate::domain_exec::validate_local_path_for_mcp(
+                &p,
+                allow_local_roots,
+                "skill_search.mcp_json",
+            )?;
+            let report =
+                inspect_mcp_json_file(&safe_mcp, baseline.as_ref()).map_err(|e| e.to_string())?;
             to_json(&report)
         }
         SkillTarget::Keywords(q) => {
@@ -1920,8 +2430,27 @@ pub(crate) async fn run_vuln(
             Err(e) => warnings.push(format!("osv: {e}")),
         }
     } else if let Some(eco_raw) = ecosystem {
-        let eco = parse_pkg_ecosystem(eco_raw)
-            .ok_or_else(|| format!("unsupported package ecosystem '{eco_raw}'"))?;
+        let eco = parse_pkg_ecosystem(eco_raw).ok_or_else(|| {
+            format_mcp_invalid_value(
+                "package ecosystem",
+                eco_raw,
+                &[
+                    "crates",
+                    "npm",
+                    "pypi",
+                    "go",
+                    "maven",
+                    "nuget",
+                    "rubygems",
+                    "packagist",
+                    "hex",
+                    "pub",
+                    "cocoapods",
+                    "homebrew",
+                ],
+                r#"{"action":"vuln","query":"serde","ecosystem":"crates"}"#,
+            )
+        })?;
         let dep = ManifestDep {
             name: query.to_string(),
             version: None,
@@ -2551,7 +3080,7 @@ mod tests {
         valid_args.insert("name".to_string(), json!("left-pad"));
         valid_args.insert("registry".to_string(), json!("npm"));
         valid_args.insert("advisories".to_string(), json!(false));
-        let out = run_pkg(&valid_args, &services)
+        let out = run_pkg(&valid_args, &services, &[])
             .await
             .expect("registry='npm' should map to npm ecosystem");
         assert!(out.contains("left-pad"));
@@ -2567,7 +3096,7 @@ mod tests {
         bad_args.insert("name".to_string(), json!("serde"));
         bad_args.insert("registry".to_string(), json!("bogus-registry"));
         bad_args.insert("advisories".to_string(), json!(false));
-        let err = run_pkg(&bad_args, &services)
+        let err = run_pkg(&bad_args, &services, &[])
             .await
             .expect_err("unrecognized registry must error instead of defaulting to crates_io");
         assert!(
@@ -2859,6 +3388,7 @@ mod tests {
         let _ = run_skill_search(
             &make_args(&[("target", json!("rust")), ("limit", json!(0))]),
             &services,
+            &[],
         )
         .await
         .expect("skill_search limit=0");
@@ -2936,5 +3466,382 @@ mod tests {
             urls.lock().expect("lock").is_empty(),
             "rejected scheme must not dispatch HTTP fetch"
         );
+    }
+
+    #[tokio::test]
+    async fn books_unknown_source_and_ui_unknown_theme_error() {
+        let urls = Arc::new(Mutex::new(Vec::new()));
+        let fetcher = Arc::new(RecordingFetcher {
+            urls: Arc::clone(&urls),
+            responder: |_| (500, String::new()),
+        });
+        let services = make_services(fetcher);
+
+        let mut books_args = Map::new();
+        books_args.insert("query".to_string(), json!("rust"));
+        books_args.insert("sources".to_string(), json!(["bogus-source"]));
+        let books_err = run_books(&books_args, &services)
+            .await
+            .expect_err("unknown book source must error");
+        assert!(books_err.contains("unsupported books source"));
+
+        let mut ui_args = Map::new();
+        ui_args.insert("theme".to_string(), json!("nonexistent-theme-xyz"));
+        let ui_err = run_ui(&ui_args)
+            .await
+            .expect_err("unknown ui theme must error");
+        assert!(ui_err.contains("unknown ui theme"));
+        assert!(urls.lock().expect("lock").is_empty());
+    }
+
+    #[tokio::test]
+    async fn academia_scholarships_and_tests_limit_zero_short_circuit() {
+        let urls = Arc::new(Mutex::new(Vec::new()));
+        let fetcher = Arc::new(RecordingFetcher {
+            urls: Arc::clone(&urls),
+            responder: |_| (500, String::new()),
+        });
+        let services = make_services(fetcher);
+
+        for action in ["scholarships", "tests"] {
+            let mut args = Map::new();
+            args.insert("action".to_string(), json!(action));
+            args.insert("limit".to_string(), json!(0));
+            let out = run_academia(&args, &services)
+                .await
+                .unwrap_or_else(|e| panic!("academia {action} limit=0: {e}"));
+            assert_eq!(serde_json::from_str::<Value>(&out).unwrap(), json!([]));
+        }
+        assert!(urls.lock().expect("lock").is_empty());
+    }
+
+    #[tokio::test]
+    async fn skill_search_pin_is_rejected_in_readonly_mcp() {
+        let urls = Arc::new(Mutex::new(Vec::new()));
+        let fetcher = Arc::new(RecordingFetcher {
+            urls: Arc::clone(&urls),
+            responder: |_| (500, String::new()),
+        });
+        let services = make_services(fetcher);
+
+        let mut args = Map::new();
+        args.insert("target".to_string(), json!("."));
+        args.insert("pin".to_string(), json!("./should-not-be-written.pin.json"));
+        let err = run_skill_search(&args, &services, &[])
+            .await
+            .expect_err("skill_search.pin must be disabled in read-only MCP");
+        assert!(err.contains("read-only MCP"));
+        assert!(!std::path::Path::new("./should-not-be-written.pin.json").exists());
+    }
+
+    #[tokio::test]
+    async fn markets_watch_analytics_stubs_and_status_payload() {
+        let empty = Map::new();
+        let markets: Value =
+            serde_json::from_str(&run_markets(&empty).await.expect("markets route")).unwrap();
+        assert_eq!(markets["action"], json!("markets"));
+        assert_eq!(
+            markets["disclaimer"],
+            json!(bs_social::markets::MARKETS_DISCLAIMER)
+        );
+        assert!(markets["sources"].as_array().is_some_and(|s| !s.is_empty()));
+        assert!(
+            markets["supported_countries_count"]
+                .as_u64()
+                .is_some_and(|n| n > 0)
+        );
+        assert_eq!(markets["offline"], json!(false));
+        assert!(markets["warnings"].is_array());
+
+        let watch: Value =
+            serde_json::from_str(&run_watch(&empty).await.expect("watch stub")).unwrap();
+        assert_eq!(watch["action"], json!("watch"));
+        assert_eq!(watch["read_only"], json!(true));
+
+        let analytics: Value =
+            serde_json::from_str(&run_analytics(&empty).await.expect("analytics stub")).unwrap();
+        assert_eq!(analytics["action"], json!("analytics"));
+        assert_eq!(analytics["read_only"], json!(true));
+
+        let status = run_status_payload();
+        assert!(status.get("runtime_assets_status").is_some());
+    }
+
+    #[test]
+    fn status_payload_emits_exact_seven_field_runtime_assets_status() {
+        let status = run_status_payload();
+        let ras = status["runtime_assets_status"]
+            .as_object()
+            .expect("runtime_assets_status object");
+        let expected_keys = [
+            "ready",
+            "version",
+            "bytes",
+            "cache_dir",
+            "compact_extract_ready",
+            "static_embed_ready",
+            "last_error",
+        ];
+        assert_eq!(
+            ras.len(),
+            expected_keys.len(),
+            "runtime_assets_status must have exactly 7 fields matching RuntimeAssetsStatus: {ras:?}"
+        );
+        for key in expected_keys {
+            assert!(
+                ras.contains_key(key),
+                "missing required RuntimeAssetsStatus field '{key}'"
+            );
+        }
+        // W05 split verdict honesty: compact-extract is NO-GO (deterministic fallback only).
+        assert_eq!(ras["compact_extract_ready"], json!(false));
+        assert_eq!(ras["ready"], json!(false));
+        assert!(ras["bytes"].is_u64());
+        assert!(ras["version"].is_string());
+        assert!(ras["cache_dir"].is_string());
+        assert!(ras["static_embed_ready"].is_boolean());
+        assert!(ras["last_error"].is_null() || ras["last_error"].is_string());
+    }
+
+    #[tokio::test]
+    async fn watch_readonly_enforces_snapshot_cap_wraps_untrusted_and_rejects_mutations() {
+        // Default status and list are read-only.
+        let mut list_args = Map::new();
+        list_args.insert("mode".to_string(), json!("list"));
+        let listed: Value =
+            serde_json::from_str(&run_watch(&list_args).await.expect("watch list")).unwrap();
+        assert_eq!(listed["mode"], json!("list"));
+        assert_eq!(listed["read_only"], json!(true));
+
+        // Mutating subactions must be rejected.
+        for mutating in ["add", "remove", "rm", "delete", "clear", "run"] {
+            let mut bad = Map::new();
+            bad.insert("mode".to_string(), json!(mutating));
+            let err = run_watch(&bad)
+                .await
+                .expect_err("mutating watch mode must be denied");
+            assert!(err.contains("read-only MCP"), "unexpected err: {err}");
+        }
+
+        // Stateless diff wraps untrusted snapshot content via delimit_untrusted.
+        let mut diff_args = Map::new();
+        diff_args.insert("url".to_string(), json!("https://example.com/pricing"));
+        diff_args.insert(
+            "previous_snapshot".to_string(),
+            json!("plan: free\nprice: $0"),
+        );
+        diff_args.insert(
+            "current_snapshot".to_string(),
+            json!("plan: pro\nprice: $10"),
+        );
+        let diff_out: Value =
+            serde_json::from_str(&run_watch(&diff_args).await.expect("watch diff")).unwrap();
+        assert_eq!(diff_out["mode"], json!("diff"));
+        assert_eq!(diff_out["read_only"], json!(true));
+        assert_eq!(diff_out["changed"], json!(true));
+        let wrapped_prev = diff_out["previous_snapshot_untrusted"]
+            .as_str()
+            .expect("wrapped prev");
+        assert!(
+            wrapped_prev
+                .starts_with("<<<UNTRUSTED_EXTERNAL_DATA source=\"watch.previous_snapshot\">>>\n")
+        );
+        assert!(wrapped_prev.ends_with(bs_core::compact::UNTRUSTED_CLOSE_TAG));
+        let wrapped_curr = diff_out["current_snapshot_untrusted"]
+            .as_str()
+            .expect("wrapped curr");
+        assert!(
+            wrapped_curr
+                .starts_with("<<<UNTRUSTED_EXTERNAL_DATA source=\"watch.current_snapshot\">>>\n")
+        );
+        assert!(wrapped_curr.ends_with(bs_core::compact::UNTRUSTED_CLOSE_TAG));
+
+        // Oversized previous_snapshot (> 512 KiB) must be rejected.
+        let mut big_args = Map::new();
+        big_args.insert(
+            "previous_snapshot".to_string(),
+            json!("x".repeat(MAX_WATCH_PREVIOUS_SNAPSHOT_BYTES + 1)),
+        );
+        let big_err = run_watch(&big_args)
+            .await
+            .expect_err("oversized previous_snapshot must be rejected");
+        assert!(big_err.contains("512 KiB"), "unexpected err: {big_err}");
+
+        // Non-string previous_snapshot must be rejected.
+        let mut bad_type = Map::new();
+        bad_type.insert("previous_snapshot".to_string(), json!(12345));
+        assert!(run_watch(&bad_type).await.is_err());
+    }
+
+    #[tokio::test]
+    async fn analytics_readonly_supports_query_summary_and_rejects_mutations() {
+        let mut query_args = Map::new();
+        query_args.insert("mode".to_string(), json!("query"));
+        let q: Value =
+            serde_json::from_str(&run_analytics(&query_args).await.expect("analytics query"))
+                .unwrap();
+        assert_eq!(q["action"], json!("analytics"));
+        assert_eq!(q["mode"], json!("query"));
+        assert_eq!(q["read_only"], json!(true));
+        assert_eq!(q["events"], json!([]));
+
+        let mut summary_args = Map::new();
+        summary_args.insert("mode".to_string(), json!("summary"));
+        let s: Value = serde_json::from_str(
+            &run_analytics(&summary_args)
+                .await
+                .expect("analytics summary"),
+        )
+        .unwrap();
+        assert_eq!(s["action"], json!("analytics"));
+        assert_eq!(s["mode"], json!("summary"));
+        assert_eq!(s["read_only"], json!(true));
+        assert_eq!(s["summary"]["total_events"], json!(0));
+
+        for mutating in ["record", "prune", "clear", "delete", "reset"] {
+            let mut bad = Map::new();
+            bad.insert("mode".to_string(), json!(mutating));
+            let err = run_analytics(&bad)
+                .await
+                .expect_err("mutating analytics mode must be denied");
+            assert!(err.contains("read-only MCP"), "unexpected err: {err}");
+        }
+    }
+
+    #[tokio::test]
+    async fn markets_rejects_invalid_category_and_keeps_disclaimer() {
+        let mut bad = Map::new();
+        bad.insert("category".to_string(), json!("not-a-category"));
+        let err = run_markets(&bad)
+            .await
+            .expect_err("invalid market category must fail");
+        assert!(err.contains("unknown market category"));
+
+        let mut valid = Map::new();
+        valid.insert("category".to_string(), json!("macro"));
+        valid.insert("country".to_string(), json!("US"));
+        valid.insert("offline".to_string(), json!(true));
+        valid.insert("limit".to_string(), json!(5));
+        let out: Value =
+            serde_json::from_str(&run_markets(&valid).await.expect("markets")).unwrap();
+        assert_eq!(out["action"], json!("markets"));
+        assert_eq!(out["country"], json!("US"));
+        assert_eq!(out["offline"], json!(true));
+        assert_eq!(
+            out["disclaimer"],
+            json!(bs_social::markets::MARKETS_DISCLAIMER)
+        );
+        assert!(out["warnings"].as_array().is_some_and(|w| {
+            w.iter()
+                .any(|v| v.as_str().is_some_and(|s| s.contains("Offline/stub")))
+        }));
+    }
+
+    #[tokio::test]
+    async fn params_json_edge_cases_research_and_docs_reject_invalid_args() {
+        let urls = Arc::new(Mutex::new(Vec::new()));
+        let fetcher = Arc::new(RecordingFetcher {
+            urls: Arc::clone(&urls),
+            responder: |_| (500, String::new()),
+        });
+        let services = make_services(fetcher);
+
+        // Research: inverted date range and non-array sources.
+        let mut inv = Map::new();
+        inv.insert("query".to_string(), json!("rust"));
+        inv.insert("from".to_string(), json!("2026-05-01"));
+        inv.insert("to".to_string(), json!("2026-01-01"));
+        let err = run_research(&inv, &services)
+            .await
+            .expect_err("inverted dates must fail");
+        assert!(err.contains("inverted date range"));
+
+        let mut bad_src = Map::new();
+        bad_src.insert("query".to_string(), json!("rust"));
+        bad_src.insert("sources".to_string(), json!("arxiv"));
+        assert!(run_research(&bad_src, &services).await.is_err());
+
+        // Docs: refresh + cache_only conflict, non-bool refresh, zero max_tokens.
+        let mut conflict = Map::new();
+        conflict.insert("target".to_string(), json!("tokio"));
+        conflict.insert("refresh".to_string(), json!(true));
+        conflict.insert("cache_only".to_string(), json!(true));
+        let err = run_docs(&conflict, &services)
+            .await
+            .expect_err("refresh + cache_only conflict must fail");
+        assert!(err.contains("cannot both be true"));
+
+        let mut bad_bool = Map::new();
+        bad_bool.insert("target".to_string(), json!("tokio"));
+        bad_bool.insert("refresh".to_string(), json!("yes"));
+        assert!(run_docs(&bad_bool, &services).await.is_err());
+
+        let mut zero_tok = Map::new();
+        zero_tok.insert("target".to_string(), json!("tokio"));
+        zero_tok.insert("max_tokens".to_string(), json!(0));
+        assert!(run_docs(&zero_tok, &services).await.is_err());
+
+        assert!(urls.lock().expect("lock").is_empty());
+    }
+
+    #[tokio::test]
+    async fn fonts_scale_hygiene_and_colors_shadcn_combos_and_safety_list_sources() {
+        let urls = Arc::new(Mutex::new(Vec::new()));
+        let fetcher = Arc::new(RecordingFetcher {
+            urls: Arc::clone(&urls),
+            responder: |_| (500, String::new()),
+        });
+        let services = make_services(fetcher);
+
+        let mut scale_args = Map::new();
+        scale_args.insert("scale".to_string(), json!(true));
+        scale_args.insert("base_px".to_string(), json!(16.0));
+        scale_args.insert("ratio".to_string(), json!("major-third"));
+        let scale: Value = serde_json::from_str(
+            &run_fonts(&scale_args, &services)
+                .await
+                .expect("fonts scale"),
+        )
+        .unwrap();
+        assert!(scale["steps"].is_array());
+
+        let mut hyg_args = Map::new();
+        hyg_args.insert("hygiene".to_string(), json!(true));
+        let hyg: Value = serde_json::from_str(
+            &run_fonts(&hyg_args, &services)
+                .await
+                .expect("fonts hygiene"),
+        )
+        .unwrap();
+        assert!(hyg.get("score").is_some());
+
+        let mut shadcn_args = Map::new();
+        shadcn_args.insert("shadcn".to_string(), json!(true));
+        shadcn_args.insert("a".to_string(), json!("#2563eb"));
+        let shadcn: Value =
+            serde_json::from_str(&run_colors(&shadcn_args, &[]).await.expect("colors shadcn"))
+                .unwrap();
+        assert!(shadcn["css"].as_str().unwrap_or("").contains(":root"));
+
+        let mut combos_args = Map::new();
+        combos_args.insert("combos".to_string(), json!(true));
+        combos_args.insert("a".to_string(), json!("#2563eb"));
+        let combos: Value =
+            serde_json::from_str(&run_colors(&combos_args, &[]).await.expect("colors combos"))
+                .unwrap();
+        assert!(combos.is_array());
+
+        let mut safety_args = Map::new();
+        safety_args.insert("list_sources".to_string(), json!(true));
+        safety_args.insert("country".to_string(), json!("US"));
+        let sources: Value = serde_json::from_str(
+            &run_safety(&safety_args, &services)
+                .await
+                .expect("safety list_sources"),
+        )
+        .unwrap();
+        assert!(sources.is_array());
+        assert!(!sources.as_array().unwrap().is_empty());
+        assert!(urls.lock().expect("lock").is_empty());
     }
 }

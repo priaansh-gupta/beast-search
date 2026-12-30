@@ -14,28 +14,51 @@ members = [
     "crates/bs-jobs",
     "crates/bs-research",
     "crates/bs-osint",
-    "crates/bs-news",
     "crates/bs-sdk",
 ]
 
 [workspace.package]
-version = "0.4.10"
+version = "0.5.0"
 edition = "2024"
 license = "AGPL-3.0-only"
-rust-version = "1.98"
+rust-version = "1.101"
 repository = "https://github.com/priaansh-gupta/beast-search"
-keywords = ["web-search", "scraper", "crawler", "mcp", "markdown"]
-categories = ["web-programming::http-client", "command-line-utilities"]
+keywords = ["web-search", "mcp-server", "ai-agents", "web-scraping", "cli"]
+categories = ["web-programming::http-client", "command-line-utilities", "text-processing", "development-tools"]
 
 [workspace.dependencies]
+assert_cmd = "2.2"
 async-trait = "0.1"
 bytes = "1"
+chacha20poly1305 = { version = "0.11", features = ["rand_core"] }
+dom_smoothie = "0.20"
+ed25519-dalek = { version = "3.0", default-features = false, features = ["alloc", "fast", "zeroize"] }
+feed-rs = "3.1"
+getrandom = "0.4"
+grep-regex = "0.1.15"
+grep-searcher = "0.1.18"
+hmac = "0.13"
+insta = "1.49"
+jaq-core = "3.1"
+jaq-json = "2.0"
+jaq-std = "3.0"
+keyring = "4.2"
+pdf_oxide = { version = "0.3.82", default-features = false, features = ["icc-qcms", "legacy-crypto"] }
+predicates = "3.1"
+proptest = "1"
+quick-xml = "0.42"
+redb = "2.6"
+ruzstd = { version = "0.9", default-features = false, features = ["std"] }
 serde = { version = "1", features = ["derive"] }
+serde-sarif = { version = "0.8", default-features = false }
+sha2 = "0.11"
 thiserror = "2"
 tokio = { version = "1", features = ["rt-multi-thread", "net", "time", "sync", "io-std", "signal"] }
 toml = "0.8"
+wiremock = "0.6"
 wreq = "0.16"
 wreq-util = "0.2"
+zeroize = "1.9"
 
 [workspace.lints.rust]
 unsafe_code = "forbid"
@@ -53,3 +76,10 @@ lto = "fat"
 codegen-units = 1
 panic = "abort"
 strip = "symbols"
+trim-paths = "object"
+
+[profile.ci-release]
+# Fast release profile for PR/CI validation; production releases keep `[profile.release]` (`lto = "fat"`).
+inherits = "release"
+lto = "thin"
+codegen-units = 16

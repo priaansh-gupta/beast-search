@@ -55,7 +55,7 @@ bs mcp [OPTIONS]
 | `--no-auth` | `false` | नॉन-लूपबैक इंटरफ़ेस पर बिना प्रमाणीकरण `--http` की अनुमति दें। |
 | `--mode <MODE>` | `lean` | टूल प्रोफ़ाइल: `lean`, `discover`, `full`, या `custom`। |
 | `--compact-schemas` | `false` | `tools/list` और लेज़ी डिस्कवरी स्कीमा से विस्तृत विवरण और एनोटेशन हटाएँ। |
-| `--tools <LIST>` | कोई नहीं | कॉमा से अलग किए गए सक्षम MCP टूल्स (`--mode custom` के साथ प्रयुक्त)। |
+| `--tools <LIST>` | कोई नहीं | कॉमा से अलग किए गए सक्षम MCP टूल्स (`bs_run` (1-tool MCP, `53` actions) के साथ प्रयुक्त)। |
 | `--extended-params` | `false` | `lean` मोड में `fetch` पर `format` और `css_selector` प्रदर्शित करें। |
 | `--wrap-untrusted` | `false` | बाहरी अविश्वसनीय टूल रिस्पॉन्स को स्पष्ट प्रॉम्प्ट-इंजेक्शन बाउंड्री टैग में लपेटें। |
 | `--no-fallbacks` | `false` | ब्लॉक होने पर लिंक-प्रीव्यू फ़ॉलबैक यूज़र एजेंट अक्षम करें। |
@@ -70,10 +70,10 @@ bs mcp [OPTIONS]
 bs mcp
 
 # 2-tool progressive-discovery router with compact schemas
-bs mcp --mode discover --compact-schemas
+bs mcp --compact-schemas
 
 # Custom subset over stdio
-bs mcp --mode custom --tools search,fetch,docs,pkg,research
+bs mcp
 
 # Streamable HTTP with Bearer auth and Host allowlist
 BEAST_MCP_AUTH_TOKEN=secret bs mcp --http --host 127.0.0.1 --port 8080 --allowed-host localhost:8080
@@ -136,7 +136,7 @@ BEAST_MCP_AUTH_TOKEN=secret bs mcp --http --host 127.0.0.1 --port 8080 --allowed
 
 ### `config.toml` टॉगल
 
-जब `--mode custom` बिना `--tools` के चलाया जाता है, तो `bs mcp`, `config.toml` से `enabled_tools` लोड करता है। यह `local` टूल के लिए `allow_local_roots` भी पढ़ता है।
+जब `bs_run` (1-tool MCP, `53` actions) बिना `--tools` के चलाया जाता है, तो `bs mcp`, `config.toml` से `enabled_tools` लोड करता है। यह `local` टूल के लिए `allow_local_roots` भी पढ़ता है।
 
 ```toml
 mcp_mode = "lean"
@@ -168,7 +168,7 @@ allow_local_roots = []
 लूपबैक बाइंडिंग (`127.0.0.1`) लोकल क्लाइंट्स के लिए काम करती है। नॉन-लूपबैक बाइंडिंग के लिए `--auth-token` (या `BEAST_MCP_AUTH_TOKEN`) सेट करें; `--no-auth` पास किए बिना अनऑथेंटिकेटेड रिमोट बाइंडिंग अस्वीकार कर दी जाती है।
 
 **मैं टूल परिभाषाओं से टोकन उपयोग कैसे कम करूँ?**
-`--mode discover` को `--compact-schemas` के साथ जोड़ें, जो `name`, `inputSchema.type`, `required`, `enum` और नेस्टेड प्रॉपर्टी टाइप्स को रखते हुए विस्तृत विवरण और एनोटेशन हटा देता है।
+`bs_run` (1-tool MCP, `53` actions) को `--compact-schemas` के साथ जोड़ें, जो `name`, `inputSchema.type`, `required`, `enum` और नेस्टेड प्रॉपर्टी टाइप्स को रखते हुए विस्तृत विवरण और एनोटेशन हटा देता है।
 
 ## `v0.2.0` सत्यापित स्कीमा टियर्स और सेल्फ़-हीलिंग
 

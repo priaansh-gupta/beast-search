@@ -2,9 +2,9 @@
 
 Back to [Docs Index](README.md) · [Batch](batch.md) · [Safety](safety.md) · [Prospects](prospects.md)
 
-## Part 1 — Marketing Overview
+## Part 1: Marketing Overview
 
-Many real-world questions take four or five lookups in a row — checking recalls and news before buying baby gear, gathering visas and transit info before moving abroad, or scanning pain points, launches, and investors before launching a product. Running those queries one by one wastes time.
+Many real-world questions take four or five lookups in a row, checking recalls and news before buying baby gear, gathering visas and transit info before moving abroad, or scanning pain points, launches, and investors before launching a product. Running those queries one by one wastes time.
 
 Beast Search ships **6 ready-to-run workflow recipes** that bundle multi-step research into single parallel runs. Pick a recipe, customize the query strings if you like, and get a compact, structured briefing back in one command.
 
@@ -15,7 +15,7 @@ Beast Search ships **6 ready-to-run workflow recipes** that bundle multi-step re
 
 ---
 
-## Part 2 — Technical Reference
+## Part 2: Technical Reference
 
 ### How to Run Any Recipe
 
@@ -42,8 +42,8 @@ See [Batch (`bs batch`)](batch.md) for `$prev.<id>` output chaining, concurrency
 | [`recipes/founder-launch-scan.json`](../recipes/founder-launch-scan.json) | 5 | `intent`, `prospects`, `startups`, `investors`, `doomscroll` | Scans a target space (`AI developer tools`): community pain signals, B2B public prospects, startup launches, seed investors, and cross-platform trend radar. |
 | [`recipes/travel-brief.json`](../recipes/travel-brief.json) | 5 | `visas`, `shop`, `maps`, `news` | Assembles a travel dossier: live tourist visa info (`JP`), flight & train comparison links (`SFO to NRT`, `Tokyo to Kyoto`), destination POIs, and travel advisories. |
 | [`recipes/event-planner.json`](../recipes/event-planner.json) | 5 | `maps`, `sponsors`, `communities`, `deals`, `news` | Plans an event: venue candidates (`San Francisco conference centre`), sponsor signals, target developer communities, travel deals, and local conference buzz. |
-| [`recipes/last30days-pulse.json`](../recipes/last30days-pulse.json) | — | `news`, `reddit`, `doomscroll`, `search` | Captures a 30-day multi-source pulse across news, community discussions, and trend signals in parallel. |
-| [`recipes/storm-brief.json`](../recipes/storm-brief.json) | — | `research`, `news`, `papers`, `search` | Generates a structured, multi-perspective brief combining cited web research, recent news, and academic sources. |
+| [`recipes/last30days-pulse.json`](../recipes/last30days-pulse.json) |, | `news`, `reddit`, `doomscroll`, `search` | Captures a 30-day multi-source pulse across news, community discussions, and trend signals in parallel. |
+| [`recipes/storm-brief.json`](../recipes/storm-brief.json) |, | `research`, `news`, `papers`, `search` | Generates a structured, multi-perspective brief combining cited web research, recent news, and academic sources. |
 
 ### Architecture
 

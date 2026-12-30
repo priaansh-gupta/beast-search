@@ -9,33 +9,75 @@ use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
 pub use bs_core::error_envelope::{ErrorBody, ErrorEnvelope as StructuredErrorEnvelope};
-pub use bs_core::local_ai::LocalAiTier;
+
+/// Canonical error code emitted when a Windows `.cmd`/`.bat` batch shim is refused (`CVE-2024-27980`).
+pub const UNSAFE_WINDOWS_BATCH_SHIM_CODE: &str = "UNSAFE_WINDOWS_BATCH_SHIM";
+
+/// Canonical v0.5.0 error codes where retrying the exact same call may succeed.
+pub const RETRYABLE_ERROR_CODES: &[&str] = &[
+    "RATE_LIMITED",
+    "UPSTREAM_TIMEOUT",
+    "NETWORK_ERROR",
+    "BATCH_TIMEOUT",
+    "SNAPSHOT_STALE",
+];
+
+/// Canonical v0.5.0 non-retryable error codes (stopping identical retry loops).
+pub const NON_RETRYABLE_ERROR_CODES: &[&str] = &[
+    "INVALID_FLAG",
+    "INVALID_QUERY",
+    "INVALID_ARGS",
+    "MISSING_VALUE",
+    "INVALID_VALUE",
+    "FLAG_CONFLICT",
+    "MISSING_REQUIRED_ARG",
+    "UNKNOWN_ACTION",
+    "ACTION_DENIED_BY_POLICY",
+    "LOCAL_ROOT_DENIED",
+    "SENSITIVE_PATH_DENIED",
+    "SSRF_BLOCKED",
+    "NOT_FOUND",
+    "BLOCKED_CAPTCHA",
+    "AUTH_QUOTA_EXHAUSTED",
+    "KEYRING_UNAVAILABLE",
+    "UPSTREAM_SCHEMA_DRIFT",
+    "INTERNAL_ERROR",
+    UNSAFE_WINDOWS_BATCH_SHIM_CODE,
+];
+
+/// Returns `true` only for known retryable v0.5.0 error codes (fail-closed `false` for unknowns).
+#[must_use]
+pub fn is_retryable_error_code(code: &str) -> bool {
+    RETRYABLE_ERROR_CODES
+        .iter()
+        .any(|c| c.eq_ignore_ascii_case(code.trim()))
+}
 
 /// Frozen JSON Schema contract version implemented by this SDK.
 pub const SCHEMA_VERSION: &str = "1.0.0";
 
 /// Structured self-healing error envelope emitted by `bs` on failure.
 ///
-/// Supports both the legacy flat envelope (`{error, why, suggestion, example}`)
-/// and the Wave E nested envelope
-/// (`{"error":{"code","message","retryable","did_you_mean"?,"retry_example"?,"hint"}}`).
+/// Supports both the canonical v0.5.0 nested envelope
+/// (`{"error":{"code","message","retryable","did_you_mean"?,"retry_example"?,"hint","expected_schema"?,"field"?},"exit_code"?}`)
+/// and the legacy flat envelope (`{error, why, suggestion, example}`) as a read-only fallback.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ErrorEnvelope {
-    /// Short error headline (or Wave E `code` when decoded from a nested envelope).
+    /// Short error headline (or canonical `code` when decoded from a nested envelope).
     pub error: String,
-    /// Clear explanation of why the command failed (or Wave E `message`).
+    /// Clear explanation of why the command failed (or canonical `message`).
     #[serde(default)]
     pub why: String,
-    /// Exact actionable fix suggestion (or Wave E `hint`).
+    /// Exact actionable fix suggestion (populated from `hint` when absent).
     #[serde(default)]
     pub suggestion: String,
-    /// Copy-pasteable working command example (or Wave E `retry_example`).
+    /// Copy-pasteable working command example (or canonical `retry_example`).
     #[serde(default)]
     pub example: String,
-    /// Stable machine-readable Wave E error code (e.g. `"INVALID_FLAG"`, `"RATE_LIMITED"`).
+    /// Stable machine-readable v0.5.0 error code (e.g. `"INVALID_FLAG"`, `"RATE_LIMITED"`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub code: Option<String>,
-    /// Wave E human-readable error message.
+    /// Canonical human-readable error message.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub message: Option<String>,
     /// Whether retrying the exact same call may succeed (`false` stops retry loops).
@@ -50,10 +92,19 @@ pub struct ErrorEnvelope {
     /// Concise actionable guidance for the caller.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub hint: Option<String>,
+    /// Optional compact JSON schema echo for the failing action to enable single-turn self-healing.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub expected_schema: Option<serde_json::Value>,
+    /// Optional offending flag, field, or parameter name.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub field: Option<String>,
+    /// Optional process exit code when emitted by the CLI (`0..=255`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub exit_code: Option<i32>,
 }
 
 impl ErrorEnvelope {
-    /// Converts a Wave E nested [`StructuredErrorEnvelope`] into [`ErrorEnvelope`].
+    /// Converts a canonical nested [`StructuredErrorEnvelope`] into [`ErrorEnvelope`].
     #[must_use]
     pub fn from_structured(structured: StructuredErrorEnvelope) -> Self {
         let b = structured.error;
@@ -68,17 +119,83 @@ impl ErrorEnvelope {
             did_you_mean: b.did_you_mean,
             retry_example: b.retry_example,
             hint: Some(b.hint),
+            expected_schema: b.expected_schema,
+            field: b.field,
+            exit_code: structured.exit_code,
         }
+    }
+
+    /// Constructs the non-retryable envelope for refused Windows `.cmd`/`.bat` shims (`CVE-2024-27980`).
+    #[must_use]
+    pub fn unsafe_windows_batch_shim(path: &std::path::Path) -> Self {
+        let message = format!(
+            "refused unsafe Windows batch shim '{}' (CVE-2024-27980); execute the native bs.exe binary directly",
+            path.display()
+        );
+        let hint = "Point BS_BIN or BeastClient::from_binary to the native bs.exe executable instead of a .cmd or .bat shim.".to_string();
+        Self {
+            error: UNSAFE_WINDOWS_BATCH_SHIM_CODE.to_string(),
+            why: message.clone(),
+            suggestion: hint.clone(),
+            example: "bs --help".to_string(),
+            code: Some(UNSAFE_WINDOWS_BATCH_SHIM_CODE.to_string()),
+            message: Some(message),
+            retryable: Some(false),
+            did_you_mean: None,
+            retry_example: Some("bs --help".to_string()),
+            hint: Some(hint),
+            expected_schema: None,
+            field: Some("binary".to_string()),
+            exit_code: None,
+        }
+    }
+
+    /// Returns whether this error is safe to retry identically.
+    ///
+    /// Uses the explicit `retryable` boolean when present; otherwise classifies
+    /// `code` (or legacy `error`) against [`RETRYABLE_ERROR_CODES`].
+    #[must_use]
+    pub fn is_retryable(&self) -> bool {
+        if let Some(flag) = self.retryable {
+            return flag;
+        }
+        let key = self.code.as_deref().unwrap_or(&self.error);
+        is_retryable_error_code(key)
+    }
+
+    fn normalize_legacy_flat(mut self) -> Self {
+        if self.suggestion.trim().is_empty()
+            && let Some(ref hint) = self.hint
+            && !hint.trim().is_empty()
+        {
+            self.suggestion = hint.clone();
+        }
+        if self.why.trim().is_empty()
+            && let Some(ref msg) = self.message
+            && !msg.trim().is_empty()
+        {
+            self.why = msg.clone();
+        }
+        if self.example.trim().is_empty()
+            && let Some(ref ex) = self.retry_example
+            && !ex.trim().is_empty()
+        {
+            self.example = ex.clone();
+        }
+        self
     }
 
     fn parse_single_json(raw: &str) -> Option<Self> {
         if let Ok(structured) = serde_json::from_str::<StructuredErrorEnvelope>(raw) {
             return Some(Self::from_structured(structured));
         }
-        serde_json::from_str::<Self>(raw).ok()
+        serde_json::from_str::<Self>(raw)
+            .ok()
+            .map(Self::normalize_legacy_flat)
     }
 
-    /// Attempts to decode an [`ErrorEnvelope`] from raw JSON text (exact or last JSON line).
+    /// Attempts to decode an [`ErrorEnvelope`] from raw JSON text (exact, trailing single-line JSON,
+    /// or trailing multi-line JSON object after noisy log lines).
     #[must_use]
     pub fn parse_from_output(raw: &str) -> Option<Self> {
         let trimmed = raw.trim();
@@ -95,6 +212,28 @@ impl ErrorEnvelope {
                 && let Some(env) = Self::parse_single_json(line)
             {
                 return Some(env);
+            }
+        }
+        if let Some(end) = trimmed.rfind('}') {
+            let prefix = &trimmed[..=end];
+            let mut offset = 0usize;
+            let mut starts = Vec::new();
+            for line in prefix.split_inclusive('\n') {
+                let lead_trimmed = line.trim_start();
+                if lead_trimmed.starts_with('{') {
+                    let ws = line.len() - lead_trimmed.len();
+                    starts.push(offset + ws);
+                } else if let Some(rel) = line.find('{') {
+                    starts.push(offset + rel);
+                }
+                offset += line.len();
+            }
+            for start in starts.into_iter().rev().take(16) {
+                if start < end
+                    && let Some(env) = Self::parse_single_json(&prefix[start..])
+                {
+                    return Some(env);
+                }
             }
         }
         None
@@ -117,6 +256,13 @@ pub enum BeastSdkError {
     /// Could not locate the `bs` / `bs.exe` executable.
     #[error("bs binary not found; searched {searched:?}")]
     BinaryNotFound { searched: Vec<PathBuf> },
+
+    /// Refused to resolve or execute an unsafe Windows `.cmd`/`.bat` batch shim (`CVE-2024-27980`).
+    #[error("refused unsafe Windows batch shim '{path}': {envelope}")]
+    UnsafeWindowsBatchShim {
+        path: PathBuf,
+        envelope: Box<ErrorEnvelope>,
+    },
 
     /// The `bs` subprocess exited with a non-zero status code.
     #[error("command '{command}' failed (exit {code:?}): {}", match envelope { Some(e) => e.to_string(), None => stderr.clone() })]
@@ -166,7 +312,35 @@ impl BeastSdkError {
     pub fn envelope(&self) -> Option<&ErrorEnvelope> {
         match self {
             Self::ProcessFailed { envelope, .. } => envelope.as_deref(),
+            Self::UnsafeWindowsBatchShim { envelope, .. } => Some(envelope.as_ref()),
             _ => None,
+        }
+    }
+
+    /// Classifies whether retrying the failed SDK operation identically may succeed.
+    #[must_use]
+    pub fn is_retryable(&self) -> bool {
+        match self {
+            Self::ProcessFailed { envelope, .. } => {
+                envelope.as_deref().is_some_and(ErrorEnvelope::is_retryable)
+            }
+            Self::UnsafeWindowsBatchShim { .. }
+            | Self::BinaryNotFound { .. }
+            | Self::Json(_)
+            | Self::InvalidResponse(_)
+            | Self::SsrfBlocked { .. }
+            | Self::HookAborted { .. }
+            | Self::InvalidConfig(_) => false,
+            Self::WebhookFailed { status, .. } => {
+                matches!(status, None | Some(429 | 500..=599))
+            }
+            Self::Io(err) => matches!(
+                err.kind(),
+                std::io::ErrorKind::TimedOut
+                    | std::io::ErrorKind::Interrupted
+                    | std::io::ErrorKind::ConnectionReset
+                    | std::io::ErrorKind::WouldBlock
+            ),
         }
     }
 }
@@ -222,17 +396,80 @@ pub struct CommandResponse {
     pub json: Option<serde_json::Value>,
 }
 
-/// Snapshot of persistent `local_ai.*` configuration keys.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct LocalAiStatus {
-    /// Active tier (`off`, `low`, `medium`, `high`).
-    pub tier: LocalAiTier,
-    /// Optional path to compact extract binary or model pack.
-    pub extract_model_path: Option<String>,
-    /// Optional path to vision binary or model pack.
-    pub vision_model_path: Option<String>,
-    /// Whether OCR fallback (`ocr_mobile`) is enabled.
-    pub ocr_fallback: bool,
+/// Read-only local runtime asset status returned by `bs status --json`.
+///
+/// Matches `schema/runtime_assets_status_v050.json` (`additionalProperties: false`,
+/// all 7 fields including nullable `last_error` are required).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct RuntimeAssetsStatus {
+    /// True when all local runtime assets are present, verified, and ready for use.
+    pub ready: bool,
+    /// Installed runtime asset manifest version string (empty string if not yet fetched).
+    pub version: String,
+    /// Total on-disk size in bytes of verified runtime assets inside `cache_dir`.
+    pub bytes: u64,
+    /// Resolved platform cache directory holding verified runtime assets.
+    pub cache_dir: String,
+    /// True when the compact structured extraction asset is verified and ready.
+    pub compact_extract_ready: bool,
+    /// True when the static semantic embedding asset is verified and ready.
+    pub static_embed_ready: bool,
+    /// Most recent fetch or verification error message, or `None` when healthy.
+    pub last_error: Option<String>,
+}
+
+enum LastErrorField {
+    Missing,
+    Null,
+    Value(String),
+}
+
+fn missing_last_error() -> LastErrorField {
+    LastErrorField::Missing
+}
+
+impl<'de> Deserialize<'de> for LastErrorField {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        Ok(match Option::<String>::deserialize(deserializer)? {
+            None => Self::Null,
+            Some(s) => Self::Value(s),
+        })
+    }
+}
+
+impl<'de> Deserialize<'de> for RuntimeAssetsStatus {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        #[derive(Deserialize)]
+        #[serde(deny_unknown_fields)]
+        struct RawRuntimeAssetsStatus {
+            ready: bool,
+            version: String,
+            bytes: u64,
+            cache_dir: String,
+            compact_extract_ready: bool,
+            static_embed_ready: bool,
+            #[serde(default = "missing_last_error")]
+            last_error: LastErrorField,
+        }
+
+        let raw = RawRuntimeAssetsStatus::deserialize(deserializer)?;
+        let last_error = match raw.last_error {
+            LastErrorField::Missing => {
+                return Err(serde::de::Error::missing_field("last_error"));
+            }
+            LastErrorField::Null => None,
+            LastErrorField::Value(s) => Some(s),
+        };
+        Ok(Self {
+            ready: raw.ready,
+            version: raw.version,
+            bytes: raw.bytes,
+            cache_dir: raw.cache_dir,
+            compact_extract_ready: raw.compact_extract_ready,
+            static_embed_ready: raw.static_embed_ready,
+            last_error,
+        })
+    }
 }
 
 /// Options for `bs search`.
@@ -419,6 +656,8 @@ pub struct GitOptions {
     pub compress: bool,
     pub diagram: bool,
     pub wiki: bool,
+    pub reverse: bool,
+    pub history_file: Option<String>,
     pub search_registry: Option<String>,
     pub json: bool,
 }
@@ -434,6 +673,8 @@ impl GitOptions {
             compress: false,
             diagram: false,
             wiki: false,
+            reverse: false,
+            history_file: None,
             search_registry: None,
             json: false,
         }
@@ -654,5 +895,386 @@ pub struct WatchPageOptions {
     pub url: Option<String>,
     pub body: Option<String>,
     pub state_file: Option<PathBuf>,
+    pub json: bool,
+}
+
+// --- v0.5.0 parity command options ---
+
+/// Options for `bs search-batch`.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct SearchBatchOptions {
+    pub limit: Option<usize>,
+    pub json: bool,
+}
+
+/// Options for `bs crawl`.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct CrawlOptions {
+    pub depth: Option<usize>,
+    pub max_pages: Option<usize>,
+    pub concurrency: Option<usize>,
+    pub out: Option<PathBuf>,
+    pub format: Option<String>,
+    pub crawldir: Option<PathBuf>,
+    pub robots: bool,
+    pub allowed_domains: Vec<String>,
+    pub css_selector: Option<String>,
+    pub json: bool,
+}
+
+/// Options for `bs map`.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct MapOptions {
+    pub max_urls: Option<usize>,
+    pub no_links: bool,
+    pub json: bool,
+}
+
+/// Options for `bs batch`.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct BatchOptions {
+    pub compact: bool,
+    pub no_fallbacks: bool,
+    pub json: bool,
+}
+
+/// Options for `bs dataset`.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct DatasetOptions {
+    pub sources: Vec<String>,
+    pub limit: Option<usize>,
+    pub preview: bool,
+    pub json: bool,
+}
+
+/// Options for `bs vuln` (aliases `cve`, `sec`).
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct VulnOptions {
+    pub sbom_file: Option<PathBuf>,
+    pub format: Option<String>,
+    pub limit: Option<usize>,
+    pub json: bool,
+}
+
+/// Options for `bs site-check`.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct SiteCheckOptions {
+    pub checks: Vec<String>,
+    pub json: bool,
+}
+
+/// Options for `bs ui`.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct UiOptions {
+    pub query: Option<String>,
+    pub framework: Option<String>,
+    pub category: Option<String>,
+    pub style: Option<String>,
+    pub theme: Option<String>,
+    pub cro: bool,
+    pub limit: Option<usize>,
+    pub json: bool,
+}
+
+/// Options for `bs fonts`.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct FontsOptions {
+    pub query: Option<String>,
+    pub category: Option<String>,
+    pub source: Option<String>,
+    pub pairing: Option<String>,
+    pub fontsource: bool,
+    pub scale: bool,
+    pub hygiene: bool,
+    pub base_px: Option<f64>,
+    pub ratio: Option<String>,
+    pub min_vp: Option<f64>,
+    pub max_vp: Option<f64>,
+    pub font_size: Option<f64>,
+    pub line_height: Option<f64>,
+    pub measure: Option<usize>,
+    pub limit: Option<usize>,
+    pub json: bool,
+}
+
+/// Options for `bs apis`.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct ApisOptions {
+    pub query: Option<String>,
+    pub category: Option<String>,
+    pub no_auth: bool,
+    pub https: bool,
+    pub cors: Option<String>,
+    pub check: bool,
+    pub limit: Option<usize>,
+    pub json: bool,
+}
+
+/// Options for `bs free`.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct FreeOptions {
+    pub query: Option<String>,
+    pub category: Option<String>,
+    pub subcategory: Option<String>,
+    pub stack: bool,
+    pub compare: bool,
+    pub limit: Option<usize>,
+    pub json: bool,
+}
+
+/// Options for `bs skill-search` and `bs mcp-search`.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct SkillSearchOptions {
+    pub kind: Option<String>,
+    pub pin: Option<PathBuf>,
+    pub verify_pin: Option<PathBuf>,
+    pub limit: Option<usize>,
+    pub json: bool,
+}
+
+/// Options for `bs design`.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct DesignOptions {
+    pub url: Option<String>,
+    pub cdp_url: Option<String>,
+    pub width: Option<u32>,
+    pub height: Option<u32>,
+    pub lint: Option<PathBuf>,
+    pub export: Option<String>,
+    pub patterns: Option<String>,
+    pub breakpoints: bool,
+    pub json: bool,
+}
+
+/// Options for `bs linkedin`.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct LinkedinOptions {
+    pub limit: Option<usize>,
+    pub cookie_file: Option<PathBuf>,
+    pub cdp_url: Option<String>,
+    pub json: bool,
+}
+
+/// Options for `bs tiktok`.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct TiktokOptions {
+    pub limit: Option<usize>,
+    pub cookie_file: Option<PathBuf>,
+    pub cdp_url: Option<String>,
+    pub json: bool,
+}
+
+/// Options for `bs auth`.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct AuthOptions {
+    pub action: String,
+    pub provider: Option<String>,
+    pub json: bool,
+}
+
+impl AuthOptions {
+    /// Creates a minimal `bs auth <action>` options struct.
+    #[must_use]
+    pub fn new(action: impl Into<String>) -> Self {
+        Self {
+            action: action.into(),
+            provider: None,
+            json: false,
+        }
+    }
+}
+
+/// Options for `bs analytics`.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct AnalyticsOptions {
+    pub action: Option<String>,
+    pub limit: Option<usize>,
+    pub json: bool,
+}
+
+/// Options for `bs config sources <action>`.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct SourcesOptions {
+    pub action: String,
+    pub arg: Option<String>,
+    pub json: bool,
+}
+
+impl SourcesOptions {
+    /// Creates a minimal `bs config sources <action>` options struct.
+    #[must_use]
+    pub fn new(action: impl Into<String>) -> Self {
+        Self {
+            action: action.into(),
+            arg: None,
+            json: false,
+        }
+    }
+}
+
+/// Options for `bs hook <action>`.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct HookOptions {
+    pub action: String,
+    pub target: Option<String>,
+    pub json: bool,
+}
+
+impl HookOptions {
+    /// Creates a minimal `bs hook <action>` options struct.
+    #[must_use]
+    pub fn new(action: impl Into<String>) -> Self {
+        Self {
+            action: action.into(),
+            target: None,
+            json: false,
+        }
+    }
+}
+
+/// Options for `bs markets`.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct MarketsOptions {
+    pub query: Option<String>,
+    pub json: bool,
+}
+
+/// Options for `bs media`.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct MediaOptions {
+    /// Kind: `all`, `both`, `image`, `audio`, `video`, `icon`, `gif`, or `3d`.
+    pub kind: Option<String>,
+    pub sources: Vec<String>,
+    pub license: Option<String>,
+    pub category: Option<String>,
+    pub limit: Option<usize>,
+    pub json: bool,
+}
+
+/// Options for `bs news`.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct NewsOptions {
+    pub sources: Vec<String>,
+    pub feed_urls: Vec<String>,
+    pub country: Option<String>,
+    /// Optional Google News topic (`world`, `nation`, `business`, `technology`, etc.).
+    pub topic: Option<String>,
+    pub currency: Option<String>,
+    pub impact: Option<String>,
+    pub local: bool,
+    pub limit: Option<usize>,
+    pub json: bool,
+}
+
+/// Options for `bs maps`.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct MapsOptions {
+    pub city: Option<String>,
+    pub lat: Option<f64>,
+    pub lon: Option<f64>,
+    pub osm: Option<bool>,
+    pub google: bool,
+    pub missing_website: bool,
+    pub preset: Option<String>,
+    pub overpass_ql: Option<String>,
+    pub limit: Option<usize>,
+    pub cookie_file: Option<PathBuf>,
+    pub cdp_url: Option<String>,
+    pub json: bool,
+}
+
+/// Options for `bs intent`.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct IntentOptions {
+    /// Kind: `alternative`, `pain`, `howto`, or `comparison`.
+    pub kind: Option<String>,
+    pub days: Option<u64>,
+    pub limit: Option<usize>,
+    pub json: bool,
+}
+
+/// Options for `bs patents`.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct PatentsOptions {
+    pub limit: Option<usize>,
+    pub json: bool,
+}
+
+/// Options for `bs books`.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct BooksOptions {
+    pub sources: Vec<String>,
+    pub open_access_only: Option<bool>,
+    pub extract: bool,
+    pub download: Option<PathBuf>,
+    pub limit: Option<usize>,
+    pub json: bool,
+}
+
+/// Options for `bs reddit`.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct RedditOptions {
+    pub subreddit: Option<String>,
+    pub thread: bool,
+    pub post: bool,
+    pub user_posts: bool,
+    pub user_comments: bool,
+    pub sort: Option<String>,
+    pub time: Option<String>,
+    pub limit: Option<usize>,
+    pub oauth_token: Option<String>,
+    pub cookie_file: Option<PathBuf>,
+    pub cdp_url: Option<String>,
+    pub json: bool,
+}
+
+/// Options for `bs x`.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct XOptions {
+    pub limit: Option<usize>,
+    pub cookie_file: Option<PathBuf>,
+    pub cdp_url: Option<String>,
+    pub json: bool,
+}
+
+/// Options for `bs youtube`.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct YoutubeOptions {
+    pub transcript: bool,
+    pub rss: bool,
+    pub list_tracks: bool,
+    pub stt_sidecar: bool,
+    pub media_sidecar: bool,
+    pub lang: Option<String>,
+    pub quote: Option<String>,
+    pub limit: Option<usize>,
+    pub json: bool,
+}
+
+/// Options for `bs insta` (alias `instagram`).
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct InstaOptions {
+    pub limit: Option<usize>,
+    pub cookie_file: Option<PathBuf>,
+    pub cdp_url: Option<String>,
+    pub json: bool,
+}
+
+/// Options for `bs facebook`.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct FacebookOptions {
+    pub limit: Option<usize>,
+    pub cookie_file: Option<PathBuf>,
+    pub cdp_url: Option<String>,
+    pub json: bool,
+}
+
+/// Options for `bs doomscroll`.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct DoomscrollOptions {
+    pub platforms: Vec<String>,
+    pub limit: Option<usize>,
+    pub cookie_file: Option<PathBuf>,
+    pub cdp_url: Option<String>,
     pub json: bool,
 }

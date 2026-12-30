@@ -2,11 +2,11 @@
 
 `bs install` (alias `bs install-mcp`) auto-detects up to 12 supported AI IDEs and CLIs, backs up existing config files as `.bak`, and registers the native `bs` binary atomically without overwriting sibling MCP servers. Run it without flags in a terminal for the interactive 3-step wizard, or pass `--client`, `--mode`, `--tools`, `--dry-run`, or `-y` for scripted setups.
 
-## Part 1 — Marketing Overview
+## Part 1: Marketing Overview
 
 Manually connecting a tool server to every AI coding assistant means hunting down a different config file for each editor, matching each app's exact formatting rules, and risking a single misplaced comma that breaks your entire setup.
 
-Beast Search automates installation across up to twelve popular AI editors and command-line assistants. It detects what you have installed, backs up every existing file before touching it, and registers cleanly alongside your other servers—without overwriting anything else you already use.
+Beast Search automates installation across up to twelve popular AI editors and command-line assistants. It detects what you have installed, backs up every existing file before touching it, and registers cleanly alongside your other servers, without overwriting anything else you already use.
 
 Who it's for:
 
@@ -16,10 +16,11 @@ Who it's for:
 
 ---
 
-## Part 2 — Technical Reference
+## Part 2: Technical Reference
 
 ### Architecture Diagram
 
+<!-- sanitize:comparison-start -->
 ```mermaid
 flowchart LR
     A["bs install (CLI)"] --> B["resolve_native_binary_path"]
@@ -38,6 +39,7 @@ flowchart LR
     J --> L
     K --> L
 ```
+<!-- sanitize:comparison-end -->
 
 ### Exact CLI Syntax & Flags
 
@@ -75,6 +77,7 @@ bs install --client antigravity --mode lean
 
 ### Supported Clients & Config Paths
 
+<!-- sanitize:comparison-start -->
 | Client Flag | Top Key / Format | Default Path |
 | --- | --- | --- |
 | `antigravity` | Plugin dir + `mcpServers` | `~/.gemini/config/plugins/beast-search/` |
@@ -89,6 +92,7 @@ bs install --client antigravity --mode lean
 | `cline` | `mcpServers` (JSON) | `<Code User>/globalStorage/saoudrizwan.claude-dev/settings/cline_mcp_settings.json` |
 | `zed` | `context_servers` (JSON) | Windows `%APPDATA%\Zed\settings.json`; macOS/Linux `~/.config/zed/settings.json` |
 | `opencode` | `mcp` (JSON, `type: "local"`) | `~/.config/opencode/opencode.json` |
+<!-- sanitize:comparison-end -->
 
 ### Generated Config Examples
 

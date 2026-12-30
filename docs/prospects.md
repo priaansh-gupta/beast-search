@@ -2,11 +2,11 @@
 
 Back to [Docs Index](README.md) · [Intent](intent.md) · [Communities](communities.md) · [Startups](startups.md)
 
-## Part 1 — Marketing Overview
+## Part 1: Marketing Overview
 
 Finding organizations that actually need what you build shouldn't mean buying stale contact lists, scraping private profiles, or spamming strangers with cold emails. Most outreach tools treat every person like a row to harvest rather than listening to public signals that teams share openly.
 
-`bs prospects` listens strictly to **public company and community signals** — open hiring boards, public launch threads, developer discussions, corporate filings, local business listings, and public app reviews — to surface organizations showing real, verifiable intent. Every result links back to the public page where the signal appeared.
+`bs prospects` listens strictly to **public company and community signals**, open hiring boards, public launch threads, developer discussions, corporate filings, local business listings, and public app reviews, to surface organizations showing real, verifiable intent. Every result links back to the public page where the signal appeared.
 
 **Who uses `bs prospects`:**
 - **Founders & indie builders** discovering public discussions where teams describe problems their product solves.
@@ -15,14 +15,14 @@ Finding organizations that actually need what you build shouldn't mean buying st
 
 ---
 
-## Part 2 — Technical Reference
+## Part 2: Technical Reference
 
 ### Strict Ethical Safety Policy
 
 `bs prospects` enforces a hard, non-negotiable policy (`SAFETY_POLICY`):
 
 - **Strictly public company and community signals only.**
-- **NO personal email scraping** — incidental email addresses in fetched snippets are automatically redacted by `sanitize_public_text`.
+- **NO personal email scraping**: incidental email addresses in fetched snippets are automatically redacted by `sanitize_public_text`.
 - **NO SMTP probing or email-finder services.**
 - **NO LinkedIn scraping, NO login/auth-wall scraping, and NO CAPTCHA bypasses.**
 - Blocked URL patterns (`linkedin.com`, `mailto:`, `smtp:`, email finders, auth walls) are rejected by `is_safe_public_signal_url`.
@@ -90,7 +90,7 @@ bs prospects "budgeting app" --mode b2c --app-id 123456789 --country us --json
 
 ### MCP Tool
 
-Tool name: `prospects` (registered in `full` mode — 43 tools, `custom`, and `discover` — 2 tools).
+Tool name: `prospects` (registered in `full` mode, 43 tools, `custom`, and `discover`, 2 tools).
 
 **Input Schema:**
 

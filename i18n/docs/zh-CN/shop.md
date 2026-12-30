@@ -2,7 +2,7 @@
 
 **购物与商品查询**（`bs shop`）提供零密钥商品搜索、GTIN/EAN/UPC 条码解析、众包价格记录、实时汇率换算、确定性航班/列车比价链接，以及对受限电商平台的诚实 WAF/CAPTCHA 诊断——并配合 `bs-extract::commerce` 的纯 Rust 定点整数 `Money` 解析器与结构化商户提取器。
 
-返回 [文档索引](README.md) · [优惠与折扣](deals.md) · [智能提取](extract.md) · [地图](maps.md) · [签证](visas.md)
+返回 [文档索引](README.md) · [优惠与折扣](deals.md) · [智能提取](../../../docs/extract.md) · [地图](../../../docs/maps.md) · [签证](../../../docs/visas.md)
 
 ## 第 1 部分 — 功能概览
 
@@ -61,4 +61,4 @@ bs shop "LON to PAR" --kind trains --json
 - **零必需 API 密钥：** Open Facts、Open Prices、Wikidata 与 Frankfurter FX 均为零密钥；`UPCITEMDB_KEY` 仅作可选扩展。
 - **MCP 工具：** `shop` 已注册在 `full`（`41` 个工具）、`custom` 与 `discover`（`2` 个工具）模式中。
 
-[文档索引](README.md) · [主页](../../README.md)
+[文档索引](README.md) · [主页](../../../README.md)

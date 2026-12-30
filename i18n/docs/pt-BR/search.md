@@ -1,5 +1,7 @@
 # Beast Search `search` e `search-batch`: Metabusca Web sem Chaves
 
+> <!-- v0.5.0-sync -->**Nota de sincronização `v0.5.0`:** Atualizado para MSRV `1.101`, `14` crates em Rust seguro, MCP de ferramenta única `bs_run` (`53` ações canônicas, `markets` #53), `1` skill unificada + `7` referências e `5,099` testes Rust / `5,170` no total. Consulte a referência canônica em [docs/README.md](../../../docs/README.md).
+
 `bs search` executa uma consulta de metabusca concorrente em mecanismos de busca públicos e retorna títulos, URLs e trechos deduplicados sem exigir chaves de API. `bs search-batch` executa até cinco consultas em sequência e retorna resultados deduplicados por consulta em uma única chamada.
 
 ## Parte 1 — Visão geral do produto
@@ -153,4 +155,4 @@ Até 5 consultas por comando, retornando de 1 a 20 resultados por consulta.
 **Como restrinjo os resultados a um único site?**
 Use `site:example.com` na sua consulta pela CLI, ou passe `"scope": "example.com"` na ferramenta MCP `search`.
 
-Voltar ao [Índice de Documentação](README.md).
+Voltar ao [Índice de Documentação](../../../docs/README.md).

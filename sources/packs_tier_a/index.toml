@@ -1,0 +1,124 @@
+# Beast Search v0.5.0 — Bundled Tier-A Zstandard Data Pack Index
+# Strictly CC0-1.0 / Unlicense / US-Gov-PD, decoded via pure-Rust ruzstd.
+index_version = 1
+tier_a_max_compressed_bytes = 15728640
+
+[[packs]]
+id = "awesome-free-llm-apis"
+file = "awesome-free-llm-apis.zst"
+spdx = "CC0-1.0"
+pin = "mnfst/awesome-free-llm-apis@6e244868c39cc2b2bad6006959caa4f32472a2fc"
+domain = "free"
+format = "json"
+compressed_bytes = 8044
+compressed_sha256 = "161f8fe7b69f0b7ea9f6f84a2c36e4810418ccde809381e575bf05049139c450"
+decompressed_bytes = 32480
+decompressed_sha256 = "29ebe6c8508897ba817c15365b2fd5fb36a64333b88c308f57b1c38173e22f5a"
+
+[[packs]]
+id = "open-source-alternatives"
+file = "open-source-alternatives.zst"
+spdx = "CC0-1.0"
+pin = "piotrkulpinski/open-source-alternatives@e0fbe43028f4e6e149eb83000956325f2fe03788"
+domain = "intent"
+format = "md"
+compressed_bytes = 31738
+compressed_sha256 = "39b392f7b608d7647066c749aec9cc0823b083eff406cecd9056225f0b5c7d28"
+decompressed_bytes = 154817
+decompressed_sha256 = "061956860f585fcb45c6516cd49474bff356e290b8b53d5b9582398e9ec08e35"
+
+[[packs]]
+id = "places-to-post-your-startup"
+file = "places-to-post-your-startup.zst"
+spdx = "CC0-1.0"
+pin = "mmccaff/PlacesToPostYourStartup@1941a95f344d90ea5ffe2e0b4c25ffa92dfd3d73"
+domain = "startup-directories"
+format = "md"
+compressed_bytes = 2161
+compressed_sha256 = "ea4073b27a783005636854a2167cfac1a924360b745ae1eeffe9a9c3d09731fb"
+decompressed_bytes = 6404
+decompressed_sha256 = "03d185ce1fd2689b062568e964f1e996ffba765e501e10a581ec4747fe08a578"
+
+[[packs]]
+id = "mind-expanding-books"
+file = "mind-expanding-books.zst"
+spdx = "CC0-1.0"
+pin = "hackerkid/Mind-Expanding-Books@2844c5ad5e1f4da8a637c74503763a2cb56f5550"
+domain = "books"
+format = "md"
+compressed_bytes = 24188
+compressed_sha256 = "0544c4d91e07ef2506b373677a946dd1f9282c12865161fb581998d8116ea8bf"
+decompressed_bytes = 78603
+decompressed_sha256 = "8344ef4fef00910eb87b8892422e026fa6fccd98a815e6b9c5a4b186f21260e6"
+
+[[packs]]
+id = "tidings-rss"
+file = "tidings-rss.zst"
+spdx = "CC0-1.0"
+pin = "fuxiaoai/tidings-rss@2252065e6b1a65d185d01a412ebc8d5bc71a055e"
+domain = "feeds"
+format = "json"
+compressed_bytes = 41864
+compressed_sha256 = "bd1fd5236e0773d0509bb25531d440eede65cb940a4afee8ccf49bd337e34386"
+decompressed_bytes = 308457
+decompressed_sha256 = "d1cc26c47cad537a69dc72bdc83ccf316e195d2bef593f4c97227d4a6c3393d9"
+
+[[packs]]
+id = "blue-oak-council"
+file = "blue-oak-council.zst"
+spdx = "CC0-1.0"
+pin = "blueoakcouncil/blue-oak-list-npm-package@45d19a24453c84a19941f872a6f799981786a64f"
+domain = "privacy_grades"
+format = "json"
+compressed_bytes = 4471
+compressed_sha256 = "4ef807d263c9876720ca054c02eb3184bbced72d6433b63525fee395f18205cc"
+decompressed_bytes = 24196
+decompressed_sha256 = "318f023c6916c71aaa1ae880451ae58df2b9ff156e61f7cabc5bb4d726282c4e"
+
+[[packs]]
+id = "mdn-browser-compat-data"
+file = "mdn-browser-compat-data.zst"
+spdx = "CC0-1.0"
+pin = "mdn/browser-compat-data@ce49519efbe89cd13594acc5bef59bec2e48a550"
+domain = "docs"
+format = "json"
+compressed_bytes = 42353
+compressed_sha256 = "fe3924623c86ef4a503bf0d824de3284e8691ee63bc244a1a6da45010187c4b7"
+decompressed_bytes = 1018199
+decompressed_sha256 = "14d73e61210948daf12c63d183fc1a660860b3261c1c2f1e672d832ca81c58f3"
+
+[[packs]]
+id = "awesome-cursorrules"
+file = "awesome-cursorrules.zst"
+spdx = "CC0-1.0"
+pin = "PatrickJS/awesome-cursorrules@b044f956f021b6e8877f16781bcfc466a6a120e9"
+domain = "skills"
+format = "json"
+compressed_bytes = 252953
+compressed_sha256 = "e8c4f873c3f5868743c6f9f46a23a486d2c51ba3c97326c84ddaf62cbfc74549"
+decompressed_bytes = 1067360
+decompressed_sha256 = "b160223b1124daad60ffc114d4f3ddc69eddfa6890e09e15f07dba98f753eb93"
+
+[[packs]]
+id = "awesome-job-boards"
+file = "awesome-job-boards.zst"
+spdx = "CC0-1.0"
+pin = "emredurukn/awesome-job-boards@7cd802066185b7225de46cc98509414865b2b2aa"
+domain = "ats"
+format = "md"
+compressed_bytes = 22673
+compressed_sha256 = "41ef3c809e121e84a597a025de6e457dda7657dfd6c461e4ee41ec3dc881a39e"
+decompressed_bytes = 71660
+decompressed_sha256 = "6612ab8291078f6b59f7aba45252d8e37294ca635f908c6b4cc9255dc3f3cdb1"
+
+[[packs]]
+id = "ourairports"
+file = "ourairports.zst"
+spdx = "Unlicense"
+pin = "davidmegginson/ourairports-data@a842d5b3fb0ae15b061d5e20289322974134a499"
+domain = "maps"
+format = "csv"
+compressed_bytes = 206195
+compressed_sha256 = "594d278bc7c626edb070a19aa9438cca0f38f347b8eb8c8205f21dc3fbed376a"
+decompressed_bytes = 590875
+decompressed_sha256 = "e473ba0303474d140bcd092677ba562a271a16cb1741602642dddec1c333fb27"

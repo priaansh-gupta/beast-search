@@ -66,7 +66,7 @@ jobs:
         run: cargo geiger --workspace --all-features --output-format GitHubMarkdown || true
 
   miri:
-    name: Targeted Miri (pure modules)
+    name: Targeted Miri (pure-Rust crates without wreq/BoringSSL)
     runs-on: ubuntu-latest
     continue-on-error: true
     steps:
@@ -77,10 +77,33 @@ jobs:
         with:
           components: miri
 
-      - name: Run Miri on pure URL/SSRF tests (best-effort; FFI crates are skipped by Miri)
+      - name: Run Miri on pure-Rust crate tests (best-effort; wreq/BoringSSL crates are skipped)
         run: |
-          echo "::notice::Workspace crates enforce #![forbid(unsafe_code)]; bs-core links BoringSSL via wreq/btls-sys so FFI/network tests cannot run under Miri."
-          cargo +nightly miri test -p bs-core --lib -- url_norm ssrf
+          echo "::notice::Workspace crates enforce #![forbid(unsafe_code)]; bs-core and its dependents link BoringSSL via wreq/btls-sys and cannot run under Miri."
+          cargo +nightly miri test -p bs-local --lib
+
+  proptest:
+    name: Property tests (PROPTEST_CASES=1000)
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    env:
+      PROPTEST_CASES: "1000"
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Install Linux BoringSSL build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends build-essential cmake clang libclang-dev nasm perl pkg-config
+
+      - name: Cache Cargo registry & target
+        uses: Swatinem/rust-cache@v2
+
+      - name: Run workspace tests with expanded proptest cases
+        run: cargo test --workspace --no-fail-fast
 
   dhat-note:
     name: Optional dhat-rs heap-profile instructions
@@ -122,7 +145,7 @@ jobs:
 
       - name: Smoke run fuzz targets (10s each)
         run: |
-          for target in url_norm ssrf_guard money_parse html_extract; do
+          for target in url_norm ssrf_guard money_parse html_extract opml_stream batch_dag clearurls_regex; do
             echo "=== Smoke fuzzing $target ==="
             cargo +nightly fuzz run --fuzz-dir fuzz "$target" -- -max_total_time=10
           done

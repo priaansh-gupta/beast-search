@@ -122,8 +122,8 @@ pub fn extract_tables_json(doc: &Document) -> Vec<Value> {
         if el.tag() != "table" || is_element_hidden(el) || has_hidden_ancestor(node) {
             continue;
         }
-        // Only extract top-level data tables (skip layout wrappers containing nested tables).
-        if has_descendant_table(node) {
+        // Reject explicit layout tables and wrappers containing nested tables.
+        if is_presentation_table(node) || has_descendant_table(node) {
             continue;
         }
         let grid = expand_table_grid(node);
@@ -131,35 +131,36 @@ pub fn extract_tables_json(doc: &Document) -> Vec<Value> {
             continue;
         }
         let max_cols = grid.iter().map(Vec::len).max().unwrap_or(0);
-        if max_cols == 0 {
+        // Reject empty tables and trivial 1-column wrapper tables.
+        if max_cols <= 1 {
             continue;
         }
 
-        let (header_idx, has_explicit_header) = detect_header_row(node, &grid);
+        let (header_rows, has_explicit_header) = detect_header_rows(node, &grid);
         let headers: Vec<String> = (0..max_cols)
             .map(|col| {
-                let raw = header_idx
-                    .and_then(|idx| grid.get(idx))
-                    .and_then(|row| row.get(col))
-                    .map(|s| s.trim())
-                    .unwrap_or("");
-                if raw.is_empty() || !has_explicit_header {
+                let combined = if has_explicit_header {
+                    combine_header_column(&grid, &header_rows, col)
+                } else {
+                    String::new()
+                };
+                if combined.is_empty() {
                     format!("col_{}", col + 1)
                 } else {
-                    raw.to_owned()
+                    combined
                 }
             })
             .collect();
 
-        let data_start = if has_explicit_header {
-            header_idx.map_or(0, |i| i + 1)
+        let skip_rows: HashSet<usize> = if has_explicit_header {
+            header_rows.into_iter().collect()
         } else {
-            0
+            HashSet::new()
         };
 
         let mut rows = Vec::new();
-        for row in grid.iter().skip(data_start) {
-            if row.iter().all(|c| c.trim().is_empty()) {
+        for (idx, row) in grid.iter().enumerate() {
+            if skip_rows.contains(&idx) || row.iter().all(|c| c.trim().is_empty()) {
                 continue;
             }
             let mut obj = Map::new();
@@ -177,6 +178,9 @@ pub fn extract_tables_json(doc: &Document) -> Vec<Value> {
     }
     tables
 }
+
+/// Maximum character count duplicated across subsequent `rowspan` rows.
+const MAX_ROWSPAN_REPEAT_CHARS: usize = 200;
 
 pub(crate) fn expand_table_grid(table: NodeRef<'_, DomNode>) -> Vec<Vec<String>> {
     let mut tr_nodes = Vec::new();
@@ -237,7 +241,12 @@ pub(crate) fn expand_table_grid(table: NodeRef<'_, DomNode>) -> Vec<Vec<String>>
                         if pending.len() <= target {
                             pending.resize(target + 1, None);
                         }
-                        pending[target] = Some((rowspan - 1, cell_val));
+                        let repeat_val = if cell_val.chars().count() <= MAX_ROWSPAN_REPEAT_CHARS {
+                            cell_val
+                        } else {
+                            String::new()
+                        };
+                        pending[target] = Some((rowspan - 1, repeat_val));
                     }
                 }
                 col += colspan;
@@ -268,21 +277,71 @@ fn collect_direct_table_rows<'a>(node: NodeRef<'a, DomNode>, out: &mut Vec<NodeR
     }
 }
 
-fn detect_header_row(table: NodeRef<'_, DomNode>, grid: &[Vec<String>]) -> (Option<usize>, bool) {
+const MAX_THEAD_HEADER_ROWS: usize = 3;
+
+fn detect_header_rows(table: NodeRef<'_, DomNode>, grid: &[Vec<String>]) -> (Vec<usize>, bool) {
     let mut rows = Vec::new();
     collect_direct_table_rows(table, &mut rows);
+    let thead_indices: Vec<usize> = rows
+        .iter()
+        .enumerate()
+        .filter(|(_, tr)| is_in_thead(**tr))
+        .take(MAX_THEAD_HEADER_ROWS)
+        .map(|(idx, _)| idx)
+        .collect();
+    if !thead_indices.is_empty() {
+        return (thead_indices, true);
+    }
     if let Some(first_tr) = rows.first() {
         let has_th = first_tr
             .children()
             .any(|c| c.value().as_element().is_some_and(|el| el.tag() == "th"));
         if has_th {
-            return (Some(0), true);
+            return (vec![0], true);
         }
     }
     if grid.len() >= 2 {
-        return (Some(0), true);
+        return (vec![0], true);
     }
-    (None, false)
+    (Vec::new(), false)
+}
+
+fn combine_header_column(grid: &[Vec<String>], header_rows: &[usize], col: usize) -> String {
+    let mut parts: Vec<&str> = Vec::new();
+    for &row_idx in header_rows {
+        let raw = grid
+            .get(row_idx)
+            .and_then(|row| row.get(col))
+            .map(String::as_str)
+            .unwrap_or("")
+            .trim();
+        if raw.is_empty() {
+            continue;
+        }
+        if parts.last().copied() != Some(raw) {
+            parts.push(raw);
+        }
+    }
+    parts.join(" ")
+}
+
+fn is_in_thead(tr: NodeRef<'_, DomNode>) -> bool {
+    tr.parent()
+        .and_then(|p| p.value().as_element())
+        .is_some_and(|el| el.tag() == "thead")
+}
+
+fn is_presentation_table(node: NodeRef<'_, DomNode>) -> bool {
+    let Some(el) = node.value().as_element() else {
+        return false;
+    };
+    if el.attr("datatable").is_some_and(|v| v.trim() == "0") {
+        return true;
+    }
+    el.attr("role").is_some_and(|role| {
+        let trimmed = role.trim();
+        trimmed.eq_ignore_ascii_case("presentation") || trimmed.eq_ignore_ascii_case("none")
+    })
 }
 
 fn has_descendant_table(node: NodeRef<'_, DomNode>) -> bool {
@@ -641,6 +700,99 @@ mod tests {
         assert_eq!(rows[2]["Plan"], "Enterprise");
         assert_eq!(rows[2]["Price"], "");
         assert_eq!(rows[2]["Notes"], "Contact sales");
+    }
+
+    #[test]
+    fn rejects_layout_and_single_column_tables() {
+        let html = br#"
+        <html><body>
+          <table role="presentation"><tr><td>A</td><td>B</td></tr></table>
+          <table role="NONE"><tr><td>C</td><td>D</td></tr></table>
+          <table><tr><td>Single wrapper cell</td></tr><tr><td>Row 2</td></tr></table>
+          <table>
+            <thead><tr><td>Name</td><td>Value</td></tr></thead>
+            <tbody><tr><td>Alpha</td><td>42</td></tr></tbody>
+          </table>
+        </body></html>"#;
+
+        let doc = Document::parse(html, "https://example.com/", Some("utf-8"));
+        let tables = extract_tables_json(&doc);
+        assert_eq!(tables.len(), 1);
+        assert_eq!(tables[0]["headers"], json!(["Name", "Value"]));
+        assert_eq!(tables[0]["rows"][0]["Name"], "Alpha");
+        assert_eq!(tables[0]["rows"][0]["Value"], "42");
+    }
+
+    #[test]
+    fn recognizes_thead_headers_even_after_tbody() {
+        let html = br#"
+        <html><body>
+          <table>
+            <tbody><tr><td>Beta</td><td>99</td></tr></tbody>
+            <thead><tr><th>Key</th><th>Score</th></tr></thead>
+          </table>
+        </body></html>"#;
+
+        let doc = Document::parse(html, "https://example.com/", Some("utf-8"));
+        let tables = extract_tables_json(&doc);
+        assert_eq!(tables.len(), 1);
+        assert_eq!(tables[0]["headers"], json!(["Key", "Score"]));
+        assert_eq!(tables[0]["rows"].as_array().unwrap().len(), 1);
+        assert_eq!(tables[0]["rows"][0]["Key"], "Beta");
+        assert_eq!(tables[0]["rows"][0]["Score"], "99");
+    }
+
+    #[test]
+    fn caps_rowspan_text_duplication_over_200_chars() {
+        let long_text = "x".repeat(201);
+        let html = format!(
+            r#"<html><body><table>
+              <thead><tr><th>Long</th><th>Col</th></tr></thead>
+              <tbody>
+                <tr><td rowspan="2">{long_text}</td><td>First</td></tr>
+                <tr><td>Second</td></tr>
+              </tbody>
+            </table></body></html>"#
+        );
+
+        let doc = Document::parse(html.as_bytes(), "https://example.com/", Some("utf-8"));
+        let tables = extract_tables_json(&doc);
+        assert_eq!(tables.len(), 1);
+        let rows = tables[0]["rows"].as_array().unwrap();
+        assert_eq!(rows.len(), 2);
+        assert_eq!(rows[0]["Long"], long_text);
+        assert_eq!(rows[1]["Long"], "");
+        assert_eq!(rows[1]["Col"], "Second");
+    }
+
+    #[test]
+    fn combines_multi_row_thead_and_rejects_datatable_zero() {
+        let html = br#"
+        <html><body>
+          <table datatable="0">
+            <thead><tr><th>Ignored</th><th>Layout</th></tr></thead>
+            <tbody><tr><td>A</td><td>B</td></tr></tbody>
+          </table>
+          <table>
+            <thead>
+              <tr><th>Plan</th><th colspan="2">Sales</th></tr>
+              <tr><th></th><th>Q1</th><th>Q2</th></tr>
+            </thead>
+            <tbody>
+              <tr><td>Pro</td><td>100</td><td>140</td></tr>
+            </tbody>
+          </table>
+        </body></html>"#;
+
+        let doc = Document::parse(html, "https://example.com/", Some("utf-8"));
+        let tables = extract_tables_json(&doc);
+        assert_eq!(tables.len(), 1);
+        assert_eq!(tables[0]["headers"], json!(["Plan", "Sales Q1", "Q2"]));
+        let rows = tables[0]["rows"].as_array().unwrap();
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0]["Plan"], "Pro");
+        assert_eq!(rows[0]["Sales Q1"], "100");
+        assert_eq!(rows[0]["Q2"], "140");
     }
 
     #[test]

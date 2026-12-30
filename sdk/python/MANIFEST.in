@@ -1,0 +1,4 @@
+include README.md
+include pyproject.toml
+recursive-include beast_search *.py
+global-exclude __pycache__ *.py[co] .DS_Store

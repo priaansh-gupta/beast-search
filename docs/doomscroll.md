@@ -4,11 +4,11 @@ Beast Search (`bs doomscroll`) runs a concurrent trend sweep across Reddit, News
 
 Back to [Docs Index](README.md) · [News](news.md) · [Intent](intent.md) · [Reddit](reddit.md)
 
-## Part 1 — Marketing Overview
+## Part 1: Marketing Overview
 
 When a new framework drops, a security incident breaks, or a market shifts, the real signal is split across platforms: engineers debate on forums and code hosts, headlines land in news feeds, explainers hit video channels, and quick takes fly on social feeds. Checking each site one by one takes twenty minutes and leaves you guessing what actually gained traction.
 
-Beast Search queries your chosen public sources in parallel and merges the hottest discussions into a single ranked feed. You get a clean cross-platform pulse in seconds—zero API keys, zero doomscrolling tabs.
+Beast Search queries your chosen public sources in parallel and merges the hottest discussions into a single ranked feed. You get a clean cross-platform pulse in seconds, zero API keys, zero doomscrolling tabs.
 
 Who it's for:
 
@@ -18,7 +18,7 @@ Who it's for:
 
 ---
 
-## Part 2 — Technical Reference
+## Part 2: Technical Reference
 
 ### Architecture (`v0.2.0`)
 
@@ -65,7 +65,7 @@ bs doomscroll "webgpu" --platform youtube,news --limit 10
 
 ### MCP Tool
 
-Tool name: `doomscroll` (available in `full` — 39 tools, `custom`, and `discover` — 2 tools modes).
+Tool name: `doomscroll` (available in `full`, 39 tools, `custom`, and `discover`, 2 tools modes).
 
 **Request:**
 

@@ -4,7 +4,7 @@
 
 Back to [Docs Index](README.md) · [Docs Lookup](docs.md) · [Git Intelligence](git.md)
 
-## Part 1 — Marketing Overview
+## Part 1: Marketing Overview
 
 Before adding or bumping a library, developers usually open three browser tabs: one for the registry page to check the latest version and license, one for maintenance signals, and another to see if any known security advisories affect that version. Repeating that across an entire dependency manifest is tedious and easy to skip during a deadline.
 
@@ -17,7 +17,7 @@ Before adding or bumping a library, developers usually open three browser tabs: 
 
 ---
 
-## Part 2 — Technical Reference
+## Part 2: Technical Reference
 
 ### Architecture
 

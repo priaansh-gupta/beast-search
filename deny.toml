@@ -1,6 +1,17 @@
 # cargo-deny configuration (schema v2) for Beast Search (AGPL-3.0-only).
 # Checked by .github/workflows/security-deep.yml:
 #   cargo deny check advisories licenses bans sources
+#
+# Audit Notes:
+# - Scope: Cargo crates ONLY. Data-pack SPDX compliance is enforced separately
+#   by the Source Canary workflow against `sources/pack_manifest.toml`.
+# - `OpenSSL`: Retained for BoringSSL (`btls` / `btls-sys` via `wreq`) OpenSSL/SSLeay
+#   license text; `openssl-sys` is NOT present in `Cargo.lock`.
+# - `zstd-sys`: Pre-existing transitive dep via `wreq`/`wreq-util` (`zstd` feature),
+#   `tower-http` -> `async-compression` -> `compression-codecs`, and `tantivy-sstable`.
+#   Tier-A packs use pure-Rust `ruzstd` (decode-only) with zero new C FFI.
+# - Copyleft (`GPL-3.0*`, `LGPL-*`): Left unchanged pending CI `cargo deny check`
+#   verification (no breaking license changes).
 
 [advisories]
 version = 2
@@ -42,10 +53,22 @@ allow = [
     "bzip2-1.0.6",
 ]
 
+# Toolchain & Pure-Rust Notes:
+# - Workspace bumped to MSRV 1.101 with `trim-paths = "object"` in `[profile.release]`.
+# - Pure-Rust additions (`ruzstd`, `ed25519-dalek`, `keyring` v4 w/ pure-Rust `zbus`,
+#   `chacha20poly1305`, `hmac`, `feed-rs`, `quick-xml` 0.42, `grep-searcher`, `grep-regex`,
+#   `jaq-core`/`jaq-std`/`jaq-json`, `dom_smoothie`, `pdf_oxide` w/ `icc-qcms` + `legacy-crypto`,
+#   `serde-sarif`) pass `advisories`, `bans`, `licenses`, and `sources` (exit 0).
+# - Explicitly ban `openssl-sys`, `lcms2-sys`, and `libdbus-sys` to prevent accidental C FFI.
+
 [bans]
 multiple-versions = "warn"
 wildcards = "deny"
-deny = []
+deny = [
+    { crate = "openssl-sys" },
+    { crate = "lcms2-sys" },
+    { crate = "libdbus-sys" },
+]
 skip = []
 skip-tree = []
 

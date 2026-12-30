@@ -3,27 +3,37 @@
 
 use std::collections::HashSet;
 
+use bs_core::compact::{FenceMarker, sanitize_fence_info};
 use ego_tree::{NodeId, NodeRef};
 use url::Url;
 
 use crate::markdown::{BLOCKS, CELL, HEADINGS, has_child_element, is_shown, render_node_iterative};
 use crate::parser::{Document, DomNode, collect_descendant_text, push_collapsed_inline};
 
-/// Returns `true` if any `<td>`/`<th>` inside `table` declares `colspan > 1` or `rowspan > 1`.
+/// Parses an HTML span attribute value (`colspan` or `rowspan`) using leading
+/// ASCII digits; returns `None` when empty or non-numeric.
+fn parse_span_attr(val: &str) -> Option<usize> {
+    let s = val.trim();
+    let digits_end = s.bytes().take_while(u8::is_ascii_digit).count();
+    if digits_end == 0 {
+        return None;
+    }
+    s[..digits_end].parse::<usize>().ok()
+}
+
+/// Returns `true` if any visible `<td>`/`<th>` inside `table` declares
+/// `colspan > 1`, `rowspan > 1`, or `rowspan == 0` (span remaining rows).
 pub(crate) fn table_has_spans(table: NodeRef<'_, DomNode>) -> bool {
     let mut stack: Vec<NodeRef<'_, DomNode>> = table.children().collect();
     while let Some(node) = stack.pop() {
         if let Some(el) = node.value().as_element() {
+            if !is_shown(el) {
+                continue;
+            }
             if matches!(el.tag(), "td" | "th") {
-                let cs = el
-                    .attr("colspan")
-                    .and_then(|s| s.trim().parse::<usize>().ok())
-                    .unwrap_or(1);
-                let rs = el
-                    .attr("rowspan")
-                    .and_then(|s| s.trim().parse::<usize>().ok())
-                    .unwrap_or(1);
-                if cs > 1 || rs > 1 {
+                let cs = el.attr("colspan").and_then(parse_span_attr).unwrap_or(1);
+                let rs = el.attr("rowspan").and_then(parse_span_attr).unwrap_or(1);
+                if cs > 1 || rs > 1 || rs == 0 {
                     return true;
                 }
             } else if el.tag() != "table" {
@@ -51,10 +61,11 @@ pub(crate) fn render_table_with_spans(
         return None;
     }
 
-    let mut rows = Vec::with_capacity(tr_nodes.len());
+    let total_rows = tr_nodes.len();
+    let mut rows = Vec::with_capacity(total_rows);
     let mut pending_rowspans: Vec<usize> = Vec::new();
 
-    for tr in tr_nodes {
+    for (row_idx, tr) in tr_nodes.into_iter().enumerate() {
         let mut cells = Vec::new();
         for child in tr.children() {
             match child.value() {
@@ -90,14 +101,14 @@ pub(crate) fn render_table_with_spans(
                 let el = cell.value().as_element()?;
                 let colspan = el
                     .attr("colspan")
-                    .and_then(|s| s.trim().parse::<usize>().ok())
+                    .and_then(parse_span_attr)
                     .unwrap_or(1)
                     .clamp(1, 32);
-                let rowspan = el
-                    .attr("rowspan")
-                    .and_then(|s| s.trim().parse::<usize>().ok())
-                    .unwrap_or(1)
-                    .clamp(1, 64);
+                let rowspan = match el.attr("rowspan").and_then(parse_span_attr) {
+                    Some(0) => total_rows.saturating_sub(row_idx).clamp(1, 64),
+                    Some(n) => n.clamp(1, 64),
+                    None => 1,
+                };
 
                 cell_raw.clear();
                 let mut dummy_raw = String::new();
@@ -110,6 +121,7 @@ pub(crate) fn render_table_with_spans(
                     &mut dummy_raw,
                     &mut dummy_norm,
                     no_links,
+                    None,
                     None,
                     None,
                 );
@@ -324,6 +336,7 @@ pub(crate) fn render_table_row(
             no_links,
             None,
             None,
+            None,
         );
         cell_norm.clear();
         normalize_markdown(cell_raw, cell_norm);
@@ -394,21 +407,54 @@ pub fn resolve_url(base_url: &str, base_parsed: Option<&Url>, address: &str) -> 
     }
 }
 
+fn strip_footnote_backref(line: &str) -> &str {
+    let Some(rest) = line.strip_prefix("[^") else {
+        return line;
+    };
+    let Some(colon) = rest.find("]:") else {
+        return line;
+    };
+    if colon == 0 {
+        return line;
+    }
+    line.trim_end_matches(|c: char| {
+        c.is_whitespace() || matches!(c, '↩' | '↑' | '\u{fe0e}' | '\u{fe0f}')
+    })
+}
+
 /// Normalizes raw rendered Markdown lines into final compact Markdown output.
 pub fn normalize_markdown(raw: &str, out: &mut String) {
-    let mut code = false;
+    let mut fence: Option<FenceMarker> = None;
     let mut started = false;
     let mut blank_run = 0usize;
+    let mut sanitized_fence = String::new();
 
     for raw_line in raw.split('\n') {
         let trimmed = raw_line.trim();
-        let line = if trimmed == "```" {
-            code = !code;
-            "```"
-        } else if code {
-            raw_line.trim_end()
+        let line: &str = if let Some(open) = fence {
+            if open.is_close(raw_line) {
+                fence = None;
+                sanitized_fence.clear();
+                for _ in 0..open.len {
+                    sanitized_fence.push(char::from(open.ch));
+                }
+                &sanitized_fence
+            } else {
+                raw_line.trim_end()
+            }
+        } else if let Some(open) = FenceMarker::parse_open(raw_line) {
+            fence = Some(open);
+            sanitized_fence.clear();
+            for _ in 0..open.len {
+                sanitized_fence.push(char::from(open.ch));
+            }
+            let info = sanitize_fence_info(&trimmed[open.len..]);
+            if !info.is_empty() {
+                sanitized_fence.push_str(&info);
+            }
+            &sanitized_fence
         } else {
-            trimmed
+            strip_footnote_backref(trimmed)
         };
 
         if line.is_empty() {
@@ -565,5 +611,32 @@ fn push_escaped_attr(s: &str, out: &mut String) {
             '>' => out.push_str("&gt;"),
             _ => out.push(ch),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn normalize_markdown_syncs_nested_and_tilde_fences() {
+        let raw = "Intro\n\n````md  \n```rust\nlet x = 1;  \n```\n  keep indent\n````\n\n~~~\n  tilde body  \n~~~\n\nAfter";
+        let mut out = String::new();
+        normalize_markdown(raw, &mut out);
+        assert!(out.contains("````md\n```rust\nlet x = 1;\n```\n  keep indent\n````"));
+        assert!(out.contains("~~~\n  tilde body\n~~~"));
+        assert!(out.ends_with("\n\nAfter"));
+    }
+
+    #[test]
+    fn normalize_markdown_ignores_shorter_closer_and_sanitizes_info() {
+        let raw = "````rust; evil\n```\nstill inside fence\n````\nOutside";
+        let mut out = String::new();
+        normalize_markdown(raw, &mut out);
+        assert!(
+            !out.contains(';'),
+            "fence info should be sanitized: {out:?}"
+        );
+        assert!(out.contains("```\nstill inside fence\n````\nOutside"));
     }
 }

@@ -2,7 +2,7 @@
 
 `bs update` (alias `bs upgrade`) checks GitHub Releases for a newer version of `bs`, downloads the matching platform archive, verifies its SHA-256 checksum against the published `.sha256` file, and replaces the current executable safely. Pass `--check` to inspect without installing or `--version <TAG>` to pin a specific release.
 
-## Part 1 — Marketing Overview
+## Part 1: Marketing Overview
 
 Keeping a standalone CLI binary current should not require remembering which package manager installed it or manually downloading archives, verifying checksums, and overwriting files on `PATH`. Unverified curl-to-shell update scripts are also a needless supply-chain risk.
 
@@ -15,7 +15,7 @@ Keeping a standalone CLI binary current should not require remembering which pac
 
 ---
 
-## Part 2 — Technical Reference
+## Part 2: Technical Reference
 
 ### Architecture Diagram
 

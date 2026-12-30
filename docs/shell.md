@@ -2,7 +2,7 @@
 
 `bs shell` starts an interactive `bs>` command loop that lets you run any Beast Search subcommand repeatedly without re-typing `bs`. Running `bs` with no arguments inside an interactive terminal (TTY) also launches this shell automatically, while piped or non-TTY invocations behave non-interactively.
 
-## Part 1 — Marketing Overview
+## Part 1: Marketing Overview
 
 When you are researching a topic, checking a few URLs, inspecting documentation, and running a quick audit back-to-back, re-typing the binary prefix on every command interrupts your flow.
 
@@ -15,7 +15,7 @@ The `bs>` interactive shell keeps everything in one fast, lightweight session wi
 
 ---
 
-## Part 2 — Technical Reference
+## Part 2: Technical Reference
 
 ### Architecture Diagram
 

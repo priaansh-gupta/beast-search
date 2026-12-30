@@ -131,7 +131,7 @@ Beispiel für eine selbstheilende Fehlerhülle (`--json`):
 - **`ocr_mobile`** — mobiles ONNX-OCR-Paket (oder schnelles/kleines OCR bei `low`).
 - **`vision_model`** — Vision-OCR und Szenenbeschreibung (aktiv bei `high`).
 
-Lokale KI steht standardmäßig auf `tier = "off"` — mit **null mitgelieferten Modellgewichten**, **null automatischen Downloads** und **null C-FFI**. Ist sie deaktiviert oder fehlt ein konfiguriertes Sidecar-Binary, liefert Beast Search `LocalAiOutcome::Fallback` und arbeitet nahtlos mit der reinen Rust-Pipeline `bs-extract` / `BM25F` weiter. Siehe [Konfiguration](config.md) für Details.
+Lokale KI steht standardmäßig auf `tier = "off"` — mit **null mitgelieferten Modellgewichten**, **null automatischen Downloads** und **null C-FFI**. Ist sie deaktiviert oder fehlt ein konfiguriertes Sidecar-Binary, liefert Beast Search `LocalAiOutcome::Fallback` und arbeitet nahtlos mit der reinen Rust-Pipeline `bs-extract` / `BM25F` weiter. Siehe [Konfiguration](../../../docs/config.md) für Details.
 
 ### Ehrliche Grenzen ohne API-Keys
 
@@ -148,4 +148,4 @@ Rufen Sie `fetch` mit `offset: 0` auf. Jede Antwort ist auf 40.000 Zeichen begre
 **Was bewirkt `--raw`?**
 Es überspringt die Markdown-Aushandlung und die heuristische Inhaltsbereinigung und gibt die ungekürzte Extraktionsausgabe zurück.
 
-Zurück zum [Dokumentationsindex](README.md).
+Zurück zum [Dokumentationsindex](../../../docs/README.md).

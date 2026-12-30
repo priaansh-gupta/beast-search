@@ -2,7 +2,7 @@
 
 `bs extract` sends an HTTP `get`, `post`, `put`, or `delete` request with custom headers, bodies, or cookies and saves the extracted content to a file. The output file extension (`.md`, `.txt`, `.html`, or `.json`) automatically chooses the output format.
 
-## Part 1 — Marketing Overview
+## Part 1: Marketing Overview
 
 Automation workflows often need more than a plain web page read. You may need to send a custom request with a payload, attach headers or a session cookie, isolate one specific section of a page, and save the cleaned result straight to disk.
 
@@ -16,7 +16,7 @@ Who it's for:
 
 ---
 
-## Part 2 — Technical Reference
+## Part 2: Technical Reference
 
 ### Architecture Diagram
 
@@ -25,10 +25,7 @@ flowchart LR
     REQ["Method + URL + Headers/Body/Cookies"] --> SSRF["SSRF guard (bs-core)"]
     SSRF --> HTTP["Stealth HTTP client (--impersonate)"]
     HTTP --> SEL["bs-extract (main_only / CSS / regex)"]
-    SEL --> AI{"Optional local_ai sidecar?"}
-    AI -- "Off (default) / absent" --> FMT["Format by extension (.md/.txt/.html/.json)"]
-    AI -- "Configured" --> SC["compact_extract / ocr_mobile / vision_model"]
-    SC --> FMT
+    SEL --> FMT["Format by extension (.md/.txt/.html/.json)"]
     FMT --> FILE["Output file on disk"]
 ```
 
@@ -106,23 +103,17 @@ Example self-healing error envelope:
 }
 ```
 
-### Extract `v2` Enhancements (`v0.4.0`)
+### Extract `v2` Enhancements (`v0.5.0`)
 
-- **Section Tree Section Tree Index:** Zero-embedding hierarchical heading/section tree index for fast LLM navigation without vector databases.
+- **Section Tree Index:** Zero-embedding hierarchical heading/section tree index for fast LLM navigation without vector databases.
 - **Boilerplate Scoring:** Deterministic content-vs-chrome heuristics inspired by `block-density` to drop navbars, cookie banners, and footers.
-- **Markdown Table Cleanup:** Normalized column alignment and cell escaping modeled on `Jina Reader` formatting.
-- **Grounded Extraction Hints:** Structured span/anchor hint metadata (`grounded extraction`-style) for traceable quotes and facts.
+- **Markdown Table Cleanup:** Normalized column alignment and cell escaping modeled on clean Markdown table formatting.
+- **Grounded Extraction Hints:** Structured span/anchor hint metadata for traceable quotes and facts.
 - **PDF Inspection Hints:** Lightweight structure and metadata inspection hints for PDF documents.
 
-### Optional Local AI Sidecar Hooks (`Vision, OCR & Embeddings`)
+### Deterministic Extraction & On-Device Semantic Indexing
 
-For teams opting into local vision model web extraction sidecars, `bs-core` exposes pure-Rust JSON-over-stdio hooks for:
-
-- **`compact_extract`** (extract / embed / route)
-- **`ocr_mobile`** (dedicated OCR)
-- **`vision_model`** (vision OCR & scene captioning at `tier = "high"`)
-
-All hooks default to **`off`** with zero bundled model weights, zero C FFI, and zero automatic downloads. Missing or disabled sidecars emit `LocalAiOutcome::Fallback` and degrade cleanly to pure-Rust `bs-extract` / `BM25F`. See [Configuration](config.md).
+Structured extraction in `bs extract` runs via fast, pure safe-Rust deterministic parsers (`JSON-LD`, hydration blobs, HTML tables, DOM density, and PDF/markup extractors) with zero neural extraction download in `v0.5.0`. Optional on-device semantic indexing (`static-embed`) is documented in [Local Runtime & Status](runtime.md).
 
 ### Honest Zero-Key Boundaries
 

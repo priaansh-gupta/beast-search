@@ -2,11 +2,11 @@
 
 Back to [Docs Index](README.md) · [Shopping](shop.md) · [Deals](deals.md) · [Local Files](local.md)
 
-## Part 1 — Marketing Overview
+## Part 1: Marketing Overview
 
 Waiting for an item to hit its lowest price, waiting for a sold-out product to come back in stock, or checking whether a terms page quietly changed usually means refreshing browser tabs or signing up for ad-heavy tracker apps that harvest your shopping history.
 
-`bs watch` tracks those changes **locally and privately**. Record price and stock observations to catch all-time lows and restock flips immediately, or snapshot web pages to detect content changes over time—all stored in a simple local state file on your own machine.
+`bs watch` tracks those changes **locally and privately**. Record price and stock observations to catch all-time lows and restock flips immediately, or snapshot web pages to detect content changes over time, all stored in a simple local state file on your own machine.
 
 **Who uses `bs watch`:**
 - **Smart shoppers** catching genuine all-time price lows and instant out-of-stock to in-stock restock flips.
@@ -15,7 +15,7 @@ Waiting for an item to hit its lowest price, waiting for a sold-out product to c
 
 ---
 
-## Part 2 — Technical Reference
+## Part 2: Technical Reference
 
 ### Architecture
 
@@ -75,9 +75,9 @@ Inspect all currently tracked items, their last recorded prices, and stock state
 bs watch status [--state-file <PATH>] [--json]
 ```
 
-### JSONPath & CSS Watch Expressions (`v0.4.0`)
+### JSONPath & CSS Watch Expressions (`v0.5.0`)
 
-In `v0.4.0`, `bs watch` supports **JSONPath** and **CSS selector** watch expressions (inspired by `field-level diff`) so page diffs can target specific fields, prices, or DOM regions instead of hashing noisy full-page HTML.
+`bs watch` supports **JSONPath** and **CSS selector** watch expressions so page diffs can target specific fields, prices, or DOM regions instead of hashing noisy full-page HTML.
 
 ### State Persistence
 

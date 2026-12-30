@@ -2,6 +2,7 @@
 //! Minimal interactive terminal UI widgets styled with the Rusty Theme.
 
 use std::io::{self, Write};
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use bs_core::error::{BeastError, Result};
 use crossterm::event::{self, Event, KeyCode, KeyEventKind, KeyModifiers};
@@ -9,8 +10,10 @@ use crossterm::terminal::{disable_raw_mode, enable_raw_mode};
 
 /// Rusty Theme primary accent (`#c74d33`).
 pub const RUST_PRIMARY: &str = "\x1b[38;2;199;77;51m";
-/// Rusty Theme secondary gold accent (`#c7964d`).
+/// Rusty Theme secondary gold/ochre accent (`#c7964d`).
 pub const RUST_GOLD: &str = "\x1b[38;2;199;150;77m";
+/// Rusty Theme ochre alias (`#c7964d`).
+pub const RUST_OCHRE: &str = RUST_GOLD;
 /// Rusty Theme muted sage accent (`#839794`).
 pub const RUST_SAGE: &str = "\x1b[38;2;131;151;148m";
 /// ANSI bold sequence.
@@ -18,9 +21,129 @@ pub const BOLD: &str = "\x1b[1m";
 /// ANSI reset sequence.
 pub const RESET: &str = "\x1b[0m";
 
-/// Returns `true` when ANSI color output is permitted (honors `NO_COLOR` and `TERM=dumb`).
+/// Clack-style vertical rail glyphs paired with ASCII fallbacks.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ThemeGlyphs {
+    /// Vertical rail connector (`│` or `|`).
+    pub rail: &'static str,
+    /// Open diamond step marker (`◇` or `o`).
+    pub diamond_open: &'static str,
+    /// Filled diamond intro/header marker (`◆` or `*`).
+    pub diamond_filled: &'static str,
+    /// Closing corner rail marker (`└` or `\`).
+    pub corner: &'static str,
+}
+
+/// Unicode Clack-style rail glyphs.
+pub const UNICODE_GLYPHS: ThemeGlyphs = ThemeGlyphs {
+    rail: "│",
+    diamond_open: "◇",
+    diamond_filled: "◆",
+    corner: "└",
+};
+
+/// Plain ASCII rail glyphs used when `NO_COLOR`, `--no-color`, or `TERM=dumb` is active.
+pub const ASCII_GLYPHS: ThemeGlyphs = ThemeGlyphs {
+    rail: "|",
+    diamond_open: "o",
+    diamond_filled: "*",
+    corner: "\\",
+};
+
+/// Returns `true` when plain ASCII glyphs should be used instead of Unicode rails
+/// (honors `--no-color`, `NO_COLOR`, and `TERM=dumb`).
+#[must_use]
+pub fn use_plain_ascii() -> bool {
+    !colors_enabled()
+}
+
+/// Returns [`ASCII_GLYPHS`] when `plain_ascii` is `true`, otherwise [`UNICODE_GLYPHS`].
+#[must_use]
+pub const fn glyphs(plain_ascii: bool) -> ThemeGlyphs {
+    if plain_ascii {
+        ASCII_GLYPHS
+    } else {
+        UNICODE_GLYPHS
+    }
+}
+
+/// Formats a Clack-style intro header line (`◆  title` / `*  title`).
+#[must_use]
+pub fn format_rail_intro_with_style(title: &str, use_color: bool, plain_ascii: bool) -> String {
+    let g = glyphs(plain_ascii);
+    format!(
+        "{}  {}",
+        paint_bold(use_color, RUST_PRIMARY, g.diamond_filled),
+        paint_bold(use_color, RUST_OCHRE, title)
+    )
+}
+
+/// Formats a Clack-style intro header line honoring `NO_COLOR`, `--no-color`, and `TERM=dumb`.
+#[must_use]
+pub fn format_rail_intro(title: &str) -> String {
+    format_rail_intro_with_style(title, colors_enabled(), use_plain_ascii())
+}
+
+/// Formats a Clack-style step header line (`◇  label` / `o  label`).
+#[must_use]
+pub fn format_rail_step_with_style(label: &str, use_color: bool, plain_ascii: bool) -> String {
+    let g = glyphs(plain_ascii);
+    format!(
+        "{}  {}",
+        paint(use_color, RUST_OCHRE, g.diamond_open),
+        paint_bold(use_color, RUST_OCHRE, label)
+    )
+}
+
+/// Formats a Clack-style step header line honoring `NO_COLOR`, `--no-color`, and `TERM=dumb`.
+#[must_use]
+pub fn format_rail_step(label: &str) -> String {
+    format_rail_step_with_style(label, colors_enabled(), use_plain_ascii())
+}
+
+/// Formats a Clack-style body line prefixed with the vertical rail (`│  text` / `|  text`).
+#[must_use]
+pub fn format_rail_line_with_style(text: &str, use_color: bool, plain_ascii: bool) -> String {
+    let g = glyphs(plain_ascii);
+    format!("{}  {text}", paint(use_color, RUST_SAGE, g.rail))
+}
+
+/// Formats a Clack-style body line honoring `NO_COLOR`, `--no-color`, and `TERM=dumb`.
+#[must_use]
+pub fn format_rail_line(text: &str) -> String {
+    format_rail_line_with_style(text, colors_enabled(), use_plain_ascii())
+}
+
+/// Formats a Clack-style closing footer line (`└  text` / `\  text`).
+#[must_use]
+pub fn format_rail_outro_with_style(text: &str, use_color: bool, plain_ascii: bool) -> String {
+    let g = glyphs(plain_ascii);
+    format!(
+        "{}  {}",
+        paint(use_color, RUST_SAGE, g.corner),
+        paint(use_color, RUST_SAGE, text)
+    )
+}
+
+/// Formats a Clack-style closing footer line honoring `NO_COLOR`, `--no-color`, and `TERM=dumb`.
+#[must_use]
+pub fn format_rail_outro(text: &str) -> String {
+    format_rail_outro_with_style(text, colors_enabled(), use_plain_ascii())
+}
+
+static NO_COLOR_OVERRIDE: AtomicBool = AtomicBool::new(false);
+
+/// Explicitly disables or re-enables ANSI color output (e.g. for `--no-color`).
+pub fn set_no_color(disabled: bool) {
+    NO_COLOR_OVERRIDE.store(disabled, Ordering::Relaxed);
+}
+
+/// Returns `true` when ANSI color output is permitted (honors `--no-color`, `NO_COLOR`, and `TERM=dumb`).
 #[must_use]
 pub fn colors_enabled() -> bool {
+    if NO_COLOR_OVERRIDE.load(Ordering::Relaxed) {
+        return false;
+    }
     let no_color = std::env::var_os("NO_COLOR").is_some_and(|v| !v.is_empty());
     !no_color && !is_dumb_terminal()
 }
@@ -203,10 +326,10 @@ impl MultiSelectState {
     }
 
     /// Renders the multi-select widget as a string styled with the Rusty Theme
-    /// (honoring `NO_COLOR` and `TERM=dumb`).
+    /// (honoring `NO_COLOR`, `--no-color`, and `TERM=dumb`).
     #[must_use]
     pub fn render(&self) -> String {
-        self.render_with_style(colors_enabled(), is_dumb_terminal())
+        self.render_with_style(colors_enabled(), use_plain_ascii())
     }
 
     /// Renders the multi-select widget with explicit color and ASCII-fallback flags.
@@ -330,10 +453,10 @@ impl SingleSelectState {
     }
 
     /// Renders the single-select widget styled with the Rusty Theme
-    /// (honoring `NO_COLOR` and `TERM=dumb`).
+    /// (honoring `NO_COLOR`, `--no-color`, and `TERM=dumb`).
     #[must_use]
     pub fn render(&self) -> String {
-        self.render_with_style(colors_enabled(), is_dumb_terminal())
+        self.render_with_style(colors_enabled(), use_plain_ascii())
     }
 
     /// Renders the single-select widget with explicit color and ASCII-fallback flags.
@@ -421,12 +544,48 @@ fn read_key_action() -> Result<Option<KeyAction>> {
 }
 
 fn draw_frame(stdout: &mut io::Stdout, frame: &str, prev_lines: usize) -> Result<usize> {
-    if prev_lines > 0 {
+    if prev_lines > 0 && !is_dumb_terminal() {
         write!(stdout, "\x1b[{prev_lines}A\r\x1b[J")?;
     }
     write!(stdout, "{frame}")?;
     stdout.flush()?;
     Ok(frame.matches('\n').count())
+}
+
+/// Fail-closed default `allow_local_roots` policy (`[]`) for guided `bs install`.
+#[must_use]
+pub fn default_allow_local_roots() -> Vec<std::path::PathBuf> {
+    Vec::new()
+}
+
+/// Builds an optional, unchecked-by-default workspace opt-in row for `allow_local_roots`
+/// during `bs install` (keeps local filesystem access fail-closed unless explicitly selected).
+#[must_use]
+pub fn workspace_root_opt_in_item(workspace_root: &std::path::Path) -> SelectItem {
+    SelectItem::new(
+        workspace_root.to_string_lossy().into_owned(),
+        "Allow current workspace root (optional)",
+        format!(
+            "Why ON: enables local search/scan inside {}. Why OFF: keeps allow_local_roots = [] (fail-closed).",
+            workspace_root.display()
+        ),
+        false,
+    )
+}
+
+/// Resolves `allow_local_roots` from an explicit workspace opt-in toggle.
+///
+/// Always returns `[]` unless `opt_in_workspace` is `true` and a root is provided.
+#[must_use]
+pub fn resolve_install_allow_local_roots(
+    workspace_root: Option<&std::path::Path>,
+    opt_in_workspace: bool,
+) -> Vec<std::path::PathBuf> {
+    if opt_in_workspace && let Some(root) = workspace_root {
+        vec![root.to_path_buf()]
+    } else {
+        default_allow_local_roots()
+    }
 }
 
 /// Runs an interactive multi-select checkbox prompt in the terminal.
@@ -606,10 +765,10 @@ impl FilterableMultiSelectState {
     }
 
     /// Renders the filterable multi-select widget styled with the Rusty Theme
-    /// (honoring `NO_COLOR` and `TERM=dumb`).
+    /// (honoring `NO_COLOR`, `--no-color`, and `TERM=dumb`).
     #[must_use]
     pub fn render(&self) -> String {
-        self.render_with_style(colors_enabled(), is_dumb_terminal())
+        self.render_with_style(colors_enabled(), use_plain_ascii())
     }
 
     /// Renders the filterable multi-select widget with explicit color and ASCII-fallback flags.
@@ -834,5 +993,51 @@ mod tests {
         assert!(plain.contains("up/down move"));
         assert!(plain.contains("[x]"));
         assert!(plain.contains("[ ]"));
+    }
+
+    #[test]
+    fn single_select_and_filterable_ascii_fallback_omit_ansi_and_unicode() {
+        let single = SingleSelectState::new("Mode", sample_items(), 0);
+        let single_plain = single.render_with_style(false, true);
+        assert!(!single_plain.contains("\x1b["));
+        assert!(!single_plain.contains('↑'));
+        assert!(!single_plain.contains('·'));
+        assert!(!single_plain.contains('—'));
+        assert!(single_plain.contains("up/down move"));
+
+        let entries = vec![
+            FilterableItem {
+                item: SelectItem::new("cursor", "Cursor", "IDE", true),
+                primary: true,
+            },
+            FilterableItem {
+                item: SelectItem::new("zed", "Zed", "Editor", false),
+                primary: false,
+            },
+        ];
+        let filterable = FilterableMultiSelectState::new("Clients", entries);
+        let filt_plain = filterable.render_with_style(false, true);
+        assert!(!filt_plain.contains("\x1b["));
+        assert!(!filt_plain.contains('↑'));
+        assert!(!filt_plain.contains('·'));
+        assert!(!filt_plain.contains('—'));
+        assert!(filt_plain.contains("up/down move"));
+    }
+
+    #[test]
+    fn allow_local_roots_defaults_fail_closed_and_requires_opt_in() {
+        let root = std::path::Path::new(r"C:\Users\dev\workspace");
+        assert!(default_allow_local_roots().is_empty());
+
+        let item = workspace_root_opt_in_item(root);
+        assert!(!item.selected);
+        assert!(item.description.contains("fail-closed"));
+
+        assert!(resolve_install_allow_local_roots(Some(root), false).is_empty());
+        assert!(resolve_install_allow_local_roots(None, true).is_empty());
+        assert_eq!(
+            resolve_install_allow_local_roots(Some(root), true),
+            vec![root.to_path_buf()]
+        );
     }
 }

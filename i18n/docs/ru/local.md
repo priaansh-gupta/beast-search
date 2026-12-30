@@ -176,10 +176,12 @@ Error: bs local requires <query> or --sessions / --watch
 Нет. `features.local.enabled` выключен (`false`), а `allow_local_roots` пуст, поэтому нужно явно указать `--root` / `--allow-local-root` или сохранить корни в `config.toml`.
 
 **Какие ИИ-ассистенты для кода поддерживает `--sessions`?**
+<!-- sanitize:comparison-start -->
 Логи Claude Code (`~/.claude/projects`), Claude Desktop, OpenAI Codex (`~/.codex/sessions`), Cursor, Antigravity (`~/.gemini/antigravity/brain`), Pi, Prime Agent, Google AI Studio и Gemini CLI.
+<!-- sanitize:comparison-end -->
 
 **Можно ли запускать `bs local` внутри MCP?**
-Да, но только после добавления разрешённых каталогов в `allow_local_roots` в `config.toml` и включения инструмента `local` в режиме `full`, `discover` или `custom`.
+Да, но только после добавления разрешённых каталогов в `allow_local_roots` в `config.toml` и вызова `bs_run` с `action: "local"`.
 
 ## Анализ файлов только для чтения (`bs find` / `bs files`)
 
@@ -210,4 +212,4 @@ bs local --scan ./download.bin --json
 bs local --check-scanners
 ```
 
-Назад к [индексу документации](README.md).
+Назад к [индексу документации](../../../docs/README.md).

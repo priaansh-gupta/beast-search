@@ -3,6 +3,7 @@
 
 use std::collections::HashSet;
 
+use bs_core::compact::FenceMarker;
 use ego_tree::NodeRef;
 use url::Url;
 
@@ -64,14 +65,15 @@ pub(crate) fn collect_links_subtree(
 #[must_use]
 pub fn prepend_outline(body: &str) -> String {
     let mut entries: Vec<(u8, String, usize)> = Vec::new();
-    let mut in_fence = false;
+    let mut fence: Option<FenceMarker> = None;
     let mut char_offset = 0usize;
 
     for line in body.split('\n') {
         let trimmed = line.trim();
-        if trimmed.starts_with("```") {
-            in_fence = !in_fence;
-        } else if !in_fence && let Some((level, title)) = parse_h1_to_h3(trimmed) {
+        if !FenceMarker::step(&mut fence, line)
+            && fence.is_none()
+            && let Some((level, title)) = parse_h1_to_h3(trimmed)
+        {
             entries.push((level, title.to_string(), char_offset));
         }
         char_offset += line.chars().count() + 1;
@@ -118,6 +120,59 @@ pub fn truncate_fence_safe(text: &str, max_chars: usize) -> String {
     bs_core::compact::truncate_fence_safe(text, max_chars)
 }
 
+const HMT_MARKER: &str = "\n...\n";
+const HMT_MARKER_CHARS: usize = 5;
+
+fn char_byte_offset(text: &str, target_chars: usize) -> usize {
+    text.char_indices()
+        .nth(target_chars)
+        .map_or(text.len(), |(idx, _)| idx)
+}
+
+/// Samples a long string using a 40% head / 30% middle / 30% tail budget with
+/// `\n...\n` markers so conclusions and benchmarks at the end are preserved.
+///
+/// Always splits on valid UTF-8 scalar value boundaries and returns `text`
+/// unchanged when `text.chars().count() <= max_chars`.
+#[must_use]
+pub fn sample_head_middle_tail(text: &str, max_chars: usize) -> String {
+    let total_chars = text.chars().count();
+    if total_chars <= max_chars {
+        return text.to_string();
+    }
+    if max_chars == 0 {
+        return String::new();
+    }
+
+    let markers_total = HMT_MARKER_CHARS * 2;
+    if max_chars < markers_total + 4 {
+        return text.chars().take(max_chars).collect();
+    }
+
+    let budget = max_chars - markers_total;
+    let head_len = (budget * 4) / 10;
+    let middle_len = (budget * 3) / 10;
+    let tail_len = budget.saturating_sub(head_len + middle_len);
+
+    let gap_len = total_chars - head_len - tail_len;
+    let mid_start = head_len + (gap_len - middle_len) / 2;
+    let mid_end = mid_start + middle_len;
+    let tail_start = total_chars - tail_len;
+
+    let head = &text[..char_byte_offset(text, head_len)];
+    let middle = &text[char_byte_offset(text, mid_start)..char_byte_offset(text, mid_end)];
+    let tail = &text[char_byte_offset(text, tail_start)..];
+
+    let mut out =
+        String::with_capacity(head.len() + middle.len() + tail.len() + HMT_MARKER.len() * 2);
+    out.push_str(head);
+    out.push_str(HMT_MARKER);
+    out.push_str(middle);
+    out.push_str(HMT_MARKER);
+    out.push_str(tail);
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -138,5 +193,57 @@ mod tests {
         assert!(truncated.chars().count() <= 24);
         let fence_count = truncated.lines().filter(|l| l.trim() == "```").count();
         assert_eq!(fence_count % 2, 0, "unclosed fence in: {truncated:?}");
+    }
+
+    #[test]
+    fn outline_respects_dynamic_backtick_and_tilde_fences() {
+        let md = "# Top\n\n````md\n```rust\n# NotHeadingA\n```\n# NotHeadingB\n````\n\n~~~\n# NotHeadingC\n~~~\n\n## Real";
+        let outlined = prepend_outline(md);
+        assert!(outlined.contains("- Top (@0)"));
+        assert!(outlined.contains("  - Real (@"));
+        assert!(!outlined.contains("NotHeadingA (@"));
+        assert!(!outlined.contains("NotHeadingB (@"));
+        assert!(!outlined.contains("NotHeadingC (@"));
+    }
+
+    #[test]
+    fn sample_head_middle_tail_short_passthrough() {
+        let short = "Hello, world!";
+        assert_eq!(sample_head_middle_tail(short, 13), short);
+        assert_eq!(sample_head_middle_tail(short, 100), short);
+    }
+
+    #[test]
+    fn sample_head_middle_tail_long_40_30_30() {
+        let mut text = String::new();
+        text.push_str(&"H".repeat(200));
+        text.push_str(&"M".repeat(200));
+        text.push_str(&"T".repeat(200));
+
+        // 110 total chars => 10 chars for two "\n...\n" markers + 100 budget (40/30/30).
+        let sampled = sample_head_middle_tail(&text, 110);
+        assert_eq!(sampled.chars().count(), 110);
+        let parts: Vec<&str> = sampled.split("\n...\n").collect();
+        assert_eq!(parts.len(), 3);
+        assert_eq!(parts[0].chars().count(), 40);
+        assert_eq!(parts[1].chars().count(), 30);
+        assert_eq!(parts[2].chars().count(), 30);
+        assert!(parts[0].chars().all(|c| c == 'H'));
+        assert!(parts[1].chars().all(|c| c == 'M'));
+        assert!(parts[2].chars().all(|c| c == 'T'));
+    }
+
+    #[test]
+    fn sample_head_middle_tail_multibyte_utf8() {
+        let unit = "🚀日本語é";
+        let text = unit.repeat(50);
+        let sampled = sample_head_middle_tail(&text, 60);
+        assert_eq!(sampled.chars().count(), 60);
+        assert_eq!(sampled.matches("\n...\n").count(), 2);
+        assert!(sampled.starts_with("🚀日本語é"));
+        assert!(sampled.ends_with("🚀日本語é"));
+
+        let tiny = sample_head_middle_tail(&text, 5);
+        assert_eq!(tiny.chars().count(), 5);
     }
 }

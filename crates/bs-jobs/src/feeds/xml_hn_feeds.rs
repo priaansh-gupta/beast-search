@@ -3,25 +3,27 @@
 
 use serde_json::Value;
 
-use crate::ats::parsers_b::{extract_xml_tag, split_xml_blocks};
 use crate::normalize::{
     decode_html_entities_fixed_point, detect_remote, infer_country, parse_salary,
     strip_html_snippet,
 };
 use crate::types::{JobError, JobRecord, JobResult, JobTier};
+use crate::xml_safe::{MAX_XML_BYTES, MAX_XML_ITEMS, parse_xml_items};
 
 const MAX_HN_COMPANY_CHARS: usize = 80;
 
-/// Parses WeWorkRemotely RSS XML (`https://weworkremotely.com/remote-jobs.rss`).
+/// Parses WeWorkRemotely RSS XML (`https://weworkremotely.com/remote-jobs.rss`) via `quick-xml 0.42`.
 pub fn parse_weworkremotely_rss(xml: &str) -> JobResult<Vec<JobRecord>> {
-    let mut out = Vec::new();
-    for block in split_xml_blocks(xml, "item") {
-        let Some(raw_title) =
-            extract_xml_tag(block, "title").map(|t| decode_html_entities_fixed_point(&t))
+    let items = parse_xml_items(xml, "item", MAX_XML_BYTES, MAX_XML_ITEMS, "weworkremotely")?;
+    let mut out = Vec::with_capacity(items.len());
+    for fields in items {
+        let Some(raw_title) = fields
+            .get("title")
+            .map(|t| decode_html_entities_fixed_point(t))
         else {
             continue;
         };
-        let Some(apply_url) = extract_xml_tag(block, "link") else {
+        let Some(apply_url) = fields.get("link").cloned() else {
             continue;
         };
         // WWR titles follow `"Company: Role Title"`.
@@ -29,11 +31,12 @@ pub fn parse_weworkremotely_rss(xml: &str) -> JobResult<Vec<JobRecord>> {
             Some((c, t)) => (c.trim().to_string(), t.trim().to_string()),
             None => ("Unknown".to_string(), raw_title),
         };
-        let location = extract_xml_tag(block, "region")
-            .map(|r| decode_html_entities_fixed_point(&r))
+        let location = fields
+            .get("region")
+            .map(|r| decode_html_entities_fixed_point(r))
             .unwrap_or_else(|| "Remote".to_string());
-        let posted = extract_xml_tag(block, "pubDate");
-        let desc = extract_xml_tag(block, "description").unwrap_or_default();
+        let posted = fields.get("pubDate").cloned();
+        let desc = fields.get("description").cloned().unwrap_or_default();
         let snippet = strip_html_snippet(&desc, 240);
         let salary = parse_salary(&desc).or_else(|| parse_salary(&title));
         let country = infer_country(&location, "GLOBAL");

@@ -453,6 +453,30 @@ pub fn dedup_and_rank_papers(raw: Vec<PaperItem>) -> Vec<PaperItem> {
     out
 }
 
+/// Normalizes a raw DOI string by stripping common URL / `doi:` prefixes and lowercasing.
+///
+/// Returns `None` when the cleaned value does not begin with `"10."` and contain `'/'`.
+#[must_use]
+pub fn normalize_doi(raw: &str) -> Option<String> {
+    let mut s = raw.trim().to_ascii_lowercase();
+    for prefix in [
+        "https://doi.org/",
+        "http://doi.org/",
+        "https://dx.doi.org/",
+        "http://dx.doi.org/",
+        "doi:",
+    ] {
+        if let Some(rest) = s.strip_prefix(prefix) {
+            s = rest.trim().to_string();
+        }
+    }
+    if s.starts_with("10.") && s.contains('/') {
+        Some(s)
+    } else {
+        None
+    }
+}
+
 fn paper_dedup_key(p: &PaperItem) -> String {
     if let Some(doi) = p.doi.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
         let clean = doi
@@ -978,5 +1002,23 @@ mod tests {
         assert!(res.items.is_empty());
         assert!(res.warnings.is_empty());
         assert_eq!(res.elapsed_ms, 0);
+    }
+
+    #[test]
+    fn normalize_doi_strips_prefixes_and_validates_shape() {
+        assert_eq!(
+            normalize_doi("https://doi.org/10.1000/XYZ").as_deref(),
+            Some("10.1000/xyz")
+        );
+        assert_eq!(
+            normalize_doi("DOI: 10.1038/s41586-024-00001-x").as_deref(),
+            Some("10.1038/s41586-024-00001-x")
+        );
+        assert_eq!(
+            normalize_doi("http://dx.doi.org/10.1145/12345").as_deref(),
+            Some("10.1145/12345")
+        );
+        assert_eq!(normalize_doi("not-a-doi"), None);
+        assert_eq!(normalize_doi("10.1000"), None);
     }
 }

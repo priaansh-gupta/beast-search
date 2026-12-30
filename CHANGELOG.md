@@ -4,6 +4,24 @@ All notable changes to Beast Search (`bs`) are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.5.0] - 2026-12-30
+
+### Added
+- **1-tool read-only MCP server (`bs_run`):** Consolidated MCP exposure to a single tool (`readOnlyHint: true`, `destructiveHint: false`, `idempotentHint: true`) routing **53** canonical read-only actions (`52` leaf `batch` actions, including **`markets`** as `#53`), strict JSON Schema compatibility, spill-file truncation hints, and self-healing `ErrorEnvelope`.
+- **On-device intelligence (`local_runtime`):** Shipped pure safe-Rust **`static-embed`** semantic indexing (`~29 MiB` cached on disk, `~3.7 MiB` packed, SHA-256 integrity verification, detached `ed25519-dalek` manifest verification, `BS_OFFLINE=1` skip, zero cloud calls). Kept **`compact-extract`** honestly scoped as pure-Rust deterministic fallback (`compact_extract_ready: false`) using JSON-LD, hydration blobs, HTML tables, DOM density, and PDF/markup extractors.
+- **New CLI & platform capabilities:** Added `bs status --json` (7-field `RuntimeAssetsStatus`), `bs auth` (fail-closed OS keyring with opt-in `chacha20poly1305` `auth.enc`), `bs hook` (native Rust lifecycle hooks), and `bs analytics` (`redb` local usage store + read-only `GET`-only stats).
+- **Pure-Rust data & parser upgrades:** Added `10` real **`ruzstd`** Tier-A data packs (`636,640 B` / `15 MiB` cap), streaming `quick-xml`, `feed-rs`, `jaq-core`/`jaq-std`/`jaq-json` (AST-allowlisted sandbox), `dom_smoothie`, `pdf_oxide` (no C FFI), `grep-searcher`/`grep-regex`, and `serde-sarif` export.
+- **Unified agent skill:** Consolidated `31` legacy skill folders into **`1` unified skill** (`skills/beast-search/SKILL.md`) with **`7` lazy-loaded references**.
+- **Rust `1.101.0` & verification gates:** Upgraded workspace to **MSRV `1.101`** (Edition `2024`, `trim-paths = "object"` in `[profile.release]`), **`5,099` Rust tests (`+ 53` doc-tests) + `71` Go/Py/TS tests = `5,170` unique automated tests**, `cargo audit` **`0` vulnerabilities**, `cargo deny` exit `0`, and **`96` verified 14-column clone-ledger entries**.
+
+### Changed
+- **Workspace consolidation (`15` → `14` crates):** Merged `bs-news` into `bs-social::news` across all 14 pure-safe-Rust crates (`#![forbid(unsafe_code)]`).
+- **Docs & metadata sync:** Updated root documentation, `docs/` (`68` guides), `llms*.txt`, and package metadata to `v0.5.0` and MSRV `1.101`. Removed user-facing MCP server `--mode`/`--tools` flags and `bs_config`.
+
+### Security
+- **Fail-closed `allow_local_roots = []`:** Enforced across every local-path MCP action (`local` incl. `props`/`scan`/`sessions`, `git` `ingest`/`diagram`/`wiki`, `skill_search` `{target, verify_pin}`, `pkg.manifest`, `colors.from_image`, and `design.lint`) with per-tool `batch` taint blocking.
+- **Fail-closed OS keyring (`bs auth`):** Returns `KEYRING_UNAVAILABLE` when no OS keyring is available; plaintext fallback never occurs silently. Replaced hardcoded analytics salts with CSPRNG keys and redacted secrets in `Debug` output.
+
 ## [0.4.10] - 2026-12-28
 
 ### Fixed
@@ -189,7 +207,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - **MCP 41-Tool Catalog & Progressive Discovery (`bs-mcp`):** Expanded `full` to **41** tools (`shop`, `deals`, `investors`, `visas`, `communities`, `music`, `sponsors`, extended `academia`), added `--mode discover` (`search_tools` + `call_tool`, `1,022` RPC chars, `-96.3%` vs `full`), `--compact-schemas` (`12,952` RPC chars, `-49.7%`), stateless MCP `2026-07-28` `server/discover`, `ttlMs` + `cacheScope: "public"`, spill-file truncation hints, and self-healing `ErrorEnvelope` on `isError: true`. `--mode lean` remains compact (`1,033` RPC chars, `2` tools).
 - **Global Output Compaction & Batch Projection:** Added opt-in `--text-only`, `--max-chars`, `--budget-tokens`, and `--wrap-untrusted` (`bs_core::compact`) with UTF-8/fence-safe truncation, prompt-injection delimiter neutralization, and dot-path `select` field projection on `bs batch` DAGs.
 - **31 Focused Skills, 56 Guides & Custom Overlays:** Added focused `skills/*/SKILL.md` directories (**31** total, `description <= 16` words), **56** feature guides under `docs/` (incl. `shop.md` and `deals.md`), **14 fail-safe `sources/` overlays** (`bs config sources`), thin `AGENTS.md`/`CLAUDE.md`/`.cursor/rules/beast-search.mdc`, and `testdata/` test-fixture convention.
+<!-- sanitize:comparison-start -->
 - **Interactive `bs uninstall`, Dynamic `bs install` & Plugin Bundle:** Added surgical `bs uninstall` (preserving sibling MCP servers), smart installed-only `bs install` TUI, and native plugin manifests across Antigravity, Claude Code, Claude Desktop, OpenAI Codex, Cursor, OpenCode, VS Code Copilot, and Gemini CLI.
+<!-- sanitize:comparison-end -->
 - **Skill Security & Rug-Pull Pinning (`bs skill-search`):** Added discovery (`skills.sh`, GitHub, MCP Registry) with 100% static prompt-injection, Unicode smuggling, exfil, exec, MCP-poisoning, typosquatting, and SPDX checks plus SHA-256 `--pin` / `--verify-pin`.
 - **Fonts, Colors, Design, Docs, Pkg, APIs, Free, Git & Audit (`bs-dev`):** Added Fontsource **`1,700+`** catalog + `--scale`/`--hygiene`; pure-Rust PNG palette extraction (`--from-image`), `--combos`, `--shadcn`; `DESIGN.md` `--lint`, spec merger, `--export dtcg|css|tailwind`, `--patterns`, `--breakpoints`; `apis --check` live HTTP/TLS probe; `free --stack`/`--compare`; `docs --llms`/`--diff`/`--stackoverflow`; `pkg --latest`/`--check-manifest`/`--upgrade-plan`; `git --arch` Personalized PageRank map & `--advise` ADR/capacity advisor; 4-signal zero-key `audit --keywords` & static HTML `--a11y`.
 - **Fetch, Search, Crawl, OSINT & Core Primitives:** Added coherent TLS/header/UA persona engine, `BlockKind`, AIMD backoff, Wayback CDX helper, `fetch --preset`, `maps --preset`, native SHA-256 Anubis PoW solver, Soft-429/SPA detection, `docs_bin.rs`, Markdown content negotiation, CSS pruning, `@eN` refs, tracker scrubbing, wildcard domain matching, `similar.rs`, `TtlLruCache`, bounded atomic `FileCache`, and OSINT confidence/pivot/favicon/soft-404 analysis.
@@ -282,7 +302,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 ## [0.1.2] - 2026-12-10
 
 ### Added
+<!-- sanitize:comparison-start -->
 - `bs update` SHA-256 verified self-update and Claude Desktop `.mcpb` manifest.
+<!-- sanitize:comparison-end -->
 
 ## [0.1.1] - 2026-12-10
 

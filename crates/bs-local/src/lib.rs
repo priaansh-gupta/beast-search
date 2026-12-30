@@ -17,26 +17,30 @@ pub mod watch;
 pub use error::{LocalError, Result};
 pub use fast_path::{FastPathBackend, FastPathProbe, probe_fast_path, try_fast_path_paths};
 pub use frecency::{
-    FrecencyEntry, SECS_PER_DAY, SECS_PER_HOUR, SECS_PER_MONTH, SECS_PER_WEEK,
-    frecency_decay_weight, frecency_score, rank_with_frecency,
+    FrecencyEntry, SECS_PER_DAY, SECS_PER_HOUR, SECS_PER_MONTH, SECS_PER_WEEK, SEMANTIC_EMBED_DIM,
+    cosine_similarity, embed_text_hashed, fnv1a_64, frecency_decay_weight, frecency_score,
+    rank_with_frecency, rerank_content_semantic, rerank_fuzzy_semantic, semantic_similarity,
 };
 pub use fuzzy::{ExtendedQuery, FuzzyMatch, FuzzyMatcher, QueryClause, QueryTerm, QueryTermKind};
 pub use index::{
-    ContentHit, DEFAULT_MAX_INDEX_FILE_BYTES, IndexStats, LocalContentIndex,
-    is_skipped_binary_extension, persistent_index_dir,
+    ContentHit, DEFAULT_MAX_INDEX_FILE_BYTES, GrepContextLine, GrepMatch, GrepSearchOptions,
+    IndexStats, LocalContentIndex, grep_search_paths, is_skipped_binary_extension,
+    persistent_index_dir,
 };
 pub use intel::{
     ActionConfirmToken, ArchiveEntry, ArchiveFormat, ArchiveListing, AvailableAvScanner,
     CustomRule, DEFAULT_MAX_ARCHIVE_ENTRIES, DEFAULT_MAX_DUPLICATE_FILE_BYTES,
     DEFAULT_MAX_DUPLICATE_FILES, DEFAULT_MAX_HASH_BYTES, DEFAULT_MAX_SCAN_BYTES,
     DEFAULT_PREVIEW_BYTES, DriveInfo, DuplicateGroup, DuplicateOptions, DuplicateReport,
-    FileActionKind, FileActionPlan, FileFlags, FileProperties, FilePropertiesOptions,
-    FileTimestamp, MagicDetection, RulePattern, ThreatFinding, ThreatScanOptions, ThreatScanReport,
-    ThreatSeverity, check_extension_spoof, check_suspicious_archive_path,
-    detect_available_av_scanners, detect_magic_bytes, find_duplicates, format_unix_iso8601_utc,
+    ExtractedDocFields, FileActionKind, FileActionPlan, FileFlags, FileProperties,
+    FilePropertiesOptions, FileTimestamp, ImageMetadataPresence, MAX_DOC_FIELD_EXTRACT_BYTES,
+    MAX_METADATA_PROBE_BYTES, MagicDetection, RulePattern, ThreatFinding, ThreatScanOptions,
+    ThreatScanReport, ThreatSeverity, check_extension_spoof, check_suspicious_archive_path,
+    detect_available_av_scanners, detect_image_metadata_presence, detect_magic_bytes,
+    extract_doc_fields, extract_doc_fields_from_file, find_duplicates, format_unix_iso8601_utc,
     git_status_badge, inspect_file_properties, list_archive_entries, list_mounted_drives,
-    load_custom_rules_from_dir, parse_yara_like_rules, read_bounded_utf8_preview,
-    scan_file_threats, sha256_file_hex,
+    load_custom_rules_from_dir, parse_yara_like_rules, probe_image_metadata_file,
+    read_bounded_utf8_preview, scan_file_threats, sha256_file_hex,
 };
 pub use security::{SecurityPolicy, is_sensitive_path};
 pub use sessions::{
@@ -45,7 +49,12 @@ pub use sessions::{
     discover_session_files, search_sessions,
 };
 pub use usage::{SessionUsage, UsageTotals, aggregate_usage, parse_session_usage_jsonl};
-pub use walk::{WalkOptions, WalkResult, walk_parallel, walk_root};
+pub use walk::{
+    FileFilter, SnapshotEntry, VOLUME_SNAPSHOT_SCHEMA_VERSION, VolumeSnapshot, WalkOptions,
+    WalkResult, build_volume_snapshot, detect_file_mime, guess_mime_from_extension,
+    load_volume_snapshot, save_volume_snapshot, snapshot_paths_filtered, walk_parallel,
+    walk_parallel_filtered, walk_root, walk_root_filtered,
+};
 pub use watch::{LocalWatcher, WatchEvent, WatchEventKind};
 
 use serde::{Deserialize, Serialize};

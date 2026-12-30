@@ -35,6 +35,7 @@
 //! # }
 //! ```
 
+pub mod clearurls;
 pub mod discover;
 pub mod export;
 pub mod frontier;
@@ -42,13 +43,20 @@ mod frontier_store;
 mod links;
 pub mod map;
 pub mod robots;
+pub mod simhash;
 pub mod spider;
 pub mod throttle;
 pub mod types;
 mod worker;
 
+pub use clearurls::{ClearUrlsRuleset, ClearUrlsStats, MAX_RULESET_BYTES};
 pub use discover::{FormEndpoint, is_spa_shell, mine_form_endpoints, mine_js_endpoints};
-pub use map::{MapConfig, MapResult, map_site};
+pub use frontier::FrontierPeekStats;
+pub use map::{MapConfig, MapResult, SiteDiscovery, discover_site, map_site, probe_agents_md};
+pub use simhash::{
+    DEFAULT_SIMHASH_HAMMING_THRESHOLD, SimHashFilter, hamming_distance, is_near_duplicate,
+    simhash64,
+};
 pub use spider::Spider;
 pub use throttle::{SoftBlockReason, detect_soft_429};
 pub use types::{

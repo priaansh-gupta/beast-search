@@ -4,11 +4,11 @@ Beast Search (`bs books`) searches legal open-access, public-domain, and library
 
 Back to [Docs Index](README.md) · [Papers](papers.md) · [Universities & Scholarships](academia.md)
 
-## Part 1 — Marketing Overview
+## Part 1: Marketing Overview
 
 Finding a legitimately free textbook, classic novel, or peer-reviewed monograph online means bouncing between separate catalogs with completely different search filters. Worse, general search engines routinely bury open-access editions beneath broken links or unauthorized mirrors.
 
-Beast Search pulls strictly from six legal, established catalogs in one pass—combining peer-reviewed college textbooks, open-access academic books, public-domain classics, library archives, and bibliographic metadata. You can locate citable editions and save lawful open-access texts directly for reading or study.
+Beast Search pulls strictly from six legal, established catalogs in one pass, combining peer-reviewed college textbooks, open-access academic books, public-domain classics, library archives, and bibliographic metadata. You can locate citable editions and save lawful open-access texts directly for reading or study.
 
 Who it's for:
 
@@ -18,7 +18,7 @@ Who it's for:
 
 ---
 
-## Part 2 — Technical Reference
+## Part 2: Technical Reference
 
 ### Architecture
 

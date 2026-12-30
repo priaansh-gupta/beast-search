@@ -92,7 +92,7 @@ pub struct YouTubeOEmbed {
     pub thumbnail_url: Option<String>,
 }
 
-/// Timestamped chapter parsed from a video's `shortDescription`.
+/// Timestamped chapter parsed from a video's `shortDescription` or player markers.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct VideoChapter {
     /// Chapter start offset in seconds.
@@ -101,6 +101,186 @@ pub struct VideoChapter {
     pub timestamp: String,
     /// Chapter title text.
     pub title: String,
+}
+
+/// Most-replayed heat-map marker extracted from `heatMarkerRenderer` entries.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct HeatMarker {
+    /// Start offset in milliseconds.
+    pub start_millis: u64,
+    /// Segment duration in milliseconds.
+    pub duration_millis: u64,
+    /// Normalized replay intensity score (`0.0..=1.0`).
+    pub intensity_score: f64,
+}
+
+/// Explicit playback/caption gating flags detected from `ytInitialPlayerResponse`.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PlayerGateFlags {
+    /// `true` when playback or transcript access is gated by login, age-check, or bot challenge.
+    pub auth_or_challenge_gated: bool,
+    /// `true` when a caption/timedtext response appears PO-token-gated.
+    pub potoken_required: bool,
+    /// Human-readable gating reason if detected.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reason: Option<String>,
+}
+
+/// Extracts YouTube video chapters from `macroMarkersListItemRenderer` / `chapterRenderer`
+/// nodes in `ytInitialData` or falls back to `videoDetails.shortDescription` timestamps.
+#[must_use]
+pub fn parse_youtube_chapters(player_or_data: &Value) -> Vec<VideoChapter> {
+    let mut chapters = Vec::new();
+    collect_youtube_chapters(player_or_data, &mut chapters);
+    if !chapters.is_empty() {
+        chapters.sort_by_key(|c| c.start_secs);
+        chapters.dedup_by(|a, b| a.start_secs == b.start_secs && a.title == b.title);
+        return chapters;
+    }
+    player_or_data
+        .pointer("/videoDetails/shortDescription")
+        .and_then(Value::as_str)
+        .map(parse_description_chapters)
+        .unwrap_or_default()
+}
+
+fn collect_youtube_chapters(val: &Value, out: &mut Vec<VideoChapter>) {
+    match val {
+        Value::Object(map) => {
+            if let Some(item) = map.get("macroMarkersListItemRenderer")
+                && let Some(ch) = parse_macro_marker_chapter(item)
+            {
+                out.push(ch);
+            }
+            if let Some(ch_obj) = map.get("chapterRenderer")
+                && let Some(ch) = parse_chapter_renderer(ch_obj)
+            {
+                out.push(ch);
+            }
+            for v in map.values() {
+                collect_youtube_chapters(v, out);
+            }
+        }
+        Value::Array(arr) => {
+            for v in arr {
+                collect_youtube_chapters(v, out);
+            }
+        }
+        _ => {}
+    }
+}
+
+fn parse_macro_marker_chapter(item: &Value) -> Option<VideoChapter> {
+    let title = item.get("title").and_then(extract_runs_text)?;
+    let ts_text = item.get("timeDescription").and_then(extract_runs_text);
+    let start_secs = item
+        .pointer("/onTap/watchEndpoint/startTimeSeconds")
+        .and_then(parse_json_u64)
+        .or_else(|| ts_text.as_deref().and_then(parse_timestamp_token))?;
+    Some(VideoChapter {
+        start_secs,
+        timestamp: format_timestamp(start_secs),
+        title,
+    })
+}
+
+fn parse_chapter_renderer(item: &Value) -> Option<VideoChapter> {
+    let title = item.get("title").and_then(extract_runs_text)?;
+    let millis = item.get("timeRangeStartMillis").and_then(parse_json_u64)?;
+    let start_secs = millis / 1_000;
+    Some(VideoChapter {
+        start_secs,
+        timestamp: format_timestamp(start_secs),
+        title,
+    })
+}
+
+/// Extracts normalized "Most Replayed" heat-map markers from `heatMarkerRenderer` nodes.
+#[must_use]
+pub fn parse_heat_markers(player_or_data: &Value) -> Vec<HeatMarker> {
+    let mut markers = Vec::new();
+    collect_heat_markers(player_or_data, &mut markers);
+    markers.sort_by_key(|m| m.start_millis);
+    markers
+}
+
+fn collect_heat_markers(val: &Value, out: &mut Vec<HeatMarker>) {
+    match val {
+        Value::Object(map) => {
+            if let Some(hm) = map.get("heatMarkerRenderer")
+                && let Some(start_millis) = hm.get("timeRangeStartMillis").and_then(parse_json_u64)
+            {
+                let duration_millis = hm
+                    .get("markerDurationMillis")
+                    .and_then(parse_json_u64)
+                    .unwrap_or(0);
+                let intensity_score = hm
+                    .get("heatMarkerIntensityScoreNormalized")
+                    .and_then(|v| v.as_f64().or_else(|| v.as_str()?.parse::<f64>().ok()))
+                    .unwrap_or(0.0);
+                out.push(HeatMarker {
+                    start_millis,
+                    duration_millis,
+                    intensity_score,
+                });
+            }
+            for v in map.values() {
+                collect_heat_markers(v, out);
+            }
+        }
+        Value::Array(arr) => {
+            for v in arr {
+                collect_heat_markers(v, out);
+            }
+        }
+        _ => {}
+    }
+}
+
+fn parse_json_u64(v: &Value) -> Option<u64> {
+    v.as_u64()
+        .or_else(|| v.as_str()?.trim().parse::<u64>().ok())
+}
+
+/// Detects authentication, bot-challenge, and PO-token gating flags from a parsed
+/// `ytInitialPlayerResponse` payload and whether the timedtext body was empty.
+#[must_use]
+pub fn detect_player_gating(player: &Value, caption_body_empty: bool) -> PlayerGateFlags {
+    let status = player
+        .pointer("/playabilityStatus/status")
+        .and_then(Value::as_str)
+        .unwrap_or("");
+    let reason = player
+        .pointer("/playabilityStatus/reason")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string);
+    let reason_lower = reason.as_deref().unwrap_or("").to_ascii_lowercase();
+
+    let status_gated = matches!(
+        status.to_ascii_uppercase().as_str(),
+        "LOGIN_REQUIRED" | "AGE_VERIFICATION_REQUIRED" | "CONTENT_CHECK_REQUIRED"
+    );
+    let reason_gated = reason_lower.contains("sign in to confirm")
+        || reason_lower.contains("not a bot")
+        || reason_lower.contains("captcha")
+        || reason_lower.contains("members-only")
+        || reason_lower.contains("confirm your age");
+    let auth_or_challenge_gated = status_gated || reason_gated;
+
+    let tracks = parse_caption_tracks(player);
+    let has_pot_hint = tracks.iter().any(|t| {
+        let lower = t.base_url.to_ascii_lowercase();
+        lower.contains("pot=") || lower.contains("po_token=")
+    });
+    let potoken_required = caption_body_empty || (has_pot_hint && auth_or_challenge_gated);
+
+    PlayerGateFlags {
+        auth_or_challenge_gated,
+        potoken_required,
+        reason,
+    }
 }
 
 /// Structured metadata extracted from `ytInitialPlayerResponse.videoDetails`.
@@ -305,7 +485,7 @@ pub async fn watch_channel_rss(
 pub const COMPACT_STT_SUPPORTED_LANGUAGES: &[&str] = &["en", "es", "fr", "de", "it", "pt", "nl"];
 
 /// Metadata describing an available YouTube timedtext/subtitle track.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CaptionTrack {
     /// BCP-47 language code (e.g. `"en"`, `"en-US"`, `"es"`, `"ja"`).
     pub language_code: String,
@@ -317,6 +497,19 @@ pub struct CaptionTrack {
     pub base_url: String,
 }
 
+impl std::fmt::Debug for CaptionTrack {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("CaptionTrack")
+            .field("language_code", &self.language_code)
+            .field("name", &self.name)
+            .field("is_asr", &self.is_asr)
+            .field_with("base_url", |fmt| {
+                write!(fmt, "{:?}", self.redacted_base_url())
+            })
+            .finish()
+    }
+}
+
 impl CaptionTrack {
     /// Returns [`Self::base_url`] with ephemeral signature/tracking parameters redacted.
     #[must_use]
@@ -325,12 +518,25 @@ impl CaptionTrack {
     }
 }
 
-/// Strips sensitive/ephemeral query parameters (`signature`, `sig`, `ei`, `expire`, `sparams`,
-/// `ip`, `ipbits`, `key`) from a YouTube timedtext caption URL for safe public display.
+/// Strips sensitive/ephemeral query parameters (`signature`, `sig`, `lsig`, `pot`, `token`,
+/// `auth`, `ei`, `expire`, `sparams`, `ip`, `ipbits`, `key`), userinfo, and `#fragment`
+/// from a YouTube timedtext caption URL for safe public display.
 #[must_use]
 pub fn redact_caption_url(url: &str) -> String {
-    let Some((base, query)) = url.split_once('?') else {
-        return url.to_string();
+    let no_frag = url.split_once('#').map_or(url, |(before, _)| before);
+    let cleaned = if let Some((scheme, rest)) = no_frag.split_once("://") {
+        let authority_end = rest.find(['/', '?', '#']).unwrap_or(rest.len());
+        let (authority, tail) = rest.split_at(authority_end);
+        if let Some((_, host)) = authority.rsplit_once('@') {
+            format!("{scheme}://{host}{tail}")
+        } else {
+            no_frag.to_string()
+        }
+    } else {
+        no_frag.to_string()
+    };
+    let Some((base, query)) = cleaned.split_once('?') else {
+        return cleaned;
     };
     let kept: Vec<&str> = query
         .split('&')
@@ -338,7 +544,18 @@ pub fn redact_caption_url(url: &str) -> String {
             let key = pair.split_once('=').map_or(*pair, |(k, _)| k);
             !matches!(
                 key.to_ascii_lowercase().as_str(),
-                "signature" | "sig" | "ei" | "expire" | "sparams" | "ip" | "ipbits" | "key"
+                "signature"
+                    | "sig"
+                    | "lsig"
+                    | "pot"
+                    | "token"
+                    | "auth"
+                    | "ei"
+                    | "expire"
+                    | "sparams"
+                    | "ip"
+                    | "ipbits"
+                    | "key"
             )
         })
         .collect();
@@ -1577,5 +1794,65 @@ mod tests {
             base_url: raw.to_string(),
         };
         assert_eq!(track.redacted_base_url(), redacted);
+        let debug_str = format!("{track:?}");
+        assert!(debug_str.contains("v=abc12345678"));
+        assert!(!debug_str.contains("SECRET"));
+        assert!(!debug_str.contains("TRACK"));
+        assert!(!debug_str.contains("203.0.113.1"));
+        assert!(!debug_str.contains("yt8"));
+        assert!(!debug_str.contains("9999"));
+
+        let with_userinfo =
+            "https://user:PASS@www.youtube.com/api/timedtext?v=xyz&pot=POT_SECRET#frag";
+        let redacted_ui = redact_caption_url(with_userinfo);
+        assert_eq!(redacted_ui, "https://www.youtube.com/api/timedtext?v=xyz");
+        assert!(!redacted_ui.contains("PASS"));
+        assert!(!redacted_ui.contains("POT_SECRET"));
+        assert!(!redacted_ui.contains("#frag"));
+    }
+
+    #[test]
+    fn parses_youtube_chapters_heat_markers_and_gating_flags() {
+        let data: Value = serde_json::from_str(
+            r#"{
+                "playabilityStatus": {
+                    "status": "LOGIN_REQUIRED",
+                    "reason": "Sign in to confirm you're not a bot"
+                },
+                "captions": {
+                    "playerCaptionsTracklistRenderer": {
+                        "captionTracks": [
+                            {"baseUrl": "https://www.youtube.com/api/timedtext?v=abc&pot=123", "languageCode": "en"}
+                        ]
+                    }
+                },
+                "chapters": [
+                    {"chapterRenderer": {"title": {"simpleText": "Intro"}, "timeRangeStartMillis": 0}},
+                    {"macroMarkersListItemRenderer": {"title": {"simpleText": "Demo"}, "timeDescription": {"simpleText": "01:30"}, "onTap": {"watchEndpoint": {"startTimeSeconds": 90}}}}
+                ],
+                "markers": [
+                    {"heatMarkerRenderer": {"timeRangeStartMillis": 10000, "markerDurationMillis": 5000, "heatMarkerIntensityScoreNormalized": 0.92}},
+                    {"heatMarkerRenderer": {"timeRangeStartMillis": 0, "markerDurationMillis": 5000, "heatMarkerIntensityScoreNormalized": "0.25"}}
+                ]
+            }"#,
+        )
+        .expect("json");
+
+        let chapters = parse_youtube_chapters(&data);
+        assert_eq!(chapters.len(), 2);
+        assert_eq!(chapters[0].title, "Intro");
+        assert_eq!(chapters[1].start_secs, 90);
+        assert_eq!(chapters[1].timestamp, "01:30");
+
+        let heat = parse_heat_markers(&data);
+        assert_eq!(heat.len(), 2);
+        assert_eq!(heat[0].start_millis, 0);
+        assert!((heat[0].intensity_score - 0.25).abs() < f64::EPSILON);
+        assert!((heat[1].intensity_score - 0.92).abs() < f64::EPSILON);
+
+        let flags = detect_player_gating(&data, true);
+        assert!(flags.auth_or_challenge_gated);
+        assert!(flags.potoken_required);
+        assert!(flags.reason.as_deref().is_some_and(|r| r.contains("bot")));
     }
 }

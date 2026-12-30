@@ -2,7 +2,7 @@
 
 **Einkaufen & Produktsuche** (`bs shop`) führt eine Produktsuche ohne API-Keys, GTIN/EAN/UPC-Barcode-Auflösung, Community-Preisbeobachtungen, Live-Währungsumrechnung, deterministische Flug-/Zug-Vergleichslinks sowie ehrliche WAF-/CAPTCHA-Diagnosen für geschützte Marktplätze aus — kombiniert mit dem reinen Rust-Festkomma-`Money`-Parser und strukturierten Shop-Extraktoren aus `bs-extract::commerce`.
 
-Zurück zum [Dokumentationsindex](README.md) · [Angebote & Gutscheine](deals.md) · [Smarte Extraktion](extract.md) · [Karten](maps.md) · [Visa](visas.md)
+Zurück zum [Dokumentationsindex](../../../docs/README.md) · [Angebote & Gutscheine](deals.md) · [Smarte Extraktion](extract.md) · [Karten](../../../docs/maps.md) · [Visa](../../../docs/visas.md)
 
 ## Teil 1 — Produktüberblick
 

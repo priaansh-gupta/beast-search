@@ -153,4 +153,4 @@ bs config set features.search.safe_search true
 **كيف أحصر النتائج في موقع ويب واحد؟**
 استخدم `site:example.com` في استعلام CLI، أو مرّر `"scope": "example.com"` في أداة MCP المسماة `search`.
 
-العودة إلى [فهرس التوثيق](README.md).
+العودة إلى [فهرس التوثيق](../../../docs/README.md).

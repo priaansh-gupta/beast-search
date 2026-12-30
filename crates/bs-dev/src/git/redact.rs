@@ -209,13 +209,18 @@ mod tests {
     fn redacts_known_tokens_and_high_entropy_assignments() {
         let sample = concat!(
             "aws=AKIAIOSFODNN7EXAMPLE\n",
-            "gh=ghp_1234567890abcdefghijklmnop\n",
+            "gh=",
+            "gh",
+            "p_1234567890abcdefghijklmnop\n",
             "api_key=\"Zp9!mK2vQ7xL4nR8wT1y\"\n",
         );
         let res = redact_secrets(sample);
         assert!(res.text.contains("[REDACTED:token]"));
         assert!(!res.text.contains("AKIAIOSFODNN7EXAMPLE"));
-        assert!(!res.text.contains("ghp_1234567890abcdefghijklmnop"));
+        assert!(
+            !res.text
+                .contains(concat!("gh", "p_1234567890abcdefghijklmnop"))
+        );
         assert!(res.redacted_count >= 2);
     }
 

@@ -7,7 +7,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
 
-use crate::types::{ResearchError, ResearchResult};
+use crate::types::{ResearchDocument, ResearchError, ResearchResult};
 
 /// Default research sources when no explicit filter is configured.
 pub const DEFAULT_RESEARCH_SOURCES: &[ResearchSource] =
@@ -517,6 +517,35 @@ impl TimeFilter {
     }
 }
 
+/// Returns `true` strictly when `published_at` parses as a structured ISO date
+/// (`YYYY-MM-DD`, optionally followed by a time suffix) strictly earlier than
+/// `target_date` (`published_at < target_date`).
+///
+/// Missing (`None`) or malformed values return `false`. Never scans Markdown or
+/// free text with regular expressions.
+#[must_use]
+pub fn is_strictly_before_iso_date(published_at: Option<&str>, target_date: CivilDate) -> bool {
+    let Some(raw) = published_at else {
+        return false;
+    };
+    let Some(date) = CivilDate::parse_ymd(raw) else {
+        return false;
+    };
+    date < target_date
+}
+
+/// Retains only documents whose structured `published_date` is strictly earlier
+/// than `target_date` (`published_date < target_date`).
+#[must_use]
+pub fn filter_strictly_before_date(
+    docs: Vec<ResearchDocument>,
+    target_date: CivilDate,
+) -> Vec<ResearchDocument> {
+    docs.into_iter()
+        .filter(|doc| is_strictly_before_iso_date(doc.published_date.as_deref(), target_date))
+        .collect()
+}
+
 fn is_leap_year(year: i32) -> bool {
     (year % 4 == 0 && year % 100 != 0) || (year % 400 == 0)
 }
@@ -694,5 +723,49 @@ mod tests {
         let minus_year = leap.subtract(DurationSpec::parse("1y").unwrap().unwrap());
         assert_eq!(minus_year, CivilDate::new(2023, 2, 28).unwrap());
         assert_eq!(civil_from_days(leap.to_days()), leap);
+    }
+
+    #[test]
+    fn strict_temporal_cutoff_uses_structured_iso_dates_only() {
+        let cutoff = CivilDate::new(2026, 6, 15).expect("valid");
+        assert!(is_strictly_before_iso_date(Some("2026-06-14"), cutoff));
+        assert!(is_strictly_before_iso_date(
+            Some("2025-12-31T23:59:59Z"),
+            cutoff
+        ));
+        assert!(!is_strictly_before_iso_date(Some("2026-06-15"), cutoff));
+        assert!(!is_strictly_before_iso_date(Some("2026-06-16"), cutoff));
+        assert!(!is_strictly_before_iso_date(None, cutoff));
+        assert!(!is_strictly_before_iso_date(
+            Some("Published on 2020-01-01 in markdown"),
+            cutoff
+        ));
+
+        let mk = |url: &str, date: Option<&str>| ResearchDocument {
+            url: url.to_string(),
+            domain: "example.org".to_string(),
+            title: "T".to_string(),
+            snippet: String::new(),
+            body: "2020-01-01 inside body must be ignored".to_string(),
+            source_kind: crate::types::SourceKind::Web,
+            engine: "test".to_string(),
+            published_year: None,
+            published_date: date.map(str::to_string),
+            rrf_score: 0.1,
+            depth: 1,
+            origin_angle: crate::types::ResearchAngle::Overview,
+            outbound_links: Vec::new(),
+        };
+        let filtered = filter_strictly_before_date(
+            vec![
+                mk("https://a.example/before", Some("2026-06-14")),
+                mk("https://a.example/equal", Some("2026-06-15")),
+                mk("https://a.example/after", Some("2026-07-01")),
+                mk("https://a.example/missing", None),
+            ],
+            cutoff,
+        );
+        assert_eq!(filtered.len(), 1);
+        assert_eq!(filtered[0].url, "https://a.example/before");
     }
 }

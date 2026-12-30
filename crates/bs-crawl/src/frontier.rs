@@ -70,6 +70,19 @@ struct MemoryFrontierState {
     highest_loaded_seq: u64,
 }
 
+/// Read-only snapshot of frontier queue and tracking counts.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct FrontierPeekStats {
+    /// Pending URLs waiting to be popped.
+    pub queued: usize,
+    /// Distinct URL hashes recorded for deduplication.
+    pub seen: usize,
+    /// Entries currently marked in flight.
+    pub inflight: usize,
+    /// Entries recorded as durably exported.
+    pub exported: usize,
+}
+
 /// Bounded URL frontier backed by a capped `VecDeque` and optional `redb` ACID storage.
 pub struct Frontier {
     max_in_memory_urls: usize,
@@ -138,6 +151,9 @@ impl Frontier {
             let Some(canonical_url) = canonicalize_url(&raw_url, self.keep_fragments) else {
                 continue;
             };
+            if depth > 0 && !dont_filter && bs_core::url_norm::is_crawl_trap(&canonical_url) {
+                continue;
+            }
             let idempotency_key = url_hash(&canonical_url);
             prepared.push(FrontierEntry {
                 url: raw_url,
@@ -243,6 +259,42 @@ impl Frontier {
         Ok(self.state.lock().await.exported.contains(idempotency_key))
     }
 
+    /// Lock-free inspection of the next queued [`FrontierEntry`] without
+    /// popping it or acquiring a `redb` write transaction.
+    pub async fn peek_next(&self) -> Result<Option<FrontierEntry>> {
+        if let Some(store) = &self.store {
+            return store.peek_next();
+        }
+        Ok(self
+            .state
+            .lock()
+            .await
+            .queue
+            .front()
+            .map(|i| i.entry.clone()))
+    }
+
+    /// Lock-free snapshot of frontier counts (`queued`, `seen`, `inflight`,
+    /// `exported`) without mutating state or acquiring a `redb` write lock.
+    pub async fn peek_stats(&self) -> Result<FrontierPeekStats> {
+        if let Some(store) = &self.store {
+            let (queued, seen, inflight, exported) = store.peek_counts()?;
+            return Ok(FrontierPeekStats {
+                queued,
+                seen,
+                inflight,
+                exported,
+            });
+        }
+        let guard = self.state.lock().await;
+        Ok(FrontierPeekStats {
+            queued: guard.queue.len(),
+            seen: guard.seen.len(),
+            inflight: guard.inflight.len(),
+            exported: guard.exported.len(),
+        })
+    }
+
     /// Marks an entry finished and atomically claims its export idempotency key.
     ///
     /// Returns `true` if `record_export` is `true` and this key had not yet been exported.
@@ -277,5 +329,79 @@ impl Frontier {
             store.flush_sync(mark_completed)?;
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn enqueue_batch_skips_crawl_traps_for_discovered_urls() {
+        let frontier = Frontier::open(100, false, None).expect("open memory frontier");
+        let (enqueued, dups) = frontier
+            .enqueue_batch([
+                ("https://example.com/docs".to_string(), 0, 0, false),
+                (
+                    "https://example.com/items?page=999".to_string(),
+                    1,
+                    0,
+                    false,
+                ),
+                ("https://example.com/a/b/a/b/a/b".to_string(), 1, 0, false),
+                (
+                    "https://example.com/events?year=2026&month=05".to_string(),
+                    1,
+                    0,
+                    false,
+                ),
+                (
+                    "https://example.com/docs/getting-started".to_string(),
+                    1,
+                    0,
+                    false,
+                ),
+            ])
+            .await
+            .expect("enqueue succeeds");
+
+        assert_eq!(enqueued, 2);
+        assert_eq!(dups, 0);
+        assert_eq!(frontier.in_memory_queue_len().await, 2);
+    }
+
+    #[tokio::test]
+    async fn peek_next_and_peek_stats_do_not_mutate_redb_or_memory_frontier() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let frontier = Frontier::open(100, false, Some(dir.path())).expect("open redb frontier");
+        frontier
+            .enqueue_batch([
+                ("https://example.com/one".to_string(), 0, 0, false),
+                ("https://example.com/two".to_string(), 0, 0, false),
+            ])
+            .await
+            .expect("enqueue");
+
+        let peeked = frontier
+            .peek_next()
+            .await
+            .expect("peek_next")
+            .expect("item");
+        assert_eq!(peeked.url, "https://example.com/one");
+
+        let stats = frontier.peek_stats().await.expect("peek_stats");
+        assert_eq!(
+            stats,
+            FrontierPeekStats {
+                queued: 2,
+                seen: 2,
+                inflight: 0,
+                exported: 0,
+            }
+        );
+
+        // Calling peek_next again returns the same head item (non-destructive).
+        let popped = frontier.pop_next().await.expect("pop_next").expect("item");
+        assert_eq!(popped.url, peeked.url);
     }
 }

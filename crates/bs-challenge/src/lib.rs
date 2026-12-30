@@ -27,11 +27,16 @@
 //! ```
 
 pub mod crypto;
+pub mod detect;
 pub mod dom;
 pub mod pow_challenge;
 pub mod runner;
 pub mod sandbox;
 
+pub use detect::{
+    FingerprintKind, FingerprintMatch, FingerprintSource, detect_fingerprints,
+    detect_html_fingerprints, has_pow_widget,
+};
 pub use pow_challenge::{
     DEFAULT_MAX_POW_ITERATIONS, PowChallenge, PowSolution, parse_pow_challenge,
     solve_pow_challenge, solve_pow_fast_path,

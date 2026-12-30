@@ -1,5 +1,7 @@
 # Beast Search `research`: LLM 不要の多角ディープリサーチ
 
+> <!-- v0.5.0-sync -->**`v0.5.0` 同期メモ:** MSRV `1.101`・`14` 純粋 safe-Rust クレート・`bs_run` 単一ツール MCP（`53` 正規アクション、`markets` #53）・`1` 統合スキル + `7` リファレンス・`5,099` Rust / `5,170` 合計テストに対応。最新の英語正本は [docs/README.md](../../../docs/README.md) を参照してください。
+
 `bs research` は Web 検索と学術論文 API を横断して再帰的な多角調査を行い、ドメイン多様性を考慮した Reciprocal Rank Fusion (RRF) でランク付けし、BM25 でコンテキストを圧縮して、LLM API を一切呼び出さずに `[1]..[N]` のインライン引用付き結果を出力します。
 
 ## パート 1 — 製品概要
@@ -112,7 +114,9 @@ books = true    # Enable bs books
 
 ### よくある質問 (FAQ)
 
+<!-- sanitize:comparison-start -->
 **`bs research` に OpenAI や Anthropic の API キーは必要ですか？**
+<!-- sanitize:comparison-end -->
 いいえ。LLM 不要のクエリ拡張・RRF ランク付け・BM25 圧縮はすべてローカルで完結します。
 
 **デフォルトでどの学術ソースを検索しますか？**
@@ -121,4 +125,4 @@ arXiv、Europe PMC、OpenAlex です。無効化するには `--no-academic`（M
 **同じサイトからの結果数を制限するにはどうすればよいですか？**
 `--per-domain 2`（最大限に分散させる場合は `1`）を使用してください。
 
-[ドキュメント一覧に戻る](README.md)。
+[ドキュメント一覧に戻る](../../../docs/README.md)。

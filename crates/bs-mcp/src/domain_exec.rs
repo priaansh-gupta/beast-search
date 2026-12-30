@@ -1,7 +1,7 @@
 #![forbid(unsafe_code)]
 //! Execution handlers for domain MCP tools (`bs-social`, `bs-dev`, `bs-local`).
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use bs_dev::{
@@ -9,12 +9,14 @@ use bs_dev::{
     RepoDiagramRequest, RepoIngestRequest, RepoWikiRequest, cro_checklist, evaluate_cro,
 };
 use bs_local::{
-    LocalSearchConfig, LocalSearchEngine, LocalSearchMode, SessionSearchConfig, search_sessions,
+    LocalError, LocalSearchConfig, LocalSearchEngine, LocalSearchMode, SecurityPolicy, SessionRoot,
+    SessionSearchConfig, default_session_roots, search_sessions,
 };
 use bs_social::{
-    DoomscrollQuery, IntentQuery, MapsQuery, MediaKind, MediaQuery, MediaSource, NewsQuery,
-    NewsSource, PaperQuery, PlatformKind, PlatformQuery, RedditComment, RedditPost,
-    RedditSearchQuery, SocialSearchResponse, SocialService, StartupQuery,
+    DoomscrollPlatform, DoomscrollQuery, IntentKind, IntentQuery, MapBackend, MapPreset, MapsQuery,
+    MediaKind, MediaQuery, MediaSource, NewsQuery, NewsSource, PaperQuery, PaperSource,
+    PlatformKind, PlatformQuery, RedditComment, RedditPost, RedditSearchQuery, RedditSort,
+    RedditTime, SocialSearchResponse, SocialService, StartupQuery, build_preset_overpass_ql,
 };
 use serde::Serialize;
 use serde_json::{Map, Value, json};
@@ -56,22 +58,35 @@ pub(crate) async fn run_news(
 ) -> Result<String, String> {
     let mut parsed_sources = Vec::new();
     if let Some(arr) = args.get("sources").and_then(Value::as_array) {
-        parsed_sources = arr
-            .iter()
-            .filter_map(Value::as_str)
-            .filter_map(|s| match s.trim().to_ascii_lowercase().as_str() {
-                "hn" | "hackernews" | "hacker_news" => Some(NewsSource::HackerNews),
-                "lobsters" => Some(NewsSource::Lobsters),
-                "producthunt" | "product_hunt" | "ph" => Some(NewsSource::ProductHunt),
-                "devto" | "dev.to" => Some(NewsSource::DevTo),
-                "hashnode" => Some(NewsSource::Hashnode),
-                "google" | "googlenews" | "google_news" | "gnews" => Some(NewsSource::GoogleNews),
-                "forexfactory" | "forex_factory" | "ff" | "forex" | "fx" => {
-                    Some(NewsSource::ForexFactory)
+        let mut unknown = Vec::new();
+        for item in arr {
+            let Some(raw) = item.as_str() else {
+                unknown.push(item.to_string());
+                continue;
+            };
+            match raw.trim().to_ascii_lowercase().as_str() {
+                "hn" | "hackernews" | "hacker_news" => parsed_sources.push(NewsSource::HackerNews),
+                "lobsters" => parsed_sources.push(NewsSource::Lobsters),
+                "producthunt" | "product_hunt" | "ph" => {
+                    parsed_sources.push(NewsSource::ProductHunt)
                 }
-                _ => None,
-            })
-            .collect();
+                "devto" | "dev.to" => parsed_sources.push(NewsSource::DevTo),
+                "hashnode" => parsed_sources.push(NewsSource::Hashnode),
+                "google" | "googlenews" | "google_news" | "gnews" => {
+                    parsed_sources.push(NewsSource::GoogleNews)
+                }
+                "forexfactory" | "forex_factory" | "ff" | "forex" | "fx" => {
+                    parsed_sources.push(NewsSource::ForexFactory)
+                }
+                other => unknown.push(other.to_string()),
+            }
+        }
+        if !unknown.is_empty() {
+            return Err(format!(
+                "unknown news source(s): {}. Valid sources: hn, lobsters, producthunt, devto, hashnode, google, forexfactory",
+                unknown.join(", ")
+            ));
+        }
     }
     let has_forexfactory = parsed_sources.contains(&NewsSource::ForexFactory);
     let topic = opt_str(args, "topic").map(|s| s.to_ascii_lowercase());
@@ -153,20 +168,14 @@ pub(crate) async fn run_reddit(
         } else if raw_target.starts_with("r/") {
             format!("/{raw_target}")
         } else {
-            let sq = format!("site:reddit.com {raw_target} comments");
-            services
-                .search
-                .search(&sq, 5)
-                .await
-                .ok()
-                .and_then(|r| {
-                    r.hits
-                        .iter()
-                        .find(|h| h.url.contains("reddit.com/r/") && h.url.contains("/comments/"))
-                        .or_else(|| r.hits.first())
-                        .map(|h| h.url.clone())
-                })
-                .unwrap_or_else(|| raw_target.to_string())
+            return Err(serde_json::json!({
+                "code": "INVALID_URL",
+                "error": format!(
+                    "expected a Reddit thread URL (https://www.reddit.com/r/... or /r/...), got '{raw_target}'"
+                ),
+                "hint": "Pass a full Reddit post URL or use reddit search without action='thread'/'post'."
+            })
+            .to_string());
         };
         let max_depth = parse_number(args.get("max_depth"), 4).clamp(1, 10);
         let max_comments = parse_number(args.get("max_comments"), 50).clamp(1, 200);
@@ -228,6 +237,35 @@ pub(crate) async fn run_reddit(
     q.subreddit = subreddit;
     q.text_only = text_only;
     q.limit = limit;
+    if let Some(sort_raw) = opt_str(args, "sort") {
+        q.sort = match sort_raw.to_ascii_lowercase().as_str() {
+            "relevance" => RedditSort::Relevance,
+            "hot" => RedditSort::Hot,
+            "new" => RedditSort::New,
+            "top" => RedditSort::Top,
+            "comments" => RedditSort::Comments,
+            other => {
+                return Err(format!(
+                    "unsupported reddit sort '{other}': expected relevance, hot, new, top, or comments"
+                ));
+            }
+        };
+    }
+    if let Some(time_raw) = opt_str(args, "time") {
+        q.time = match time_raw.to_ascii_lowercase().as_str() {
+            "hour" => RedditTime::Hour,
+            "day" => RedditTime::Day,
+            "week" => RedditTime::Week,
+            "month" => RedditTime::Month,
+            "year" => RedditTime::Year,
+            "all" => RedditTime::All,
+            other => {
+                return Err(format!(
+                    "unsupported reddit time '{other}': expected hour, day, week, month, year, or all"
+                ));
+            }
+        };
+    }
     let res = svc.reddit(q).await.map_err(|e| e.to_string())?;
     to_json(&res)
 }
@@ -456,6 +494,34 @@ pub(crate) async fn run_doomscroll(
         .or_else(|| opt_str(args, "query"))
         .ok_or_else(|| "topic or query must be a non-empty string".to_string())?;
     let mut q = DoomscrollQuery::new(topic);
+    if let Some(arr) = args.get("platforms").and_then(Value::as_array) {
+        let mut parsed_platforms = Vec::with_capacity(arr.len());
+        for entry in arr {
+            let raw = entry
+                .as_str()
+                .ok_or_else(|| "platforms must be an array of strings".to_string())?;
+            let trimmed = raw.trim();
+            if trimmed.is_empty() {
+                continue;
+            }
+            let plat = match trimmed.to_ascii_lowercase().as_str() {
+                "reddit" => DoomscrollPlatform::Reddit,
+                "news" => DoomscrollPlatform::News,
+                "youtube" | "yt" => DoomscrollPlatform::YouTube,
+                "github" | "gh" => DoomscrollPlatform::GitHub,
+                "x" | "twitter" => DoomscrollPlatform::X,
+                other => {
+                    return Err(format!(
+                        "unsupported doomscroll platform '{other}': expected reddit, news, youtube, github, or x"
+                    ));
+                }
+            };
+            parsed_platforms.push(plat);
+        }
+        if !parsed_platforms.is_empty() {
+            q.platforms = parsed_platforms;
+        }
+    }
     let limit = parse_number(args.get("limit"), 20).min(100);
     if limit == 0 {
         return to_json(&empty_social_response::<bs_social::TrendItem>(topic));
@@ -478,6 +544,27 @@ pub(crate) async fn run_intent(
         .or_else(|| opt_str(args, "query"))
         .ok_or_else(|| "topic or query must be a non-empty string".to_string())?;
     let mut q = IntentQuery::new(topic);
+    if let Some(kind_raw) = opt_str(args, "kind") {
+        q.kind = Some(match kind_raw.to_ascii_lowercase().as_str() {
+            "alternative" | "alternatives" => IntentKind::Alternative,
+            "pain" | "pain_point" | "painpoint" => IntentKind::PainPoint,
+            "howto" | "how_to" => IntentKind::HowTo,
+            "comparison" | "vs" => IntentKind::Comparison,
+            other => {
+                return Err(format!(
+                    "unsupported intent kind '{other}': expected alternative, pain_point, how_to, or comparison"
+                ));
+            }
+        });
+    }
+    if let Some(days_val) = args.get("days")
+        && !days_val.is_null()
+    {
+        let days = days_val
+            .as_u64()
+            .ok_or_else(|| "days must be a non-negative integer".to_string())?;
+        q.days = Some(days);
+    }
     let limit = parse_number(args.get("limit"), DEFAULT_LIMIT).min(50);
     if limit == 0 {
         return to_json(&empty_social_response::<bs_social::IntentItem>(topic));
@@ -570,6 +657,33 @@ pub(crate) async fn run_papers(
 ) -> Result<String, String> {
     let query = req_str(args, "query")?;
     let mut q = PaperQuery::new(query);
+    if let Some(arr) = args.get("sources").and_then(Value::as_array) {
+        let mut parsed_sources = Vec::with_capacity(arr.len());
+        for entry in arr {
+            let raw = entry
+                .as_str()
+                .ok_or_else(|| "sources must be an array of strings".to_string())?;
+            let trimmed = raw.trim();
+            if trimmed.is_empty() {
+                continue;
+            }
+            let src = match trimmed.to_ascii_lowercase().as_str() {
+                "arxiv" => PaperSource::Arxiv,
+                "openalex" => PaperSource::OpenAlex,
+                "semanticscholar" | "semantic_scholar" | "s2" => PaperSource::SemanticScholar,
+                "europepmc" | "europe_pmc" | "pmc" => PaperSource::EuropePmc,
+                other => {
+                    return Err(format!(
+                        "unsupported papers source '{other}': expected arxiv, openalex, semanticscholar, or europepmc"
+                    ));
+                }
+            };
+            parsed_sources.push(src);
+        }
+        if !parsed_sources.is_empty() {
+            q.sources = parsed_sources;
+        }
+    }
     let limit = parse_number(args.get("limit"), DEFAULT_LIMIT).min(50);
     if limit == 0 {
         return to_json(&empty_social_response::<bs_social::PaperItem>(query));
@@ -584,17 +698,99 @@ pub(crate) async fn run_startups(
     args: &Map<String, Value>,
     services: &McpServices,
 ) -> Result<String, String> {
+    use bs_social::grants::{
+        FundedQuery, FundingQuery, search_accelerators, search_funded_precedents, search_funding,
+        search_launch_directories,
+    };
+
     let query = req_str(args, "query")?;
-    let mut q = StartupQuery::new(query);
+    let mode = opt_str(args, "mode")
+        .unwrap_or("launches")
+        .to_ascii_lowercase();
+    let batch = opt_str(args, "batch").map(str::to_string);
+    let country = opt_str(args, "country").map(str::to_string);
+    let program_type = opt_str(args, "type").map(str::to_string);
+    let open_only = args
+        .get("open_only")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
+    let equity_free = args
+        .get("equity_free")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
     let limit = parse_number(args.get("limit"), DEFAULT_LIMIT).min(50);
     if limit == 0 {
         return to_json(&empty_social_response::<bs_social::StartupItem>(query));
     }
-    q.limit = limit;
-    let svc = SocialService::new(Arc::clone(&services.fetcher));
-    let mut res = svc.startups(q).await.map_err(|e| e.to_string())?;
-    res.items.truncate(limit);
-    to_json(&res)
+    match mode.as_str() {
+        "launches" => {
+            let mut q = StartupQuery::new(query);
+            q.batch = batch;
+            q.limit = limit;
+            let svc = SocialService::new(Arc::clone(&services.fetcher));
+            let mut res = svc.startups(q).await.map_err(|e| e.to_string())?;
+            res.items.truncate(limit);
+            to_json(&res)
+        }
+        "funding" => {
+            let mut fq = FundingQuery::new(query);
+            fq.country = country;
+            fq.open_only = open_only;
+            fq.equity_free_only = equity_free;
+            fq.limit = limit;
+            let mut res = search_funding(Arc::clone(&services.fetcher), fq)
+                .await
+                .map_err(|e| e.to_string())?;
+            if let Some(ref pt) = program_type {
+                let pt_l = pt.to_ascii_lowercase();
+                res.items
+                    .retain(|o| o.program_type.to_ascii_lowercase().contains(&pt_l));
+            }
+            to_json(&res)
+        }
+        "funded" => {
+            let mut fq = FundedQuery::new(query);
+            fq.limit = limit;
+            let res = search_funded_precedents(Arc::clone(&services.fetcher), fq)
+                .await
+                .map_err(|e| e.to_string())?;
+            to_json(&res)
+        }
+        "launch" => {
+            let dirs = search_launch_directories(query, program_type.as_deref());
+            let accels = search_accelerators(query, country.as_deref(), equity_free);
+            to_json(&json!({
+                "attribution": bs_social::CC_BY_4_ATTRIBUTION,
+                "launch_directories": dirs,
+                "accelerators": accels,
+            }))
+        }
+        other => Err(format!(
+            "unsupported startups mode '{other}': expected launches, funding, funded, or launch"
+        )),
+    }
+}
+
+fn validate_maps_coords(lat: Option<f64>, lon: Option<f64>) -> Result<(), String> {
+    match (lat, lon) {
+        (Some(_), None) | (None, Some(_)) => {
+            Err("maps requires both lat and lon together".to_string())
+        }
+        (Some(la), Some(lo)) => {
+            if !la.is_finite() || !(-90.0..=90.0).contains(&la) {
+                return Err(format!(
+                    "invalid lat {la} for maps: expected a finite number in -90.0..=90.0"
+                ));
+            }
+            if !lo.is_finite() || !(-180.0..=180.0).contains(&lo) {
+                return Err(format!(
+                    "invalid lon {lo} for maps: expected a finite number in -180.0..=180.0"
+                ));
+            }
+            Ok(())
+        }
+        (None, None) => Ok(()),
+    }
 }
 
 pub(crate) async fn run_maps(
@@ -603,8 +799,27 @@ pub(crate) async fn run_maps(
 ) -> Result<String, String> {
     let city = opt_str(args, "city");
     let preset = opt_str(args, "preset");
-    let lat = args.get("lat").and_then(Value::as_f64);
-    let lon = args.get("lon").and_then(Value::as_f64);
+    let lat = match args.get("lat") {
+        None | Some(Value::Null) => None,
+        Some(v) => Some(
+            v.as_f64()
+                .ok_or_else(|| "invalid lat for maps: expected a number".to_string())?,
+        ),
+    };
+    let lon = match args.get("lon") {
+        None | Some(Value::Null) => None,
+        Some(v) => Some(
+            v.as_f64()
+                .ok_or_else(|| "invalid lon for maps: expected a number".to_string())?,
+        ),
+    };
+    validate_maps_coords(lat, lon)?;
+    let parsed_preset = match preset {
+        Some(p) => Some(MapPreset::parse(p).ok_or_else(|| {
+            format!("invalid maps preset '{p}': expected events-venues, events-vendors, or transit")
+        })?),
+        None => None,
+    };
     let fallback_query = match (opt_str(args, "query"), preset, city, lat, lon) {
         (Some(q), _, _, _, _) => q.to_string(),
         (None, Some(p), Some(c), _, _) => format!("{p} in {c}"),
@@ -614,6 +829,13 @@ pub(crate) async fn run_maps(
         _ => return Err("query, city, preset, or lat/lon must be provided".to_string()),
     };
     let mut q = MapsQuery::new(fallback_query);
+    q.city = city.map(str::to_string);
+    q.lat = lat;
+    q.lon = lon;
+    q.backend = MapBackend::Osm;
+    if let (Some(p), Some(la), Some(lo)) = (parsed_preset, lat, lon) {
+        q.overpass_ql = Some(build_preset_overpass_ql(p, la, lo, 5_000));
+    }
     let limit = parse_number(args.get("limit"), DEFAULT_LIMIT).min(50);
     if limit == 0 {
         return to_json(&empty_social_response::<bs_social::MapPlace>(q.query));
@@ -674,14 +896,158 @@ pub(crate) async fn run_social(
     to_json(&res)
 }
 
-async fn resolve_mcp_git_target(raw: &str, services: &McpServices) -> String {
+pub(crate) fn is_safe_github_slug(trimmed: &str) -> bool {
+    let mut parts = trimmed.split('/');
+    let (Some(owner), Some(repo), None) = (parts.next(), parts.next(), parts.next()) else {
+        return false;
+    };
+    let valid_part = |p: &str| {
+        !p.is_empty()
+            && p != "."
+            && p != ".."
+            && !p.contains('\\')
+            && !p.contains(':')
+            && p.chars()
+                .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.'))
+    };
+    valid_part(owner) && valid_part(repo)
+}
+
+pub(crate) fn looks_like_local_path_lexical(raw: &str) -> bool {
     let trimmed = raw.trim();
-    if trimmed.starts_with("http://")
-        || trimmed.starts_with("https://")
-        || std::path::Path::new(trimmed).exists()
-        || (trimmed.split('/').count() == 2 && !trimmed.chars().any(char::is_whitespace))
+    if trimmed.is_empty() {
+        return false;
+    }
+    let lower = trimmed.to_ascii_lowercase();
+    if lower.starts_with("http://") || lower.starts_with("https://") {
+        return false;
+    }
+    if lower.starts_with("file://")
+        || trimmed.starts_with('/')
+        || trimmed.starts_with('\\')
+        || trimmed.starts_with("./")
+        || trimmed.starts_with(".\\")
+        || trimmed.starts_with("../")
+        || trimmed.starts_with("..\\")
+        || trimmed == "."
+        || trimmed == ".."
+        || trimmed.starts_with("~/")
+        || trimmed.starts_with("~\\")
+        || trimmed == "~"
+        || trimmed.contains('\\')
+        || trimmed.contains("..")
     {
-        return trimmed.to_string();
+        return true;
+    }
+    let bytes = trimmed.as_bytes();
+    if bytes.len() >= 2 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':' {
+        return true;
+    }
+    if trimmed.split('/').count() >= 3 && !trimmed.chars().any(char::is_whitespace) {
+        return true;
+    }
+    false
+}
+
+fn looks_like_design_lint_path(input: &str) -> bool {
+    let trimmed = input.trim();
+    if trimmed.is_empty() || trimmed.contains('\n') || trimmed.contains('\r') {
+        return false;
+    }
+    if looks_like_local_path_lexical(trimmed) {
+        return true;
+    }
+    if bs_local::security::is_sensitive_path(Path::new(trimmed)) {
+        return true;
+    }
+    let lower = trimmed.to_ascii_lowercase();
+    !trimmed.chars().any(char::is_whitespace)
+        && (lower.ends_with(".md")
+            || lower.ends_with(".markdown")
+            || lower.ends_with(".mdx")
+            || lower.ends_with(".txt"))
+}
+
+fn map_local_err(err: LocalError, raw_label: Option<&str>, action: &str) -> String {
+    match err {
+        LocalError::SensitivePathDenied(_) => match raw_label {
+            Some(raw) => format!("SENSITIVE_PATH_DENIED: {action} denied sensitive path '{raw}'"),
+            None => format!("SENSITIVE_PATH_DENIED: {err}"),
+        },
+        LocalError::RootNotAllowed(_) => match raw_label {
+            Some(raw) => format!(
+                "LOCAL_ROOT_DENIED: {action} denied local path '{raw}': outside allow_local_roots"
+            ),
+            None => format!("LOCAL_ROOT_DENIED: {err}"),
+        },
+        LocalError::InvalidRoot(_) => match raw_label {
+            Some(raw) => format!("LOCAL_ROOT_DENIED: {action} invalid local path '{raw}'"),
+            None => format!("LOCAL_ROOT_DENIED: {err}"),
+        },
+        other => other.to_string(),
+    }
+}
+
+pub(crate) fn validate_local_path_for_mcp(
+    raw: &str,
+    allow_local_roots: &[PathBuf],
+    action: &str,
+) -> Result<PathBuf, String> {
+    if allow_local_roots.is_empty() {
+        return Err(format!(
+            "LOCAL_ROOT_DENIED: {action} denied local path '{raw}': allow_local_roots is empty"
+        ));
+    }
+    let policy = SecurityPolicy::new(allow_local_roots.to_vec());
+    policy
+        .validate_path(Path::new(raw))
+        .map_err(|e| map_local_err(e, Some(raw), action))
+}
+
+fn validate_git_subpath(subpath: Option<&str>, action: &str) -> Result<Option<String>, String> {
+    let Some(raw) = subpath else {
+        return Ok(None);
+    };
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return Ok(None);
+    }
+    let bytes = trimmed.as_bytes();
+    let has_drive = bytes.len() >= 2 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':';
+    if trimmed.starts_with('/')
+        || trimmed.starts_with('\\')
+        || trimmed.contains('\\')
+        || trimmed.split('/').any(|seg| seg == "..")
+        || has_drive
+    {
+        return Err(format!(
+            "LOCAL_ROOT_DENIED: {action} rejected unsafe subpath '{trimmed}'"
+        ));
+    }
+    Ok(Some(trimmed.to_string()))
+}
+
+async fn resolve_mcp_git_target(
+    raw: &str,
+    services: &McpServices,
+    allow_local_roots: &[PathBuf],
+    action: &str,
+) -> Result<String, String> {
+    let trimmed = raw.trim();
+    let lower = trimmed.to_ascii_lowercase();
+    if lower.starts_with("http://") || lower.starts_with("https://") {
+        return Ok(trimmed.to_string());
+    }
+    if looks_like_local_path_lexical(trimmed) {
+        let safe_path = validate_local_path_for_mcp(trimmed, allow_local_roots, action)?;
+        return Ok(safe_path.to_string_lossy().into_owned());
+    }
+    if is_safe_github_slug(trimmed) {
+        // Normalize owner/repo to an HTTPS URL so downstream never probes local disk.
+        return Ok(format!(
+            "https://github.com/{}",
+            trimmed.trim_end_matches(".git")
+        ));
     }
     let query = format!("site:github.com {trimmed}");
     if let Ok(res) = services.search.search(&query, 5).await {
@@ -693,17 +1059,24 @@ async fn resolve_mcp_git_target(raw: &str, services: &McpServices) -> String {
             {
                 let mut parts = rest.split(['/', '?', '#']).filter(|p| !p.is_empty());
                 if let (Some(owner), Some(repo)) = (parts.next(), parts.next()) {
-                    return format!("{owner}/{}", repo.trim_end_matches(".git"));
+                    let clean_repo = repo.trim_end_matches(".git");
+                    let slug = format!("{owner}/{clean_repo}");
+                    if is_safe_github_slug(&slug) {
+                        return Ok(format!("https://github.com/{slug}"));
+                    }
                 }
             }
         }
     }
-    trimmed.to_string()
+    Err(format!(
+        "LOCAL_ROOT_DENIED: {action} denied local path '{trimmed}': not a remote GitHub URL or slug"
+    ))
 }
 
 pub(crate) async fn run_git(
     args: &Map<String, Value>,
     services: &McpServices,
+    allow_local_roots: &[PathBuf],
 ) -> Result<String, String> {
     let svc = DevService::new(Arc::clone(&services.fetcher));
     let action = opt_str(args, "action")
@@ -716,24 +1089,44 @@ pub(crate) async fn run_git(
                 .or_else(|| opt_str(args, "url"))
                 .or_else(|| opt_str(args, "query"))
                 .ok_or_else(|| "target or url must be a non-empty string".to_string())?;
+            let subpath = validate_git_subpath(opt_str(args, "subpath"), "git.ingest")?;
             let anatomy = args
                 .get("anatomy")
                 .and_then(Value::as_bool)
                 .unwrap_or(false);
-            let target = resolve_mcp_git_target(raw_target, services).await;
+            let reverse = args
+                .get("reverse")
+                .and_then(Value::as_bool)
+                .unwrap_or(false);
+            let history_file = opt_str(args, "history_file");
+            let target =
+                resolve_mcp_git_target(raw_target, services, allow_local_roots, "git.ingest")
+                    .await?;
+            if let Some(file_path) = history_file {
+                let limit = parse_limit_strict(args.get("limit"), 20, 1, 100)?;
+                let report = bs_dev::git::get_file_history(
+                    services.fetcher.as_ref(),
+                    &target,
+                    file_path,
+                    Some(limit),
+                    opt_str(args, "branch"),
+                )
+                .await
+                .map_err(|e| e.to_string())?;
+                return to_json(&report);
+            }
             let mut req = RepoIngestRequest::new(target);
             req.branch = opt_str(args, "branch").map(str::to_string);
-            req.subpath = opt_str(args, "subpath").map(str::to_string);
+            req.subpath = subpath;
             req.compress = args
                 .get("compress")
                 .and_then(Value::as_bool)
                 .unwrap_or(false);
-            let res = if anatomy && std::path::Path::new(raw_target).exists() {
-                let local_req = RepoIngestRequest::new(raw_target);
-                bs_dev::git::ingest_local_dir(&local_req).map_err(|e| e.to_string())?
-            } else {
-                svc.ingest_repo(&req).await.map_err(|e| e.to_string())?
-            };
+            let res = svc.ingest_repo(&req).await.map_err(|e| e.to_string())?;
+            if reverse {
+                let report = bs_dev::git::build_reverse_prompt(&res);
+                return to_json(&report);
+            }
             if anatomy {
                 let report = bs_dev::git::build_repo_anatomy(&res, 4_000);
                 return to_json(&report);
@@ -745,11 +1138,14 @@ pub(crate) async fn run_git(
                 .or_else(|| opt_str(args, "url"))
                 .or_else(|| opt_str(args, "query"))
                 .ok_or_else(|| "target or url must be a non-empty string".to_string())?;
-            let target = resolve_mcp_git_target(raw_target, services).await;
+            let subpath = validate_git_subpath(opt_str(args, "subpath"), "git.diagram")?;
+            let target =
+                resolve_mcp_git_target(raw_target, services, allow_local_roots, "git.diagram")
+                    .await?;
             let req = RepoDiagramRequest {
                 target,
                 branch: opt_str(args, "branch").map(str::to_string),
-                subpath: opt_str(args, "subpath").map(str::to_string),
+                subpath,
             };
             let res = svc.diagram_repo(&req).await.map_err(|e| e.to_string())?;
             to_json(&res)
@@ -759,11 +1155,13 @@ pub(crate) async fn run_git(
                 .or_else(|| opt_str(args, "url"))
                 .or_else(|| opt_str(args, "query"))
                 .ok_or_else(|| "target or url must be a non-empty string".to_string())?;
-            let target = resolve_mcp_git_target(raw_target, services).await;
+            let subpath = validate_git_subpath(opt_str(args, "subpath"), "git.wiki")?;
+            let target =
+                resolve_mcp_git_target(raw_target, services, allow_local_roots, "git.wiki").await?;
             let req = RepoWikiRequest {
                 target,
                 branch: opt_str(args, "branch").map(str::to_string),
-                subpath: opt_str(args, "subpath").map(str::to_string),
+                subpath,
             };
             let res = svc.wiki_repo(&req).await.map_err(|e| e.to_string())?;
             to_json(&res)
@@ -827,12 +1225,60 @@ pub(crate) async fn run_git(
 pub(crate) async fn run_design(
     args: &Map<String, Value>,
     services: &McpServices,
+    allow_local_roots: &[PathBuf],
 ) -> Result<String, String> {
+    if args
+        .get("breakpoints")
+        .and_then(Value::as_bool)
+        .unwrap_or(false)
+    {
+        return to_json(&bs_dev::design::responsive_breakpoints());
+    }
+    if let Some(patterns_q) = opt_str(args, "patterns") {
+        return to_json(&bs_dev::design::lookup_ux_patterns(patterns_q));
+    }
+    if let Some(lint_input) = opt_str(args, "lint") {
+        let md = if looks_like_design_lint_path(lint_input) {
+            let safe_path =
+                validate_local_path_for_mcp(lint_input, allow_local_roots, "design.lint")?;
+            std::fs::read_to_string(&safe_path)
+                .map_err(|e| format!("failed to read lint file '{lint_input}': {e}"))?
+        } else {
+            lint_input.to_string()
+        };
+        return to_json(&bs_dev::design::lint_design_md(&md));
+    }
     let url = req_str(args, "url")?;
     let mut req = DesignRequest::new(url);
     req.cdp_url = opt_str(args, "cdp_url").map(str::to_string);
+    if let Some(w) = args.get("width").and_then(Value::as_u64) {
+        req.viewport_width = u32::try_from(w)
+            .unwrap_or(req.viewport_width)
+            .clamp(1, 7680);
+    }
+    if let Some(h) = args.get("height").and_then(Value::as_u64) {
+        req.viewport_height = u32::try_from(h)
+            .unwrap_or(req.viewport_height)
+            .clamp(1, 4320);
+    }
     let svc = DevService::new(Arc::clone(&services.fetcher));
     let res = svc.extract_design(&req).await.map_err(|e| e.to_string())?;
+    if let Some(fmt) = opt_str(args, "export") {
+        return match fmt.to_ascii_lowercase().as_str() {
+            "dtcg" | "json" => to_json(&bs_dev::design::export_dtcg_json(&res)),
+            "css" | "vars" => to_json(&json!({
+                "format": "css",
+                "output": bs_dev::design::export_css_vars(&res),
+            })),
+            "tailwind" | "tw" | "tailwind-v4" => to_json(&json!({
+                "format": "tailwind",
+                "output": bs_dev::design::export_tailwind_v4_theme(&res),
+            })),
+            other => Err(format!(
+                "unsupported design export format '{other}': expected dtcg, css, or tailwind"
+            )),
+        };
+    }
     to_json(&res)
 }
 
@@ -842,6 +1288,11 @@ pub(crate) async fn run_audit(
 ) -> Result<String, String> {
     let url = req_str(args, "url")?;
     let cro = args.get("cro").and_then(Value::as_bool).unwrap_or(false);
+    let a11y = args.get("a11y").and_then(Value::as_bool).unwrap_or(false);
+    let keywords = args
+        .get("keywords")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
     if cro {
         if url.eq_ignore_ascii_case("checklist") {
             let list = cro_checklist(opt_str(args, "domain"));
@@ -861,10 +1312,42 @@ pub(crate) async fn run_audit(
         let report = evaluate_cro(&html, url);
         return to_json(&report);
     }
+    if keywords && !url.starts_with("http://") && !url.starts_with("https://") && !url.contains('.')
+    {
+        let report = bs_dev::audit::discover_keywords(
+            Some(services.fetcher.as_ref()),
+            url,
+            &bs_dev::audit::KeywordDiscoveryOptions::default(),
+        )
+        .await;
+        return to_json(&report);
+    }
+    if a11y {
+        let fetch_req = bs_core::traits::FetchRequest {
+            url: url.to_string(),
+            method: bs_core::traits::HttpMethod::Get,
+            ..Default::default()
+        };
+        let resp = services
+            .fetcher
+            .fetch(fetch_req)
+            .await
+            .map_err(|e| e.to_string())?;
+        let html = String::from_utf8_lossy(&resp.body);
+        let sel = bs_extract::Selector::parse(&html, url);
+        let report = bs_dev::audit::check_a11y(&sel);
+        return to_json(&report);
+    }
     let mut req = AuditRequest::new(url);
     req.max_graph_pages = parse_number(args.get("max_graph_pages"), 0).min(50);
     let svc = DevService::new(Arc::clone(&services.fetcher));
     let res = svc.audit_site(&req).await.map_err(|e| e.to_string())?;
+    if keywords {
+        return to_json(&json!({
+            "url": res.url,
+            "keywords": res.aeo.keywords,
+        }));
+    }
     to_json(&res)
 }
 
@@ -873,7 +1356,10 @@ pub(crate) async fn run_local(
     allow_local_roots: &[PathBuf],
 ) -> Result<String, String> {
     if allow_local_roots.is_empty() {
-        return Err("Unknown tool: local".to_string());
+        return Err(
+            "LOCAL_ROOT_DENIED: local action is disabled because no allow_local_roots are configured"
+                .to_string(),
+        );
     }
 
     if args
@@ -884,19 +1370,19 @@ pub(crate) async fn run_local(
         return to_json(&bs_local::list_mounted_drives());
     }
     if let Some(props_path) = opt_str(args, "props") {
+        let safe_path = validate_local_path_for_mcp(props_path, allow_local_roots, "local.props")?;
         let info = bs_local::inspect_file_properties(
-            std::path::Path::new(props_path),
+            &safe_path,
             &bs_local::FilePropertiesOptions::default(),
         )
         .map_err(|e| e.to_string())?;
         return to_json(&info);
     }
     if let Some(scan_path) = opt_str(args, "scan") {
-        let report = bs_local::scan_file_threats(
-            std::path::Path::new(scan_path),
-            &bs_local::ThreatScanOptions::default(),
-        )
-        .map_err(|e| e.to_string())?;
+        let safe_path = validate_local_path_for_mcp(scan_path, allow_local_roots, "local.scan")?;
+        let report =
+            bs_local::scan_file_threats(&safe_path, &bs_local::ThreatScanOptions::default())
+                .map_err(|e| e.to_string())?;
         return to_json(&report);
     }
 
@@ -908,14 +1394,65 @@ pub(crate) async fn run_local(
         .unwrap_or(false);
 
     if sessions {
+        let policy = SecurityPolicy::new(allow_local_roots.to_vec());
+        let requested_roots: Vec<String> = args
+            .get("roots")
+            .and_then(Value::as_array)
+            .map(|arr| {
+                arr.iter()
+                    .filter_map(Value::as_str)
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .map(str::to_string)
+                    .collect::<Vec<_>>()
+            })
+            .unwrap_or_default();
+
+        let scoped_roots: Vec<SessionRoot> = if !requested_roots.is_empty() {
+            let mut validated = Vec::with_capacity(requested_roots.len());
+            for raw_root in &requested_roots {
+                let safe =
+                    validate_local_path_for_mcp(raw_root, allow_local_roots, "local.sessions")?;
+                let safe_dir = policy
+                    .validate_root(&safe)
+                    .map_err(|e| map_local_err(e, Some(raw_root), "local.sessions"))?;
+                validated.push(SessionRoot {
+                    path: safe_dir,
+                    provider: None,
+                });
+            }
+            validated
+        } else {
+            default_session_roots()
+                .into_iter()
+                .filter_map(|sr| {
+                    policy
+                        .validate_path(&sr.path)
+                        .ok()
+                        .map(|safe_path| SessionRoot {
+                            path: safe_path,
+                            provider: sr.provider,
+                        })
+                })
+                .collect()
+        };
+
+        if scoped_roots.is_empty() {
+            return Err(
+                "LOCAL_ROOT_DENIED: local.sessions has no session roots within configured allow_local_roots"
+                    .to_string(),
+            );
+        }
+
         let cfg = SessionSearchConfig {
+            roots: Some(scoped_roots),
             limit,
             ..SessionSearchConfig::default()
         };
         let report = tokio::task::spawn_blocking(move || search_sessions(&query, &cfg))
             .await
             .map_err(|e| format!("local session search panicked: {e}"))?
-            .map_err(|e| e.to_string())?;
+            .map_err(|e| map_local_err(e, None, "local.sessions"))?;
         return to_json(&report);
     }
 
@@ -956,7 +1493,7 @@ pub(crate) async fn run_local(
     let res = engine
         .search(&target_roots, &query, mode)
         .await
-        .map_err(|e| e.to_string())?;
+        .map_err(|e| map_local_err(e, None, "local"))?;
     to_json(&res)
 }
 
@@ -1280,6 +1817,7 @@ mod tests {
                 .as_object()
                 .unwrap(),
             &services,
+            &[],
         )
         .await
         .expect("git search limit 0");
@@ -1326,6 +1864,181 @@ mod tests {
             parsed["media_sidecar"].as_str(),
             Some("available" | "unavailable")
         ));
+        assert!(urls.lock().expect("lock").is_empty());
+    }
+
+    #[tokio::test]
+    async fn maps_validates_coords_and_preset_before_fetching() {
+        let urls = Arc::new(Mutex::new(Vec::new()));
+        let fetcher = Arc::new(RecordingFetcher {
+            urls: Arc::clone(&urls),
+            responder: |_| (500, String::new()),
+        });
+        let services = make_services(fetcher);
+
+        for bad in [
+            json!({"lat": 37.7}),
+            json!({"lon": -122.4}),
+            json!({"lat": 95.0, "lon": 0.0}),
+            json!({"lat": 0.0, "lon": -200.0}),
+            json!({"preset": "bogus-preset", "city": "Berlin"}),
+        ] {
+            let err = run_maps(bad.as_object().unwrap(), &services)
+                .await
+                .expect_err(&format!("expected maps error for {bad}"));
+            assert!(
+                err.contains("lat") || err.contains("lon") || err.contains("preset"),
+                "unexpected error: {err}"
+            );
+        }
+        assert!(urls.lock().expect("lock").is_empty());
+    }
+
+    #[tokio::test]
+    async fn doomscroll_intent_papers_startups_reddit_validate_enums() {
+        let urls = Arc::new(Mutex::new(Vec::new()));
+        let fetcher = Arc::new(RecordingFetcher {
+            urls: Arc::clone(&urls),
+            responder: |_| (500, String::new()),
+        });
+        let services = make_services(fetcher);
+
+        assert!(
+            run_doomscroll(
+                json!({"topic": "rust", "platforms": ["bogus"]})
+                    .as_object()
+                    .unwrap(),
+                &services
+            )
+            .await
+            .is_err()
+        );
+        assert!(
+            run_intent(
+                json!({"topic": "rust", "kind": "bogus"})
+                    .as_object()
+                    .unwrap(),
+                &services
+            )
+            .await
+            .is_err()
+        );
+        assert!(
+            run_papers(
+                json!({"query": "llm", "sources": ["bogus"]})
+                    .as_object()
+                    .unwrap(),
+                &services
+            )
+            .await
+            .is_err()
+        );
+        assert!(
+            run_startups(
+                json!({"query": "ai", "mode": "bogus"}).as_object().unwrap(),
+                &services
+            )
+            .await
+            .is_err()
+        );
+        assert!(
+            run_reddit(
+                json!({"query": "rust", "sort": "bogus"})
+                    .as_object()
+                    .unwrap(),
+                &services
+            )
+            .await
+            .is_err()
+        );
+        assert!(
+            run_reddit(
+                json!({"query": "rust", "time": "decade"})
+                    .as_object()
+                    .unwrap(),
+                &services
+            )
+            .await
+            .is_err()
+        );
+        assert!(urls.lock().expect("lock").is_empty());
+    }
+
+    #[tokio::test]
+    async fn design_breakpoints_patterns_and_lint_run_offline() {
+        let urls = Arc::new(Mutex::new(Vec::new()));
+        let fetcher = Arc::new(RecordingFetcher {
+            urls: Arc::clone(&urls),
+            responder: |_| (500, String::new()),
+        });
+        let services = make_services(fetcher);
+
+        let bps = run_design(
+            json!({"breakpoints": true}).as_object().unwrap(),
+            &services,
+            &[],
+        )
+        .await
+        .expect("breakpoints");
+        assert!(serde_json::from_str::<Value>(&bps).unwrap().is_array());
+
+        let pats = run_design(
+            json!({"patterns": "modal"}).as_object().unwrap(),
+            &services,
+            &[],
+        )
+        .await
+        .expect("patterns");
+        assert!(serde_json::from_str::<Value>(&pats).unwrap().is_array());
+
+        let lint = run_design(
+            json!({"lint": "# Design\nColors:\n- background: #ffffff\n- text: #111111\n"})
+                .as_object()
+                .unwrap(),
+            &services,
+            &[],
+        )
+        .await
+        .expect("lint");
+        let parsed: Value = serde_json::from_str(&lint).unwrap();
+        assert!(parsed.get("score").is_some());
+        assert!(urls.lock().expect("lock").is_empty());
+    }
+
+    #[tokio::test]
+    async fn local_git_and_design_lint_fail_closed_with_empty_allow_roots() {
+        let urls = Arc::new(Mutex::new(Vec::new()));
+        let fetcher = Arc::new(RecordingFetcher {
+            urls: Arc::clone(&urls),
+            responder: |_| (500, String::new()),
+        });
+        let services = make_services(fetcher);
+
+        let local_err = run_local(json!({"query": "secret"}).as_object().unwrap(), &[])
+            .await
+            .expect_err("local must fail closed when allow_local_roots is empty");
+        assert!(local_err.contains("LOCAL_ROOT_DENIED"));
+
+        let subpath_err = run_git(
+            json!({"action": "ingest", "target": "owner/repo", "subpath": "../etc/passwd"})
+                .as_object()
+                .unwrap(),
+            &services,
+            &[],
+        )
+        .await
+        .expect_err("git subpath traversal must be rejected");
+        assert!(subpath_err.contains("LOCAL_ROOT_DENIED"));
+
+        let lint_err = run_design(
+            json!({"lint": "DESIGN.md"}).as_object().unwrap(),
+            &services,
+            &[],
+        )
+        .await
+        .expect_err("design.lint local file must fail closed when allow_local_roots is empty");
+        assert!(lint_err.contains("LOCAL_ROOT_DENIED"));
+
         assert!(urls.lock().expect("lock").is_empty());
     }
 }

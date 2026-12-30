@@ -337,9 +337,18 @@ impl BeastFetcher {
                 let is_same_origin = ssrf::validate_url(&next_url)
                     .is_ok_and(|next_validated| validated.same_origin(&next_validated));
                 if !is_same_origin {
-                    strip_sensitive_redirect_headers(&mut hop_req.headers);
+                    let custom_hdrs: Vec<&str> =
+                        req.sensitive_headers.iter().map(String::as_str).collect();
+                    let custom_params: Vec<&str> = req
+                        .sensitive_query_params
+                        .iter()
+                        .map(String::as_str)
+                        .collect();
+                    strip_sensitive_redirect_headers_with(&mut hop_req.headers, &custom_hdrs);
+                    hop_req.url = strip_sensitive_redirect_query_params(&next_url, &custom_params);
+                } else {
+                    hop_req.url = next_url;
                 }
-                hop_req.url = next_url;
                 if status == 303
                     || (hop_req.method == HttpMethod::Post && matches!(status, 301 | 302))
                 {
@@ -471,12 +480,73 @@ impl Fetcher for BeastFetcher {
     }
 }
 
-fn strip_sensitive_redirect_headers(headers: &mut Vec<(String, String)>) {
+/// Standard query parameter names carrying API keys or tokens stripped on cross-origin redirects.
+const SENSITIVE_REDIRECT_QUERY_PARAMS: &[&str] = &[
+    "api_key",
+    "apikey",
+    "api-key",
+    "key",
+    "token",
+    "access_token",
+    "auth",
+    "auth_token",
+    "secret",
+    "client_secret",
+    "password",
+    "sig",
+    "signature",
+];
+
+fn is_sensitive_header_name(name: &str) -> bool {
+    let lower = name.to_ascii_lowercase();
+    matches!(
+        lower.as_str(),
+        "authorization"
+            | "proxy-authorization"
+            | "cookie"
+            | "x-api-key"
+            | "api-key"
+            | "apikey"
+            | "auth-key"
+            | "x-auth-token"
+            | "x-access-token"
+            | "x-secret-key"
+            | "x-subscription-token"
+            | "ocp-apim-subscription-key"
+            | "private-token"
+            | "x-gitlab-token"
+            | "x-goog-api-key"
+    ) || (lower.starts_with("x-")
+        && (lower.contains("api-key")
+            || lower.contains("apikey")
+            || lower.contains("token")
+            || lower.contains("secret")
+            || lower.contains("auth")))
+}
+
+/// Strips standard sensitive authentication headers (plus any caller-specified custom
+/// header names) before following a cross-origin redirect.
+pub fn strip_sensitive_redirect_headers_with(
+    headers: &mut Vec<(String, String)>,
+    custom_headers: &[&str],
+) {
     headers.retain(|(k, _)| {
-        !k.eq_ignore_ascii_case("authorization")
-            && !k.eq_ignore_ascii_case("proxy-authorization")
-            && !k.eq_ignore_ascii_case("cookie")
+        !is_sensitive_header_name(k)
+            && !custom_headers
+                .iter()
+                .any(|c| !c.is_empty() && k.eq_ignore_ascii_case(c))
     });
+}
+
+/// Strips standard sensitive query parameters (plus any caller-specified custom param
+/// names) from a redirect target URL before following a cross-origin redirect.
+#[must_use]
+pub fn strip_sensitive_redirect_query_params(url: &str, custom_params: &[&str]) -> String {
+    let mut params: Vec<&str> =
+        Vec::with_capacity(SENSITIVE_REDIRECT_QUERY_PARAMS.len() + custom_params.len());
+    params.extend_from_slice(SENSITIVE_REDIRECT_QUERY_PARAMS);
+    params.extend_from_slice(custom_params);
+    ssrf::strip_query_params(url, &params).unwrap_or_else(|| url.to_string())
 }
 
 #[cfg(test)]
@@ -492,12 +562,31 @@ mod security_tests {
                 "Basic cHJveHk=".to_string(),
             ),
             ("cookie".to_string(), "sid=abc".to_string()),
+            ("X-Api-Key".to_string(), "key123".to_string()),
+            ("auth-key".to_string(), "tok456".to_string()),
+            ("X-Custom-Token".to_string(), "tok789".to_string()),
             ("Accept".to_string(), "text/html".to_string()),
         ];
-        strip_sensitive_redirect_headers(&mut headers);
+        strip_sensitive_redirect_headers_with(&mut headers, &[]);
         assert_eq!(
             headers,
             vec![("Accept".to_string(), "text/html".to_string())]
         );
+
+        let mut custom = vec![
+            ("X-Vendor-Credential".to_string(), "secret".to_string()),
+            ("Accept".to_string(), "application/json".to_string()),
+        ];
+        strip_sensitive_redirect_headers_with(&mut custom, &["x-vendor-credential"]);
+        assert_eq!(
+            custom,
+            vec![("Accept".to_string(), "application/json".to_string())]
+        );
+
+        let stripped = strip_sensitive_redirect_query_params(
+            "https://other.example/cb?q=rust&api_key=SECRET&my_tok=XYZ&page=2",
+            &["my_tok"],
+        );
+        assert_eq!(stripped, "https://other.example/cb?q=rust&page=2");
     }
 }

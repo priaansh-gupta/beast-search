@@ -127,12 +127,23 @@ pub fn normalize_domain(input: &str) -> Option<String> {
         .strip_prefix("https://")
         .or_else(|| trimmed.strip_prefix("http://"))
         .unwrap_or(trimmed);
-    let host = without_scheme
+    let authority = without_scheme
         .split(['/', '?', '#'])
         .next()
-        .unwrap_or(without_scheme)
-        .trim_end_matches('.')
-        .to_ascii_lowercase();
+        .unwrap_or(without_scheme);
+    let host_raw = if authority.starts_with('[') {
+        // IPv6 bracketed literal — reject safely without splitting on colons.
+        return None;
+    } else if let Some((h, port)) = authority.rsplit_once(':') {
+        if !port.is_empty() && port.bytes().all(|b| b.is_ascii_digit()) {
+            h
+        } else {
+            return None;
+        }
+    } else {
+        authority
+    };
+    let host = host_raw.trim_end_matches('.').to_ascii_lowercase();
     if host.is_empty() || !host.contains('.') || host.contains(char::is_whitespace) {
         return None;
     }
@@ -325,4 +336,29 @@ pub async fn lookup_domain_with_bootstrap<F: Fetcher>(
 pub async fn lookup_domain<F: Fetcher>(fetcher: &F, domain: &str) -> Result<RdapRecord> {
     let bootstrap = fetch_bootstrap(fetcher).await?;
     lookup_domain_with_bootstrap(fetcher, &bootstrap, domain).await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn normalize_domain_strips_ports_and_rejects_ipv6_brackets() {
+        assert_eq!(
+            normalize_domain("example.com:8443"),
+            Some("example.com".to_owned())
+        );
+        assert_eq!(
+            normalize_domain("https://EXAMPLE.COM:443/path?x=1#frag"),
+            Some("example.com".to_owned())
+        );
+        assert_eq!(
+            normalize_domain("http://sub.example.com.:8080/api"),
+            Some("sub.example.com".to_owned())
+        );
+        assert_eq!(normalize_domain("https://[::1]:8080/"), None);
+        assert_eq!(normalize_domain("[2001:db8::1]"), None);
+        assert_eq!(normalize_domain("example.com:abc"), None);
+        assert_eq!(normalize_domain("example.com:"), None);
+    }
 }

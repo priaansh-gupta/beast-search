@@ -1,5 +1,7 @@
 # Beast Search `search` / `search-batch`: API キー不要の Web メタ検索
 
+> <!-- v0.5.0-sync -->**`v0.5.0` 同期メモ:** MSRV `1.101`・`14` 純粋 safe-Rust クレート・`bs_run` 単一ツール MCP（`53` 正規アクション、`markets` #53）・`1` 統合スキル + `7` リファレンス・`5,099` Rust / `5,170` 合計テストに対応。最新の英語正本は [docs/README.md](../../../docs/README.md) を参照してください。
+
 `bs search` は複数の公開検索エンジンを並列に横断検索し、API キー不要で重複を排除したタイトル・URL・スニペットを返します。`bs search-batch` は最大 5 件のクエリを順次実行し、クエリごとの重複排除済み結果を 1 回の呼び出しで返します。
 
 ## パート 1 — 製品概要
@@ -153,4 +155,4 @@ bs config set features.search.safe_search true
 **特定のサイトだけに結果を絞るにはどうすればよいですか？**
 CLI クエリで `site:example.com` を使うか、MCP の `search` ツールに `"scope": "example.com"` を渡してください。
 
-[ドキュメント一覧に戻る](README.md)。
+[ドキュメント一覧に戻る](../../../docs/README.md)。

@@ -1,6 +1,6 @@
 {
   "name": "beast-search",
-  "version": "0.4.10",
+  "version": "0.5.0",
   "description": "Zero-dependency Rust stealth web search, fetch, HTML-to-Markdown extraction, crawler, and MCP plugin (bs).",
   "author": {
     "name": "Priaansh Gupta",
@@ -17,10 +17,18 @@
     "crawler",
     "stealth-fetch",
     "rust",
-    "plugin"
+    "plugin",
+    "ai-agents",
+    "zero-api-key",
+    "deep-research",
+    "osint",
+    "seo-audit",
+    "local-first",
+    "cli",
+    "agent-tools"
   ],
   "skills": "./skills/",
-  "rules": "./rules/AGENTS.md",
+  "rules": "./rules/beast-search.md",
   "hooks": "./hooks/hooks.json",
   "mcpServers": "./.mcp.json",
   "userConfig": {

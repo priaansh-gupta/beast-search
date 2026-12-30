@@ -4,11 +4,11 @@ Beast Search (`bs dataset`) queries six zero-key open data repositories in paral
 
 Back to [Docs Index](README.md) · [Papers](papers.md) · [Books](books.md)
 
-## Part 1 — Marketing Overview
+## Part 1: Marketing Overview
 
 Before any model gets trained or any chart gets drawn, someone has to find clean, licensed data. That usually means searching machine-learning hubs, jumping to scientific archives, checking global macro indicators, and digging through open government portals one by one.
 
-Beast Search collapses six major open data portals into a single search. Ask for a topic once and receive normalized results across every repository at once, or narrow your search down to the exact catalog you need—with zero account tokens or data-broker subscriptions.
+Beast Search collapses six major open data portals into a single search. Ask for a topic once and receive normalized results across every repository at once, or narrow your search down to the exact catalog you need, with zero account tokens or data-broker subscriptions.
 
 Who it's for:
 
@@ -18,7 +18,7 @@ Who it's for:
 
 ---
 
-## Part 2 — Technical Reference
+## Part 2: Technical Reference
 
 ### Architecture
 

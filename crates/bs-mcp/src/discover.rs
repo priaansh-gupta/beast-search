@@ -7,6 +7,7 @@ use std::path::PathBuf;
 use serde_json::{Map, Value, json};
 
 use crate::cache::PageCache;
+#[allow(deprecated)]
 use crate::tools::{McpMode, McpServices, execute_leaf_tool, tool_definitions_for_config};
 use crate::tools_exec::run_batch_tool;
 
@@ -18,6 +19,7 @@ pub const DEFAULT_DISCOVER_LIMIT: usize = 10;
 
 /// Returns the 2-tool meta-router schema exposed in [`McpMode::Discover`].
 #[must_use]
+#[optimize(size)]
 pub fn discover_tool_definitions() -> Vec<Value> {
     let mut tools = vec![
         json!({
@@ -876,6 +878,7 @@ pub fn run_search_tools(
     let limit = crate::tools::parse_number(args.get("limit"), DEFAULT_DISCOVER_LIMIT)
         .clamp(1, MAX_DISCOVER_LIMIT);
 
+    #[allow(deprecated)]
     let full_tools = tool_definitions_for_config(McpMode::Full, true, &[], allow_local_roots);
     let mut scored: Vec<(i32, usize, Value)> = Vec::new();
 
@@ -910,7 +913,7 @@ pub fn run_search_tools(
         && scored
             .first()
             .and_then(|(_, _, v)| v.get("name").and_then(Value::as_str))
-            .is_some_and(|n| n == norm_query || (n == "osint" && norm_query == "hunter"));
+            .is_some_and(|n| n == crate::coerce::normalize_tool_name(&norm_query));
     let include_schema = explicit_include_schema.unwrap_or(exact_single);
 
     let mut results = Vec::with_capacity(scored.len().min(limit));
@@ -965,7 +968,8 @@ fn score_tool(
     tokens: &[String],
 ) -> i32 {
     let mut score = 0i32;
-    if name == full_query || (name == "osint" && full_query == "hunter") {
+    let normalized_query = crate::coerce::normalize_tool_name(full_query);
+    if name == full_query || name == normalized_query {
         score += 120;
     } else if name.starts_with(full_query) {
         score += 60;
@@ -1029,7 +1033,7 @@ pub async fn run_call_tool(
         .map(str::trim)
         .filter(|s| !s.is_empty())
         .ok_or_else(|| "name must be a non-empty string".to_string())?;
-    let norm = raw_name.to_ascii_lowercase().replace('-', "_");
+    let norm = crate::coerce::normalize_tool_name(raw_name);
     if norm == "call_tool" {
         return Err("call_tool cannot invoke itself recursively".to_string());
     }
@@ -1052,6 +1056,7 @@ pub async fn run_call_tool(
         .await;
     }
 
+    #[allow(deprecated)]
     execute_leaf_tool(
         &norm,
         &forwarded_args,

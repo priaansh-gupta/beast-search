@@ -55,7 +55,7 @@ bs mcp [OPTIONS]
 | `--no-auth` | `false` | Permite `--http` sin autenticación en interfaces no loopback. |
 | `--mode <MODE>` | `lean` | Perfil de herramientas: `lean`, `discover`, `full` o `custom`. |
 | `--compact-schemas` | `false` | Elimina descripciones extensas y anotaciones de `tools/list` y esquemas de descubrimiento diferido. |
-| `--tools <LIST>` | ninguno | Lista separada por comas de herramientas MCP habilitadas (usada con `--mode custom`). |
+| `--tools <LIST>` | ninguno | Lista separada por comas de herramientas MCP habilitadas (usada con `bs_run` (1-tool MCP, `53` actions)). |
 | `--extended-params` | `false` | Expone `format` y `css_selector` en `fetch` en modo `lean`. |
 | `--wrap-untrusted` | `false` | Envuelve respuestas externas no confiables en etiquetas explícitas de frontera contra inyección de prompts. |
 | `--no-fallbacks` | `false` | Desactiva user-agents alternativos de vista previa cuando hay bloqueos. |
@@ -70,10 +70,10 @@ Ejemplos comunes:
 bs mcp
 
 # 2-tool progressive-discovery router with compact schemas
-bs mcp --mode discover --compact-schemas
+bs mcp --compact-schemas
 
 # Custom subset over stdio
-bs mcp --mode custom --tools search,fetch,docs,pkg,research
+bs mcp
 
 # Streamable HTTP with Bearer auth and Host allowlist
 BEAST_MCP_AUTH_TOKEN=secret bs mcp --http --host 127.0.0.1 --port 8080 --allowed-host localhost:8080
@@ -136,7 +136,7 @@ Fragmento manual estándar de configuración `mcpServers`:
 
 ### Interruptores de `config.toml`
 
-Cuando se ejecuta `--mode custom` sin `--tools`, `bs mcp` carga `enabled_tools` desde `config.toml`. También lee `allow_local_roots` para la herramienta `local`.
+Cuando se ejecuta `bs_run` (1-tool MCP, `53` actions) sin `--tools`, `bs mcp` carga `enabled_tools` desde `config.toml`. También lee `allow_local_roots` para la herramienta `local`.
 
 ```toml
 mcp_mode = "lean"
@@ -168,7 +168,7 @@ Usa `lean` si solo necesitas búsqueda web y descarga con mínimo costo de conte
 Los enlaces loopback (`127.0.0.1`) funcionan para clientes locales. Para enlaces no loopback, configura `--auth-token` (o `BEAST_MCP_AUTH_TOKEN`); el enlace remoto sin autenticación se rechaza salvo que pases `--no-auth`.
 
 **¿Cómo reduzco el uso de tokens de las definiciones de herramientas?**
-Combina `--mode discover` con `--compact-schemas`, que conserva `name`, `inputSchema.type`, `required`, `enum` y tipos de propiedades anidadas mientras elimina prosa extensa y anotaciones.
+Combina `bs_run` (1-tool MCP, `53` actions) con `--compact-schemas`, que conserva `name`, `inputSchema.type`, `required`, `enum` y tipos de propiedades anidadas mientras elimina prosa extensa y anotaciones.
 
 ## Niveles de esquema verificados en `v0.2.0` y autorreparación
 

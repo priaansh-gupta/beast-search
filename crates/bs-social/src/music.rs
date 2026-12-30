@@ -693,6 +693,27 @@ pub fn is_valid_mbid(raw: &str) -> bool {
     })
 }
 
+/// Normalizes and validates an International Standard Recording Code (ISRC).
+///
+/// Strips hyphens and whitespace, uppercases, and verifies the 12-character format:
+/// 2 ASCII letters (country) + 3 ASCII alphanumerics (registrant) + 7 ASCII digits.
+#[must_use]
+pub fn normalize_isrc(raw: &str) -> Option<String> {
+    let cleaned: String = raw
+        .chars()
+        .filter(|c| !c.is_whitespace() && *c != '-')
+        .map(|c| c.to_ascii_uppercase())
+        .collect();
+    let b = cleaned.as_bytes();
+    if b.len() != 12 {
+        return None;
+    }
+    let ok = b[0..2].iter().all(u8::is_ascii_alphabetic)
+        && b[2..5].iter().all(u8::is_ascii_alphanumeric)
+        && b[5..12].iter().all(u8::is_ascii_digit);
+    ok.then_some(cleaned)
+}
+
 /// Builds a MusicBrainz `/ws/2/{entity}?query=...&fmt=json&limit=...` URL.
 #[must_use]
 pub fn build_musicbrainz_url(kind: MusicKind, query: &str, limit: usize) -> String {
@@ -2981,5 +3002,20 @@ mod tests {
                 .as_deref()
                 .is_some_and(|d| d.contains("Search URL"))
         );
+    }
+
+    #[test]
+    fn normalize_isrc_validates_12_char_standard_format() {
+        assert_eq!(
+            normalize_isrc("fr-12a-24-00042").as_deref(),
+            Some("FR12A2400042")
+        );
+        assert_eq!(
+            normalize_isrc("USRC17607839").as_deref(),
+            Some("USRC17607839")
+        );
+        assert_eq!(normalize_isrc("12-123-24-00042"), None);
+        assert_eq!(normalize_isrc("USRC1760783X"), None);
+        assert_eq!(normalize_isrc("TOO-SHORT"), None);
     }
 }

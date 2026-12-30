@@ -33,6 +33,11 @@ const JSON_LD_TEXT_KEYS: &[&str] = &[
     "abstract",
 ];
 
+const HYDRATION_SCRIPT_IDS: &[&str] = &["__NEXT_DATA__", "__NUXT__", "__NUXT_DATA__"];
+const MAX_STRUCTURED_DEPTH: usize = 8;
+const MAX_STRUCTURED_SNIPPETS: usize = 24;
+const MAX_HYDRATION_BLOB_BYTES: usize = 512 * 1024;
+
 /// Appends deduplicated `<title>`, `<meta>`, JSON-LD, and non-boilerplate `<noscript>`
 /// text onto `out` when the primary rendered body is sparse.
 pub(crate) fn append_sparse_metadata(doc: &Document, out: &mut String) {
@@ -45,6 +50,7 @@ pub(crate) fn append_sparse_metadata(doc: &Document, out: &mut String) {
     let mut has_script = false;
     let mut meta_raw: Vec<String> = Vec::new();
     let mut json_ld_raw: Vec<String> = Vec::new();
+    let mut hydration_raw: Vec<String> = Vec::new();
     let mut noscript_raw: Vec<String> = Vec::new();
 
     for node in doc.tree.nodes() {
@@ -67,14 +73,23 @@ pub(crate) fn append_sparse_metadata(doc: &Document, out: &mut String) {
             }
             "script" => {
                 has_script = true;
-                if el
+                let is_json_ld = el
                     .attr("type")
-                    .is_some_and(|t| t.eq_ignore_ascii_case("application/ld+json"))
-                {
+                    .is_some_and(|t| t.eq_ignore_ascii_case("application/ld+json"));
+                let is_hydration = el.id().is_some_and(|id| {
+                    HYDRATION_SCRIPT_IDS
+                        .iter()
+                        .any(|target| id.eq_ignore_ascii_case(target))
+                });
+                if is_json_ld || is_hydration {
                     let mut buf = String::new();
                     collect_descendant_text(node, &mut buf);
                     if !buf.trim().is_empty() {
-                        json_ld_raw.push(buf);
+                        if is_json_ld {
+                            json_ld_raw.push(buf);
+                        } else {
+                            hydration_raw.push(buf);
+                        }
                     }
                 }
             }
@@ -88,6 +103,8 @@ pub(crate) fn append_sparse_metadata(doc: &Document, out: &mut String) {
                     noscript_raw.push(trimmed.to_string());
                 }
             }
+            // Intentionally skip Microdata `itemref` graph traversal to avoid
+            // cyclic or unbounded DOM reference expansion.
             _ => {}
         }
     }
@@ -99,6 +116,7 @@ pub(crate) fn append_sparse_metadata(doc: &Document, out: &mut String) {
         || has_script
         || !meta_raw.is_empty()
         || !json_ld_raw.is_empty()
+        || !hydration_raw.is_empty()
         || !noscript_raw.is_empty();
     if include_title {
         push_unique(&mut snippets, &mut seen, doc.title());
@@ -106,11 +124,7 @@ pub(crate) fn append_sparse_metadata(doc: &Document, out: &mut String) {
     for content in meta_raw {
         push_unique(&mut snippets, &mut seen, content);
     }
-    for raw in json_ld_raw {
-        if let Ok(val) = serde_json::from_str::<Value>(&raw) {
-            collect_json_ld_text(&val, 0, &mut snippets, &mut seen);
-        }
-    }
+    append_structured_metadata(&json_ld_raw, &hydration_raw, &mut snippets, &mut seen);
     for ns in noscript_raw {
         push_unique(&mut snippets, &mut seen, ns);
     }
@@ -128,18 +142,62 @@ pub(crate) fn append_sparse_metadata(doc: &Document, out: &mut String) {
     }
 }
 
-fn collect_json_ld_text(
+/// Consolidated extractor for JSON-LD (including `@graph`) and framework hydration
+/// blobs (`__NEXT_DATA__`, `__NUXT__`, `__NUXT_DATA__`).
+///
+/// Explicitly skips Microdata `itemref` graph references.
+fn append_structured_metadata(
+    json_ld_raw: &[String],
+    hydration_raw: &[String],
+    snippets: &mut Vec<String>,
+    seen: &mut HashSet<String>,
+) {
+    for raw in json_ld_raw {
+        if let Ok(val) = serde_json::from_str::<Value>(raw.trim()) {
+            collect_structured_text(&val, 0, snippets, seen);
+        }
+    }
+    for raw in hydration_raw {
+        if let Some(json_slice) = extract_hydration_json(raw)
+            && json_slice.len() <= MAX_HYDRATION_BLOB_BYTES
+            && let Ok(val) = serde_json::from_str::<Value>(json_slice)
+        {
+            collect_structured_text(&val, 0, snippets, seen);
+        }
+    }
+}
+
+fn extract_hydration_json(raw: &str) -> Option<&str> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    if trimmed.starts_with('{') || trimmed.starts_with('[') {
+        return Some(trimmed);
+    }
+    let (_, rhs) = trimmed.split_once('=')?;
+    let candidate = rhs.trim().trim_end_matches(';').trim();
+    (candidate.starts_with('{') || candidate.starts_with('[')).then_some(candidate)
+}
+
+fn collect_structured_text(
     val: &Value,
     depth: usize,
     snippets: &mut Vec<String>,
     seen: &mut HashSet<String>,
 ) {
-    if depth > 8 || snippets.len() >= 24 {
+    if depth > MAX_STRUCTURED_DEPTH || snippets.len() >= MAX_STRUCTURED_SNIPPETS {
         return;
     }
     match val {
         Value::Object(map) => {
+            if let Some(graph) = map.get("@graph") {
+                collect_structured_text(graph, depth + 1, snippets, seen);
+            }
             for (k, v) in map {
+                if k == "@graph" || k.eq_ignore_ascii_case("itemref") {
+                    continue;
+                }
                 if JSON_LD_TEXT_KEYS.contains(&k.as_str()) {
                     if let Some(s) = v.as_str() {
                         let t = s.trim();
@@ -148,16 +206,16 @@ fn collect_json_ld_text(
                             push_unique(snippets, seen, t.to_string());
                         }
                     } else {
-                        collect_json_ld_text(v, depth + 1, snippets, seen);
+                        collect_structured_text(v, depth + 1, snippets, seen);
                     }
                 } else {
-                    collect_json_ld_text(v, depth + 1, snippets, seen);
+                    collect_structured_text(v, depth + 1, snippets, seen);
                 }
             }
         }
         Value::Array(items) => {
             for item in items {
-                collect_json_ld_text(item, depth + 1, snippets, seen);
+                collect_structured_text(item, depth + 1, snippets, seen);
             }
         }
         _ => {}
@@ -242,5 +300,41 @@ mod tests {
             .extract(scripted, &ExtractOptions::markdown("https://example.com/"))
             .unwrap();
         assert_eq!(page2.text, "Loading\n\nApp Shell");
+    }
+
+    #[test]
+    fn extracts_json_ld_graph_and_hydration_without_itemref() {
+        let html = br#"
+        <html><head>
+          <title>Graph Page</title>
+          <script type="application/ld+json">
+            {
+              "@context": "https://schema.org",
+              "@graph": [
+                {"@type": "WebSite", "name": "Example Site"},
+                {"@type": "Article", "headline": "Graph Headline", "itemref": {"name": "Should Skip Itemref"}}
+              ]
+            }
+          </script>
+          <script id="__NEXT_DATA__" type="application/json">
+            {"props":{"pageProps":{"description":"Hydrated Next summary."}}}
+          </script>
+          <script id="__NUXT__" type="application/json">
+            {"state":{"abstract":"Hydrated Nuxt summary."}}
+          </script>
+        </head><body>
+          <div itemscope itemref="ref-a"></div>
+          <div id="ref-a" itemprop="name" itemref="ref-b"></div>
+          <div id="ref-b" itemref="ref-a"></div>
+        </body></html>"#;
+
+        let ex = BeastExtractor::new();
+        let page = ex
+            .extract(html, &ExtractOptions::markdown("https://example.com/"))
+            .unwrap();
+        assert!(page.text.contains("Graph Headline"));
+        assert!(page.text.contains("Hydrated Next summary."));
+        assert!(page.text.contains("Hydrated Nuxt summary."));
+        assert!(!page.text.contains("Should Skip Itemref"));
     }
 }

@@ -70,7 +70,7 @@ fn parse_dataset_source(raw: &str) -> Option<DatasetSource> {
     }
 }
 
-fn parse_dataset_sources_checked(sources: &[String]) -> Result<Vec<DatasetSource>> {
+pub(crate) fn parse_dataset_sources_checked(sources: &[String]) -> Result<Vec<DatasetSource>> {
     let mut parsed = Vec::with_capacity(sources.len());
     for s in sources {
         let trimmed = s.trim();
@@ -87,7 +87,7 @@ fn parse_dataset_sources_checked(sources: &[String]) -> Result<Vec<DatasetSource
     Ok(parsed)
 }
 
-fn validate_jobs_filters(country: Option<&str>, region: Option<&str>) -> Result<()> {
+pub(crate) fn validate_jobs_filters(country: Option<&str>, region: Option<&str>) -> Result<()> {
     if let Some(cc) = country {
         let trimmed = cc.trim();
         if trimmed.len() != 2 || !trimmed.chars().all(|c| c.is_ascii_alphabetic()) {
@@ -276,6 +276,15 @@ pub async fn run_docs(
     let svc =
         build_services(parsed_ecosystem.is_none() && stackoverflow.is_none() && diff.is_none())?;
     if let Some(so_query) = stackoverflow {
+        if max_chunks == 0 {
+            let res = bs_dev::docs::StackOverflowResult {
+                query: so_query,
+                tag: None,
+                questions: Vec::new(),
+            };
+            print_json_or_pretty(&res, as_json, "");
+            return Ok(());
+        }
         let res = bs_dev::docs::search_stackoverflow(
             svc.fetcher.as_ref(),
             &so_query,
@@ -348,6 +357,23 @@ pub async fn run_docs(
             print_json_or_pretty(&payload, as_json, &summary);
             return Ok(());
         }
+    }
+    if max_chunks == 0 {
+        let res = bs_dev::docs::DocsResult {
+            target,
+            version,
+            ecosystem: parsed_ecosystem,
+            sources: Vec::new(),
+            llms_index: None,
+            chunks: Vec::new(),
+            version_info: None,
+            cache_hit: false,
+            sanitized: true,
+            is_local: false,
+            estimated_tokens: 0,
+        };
+        print_json_or_pretty(&res, as_json, "");
+        return Ok(());
     }
     let resolved_target = if parsed_ecosystem.is_none() {
         resolve_docs_target(&target, svc.search.as_ref()).await?
@@ -422,6 +448,29 @@ pub async fn run_dataset(
     Ok(())
 }
 
+fn validate_sbom_format(raw: &str) -> Result<&'static str> {
+    match raw.trim().to_ascii_lowercase().as_str() {
+        "cyclonedx" | "cyclonedx-1.5" | "cdx" => Ok("cyclonedx"),
+        "spdx" | "spdx-2.3" => Ok("spdx"),
+        other => Err(BeastError::Config(format!(
+            "invalid --sbom format '{other}' for bs pkg; expected cyclonedx or spdx"
+        ))),
+    }
+}
+
+fn emit_sbom_json(
+    fmt: &str,
+    project_name: &str,
+    components: &[bs_dev::pkg::SbomComponent],
+) -> String {
+    if fmt == "spdx" {
+        let ns = format!("https://beast-search.local/spdx/{project_name}");
+        bs_dev::pkg::emit_spdx_2_3_json(project_name, &ns, components)
+    } else {
+        bs_dev::pkg::emit_cyclonedx_1_5_json(project_name, components)
+    }
+}
+
 /// Executes `bs pkg`.
 #[allow(clippy::too_many_arguments)]
 pub async fn run_pkg(
@@ -432,8 +481,43 @@ pub async fn run_pkg(
     check_manifest: Option<PathBuf>,
     upgrade_plan: Option<PathBuf>,
     advisories: bool,
+    sbom: Option<String>,
+    policy: bool,
+    allow_copyleft: bool,
+    lint_actions: Option<PathBuf>,
     as_json: bool,
 ) -> Result<()> {
+    if let Some(workflow_path) = lint_actions {
+        let yaml = std::fs::read_to_string(&workflow_path).map_err(|e| {
+            BeastError::Config(format!(
+                "failed to read --lint-actions workflow {}: {e}",
+                workflow_path.display()
+            ))
+        })?;
+        let findings = bs_dev::pkg::lint_github_workflow(&yaml);
+        let summary = if findings.is_empty() {
+            format!("Clean: 0 findings in {}", workflow_path.display())
+        } else {
+            findings
+                .iter()
+                .map(|f| {
+                    format!(
+                        "- {} [{:?}] line {}: {} ({})",
+                        f.rule_id, f.severity, f.line, f.message, f.snippet
+                    )
+                })
+                .collect::<Vec<_>>()
+                .join("\n")
+        };
+        print_json_or_pretty(&findings, as_json, &summary);
+        return Ok(());
+    }
+    let sbom_fmt = sbom.as_deref().map(validate_sbom_format).transpose()?;
+    let license_policy = bs_dev::pkg::LicensePolicy {
+        allow_strong_copyleft: allow_copyleft,
+        ..bs_dev::pkg::LicensePolicy::default()
+    };
+
     let svc = build_services(false)?;
     if !latest.is_empty() {
         let eco = parse_pkg_ecosystem(&ecosystem).ok_or_else(|| {
@@ -469,6 +553,19 @@ pub async fn run_pkg(
     }
     if let Some(path) = manifest {
         let scan = scan_manifest(svc.fetcher.as_ref(), &path, advisories).await?;
+        if let Some(fmt) = sbom_fmt {
+            let project_name = path
+                .file_name()
+                .and_then(|n| n.to_str())
+                .unwrap_or("manifest");
+            let components: Vec<bs_dev::pkg::SbomComponent> = scan
+                .dependencies
+                .iter()
+                .map(bs_dev::pkg::SbomComponent::from)
+                .collect();
+            println!("{}", emit_sbom_json(fmt, project_name, &components));
+            return Ok(());
+        }
         let mut lines = Vec::new();
         for (i, dep) in scan.dependencies.iter().enumerate() {
             let adv_count = scan.advisories.get(i).map_or(0, Vec::len);
@@ -480,11 +577,45 @@ pub async fn run_pkg(
             };
             lines.push(format!("- {:?}: {}@{ver}{flag}", dep.ecosystem, dep.name));
         }
+        if policy {
+            let evaluations: Vec<serde_json::Value> = scan
+                .dependencies
+                .iter()
+                .map(|dep| {
+                    let eval = bs_dev::pkg::evaluate_license("", &license_policy);
+                    serde_json::json!({
+                        "name": dep.name,
+                        "ecosystem": dep.ecosystem,
+                        "evaluation": eval,
+                    })
+                })
+                .collect();
+            let mut payload = serde_json::to_value(&scan).unwrap_or_default();
+            if let Some(obj) = payload.as_object_mut() {
+                obj.insert(
+                    "license_policy".to_string(),
+                    serde_json::json!({
+                        "allow_strong_copyleft": license_policy.allow_strong_copyleft,
+                        "evaluations": evaluations,
+                    }),
+                );
+            }
+            lines.push(format!(
+                "Policy: evaluated {} dependencies (allow_copyleft={})",
+                scan.dependencies.len(),
+                license_policy.allow_strong_copyleft
+            ));
+            print_json_or_pretty(&payload, as_json, &lines.join("\n"));
+            return Ok(());
+        }
         print_json_or_pretty(&scan, as_json, &lines.join("\n"));
         return Ok(());
     }
     let pkg_name = name.ok_or_else(|| {
-        BeastError::Config("bs pkg requires <name> or --manifest <path>".to_string())
+        BeastError::Config(
+            "bs pkg requires <name>, --manifest <path>, or --lint-actions <workflow_path>"
+                .to_string(),
+        )
     })?;
     let eco = parse_pkg_ecosystem(&ecosystem).ok_or_else(|| {
         BeastError::Config(format!(
@@ -492,6 +623,11 @@ pub async fn run_pkg(
         ))
     })?;
     let info = lookup_package(svc.fetcher.as_ref(), eco, &pkg_name, advisories).await?;
+    if let Some(fmt) = sbom_fmt {
+        let components = vec![bs_dev::pkg::SbomComponent::from(&info)];
+        println!("{}", emit_sbom_json(fmt, &info.name, &components));
+        return Ok(());
+    }
     let mut summary = format!(
         "{} ({}) — {}\nVersion: {}\nLicense: {}\nAdvisories: {}",
         info.name,
@@ -503,6 +639,23 @@ pub async fn run_pkg(
     );
     if let Some(url) = info.repo_url.as_deref().or(info.homepage.as_deref()) {
         summary.push_str(&format!("\nURL: {url}"));
+    }
+    if policy {
+        let eval =
+            bs_dev::pkg::evaluate_license(info.license.as_deref().unwrap_or(""), &license_policy);
+        summary.push_str(&format!(
+            "\nLicense Policy: {:?} ({})",
+            eval.decision, eval.reason
+        ));
+        let mut payload = serde_json::to_value(&info).unwrap_or_default();
+        if let Some(obj) = payload.as_object_mut() {
+            obj.insert(
+                "license_policy".to_string(),
+                serde_json::to_value(&eval).unwrap_or_default(),
+            );
+        }
+        print_json_or_pretty(&payload, as_json, &summary);
+        return Ok(());
     }
     print_json_or_pretty(&info, as_json, &summary);
     Ok(())
@@ -582,6 +735,18 @@ pub async fn run_osint(
             .map(|t| t.parse::<IocType>())
             .transpose()
             .map_err(ext_err)?;
+        if limit == Some(0) {
+            let report = bs_osint::IocFeedReport {
+                window,
+                source_url: String::new(),
+                raw_count: 0,
+                ioc_type_filter: parsed_type,
+                truncated: false,
+                entries: Vec::new(),
+            };
+            print_json_or_pretty(&report, as_json, "");
+            return Ok(());
+        }
         let report = fetch_iocs(fetcher.as_ref(), window, parsed_type, limit)
             .await
             .map_err(ext_err)?;
@@ -622,6 +787,11 @@ pub async fn run_osint(
                 && !crate::resolve::is_bare_domain(&target)
                 && bs_osint::normalize_domain(&target).is_none()));
     if handle || auto_handle {
+        if limit == Some(0) {
+            let empty: Vec<bs_osint::HandleCheckResult> = Vec::new();
+            print_json_or_pretty(&empty, as_json, "");
+            return Ok(());
+        }
         let handle_target = target.trim_start_matches('@');
         let mut opts = HandleCheckOptions::default();
         if let Some(n) = limit {
@@ -749,14 +919,51 @@ pub async fn run_osint(
 /// Executes `bs skill-search <target>` (discovery, static security inspection, and optional pinning).
 pub async fn run_skill_search(
     target: String,
+    kind: Option<String>,
     pin: Option<PathBuf>,
     verify_pin: Option<PathBuf>,
     limit: usize,
     as_json: bool,
 ) -> Result<()> {
     use bs_dev::skill_search::{
-        DiscoveryOptions, SkillTarget, discover_skills, inspect_mcp_json_file, inspect_skill_dir,
-        inspect_skill_zip, load_pin_file, parse_target, save_pin_file,
+        DiscoveryOptions, SkillSource, SkillTarget, discover_skills, inspect_mcp_json_file,
+        inspect_skill_dir, inspect_skill_zip, load_pin_file, parse_target, save_pin_file,
+    };
+    let kind_filter = match kind.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+        None => "all".to_string(),
+        Some(raw) => {
+            let lower = raw.to_ascii_lowercase();
+            if !matches!(lower.as_str(), "skill" | "mcp" | "plugin" | "all") {
+                return Err(BeastError::Config(format!(
+                    "invalid --kind '{raw}' for bs skill-search (expected skill, mcp, plugin, or all)"
+                )));
+            }
+            lower
+        }
+    };
+    let filter_candidates = |res: &mut bs_dev::skill_search::DiscoveryResult| {
+        if kind_filter == "all" {
+            return;
+        }
+        res.candidates.retain(|c| match kind_filter.as_str() {
+            "mcp" => {
+                c.source == SkillSource::McpRegistry
+                    || c.name.to_ascii_lowercase().contains("mcp")
+                    || c.url.to_ascii_lowercase().contains("mcp")
+                    || c.description.to_ascii_lowercase().contains("mcp")
+            }
+            "plugin" => {
+                c.name.to_ascii_lowercase().contains("plugin")
+                    || c.url.to_ascii_lowercase().contains("plugin")
+                    || c.description.to_ascii_lowercase().contains("plugin")
+            }
+            "skill" => {
+                c.source != SkillSource::McpRegistry
+                    || c.name.to_ascii_lowercase().contains("skill")
+                    || c.description.to_ascii_lowercase().contains("skill")
+            }
+            _ => true,
+        });
     };
     let baseline = match verify_pin.as_deref() {
         Some(p) => Some(load_pin_file(p)?),
@@ -805,7 +1012,8 @@ pub async fn run_skill_search(
                 limit: limit.clamp(1, 50),
                 ..Default::default()
             };
-            let res = discover_skills(Some(svc.fetcher.as_ref()), q, &opts).await;
+            let mut res = discover_skills(Some(svc.fetcher.as_ref()), q, &opts).await;
+            filter_candidates(&mut res);
             let summary = res
                 .candidates
                 .iter()
@@ -843,7 +1051,8 @@ pub async fn run_skill_search(
                 limit: limit.clamp(1, 50),
                 ..Default::default()
             };
-            let res = discover_skills(Some(svc.fetcher.as_ref()), &query, &opts).await;
+            let mut res = discover_skills(Some(svc.fetcher.as_ref()), &query, &opts).await;
+            filter_candidates(&mut res);
             let summary = format!(
                 "Skill target: {owner}/{repo} ({} candidate(s))",
                 res.candidates.len()
@@ -868,7 +1077,8 @@ pub async fn run_skill_search(
                 limit: limit.clamp(1, 50),
                 ..Default::default()
             };
-            let res = discover_skills(Some(svc.fetcher.as_ref()), &u, &opts).await;
+            let mut res = discover_skills(Some(svc.fetcher.as_ref()), &u, &opts).await;
+            filter_candidates(&mut res);
             let summary = format!(
                 "Skill target URL: {u} ({} candidate(s))",
                 res.candidates.len()

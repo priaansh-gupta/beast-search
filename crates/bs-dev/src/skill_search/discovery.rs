@@ -59,6 +59,7 @@ impl OverlayEntry for SkillRegistryOverlay {
 
 /// Loads `skills.toml` / `skills.json` overlays merged over the three built-in skill registries.
 #[must_use]
+#[optimize(size)]
 pub fn load_skill_registry_overlay_from_dir(
     dir: Option<&Path>,
 ) -> LoadedOverlay<SkillRegistryOverlay> {
@@ -119,6 +120,151 @@ pub enum SkillTarget {
     ZipArchive(String),
     /// Local `mcp.json` configuration path.
     McpJson(String),
+}
+
+/// Kind filter (`--kind`) for agent skills, plugins, MCP servers, and editor rules.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SkillKind {
+    /// Agent skills (`SKILL.md` / `skills.sh`).
+    Skill,
+    /// IDE / agent plugins and extensions.
+    Plugin,
+    /// Model Context Protocol (MCP) servers and configs.
+    Mcp,
+    /// Prompt/editor rule packs (e.g. `.cursorrules`, `AGENTS.md`).
+    Rule,
+    /// No kind filter (return all candidates).
+    #[default]
+    All,
+}
+
+impl SkillKind {
+    /// Canonical lowercase label for CLI/MCP reporting.
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Skill => "skill",
+            Self::Plugin => "plugin",
+            Self::Mcp => "mcp",
+            Self::Rule => "rule",
+            Self::All => "all",
+        }
+    }
+
+    /// Parses a `--kind` flag value loosely.
+    #[must_use]
+    pub fn parse_loose(raw: &str) -> Option<Self> {
+        match raw.trim().to_ascii_lowercase().as_str() {
+            "skill" | "skills" => Some(Self::Skill),
+            "plugin" | "plugins" => Some(Self::Plugin),
+            "mcp" | "server" | "servers" => Some(Self::Mcp),
+            "rule" | "rules" | "cursorrules" => Some(Self::Rule),
+            "all" | "any" | "*" => Some(Self::All),
+            _ => None,
+        }
+    }
+
+    /// Returns true if `candidate` matches this kind filter.
+    #[must_use]
+    pub fn matches(self, candidate: &SkillCandidate) -> bool {
+        if self == Self::All {
+            return true;
+        }
+        let hay = format!(
+            "{} {} {} {}",
+            candidate.name,
+            candidate.description,
+            candidate.url,
+            candidate.tags.join(" ")
+        )
+        .to_ascii_lowercase();
+        match self {
+            Self::All => true,
+            Self::Mcp => candidate.source == SkillSource::McpRegistry || hay.contains("mcp"),
+            Self::Rule => {
+                hay.contains("cursorrules")
+                    || hay.contains("agents.md")
+                    || hay.contains("rule")
+                    || hay.contains("prompt")
+            }
+            Self::Plugin => hay.contains("plugin") || hay.contains("extension"),
+            Self::Skill => {
+                candidate.source == SkillSource::SkillsSh
+                    || hay.contains("skill")
+                    || (!hay.contains("mcp") && !hay.contains("plugin") && !hay.contains("rule"))
+            }
+        }
+    }
+}
+
+/// Filters discovery candidates by [`SkillKind`].
+#[must_use]
+pub fn filter_candidates_by_kind(
+    candidates: &[SkillCandidate],
+    kind: SkillKind,
+) -> Vec<SkillCandidate> {
+    candidates
+        .iter()
+        .filter(|c| kind.matches(c))
+        .cloned()
+        .collect()
+}
+
+/// Curated zero-key registry metadata entry for skill, MCP, and rule discovery.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct CuratedSkillRegistry {
+    /// Stable lowercase slug identifier.
+    pub id: &'static str,
+    /// Human-readable registry name.
+    pub name: &'static str,
+    /// Primary artifact kind served by this registry.
+    pub kind: SkillKind,
+    /// Public directory or repository URL.
+    pub url: &'static str,
+    /// True when no API key is required.
+    pub zero_key: bool,
+    /// Short description.
+    pub description: &'static str,
+    /// Searchable tags.
+    pub tags: &'static [&'static str],
+}
+
+/// Curated zero-key registries beyond the live default search endpoints.
+pub const CURATED_SKILL_REGISTRIES: &[CuratedSkillRegistry] = &[
+    CuratedSkillRegistry {
+        id: "not-human-search",
+        name: "Not Human Search",
+        kind: SkillKind::All,
+        url: "https://nothumansearch.ai/",
+        zero_key: true,
+        description: "Agent-native search index for tools, MCP servers, and machine-readable APIs.",
+        tags: &["search", "agents", "mcp", "zero-key"],
+    },
+    CuratedSkillRegistry {
+        id: "trusted-mcp",
+        name: "TrustedMCP",
+        kind: SkillKind::Mcp,
+        url: "https://trustedmcp.com/",
+        zero_key: true,
+        description: "Curated directory of vetted Model Context Protocol servers.",
+        tags: &["mcp", "security", "directory", "zero-key"],
+    },
+    CuratedSkillRegistry {
+        id: "awesome-cursorrules",
+        name: "awesome-cursorrules",
+        kind: SkillKind::Rule,
+        url: "https://github.com/PatrickJS/awesome-cursorrules",
+        zero_key: true,
+        description: "Community collection of `.cursorrules` and coding-agent instruction files.",
+        tags: &["rules", "cursorrules", "prompts", "zero-key"],
+    },
+];
+
+/// Returns all curated zero-key skill/MCP/rule registry metadata entries.
+#[must_use]
+pub const fn curated_skill_registries() -> &'static [CuratedSkillRegistry] {
+    CURATED_SKILL_REGISTRIES
 }
 
 /// Source registry that produced a discovery candidate.
@@ -897,5 +1043,78 @@ url = "http://127.0.0.1:7777/skills"
         assert!(ov.items.iter().any(|s| s.id == "custom-registry"));
         assert!(!ov.items.iter().any(|s| s.id == "bad-registry"));
         assert!(!ov.diagnostics.is_empty());
+    }
+
+    #[test]
+    fn skill_kind_filter_and_curated_registries() {
+        assert_eq!(SkillKind::parse_loose("mcp"), Some(SkillKind::Mcp));
+        assert_eq!(SkillKind::parse_loose("cursorrules"), Some(SkillKind::Rule));
+        assert_eq!(SkillKind::parse_loose("plugin"), Some(SkillKind::Plugin));
+        assert_eq!(SkillKind::parse_loose("skills"), Some(SkillKind::Skill));
+        assert_eq!(SkillKind::parse_loose("all"), Some(SkillKind::All));
+        assert!(SkillKind::parse_loose("unknown-kind").is_none());
+
+        let cands = vec![
+            SkillCandidate {
+                name: "playwright-mcp".to_string(),
+                repo: Some("microsoft/playwright-mcp".to_string()),
+                url: "https://github.com/microsoft/playwright-mcp".to_string(),
+                description: "Browser MCP server".to_string(),
+                tags: vec!["mcp".to_string()],
+                source: SkillSource::McpRegistry,
+                installs: 100,
+                stars: 500,
+                age_days: Some(3),
+                score: 0.0,
+            },
+            SkillCandidate {
+                name: "rust-cursorrules".to_string(),
+                repo: Some("org/rust-rules".to_string()),
+                url: "https://github.com/org/rust-rules".to_string(),
+                description: "Strict Rust .cursorrules".to_string(),
+                tags: vec!["cursorrules".to_string()],
+                source: SkillSource::GitHub,
+                installs: 0,
+                stars: 50,
+                age_days: Some(10),
+                score: 0.0,
+            },
+            SkillCandidate {
+                name: "git-plugin".to_string(),
+                repo: None,
+                url: "https://example.org/git-plugin".to_string(),
+                description: "IDE plugin for git".to_string(),
+                tags: vec!["plugin".to_string()],
+                source: SkillSource::GitHub,
+                installs: 0,
+                stars: 20,
+                age_days: None,
+                score: 0.0,
+            },
+        ];
+
+        assert_eq!(filter_candidates_by_kind(&cands, SkillKind::All).len(), 3);
+        assert_eq!(
+            filter_candidates_by_kind(&cands, SkillKind::Mcp)[0].name,
+            "playwright-mcp"
+        );
+        assert_eq!(
+            filter_candidates_by_kind(&cands, SkillKind::Rule)[0].name,
+            "rust-cursorrules"
+        );
+        assert_eq!(
+            filter_candidates_by_kind(&cands, SkillKind::Plugin)[0].name,
+            "git-plugin"
+        );
+
+        let regs = curated_skill_registries();
+        assert!(regs.len() >= 3);
+        assert!(
+            regs.iter()
+                .all(|r| r.zero_key && r.url.starts_with("https://"))
+        );
+        assert!(regs.iter().any(|r| r.name == "Not Human Search"));
+        assert!(regs.iter().any(|r| r.name == "TrustedMCP"));
+        assert!(regs.iter().any(|r| r.name == "awesome-cursorrules"));
     }
 }

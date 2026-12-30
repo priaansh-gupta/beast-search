@@ -3,20 +3,23 @@
 from .client import (
     DEFAULT_MAX_OUTPUT_BYTES,
     DEFAULT_TIMEOUT,
-    VALID_LOCAL_AI_TIERS,
     BeastClient,
+    RuntimeAssetsStatus,
     resolve_binary,
 )
 from .errors import (
+    NON_RETRYABLE_ERROR_CODES,
+    RETRYABLE_ERROR_CODES,
     BeastBinaryNotFoundError,
     BeastOutputLimitError,
     BeastSearchError,
     BeastTimeoutError,
     ErrorEnvelope,
+    is_retryable_error_code,
 )
 from .hooks import BaseHook, CallbackHook, HookEvent, HookManager, SdkHook
 
-__version__ = "0.4.9"
+__version__ = "0.5.0"
 
 __all__ = [
     "BeastBinaryNotFoundError",
@@ -31,8 +34,11 @@ __all__ = [
     "ErrorEnvelope",
     "HookEvent",
     "HookManager",
+    "NON_RETRYABLE_ERROR_CODES",
+    "RETRYABLE_ERROR_CODES",
+    "RuntimeAssetsStatus",
     "SdkHook",
-    "VALID_LOCAL_AI_TIERS",
     "__version__",
+    "is_retryable_error_code",
     "resolve_binary",
 ]

@@ -2,11 +2,11 @@
 
 `bs fetch` downloads a web page with browser-like TLS impersonation, runs offline QuickJS bot-challenge solving when needed, and converts HTML into clean Markdown, plain text, or raw HTML. It runs locally in one binary with no headless Chromium install.
 
-## Part 1 — Marketing Overview
+## Part 1: Marketing Overview
 
 Reading a modern web page from a basic script fails constantly. Sites throw up bot-check pages, bury articles inside navigation clutter, or force you to spin up a heavy browser just to read a few paragraphs of documentation.
 
-Beast Search fetches clean, readable Markdown directly from documentation, blogs, and public forums—negotiating streamlined formats automatically, stripping navigation noise, and handling common page checks swiftly without launching a heavy desktop browser or charging per-page cloud fees.
+Beast Search fetches clean, readable Markdown directly from documentation, blogs, and public forums, negotiating streamlined formats automatically, stripping navigation noise, and handling common page checks swiftly without launching a heavy desktop browser or charging per-page cloud fees.
 
 Who it's for:
 
@@ -16,7 +16,7 @@ Who it's for:
 
 ---
 
-## Part 2 — Technical Reference
+## Part 2: Technical Reference
 
 ### Architecture Diagram
 
@@ -28,10 +28,7 @@ flowchart LR
     CHK -- "Yes" --> QJS["Offline QuickJS solver (bs-challenge)"]
     CHK -- "No" --> EXT["bs-extract (HTML to md/text/html)"]
     QJS --> EXT
-    EXT --> AI{"Optional local_ai sidecar?"}
-    AI -- "Off (default) / absent" --> CACHE["PageCache (16 pages, 4 MiB, 5m TTL)"]
-    AI -- "Configured" --> SC["compact_extract / ocr_mobile / vision_model"]
-    SC --> CACHE
+    EXT --> CACHE["PageCache (16 pages, 4 MiB, 5m TTL)"]
     CACHE --> OUT["Chunked output (40,000 chars/chunk)"]
 ```
 
@@ -123,15 +120,9 @@ Example self-healing error envelope (`--json`):
 }
 ```
 
-### Optional Local AI Sidecar Hooks (`Vision, OCR & Embeddings`)
+### Deterministic Extraction & Local Runtime
 
-`bs-core` includes pure-Rust, zero-C-FFI sidecar hooks (`local_ai`) for optional **Vision, OCR & Embeddings** workflows:
-
-- **`compact_extract`** — tiered layer slicing (`low`: 2–4 layers, `medium`: 10–16 layers, `high`: 20 layers) for extraction, dense embeddings, and routing.
-- **`ocr_mobile`** — mobile ONNX OCR pack (or fast/tiny OCR on `low`).
-- **`vision_model`** — vision OCR and scene captioning (enabled on `high`).
-
-Local AI defaults to `tier = "off"` with **zero bundled model weights**, **zero automatic downloads**, and **zero C FFI**. If disabled or if a configured sidecar binary is missing, Beast Search returns `LocalAiOutcome::Fallback` and continues smoothly on the pure-Rust `bs-extract` / `BM25F` pipeline. See [Configuration](config.md) for setup keys.
+`bs fetch` extracts clean Markdown, text, and structured metadata using pure safe-Rust deterministic parsers with zero neural extraction download and zero external browser runtimes. For details on on-device `static-embed` semantic indexing and `bs status --json`, see [Local Runtime & Status](runtime.md).
 
 ### Honest Zero-Key Boundaries
 

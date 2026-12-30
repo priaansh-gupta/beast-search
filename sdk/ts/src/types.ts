@@ -1,13 +1,4 @@
-export type LocalAiTier = "off" | "low" | "medium" | "high";
-
-export const VALID_LOCAL_AI_TIERS: readonly LocalAiTier[] = [
-  "off",
-  "low",
-  "medium",
-  "high",
-];
-
-/** Structured Wave E error envelope payload emitted by `bs`. */
+/** Structured v0.5.0 ErrorEnvelope payload emitted by `bs`. */
 export interface ErrorEnvelope {
   code: string;
   message: string;
@@ -15,6 +6,8 @@ export interface ErrorEnvelope {
   did_you_mean?: string[];
   retry_example?: string;
   hint: string;
+  expected_schema?: Record<string, unknown> | null;
+  field?: string | null;
 }
 
 export interface BeastErrorEnvelope {
@@ -28,6 +21,8 @@ export interface BeastErrorEnvelope {
   did_you_mean?: string[];
   retry_example?: string;
   hint?: string;
+  expected_schema?: Record<string, unknown> | null;
+  field?: string | null;
 }
 
 export class BeastSearchError extends Error {
@@ -40,6 +35,8 @@ export class BeastSearchError extends Error {
   readonly didYouMean?: readonly string[];
   readonly retryExample?: string;
   readonly hint?: string;
+  readonly expectedSchema?: Record<string, unknown>;
+  readonly field?: string;
   readonly exitCode?: number;
   readonly stderr: string;
   readonly args: readonly string[];
@@ -48,12 +45,13 @@ export class BeastSearchError extends Error {
     envelope: BeastErrorEnvelope,
     options?: { exitCode?: number; stderr?: string; args?: readonly string[]; cause?: unknown },
   ) {
+    const suggestion = envelope.suggestion ?? envelope.hint;
     const parts = [envelope.error];
     if (envelope.why) {
       parts.push(`why: ${envelope.why}`);
     }
-    if (envelope.suggestion) {
-      parts.push(`suggestion: ${envelope.suggestion}`);
+    if (suggestion) {
+      parts.push(`suggestion: ${suggestion}`);
     }
     if (envelope.example) {
       parts.push(`example: ${envelope.example}`);
@@ -62,13 +60,15 @@ export class BeastSearchError extends Error {
     this.name = "BeastSearchError";
     this.code = envelope.code ?? envelope.error;
     this.why = envelope.why;
-    this.suggestion = envelope.suggestion;
+    this.suggestion = suggestion;
     this.example = envelope.example;
     this.messageText = envelope.message ?? envelope.why;
     this.retryable = envelope.retryable;
     this.didYouMean = envelope.did_you_mean;
     this.retryExample = envelope.retry_example ?? envelope.example;
     this.hint = envelope.hint ?? envelope.suggestion;
+    this.expectedSchema = envelope.expected_schema ?? undefined;
+    this.field = envelope.field ?? undefined;
     this.exitCode = options?.exitCode;
     this.stderr = options?.stderr ?? "";
     this.args = options?.args ?? [];
@@ -262,6 +262,8 @@ export interface GitOptions {
   compress?: boolean;
   diagram?: boolean;
   wiki?: boolean;
+  reverse?: boolean;
+  historyFile?: string;
   search?: string;
   awesome?: boolean;
   branch?: string;
@@ -278,10 +280,15 @@ export type JsonValue =
   | JsonValue[]
   | { [key: string]: JsonValue };
 
-export interface LocalAiStatus {
-  tier: LocalAiTier;
-  enabled: boolean;
-  raw: string;
+/** Read-only status payload returned by `bs status --json`. */
+export interface RuntimeAssetsStatus {
+  ready: boolean;
+  version: string;
+  bytes: number;
+  cache_dir: string;
+  compact_extract_ready: boolean;
+  static_embed_ready: boolean;
+  last_error: string | null;
 }
 
 export interface ConfigResetResult {
@@ -505,4 +512,184 @@ export interface SocialFeedOptions extends SimpleSearchOptions {
 
 export interface DoomscrollOptions extends SimpleSearchOptions {
   platform?: string;
+}
+
+// v0.5.0 CLI parity wrapper options
+
+export interface SearchBatchOptions {
+  limit?: number;
+  maxChars?: number;
+  budgetTokens?: number;
+  textOnly?: boolean;
+  timeoutMs?: number;
+}
+
+export interface CrawlOptions {
+  depth?: number;
+  maxPages?: number;
+  concurrency?: number;
+  out?: string;
+  format?: string;
+  crawldir?: string;
+  robots?: boolean;
+  allowedDomains?: readonly string[];
+  cssSelector?: string;
+  timeoutMs?: number;
+}
+
+export interface MapOptions {
+  maxUrls?: number;
+  noLinks?: boolean;
+  timeoutMs?: number;
+}
+
+export interface BatchOptions {
+  compact?: boolean;
+  noFallbacks?: boolean;
+  timeoutMs?: number;
+}
+
+export interface DatasetOptions {
+  sources?: readonly string[];
+  limit?: number;
+  preview?: boolean;
+  timeoutMs?: number;
+}
+
+export interface VulnOptions {
+  sbomFile?: string;
+  format?: string;
+  limit?: number;
+  timeoutMs?: number;
+}
+
+export interface SiteCheckOptions {
+  checks?: readonly string[];
+  timeoutMs?: number;
+}
+
+export interface UiOptions {
+  framework?: string;
+  category?: string;
+  style?: string;
+  theme?: string;
+  cro?: boolean;
+  limit?: number;
+  timeoutMs?: number;
+}
+
+export interface FontsOptions {
+  category?: string;
+  source?: string;
+  pairing?: string;
+  fontsource?: boolean;
+  scale?: boolean;
+  hygiene?: boolean;
+  basePx?: number;
+  ratio?: string;
+  minVp?: number;
+  maxVp?: number;
+  fontSize?: number;
+  lineHeight?: number;
+  measure?: number;
+  limit?: number;
+  timeoutMs?: number;
+}
+
+export interface ApisOptions {
+  category?: string;
+  noAuth?: boolean;
+  https?: boolean;
+  cors?: string;
+  check?: boolean;
+  limit?: number;
+  timeoutMs?: number;
+}
+
+export interface FreeOptions {
+  category?: string;
+  subcategory?: string;
+  stack?: boolean;
+  compare?: boolean;
+  limit?: number;
+  timeoutMs?: number;
+}
+
+export interface SkillSearchOptions {
+  kind?: string;
+  pin?: string;
+  verifyPin?: string;
+  limit?: number;
+  timeoutMs?: number;
+}
+
+export interface DesignOptions {
+  cdpUrl?: string;
+  width?: number;
+  height?: number;
+  lint?: string;
+  export?: string;
+  patterns?: string;
+  breakpoints?: boolean;
+  timeoutMs?: number;
+}
+
+export interface SocialPlatformOptions {
+  limit?: number;
+  cookieFile?: string;
+  cdpUrl?: string;
+  timeoutMs?: number;
+}
+
+export interface MarketsOptions {
+  timeoutMs?: number;
+}
+
+export interface HookOptions {
+  ide?: "antigravity" | "claude-code" | "cursor" | "codex" | "gemini" | "opencode" | "auto" | string;
+  timeoutMs?: number;
+}
+
+export interface AuthStatusOptions {
+  timeoutMs?: number;
+}
+
+export interface AuthSetOptions {
+  acceptTos?: boolean;
+  allowPlaintextAuthFile?: boolean;
+  stdin?: boolean;
+  fromEnv?: string;
+  timeoutMs?: number;
+}
+
+export interface AuthPlatformOptions {
+  timeoutMs?: number;
+}
+
+export interface AnalyticsRecordOptions {
+  domain?: string;
+  detail?: string;
+  spool?: string;
+  timeoutMs?: number;
+}
+
+export interface AnalyticsQueryOptions {
+  event?: string;
+  domain?: string;
+  since?: number;
+  limit?: number;
+  spool?: string;
+  timeoutMs?: number;
+}
+
+export interface AnalyticsSummaryOptions {
+  since?: number;
+  spool?: string;
+  timeoutMs?: number;
+}
+
+export interface AnalyticsPruneOptions {
+  olderThanSecs?: number;
+  spool?: string;
+  timeoutMs?: number;
 }

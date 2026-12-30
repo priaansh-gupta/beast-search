@@ -1,0 +1,584 @@
+{
+  "schema_version": 1,
+  "generated_at_utc": "2026-12-29T21:34:02Z",
+  "environment": {
+    "os": "nt",
+    "platform": "Windows-11-10.0.26300-SP0",
+    "python_version": "3.15.3",
+    "cpu_count": 16
+  },
+  "config": {
+    "runs": 15,
+    "mcp_offline_calls": 200,
+    "interleaved_ab": true,
+    "protocol_version": "2025-11-25"
+  },
+  "baseline": {
+    "path": "baseline/bs-0.4.10.exe",
+    "exists": true,
+    "version": "bs 0.4.10",
+    "size_bytes": 31514112,
+    "size_mib": 30.0542,
+    "sha256": "5a47688d1e6b15a5df6b1d3e2ff1ad5c5c5df74de152d9726b5663c744d5263c"
+  },
+  "candidate": {
+    "path": "target\\release\\bs.exe",
+    "exists": true,
+    "version": "bs 0.5.0",
+    "size_bytes": 38868992,
+    "size_mib": 37.0684,
+    "sha256": "5a018c1151c5e8eb1f69a0425e0f4366c378c106a6f1124eca5b82cf05a9cef9"
+  },
+  "metrics": {
+    "binary_size": {
+      "baseline": {
+        "size_bytes": 31514112,
+        "size_mib": 30.0542
+      },
+      "candidate": {
+        "size_bytes": 38868992,
+        "size_mib": 37.0684
+      },
+      "delta_bytes": 7354880,
+      "delta_mib": 7.0142,
+      "delta_pct": 23.34
+    },
+    "cold_start_version": {
+      "baseline": {
+        "runs": 15,
+        "median_ms": 52.9644,
+        "mad_ms": 3.5996,
+        "mean_ms": 55.6716,
+        "p95_ms": 70.2952,
+        "min_ms": 48.005,
+        "max_ms": 70.9375,
+        "samples_ms": [
+          52.9644,
+          49.3648,
+          51.3824,
+          50.6393,
+          51.1297,
+          48.005,
+          48.8221,
+          49.8431,
+          55.2617,
+          56.2895,
+          63.1767,
+          70.02,
+          58.4795,
+          58.7578,
+          70.9375
+        ]
+      },
+      "candidate": {
+        "runs": 15,
+        "median_ms": 53.7435,
+        "mad_ms": 3.8301,
+        "mean_ms": 59.3391,
+        "p95_ms": 76.2177,
+        "min_ms": 49.9134,
+        "max_ms": 96.2492,
+        "samples_ms": [
+          52.0706,
+          51.6536,
+          53.7435,
+          52.7568,
+          49.9134,
+          50.6683,
+          50.5597,
+          50.4347,
+          67.6327,
+          60.5544,
+          66.2244,
+          62.5211,
+          60.9243,
+          64.18,
+          96.2492
+        ]
+      },
+      "delta_median_ms": 0.7791,
+      "delta_pct": 1.47,
+      "bootstrap_ratio_95ci": {
+        "statistic": "median_candidate_over_baseline",
+        "resamples": 2000,
+        "seed": 42,
+        "point_ratio": 1.0147,
+        "ci95_low": 0.9001,
+        "ci95_high": 1.2223
+      }
+    },
+    "status_json": {
+      "baseline": {
+        "supported": false,
+        "error": "{\"code\":\"INVALID_ARGS\",\"error\":\"error: unrecognized subcommand 'status'\\n\\n  tip: some similar subcommands exist: 'insta', 'visas', 'startups'\\n\\nUsage: bs-0.4.10.exe [OPTIONS] <COMMAND>\\n\\nFor more information, try '--help'.\",\"exit_code\":2}"
+      },
+      "candidate": {
+        "supported": true,
+        "runs": 15,
+        "median_ms": 55.8625,
+        "mad_ms": 4.4581,
+        "mean_ms": 61.8524,
+        "p95_ms": 83.3291,
+        "min_ms": 51.4044,
+        "max_ms": 84.9857,
+        "samples_ms": [
+          75.4376,
+          84.9857,
+          62.7099,
+          72.0044,
+          82.6191,
+          61.0197,
+          66.1275,
+          55.8625,
+          51.6477,
+          52.1778,
+          51.4044,
+          52.1622,
+          54.5513,
+          53.5689,
+          51.5073
+        ]
+      },
+      "delta_median_ms": null,
+      "delta_pct": null
+    },
+    "bs_hook": {
+      "supported": true,
+      "command": "hook session-start --ide auto (CI=1)",
+      "runs": 15,
+      "median_ms": 57.6268,
+      "mad_ms": 3.055,
+      "mean_ms": 59.0448,
+      "p95_ms": 69.1914,
+      "min_ms": 51.7008,
+      "max_ms": 69.7875,
+      "samples_ms": [
+        60.9832,
+        55.4629,
+        55.1731,
+        54.5718,
+        53.6475,
+        57.6268,
+        57.4301,
+        58.189,
+        68.9359,
+        63.2977,
+        69.7875,
+        59.3387,
+        55.7521,
+        51.7008,
+        63.7748
+      ]
+    },
+    "mcp_stdio": {
+      "baseline": {
+        "supported": false,
+        "tools_count": 47,
+        "tools_list_min_bytes": 32492,
+        "tools_list_pretty_bytes": 48290,
+        "initialize_ms": 50.9024,
+        "tools_list_ms": 2.8289,
+        "rss": {
+          "after_init_bytes": 11431936,
+          "after_init_mib": 10.9023,
+          "after_tools_list_bytes": 11915264,
+          "after_tools_list_mib": 11.3633,
+          "peak_observed_bytes": 11915264,
+          "peak_observed_mib": 11.3633
+        },
+        "error": "no known offline read-only MCP tool in tools/list: ['academia', 'apis', 'audit', 'batch', 'books', 'colors', 'communities', 'dataset', 'deals', 'design', 'docs', 'doomscroll', 'extract', 'fetch', 'fetch_batch', 'fonts', 'free', 'git', 'intent', 'investors']",
+        "stderr_tail": []
+      },
+      "candidate": {
+        "supported": true,
+        "call_mode": "bs_run",
+        "tools_count": 1,
+        "tools_list_min_bytes": 4745,
+        "tools_list_pretty_bytes": 9692,
+        "initialize_ms": 57.6881,
+        "tools_list_ms": 0.7534,
+        "calls": 200,
+        "errors": 0,
+        "total_calls_ms": 41.3744,
+        "latency_ms": {
+          "p50_ms": 0.1834,
+          "p95_ms": 0.3077,
+          "median_ms": 0.1834,
+          "mad_ms": 0.0374,
+          "mean_ms": 0.1945,
+          "min_ms": 0.089,
+          "max_ms": 0.4239
+        },
+        "rss": {
+          "after_init_bytes": 11448320,
+          "after_init_mib": 10.918,
+          "after_tools_list_bytes": 11673600,
+          "after_tools_list_mib": 11.1328,
+          "after_calls_bytes": 12279808,
+          "after_calls_mib": 11.7109,
+          "peak_observed_bytes": 12279808,
+          "peak_observed_mib": 11.7109
+        }
+      },
+      "delta_init_rss_mib": 0.0157,
+      "delta_init_rss_pct": 0.14,
+      "delta_p50_ms": null,
+      "delta_p50_pct": null,
+      "delta_p95_ms": null,
+      "delta_p95_pct": null,
+      "delta_rss_after_calls_mib": null,
+      "delta_rss_after_calls_pct": null
+    },
+    "tier_a_pack": {
+      "exists": true,
+      "path": "sources/packs_tier_a",
+      "zst_file_count": 10,
+      "total_bytes": 636640,
+      "total_mib": 0.6071,
+      "files": [
+        {
+          "name": "awesome-cursorrules.zst",
+          "bytes": 252953
+        },
+        {
+          "name": "awesome-free-llm-apis.zst",
+          "bytes": 8044
+        },
+        {
+          "name": "awesome-job-boards.zst",
+          "bytes": 22673
+        },
+        {
+          "name": "blue-oak-council.zst",
+          "bytes": 4471
+        },
+        {
+          "name": "mdn-browser-compat-data.zst",
+          "bytes": 42353
+        },
+        {
+          "name": "mind-expanding-books.zst",
+          "bytes": 24188
+        },
+        {
+          "name": "open-source-alternatives.zst",
+          "bytes": 31738
+        },
+        {
+          "name": "ourairports.zst",
+          "bytes": 206195
+        },
+        {
+          "name": "places-to-post-your-startup.zst",
+          "bytes": 2161
+        },
+        {
+          "name": "tidings-rss.zst",
+          "bytes": 41864
+        }
+      ]
+    },
+    "idle_tokens": {
+      "method": "utf8_chars_div_4_ceil",
+      "pretty_total_bytes": 11787,
+      "pretty_total_chars": 11781,
+      "pretty_tokens_ceil_c4": 2946,
+      "minified_total_bytes": 8745,
+      "minified_total_chars": 8739,
+      "minified_tokens_ceil_c4": 2185,
+      "files": [
+        {
+          "path": "schema/bs_run_v050.json",
+          "exists": true,
+          "bytes": 7785,
+          "chars": 7785,
+          "tokens_ceil_c4": 1947,
+          "minified_bytes": 4743,
+          "minified_chars": 4743,
+          "minified_tokens_ceil_c4": 1186
+        },
+        {
+          "path": "skills/beast-search/SKILL.md",
+          "exists": true,
+          "bytes": 3028,
+          "chars": 3022,
+          "tokens_ceil_c4": 756
+        },
+        {
+          "path": "AGENTS.md",
+          "exists": true,
+          "bytes": 361,
+          "chars": 361,
+          "tokens_ceil_c4": 91
+        },
+        {
+          "path": "rules/beast-search.md",
+          "exists": true,
+          "bytes": 355,
+          "chars": 355,
+          "tokens_ceil_c4": 89
+        },
+        {
+          "path": "hooks/hooks.json",
+          "exists": true,
+          "bytes": 258,
+          "chars": 258,
+          "tokens_ceil_c4": 65
+        }
+      ]
+    },
+    "w48_pgo_telemetry": {
+      "exists": true,
+      "path": "benchmarks/pgo_telemetry.json",
+      "toolchain": {
+        "rustc": "rustc 1.101.0 (4fe83d837 2026-12-22)",
+        "cargo": "cargo 1.101.0 (6b5fa4792 2026-12-16)",
+        "host": "x86_64-pc-windows-msvc",
+        "llvm_profdata": "<rustup>/toolchains/stable-x86_64-pc-windows-msvc/lib/rustlib/x86_64-pc-windows-msvc/bin/llvm-profdata.exe",
+        "profile": {
+          "opt_level": 3,
+          "lto": "fat",
+          "codegen_units": 1,
+          "panic": "abort",
+          "strip": "symbols",
+          "trim_paths": "object"
+        }
+      },
+      "pgo_pipeline": {
+        "step_a_instrumented": {
+          "exit_code": 0,
+          "elapsed_s": 2556.65,
+          "elapsed_human": "42m 36s",
+          "binary_bytes": 136563200,
+          "llvm_vp_counter_warnings": 32,
+          "version_output": "bs 0.5.0"
+        },
+        "step_b_workloads": {
+          "cli_commands": [
+            "--version",
+            "--help",
+            "status --json",
+            "markets --offline --json",
+            "sources verify --json",
+            "analytics summary --json",
+            "hook session-start --ide auto",
+            "search --help",
+            "fetch --help",
+            "local --help",
+            "research --help",
+            "osint --help",
+            "jobs --help"
+          ],
+          "cli_note": "dev --help exited 2 (no top-level dev subcommand)",
+          "mcp_jsonrpc_requests": 120,
+          "mcp_errors": 0,
+          "profraw_files": 1,
+          "profraw_bytes": 31952240
+        },
+        "step_c_merge": {
+          "exit_code": 0,
+          "merged_bytes": 32235728,
+          "instrumentation_level": "IR",
+          "total_functions": 84316,
+          "total_blocks": 1291722,
+          "total_count": 7171514,
+          "max_function_count": 639400,
+          "max_internal_block_count": 568067
+        },
+        "step_d_optimized": {
+          "exit_code": 0,
+          "elapsed_s": 1447.33,
+          "elapsed_human": "24m 06s",
+          "path": "target/release/bs.exe",
+          "version": "bs 0.5.0",
+          "bytes": 38868992,
+          "mib": 37.0684,
+          "delta_vs_baseline_bytes": 7354880,
+          "delta_vs_baseline_mib": 7.0142,
+          "delta_vs_baseline_pct": 23.3384,
+          "sha256": "5A018C1151C5E8EB1F69A0425E0F4366C378C106A6F1124ECA5B82CF05A9CEF9",
+          "version_cmd_ms": {
+            "runs": 15,
+            "median": 58.805,
+            "min": 51.291,
+            "max": 70.72
+          }
+        }
+      },
+      "host_path_leak_scan": {
+        "rust_crates_hits": 0,
+        "cargo_registry_hits": 0,
+        "rustup_hits": 0,
+        "forward_slash_hits": 0,
+        "ascii_eliminated_vs_baseline": 744,
+        "residual_c_cpp_hits": {
+          "ascii_btls_sys_boringssl": 1889,
+          "utf16le_btls_sys_boringssl": 735,
+          "utf16le_rquickjs_sys": 5,
+          "total": 2629,
+          "root_cause": "C/C++ build.rs __FILE__/assert literals in btls-sys (BoringSSL) and rquickjs-sys; Cargo trim-paths='object' strips Rust paths only (100% effective on Rust code)."
+        }
+      },
+      "rss_soak": {
+        "extended_1050": {
+          "exit_code": 0,
+          "requests": 1050,
+          "tool_count": 1,
+          "errors": 0,
+          "child_exit_code": 0,
+          "start_rss_mb": 11.1992,
+          "warmup_rss_mb": 11.7422,
+          "mid_rss_mb": 11.7461,
+          "end_rss_mb": 11.7852,
+          "peak_sampled_rss_mb": 11.7852,
+          "peak_os_working_set_mb": 11.7852,
+          "drift_from_warmup_pct": 0.3659,
+          "drift_from_start_pct": 5.2319,
+          "p50_ms": 0.1426,
+          "p95_ms": 0.2256,
+          "p99_ms": 0.277,
+          "elapsed_s": 0.2384,
+          "passed": true,
+          "samples": [
+            {
+              "req": 0,
+              "rss_mb": 11.1992
+            },
+            {
+              "req": 100,
+              "rss_mb": 11.7422
+            },
+            {
+              "req": 200,
+              "rss_mb": 11.7461
+            },
+            {
+              "req": 400,
+              "rss_mb": 11.7461
+            },
+            {
+              "req": 525,
+              "rss_mb": 11.7461
+            },
+            {
+              "req": 600,
+              "rss_mb": 11.7461
+            },
+            {
+              "req": 800,
+              "rss_mb": 11.7852
+            },
+            {
+              "req": 1000,
+              "rss_mb": 11.7852
+            },
+            {
+              "req": 1050,
+              "rss_mb": 11.7852
+            }
+          ]
+        },
+        "official_1000": {
+          "exit_code": 0,
+          "requests": 1000,
+          "warmup_rss_mb": 11.7148,
+          "final_rss_mb": 11.7266,
+          "drift_pct": 0.1,
+          "elapsed_s": 0.243,
+          "errors": 0,
+          "passed": true
+        }
+      },
+      "fast_anything": {
+        "version": "4.0.1",
+        "doctor_exit_code": 0,
+        "size_exit_code": 0,
+        "size_bytes": 38868992,
+        "scan_quick_exit_code": 1,
+        "scan_quick_note": "--quick requires a Python, JavaScript or TypeScript scan in fast-anything v4.0.1",
+        "resources_markets_offline": {
+          "exit_code": 0,
+          "runs": 5,
+          "median_elapsed_ms": 55.7224,
+          "median_cpu_s": 0.046875,
+          "median_committed_bytes": 2998272,
+          "median_resident_bytes": 9699328,
+          "median_read_bytes": 0,
+          "median_write_bytes": 11624
+        },
+        "scan_whole_status": {
+          "exit_code": 0,
+          "session": "my97b33s-214e42a5bd",
+          "files": 342,
+          "gain": 0.03
+        }
+      },
+      "quality_context": {
+        "forbid_unsafe_roots": "15/15",
+        "rust_files": 380,
+        "rust_nextest_passed": 5099,
+        "doc_tests_passed": 53,
+        "cargo_audit_vulns": 0,
+        "cargo_deny_status": "ok"
+      }
+    },
+    "live_network_fresh_ip": {
+      "recorded_at": "2026-12-30",
+      "command": "bs.exe bench --search --bots --concurrency 4 --delay-ms 1500 --json",
+      "raw_artifact": "live_network_fresh_ip_report",
+      "wall_s": 105.18,
+      "peak_rss_bytes": 39084032,
+      "peak_rss_mib": 37.2734,
+      "search": {
+        "total": 30,
+        "passed_pre_oracle_sync": 29,
+        "pass_rate_pre_sync_pct": 96.67,
+        "passed_post_oracle_sync": 30,
+        "pass_rate_post_sync_pct": 100.0,
+        "median_secs": 0.7049,
+        "p95_secs": 1.1692,
+        "min_engines": 1,
+        "oracle_sync_note": "Pre-sync miss on 'nginx documentation' returned official docs.nginx.com at #1 and #3 (duckduckgo). crates/bs-cli/src/bench.rs synced with crates/bs-search/tests/live_search_30.rs for nginx.com, openssl-library.org, docs.openssl.org, html.spec.whatwg.org, datatracker.ietf.org, and httpwg.org."
+      },
+      "bots": {
+        "total": 61,
+        "passed": 43,
+        "pass_rate_pct": 70.49,
+        "median_secs": 1.3303,
+        "p95_secs": 3.8353,
+        "vendors_100pct": {
+          "Akamai": "8/8",
+          "PerimeterX": "6/6",
+          "Anubis": "3/3",
+          "AWS WAF": "3/3"
+        },
+        "vendor_failures": {
+          "Cloudflare": "9/16 (7 HTTP 403)",
+          "DataDome": "5/11 (5 HTTP 403, 1 HTTP 401)",
+          "Imperva": "0/2 (1 HTTP 403, 1 HTTP 200 empty-or-tiny)",
+          "Kasada": "2/3 (1 HTTP 429)",
+          "Fastly": "0/1 (1 HTTP 200 empty-or-tiny)",
+          "In-house": "7/8 (1 HTTP 200 empty-or-tiny)"
+        },
+        "failure_status_totals": {
+          "http_403": 13,
+          "http_200_empty_or_tiny": 3,
+          "http_401": 1,
+          "http_429": 1
+        }
+      }
+    },
+    "compact_extract_eval": {
+      "depth": 10,
+      "optimized_512p_64d_s": 3.03,
+      "flat_rss_mib_up_to_2048p": 61.54,
+      "html_article_accuracy": "0/4",
+      "decision": "kept_out_of_bs_exe",
+      "note": "Excluded from bs.exe; deterministic pure-Rust extraction remains default."
+    }
+  },
+  "notes": [
+    "Baseline `status --json` unsupported or failed: {\"code\":\"INVALID_ARGS\",\"error\":\"error: unrecognized subcommand 'status'\\n\\n  tip: some similar subcommands exist: 'insta', 'visas', 'startups'\\n\\nUsage: bs-0.4.10.exe [OPTIONS] <COMMAND>\\n\\nFor more information, try '--help'.\",\"exit_code\":2}",
+    "Baseline `mcp` benchmark failed: no known offline read-only MCP tool in tools/list: ['academia', 'apis', 'audit', 'batch', 'books', 'colors', 'communities', 'dataset', 'deals', 'design', 'docs', 'doomscroll', 'extract', 'fetch', 'fetch_batch', 'fonts', 'free', 'git', 'intent', 'investors']"
+  ]
+}

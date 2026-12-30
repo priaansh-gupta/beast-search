@@ -29,3 +29,17 @@ assets/generate_features_svg.py
 # Private local docs
 RELEASING.md
 *_plan.md
+*_PLAN.md
+NOTICE
+v050_roadmap.md
+feature_dossiers_v050.md
+self_heal_matrix_v050.md
+repo_research_matrix.md
+competitive_analysis_v050.md
+EGM_*
+SWARM_*
+needle-spike*
+*.cact
+bench_fresh_ip.json
+.swarm/
+scripts/

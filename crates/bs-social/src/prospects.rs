@@ -272,6 +272,7 @@ pub struct LeadOverlayEntry {
     #[serde(default = "default_both")]
     pub mode: String,
     /// Source identifier matching [`ProspectSource::as_str`].
+    #[serde(alias = "kind")]
     pub source: String,
     /// Scope classification (`"public_company"` or `"public_community"`).
     #[serde(default = "default_public_company")]

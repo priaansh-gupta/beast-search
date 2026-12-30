@@ -6,7 +6,7 @@
 
 Conectar manualmente un servidor MCP en cada asistente de código implica buscar un archivo JSON o TOML distinto para cada editor, recordar si la clave raíz es `mcpServers`, `servers`, `context_servers` o `mcp`, y evitar problemas sutiles de wrappers `.cmd` o `.bat` en Windows. Una coma mal colocada puede romper toda la configuración MCP de tu editor.
 
-`bs install` (alias `bs install-mcp`) detecta automáticamente hasta 12 IDEs y CLIs de IA, respalda cada archivo existente como `.bak` y registra el binario nativo `bs` (`26.647 MiB`, `54.16 ms` de inicio en caliente) de forma atómica, dejando intactos todos los demás servidores MCP. Puedes ejecutarlo con el asistente interactivo, previsualizar cambios con `--dry-run` o automatizarlo limpiamente con `-y --mode discover` para un consumo mínimo de ventana de contexto (`1,022` chars RPC, `-96.3%` frente a `full`).
+`bs install` (alias `bs install-mcp`) detecta automáticamente hasta 12 IDEs y CLIs de IA, respalda cada archivo existente como `.bak` y registra el binario nativo `bs` (`26.647 MiB`, `54.16 ms` de inicio en caliente) de forma atómica, dejando intactos todos los demás servidores MCP. Puedes ejecutarlo con el asistente interactivo, previsualizar cambios con `--dry-run` o automatizarlo limpiamente con `-y `bs_run`` para un consumo mínimo de ventana de contexto (`1,022` chars RPC, `-96.3%` frente a `full`).
 
 ## Parte 2 — Referencia técnica
 
@@ -24,7 +24,9 @@ flowchart LR
     G -- "Antigravity" --> H["Directorio plugin (sin dir agents/)"]
     G -- "Codex" --> I["TOML [mcp_servers.beast-search]"]
     G -- "VS Code / Zed / OpenCode" --> J["JSON (servers / context_servers / mcp)"]
+<!-- sanitize:comparison-start -->
     G -- "Claude / Cursor / Gemini / Windsurf / Cline" --> K["JSON (mcpServers)"]
+<!-- sanitize:comparison-end -->
     H --> L["atomic_write_utf8"]
     I --> L
     J --> L
@@ -44,7 +46,7 @@ bs install-mcp [OPTIONS]
 | `--dry-run` | `false` | Muestra los cambios previstos sin escribir ningún archivo. |
 | `-y`, `--yes` | `false` | Omite los mensajes interactivos y configura todos los clientes detectados. |
 | `--mode <MODE>` | `lean` | Modo de herramientas MCP a registrar: `lean`, `discover`, `full` o `custom`. |
-| `--tools <LIST>` | ninguno | Lista separada por comas de herramientas MCP habilitadas (implica `--mode custom`). |
+| `--tools <LIST>` | ninguno | Lista separada por comas de herramientas MCP habilitadas (implica `bs_run` (1-tool MCP, `53` actions)). |
 
 Ejemplos comunes:
 
@@ -56,13 +58,13 @@ bs install
 bs install --dry-run
 
 # Non-interactive install for all detected clients in discover mode
-bs install -y --mode discover
+bs install -y `bs_run`
 
 # Configure Cursor with a custom subset of tools
 bs install-mcp --client cursor --tools search,fetch,docs,pkg,research
 
 # Install Antigravity plugin bundle
-bs install --client antigravity --mode lean
+bs install --client antigravity `bs_run`
 ```
 
 ### Clientes compatibles y rutas de configuración
@@ -72,7 +74,9 @@ bs install --client antigravity --mode lean
 | `antigravity` | Directorio plugin + `mcpServers` | `~/.gemini/config/plugins/beast-search/` |
 | `claude` | `mcpServers` (JSON) | `~/.claude.json` |
 | `claude-code` | `mcpServers` (JSON) | `~/.claude/settings.json` |
+<!-- sanitize:comparison-start -->
 | `claude-desktop` | `mcpServers` (JSON) | Windows `%APPDATA%\Claude\claude_desktop_config.json`; macOS `~/Library/Application Support/Claude/claude_desktop_config.json`; Linux `~/.config/Claude/claude_desktop_config.json` |
+<!-- sanitize:comparison-end -->
 | `cursor` | `mcpServers` (JSON) | `~/.cursor/mcp.json` |
 | `codex` | `[mcp_servers.beast-search]` (TOML) | `~/.codex/config.toml` |
 | `gemini` | `mcpServers` (JSON) | `~/.gemini/settings.json` |

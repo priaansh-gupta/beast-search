@@ -4,11 +4,11 @@
 
 Back to [Docs Index](README.md) · [Packages](pkg.md) · [Git Intelligence](git.md)
 
-## Part 1 — Marketing Overview
+## Part 1: Marketing Overview
 
 AI coding assistants often guess outdated library signatures from memory, and hopping between browser tabs to copy current documentation breaks focus. Hosted documentation services solve part of that problem, but they add external accounts, API keys, and extra latency.
 
-Beast Search queries authoritative documentation sources directly from your machine. Look up a library, technical standard, or docs page—optionally pinning a version or topic—and get back the most relevant sections with intact code examples, version comparisons, and community-verified answers.
+Beast Search queries authoritative documentation sources directly from your machine. Look up a library, technical standard, or docs page, optionally pinning a version or topic, and get back the most relevant sections with intact code examples, version comparisons, and community-verified answers.
 
 Who it's for:
 
@@ -18,7 +18,7 @@ Who it's for:
 
 ---
 
-## Part 2 — Technical Reference
+## Part 2: Technical Reference
 
 ### Architecture
 

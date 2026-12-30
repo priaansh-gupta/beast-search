@@ -244,17 +244,6 @@
       "tier": "free"
     },
     {
-      "id": "coincap",
-      "name": "CoinCap",
-      "category": "Cryptocurrency",
-      "description": "Real-time pricing and market activity for cryptocurrencies.",
-      "url": "https://docs.coincap.io/",
-      "auth": "none",
-      "https": true,
-      "cors": "yes",
-      "tier": "free"
-    },
-    {
       "id": "coingecko",
       "name": "CoinGecko",
       "category": "Cryptocurrency",
@@ -329,17 +318,6 @@
       "auth": "none",
       "https": true,
       "cors": "yes",
-      "tier": "free"
-    },
-    {
-      "id": "urlhaus",
-      "name": "URLhaus",
-      "category": "Developer Tools",
-      "description": "Abuse.ch malicious URL intelligence API.",
-      "url": "https://urlhaus-api.abuse.ch/",
-      "auth": "none",
-      "https": true,
-      "cors": "unknown",
       "tier": "free"
     },
     {
@@ -490,7 +468,7 @@
       "name": "Frankfurter",
       "category": "Finance & Currency",
       "description": "Open-source foreign exchange rates published by the European Central Bank.",
-      "url": "https://www.frankfurter.app/docs/",
+      "url": "https://frankfurter.dev/",
       "auth": "none",
       "https": true,
       "cors": "yes",
@@ -645,17 +623,6 @@
       "category": "Geocoding & Maps",
       "description": "Open-source geocoding and reverse geocoding backed by OpenStreetMap.",
       "url": "https://nominatim.org/release-docs/develop/api/Overview/",
-      "auth": "none",
-      "https": true,
-      "cors": "yes",
-      "tier": "free"
-    },
-    {
-      "id": "rest-countries",
-      "name": "REST Countries",
-      "category": "Geocoding & Maps",
-      "description": "Country metadata including flags, currencies, languages, and borders.",
-      "url": "https://restcountries.com/",
       "auth": "none",
       "https": true,
       "cors": "yes",
@@ -1234,6 +1201,17 @@
       "tier": "freemium"
     },
     {
+      "id": "dummyjson",
+      "name": "DummyJSON",
+      "category": "Testing & Placeholder",
+      "description": "Free fake REST API for placeholder JSON data, products, users, and auth testing.",
+      "url": "https://dummyjson.com/docs",
+      "auth": "none",
+      "https": true,
+      "cors": "yes",
+      "tier": "free"
+    },
+    {
       "id": "httpbin",
       "name": "HTTPBin",
       "category": "Testing & Placeholder",
@@ -1333,6 +1311,39 @@
       "tier": "free"
     },
     {
+      "id": "brightsky-dwd",
+      "name": "Bright Sky (DWD)",
+      "category": "Weather",
+      "description": "Open-source zero-key JSON API wrapping German Weather Service (DWD) observations, forecasts, radar, and alerts.",
+      "url": "https://brightsky.dev/docs/",
+      "auth": "none",
+      "https": true,
+      "cors": "yes",
+      "tier": "free"
+    },
+    {
+      "id": "eccc-geomet",
+      "name": "ECCC GeoMet (Canada)",
+      "category": "Weather",
+      "description": "Environment and Climate Change Canada OGC API for Canadian weather and daily climate observations back to 1840.",
+      "url": "https://api.weather.gc.ca/openapi",
+      "auth": "none",
+      "https": true,
+      "cors": "yes",
+      "tier": "free"
+    },
+    {
+      "id": "met-no-locationforecast",
+      "name": "MET Norway Locationforecast",
+      "category": "Weather",
+      "description": "Norwegian Meteorological Institute global 9-day GeoJSON forecast (requires contactable User-Agent).",
+      "url": "https://api.met.no/weatherapi/locationforecast/2.0/documentation",
+      "auth": "none",
+      "https": true,
+      "cors": "yes",
+      "tier": "free"
+    },
+    {
       "id": "nws-weather-gov",
       "name": "NWS (weather.gov)",
       "category": "Weather",
@@ -1355,6 +1366,94 @@
       "tier": "free"
     },
     {
+      "id": "open-meteo-air-quality",
+      "name": "Open-Meteo Air Quality",
+      "category": "Weather",
+      "description": "Global CAMS air quality forecasts for PM2.5, PM10, ozone, pollen, and AQI with no API key.",
+      "url": "https://open-meteo.com/en/docs/air-quality-api",
+      "auth": "none",
+      "https": true,
+      "cors": "yes",
+      "tier": "free"
+    },
+    {
+      "id": "open-meteo-archive",
+      "name": "Open-Meteo Historical Archive",
+      "category": "Weather",
+      "description": "Historical reanalysis weather data back to 1940 (ERA5, ERA5-Land, CERRA) with no API key.",
+      "url": "https://open-meteo.com/en/docs/historical-weather-api",
+      "auth": "none",
+      "https": true,
+      "cors": "yes",
+      "tier": "free"
+    },
+    {
+      "id": "open-meteo-climate",
+      "name": "Open-Meteo Climate Change",
+      "category": "Weather",
+      "description": "IPCC CMIP6 HighResMIP downscaled daily climate projections spanning 1950 to 2050.",
+      "url": "https://open-meteo.com/en/docs/climate-api",
+      "auth": "none",
+      "https": true,
+      "cors": "yes",
+      "tier": "free"
+    },
+    {
+      "id": "open-meteo-elevation",
+      "name": "Open-Meteo Elevation",
+      "category": "Weather",
+      "description": "Copernicus DEM 90m terrain elevation lookup by latitude and longitude.",
+      "url": "https://open-meteo.com/en/docs/elevation-api",
+      "auth": "none",
+      "https": true,
+      "cors": "yes",
+      "tier": "free"
+    },
+    {
+      "id": "open-meteo-ensemble",
+      "name": "Open-Meteo Ensemble Forecast",
+      "category": "Weather",
+      "description": "Multi-model probabilistic ensemble weather forecast members (ECMWF, ICON EPS, GFS).",
+      "url": "https://open-meteo.com/en/docs/ensemble-api",
+      "auth": "none",
+      "https": true,
+      "cors": "yes",
+      "tier": "free"
+    },
+    {
+      "id": "open-meteo-flood",
+      "name": "Open-Meteo Flood",
+      "category": "Weather",
+      "description": "Global Flood Awareness System (GloFAS) river discharge forecasts and simulations.",
+      "url": "https://open-meteo.com/en/docs/flood-api",
+      "auth": "none",
+      "https": true,
+      "cors": "yes",
+      "tier": "free"
+    },
+    {
+      "id": "open-meteo-geocoding",
+      "name": "Open-Meteo Geocoding",
+      "category": "Weather",
+      "description": "GeoNames-backed global city and location geocoding returning coordinates, elevation, and timezone.",
+      "url": "https://open-meteo.com/en/docs/geocoding-api",
+      "auth": "none",
+      "https": true,
+      "cors": "yes",
+      "tier": "free"
+    },
+    {
+      "id": "open-meteo-marine",
+      "name": "Open-Meteo Marine",
+      "category": "Weather",
+      "description": "Global ocean wave height, swell, period, direction, and sea surface temperature forecasts.",
+      "url": "https://open-meteo.com/en/docs/marine-weather-api",
+      "auth": "none",
+      "https": true,
+      "cors": "yes",
+      "tier": "free"
+    },
+    {
       "id": "openweathermap",
       "name": "OpenWeatherMap",
       "category": "Weather",
@@ -1364,6 +1463,28 @@
       "https": true,
       "cors": "yes",
       "tier": "freemium"
+    },
+    {
+      "id": "rainviewer-radar",
+      "name": "RainViewer Weather Radar",
+      "category": "Weather",
+      "description": "Global precipitation radar frame metadata and map tile paths with no API key.",
+      "url": "https://www.rainviewer.com/api.html",
+      "auth": "none",
+      "https": true,
+      "cors": "yes",
+      "tier": "free"
+    },
+    {
+      "id": "smhi-open-data",
+      "name": "SMHI Open Data (Sweden)",
+      "category": "Weather",
+      "description": "Swedish Meteorological and Hydrological Institute zero-key JSON point forecast API.",
+      "url": "https://opendata.smhi.se/apidocs/",
+      "auth": "none",
+      "https": true,
+      "cors": "yes",
+      "tier": "free"
     },
     {
       "id": "wttr-in",

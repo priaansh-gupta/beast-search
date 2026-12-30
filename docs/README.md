@@ -1,6 +1,6 @@
 # Beast Search (`bs`) Documentation Index
 
-Beast Search (`bs`) is a single-binary, zero-key Rust CLI and Model Context Protocol (MCP) server (`26.647 MiB` stripped release binary, `54.16 ms` median warm startup, `AGPL-3.0-only`) for web search, stealth page fetching, structured extraction, crawling, research, developer lookups, OSINT, design tooling, and read-only local file intelligence. Every command runs locally with zero required API keys, zero headless browser downloads, and predictable JSON or Markdown output.
+Beast Search (`bs`) is a single-binary, zero-key pure safe-Rust (`14` crates, Rust `1.101.0`, `AGPL-3.0-only`) CLI and 1-tool Model Context Protocol (MCP) server (`bs_run`, `53` canonical actions) for web search, stealth page fetching, structured extraction, crawling, research, developer lookups, OSINT, design tooling, global markets, and read-only local file intelligence. Every command runs locally with zero required API keys, zero headless browser downloads, and predictable JSON or Markdown output.
 
 ## Quickstart
 
@@ -14,7 +14,7 @@ bs search "rust async select" --limit 5
 bs fetch https://example.com --format md
 
 # Register Beast Search with your IDE or AI client (preview first)
-bs install-mcp --dry-run
+bs install --dry-run
 ```
 
 Global compaction flags work on any command to protect LLM context budgets:
@@ -40,7 +40,7 @@ flowchart LR
     MCP --> CFG
 ```
 
-## All 62 Feature Guides
+## All 68 Feature Guides
 
 ### Core Web, Research & Configuration (12)
 
@@ -75,14 +75,14 @@ flowchart LR
 | `bs apis` | [apis.md](apis.md) | Search curated public APIs with live `--check` HTTP/TLS probes. |
 | `bs free` | [free.md](free.md) | Dev/student/startup credits (`CC BY 4.0`), `--stack`, and `--compare`. |
 
-### Data, Jobs, Social & Discovery (30)
+### Data, Jobs, Social & Discovery (31)
 
 | Command | Guide | Summary |
 | --- | --- | --- |
 | `bs jobs` | [jobs.md](jobs.md) | 120 dedicated pure-Rust ATS parsers + 399 multi-board specs, `match_score`, RFC 4180 CSV, curated tech job feed. |
 | `bs papers` | [papers.md](papers.md) | Academic search (arXiv, OpenAlex, Semantic Scholar, Europe PMC) + legal OA `--extract`/`--download`. |
 | `bs patents` | [patents.md](patents.md) | Zero-key public Google Patents search by keyword, assignee, or inventor. |
-| `bs academia` | [academia.md](academia.md) | Universities & Scholarships (`.ics`, `--compare` Wikidata, `--live-dates`, 10 student visa portals). |
+| `bs academia` | [academia.md](academia.md) | Universities & Scholarships (`.ics`, `--compare` Wikidata, `--live-dates`, 10 student visa portals; see `bs visas` for 15 jurisdictions × 8 types). |
 | `bs books` | [books.md](books.md) | Legal open-access books and public-domain libraries + `--extract`/`--download`. |
 | `bs dataset` | [dataset.md](dataset.md) | Zero-key dataset search across Hugging Face, Zenodo, OpenML, World Bank, OWID, and Data.gov. |
 | `bs news` | [news.md](news.md) | 258 verified RSS/Atom feeds, OPML 2.0, Forex Factory, and developer feeds. |
@@ -97,36 +97,42 @@ flowchart LR
 | `bs intent` | [intent.md](intent.md) | Discover pain points, alternatives, and how-to intent. |
 | `bs communities` | [communities.md](communities.md) | Zero-key Discord, Threads, WhatsApp, Reddit, Facebook, and X communities. |
 | `bs music` | [music.md](music.md) | CC0/open MusicBrainz, Cover Art, ListenBrainz, LRCLIB, Radio Browser, and `--kind sfx`. |
-| `bs sponsors` | [sponsors.md](sponsors.md) | Events, Vendors & Sponsors — OpenCollective GraphQL v2, GH Sponsors HTML, JSON-LD, ProPublica 990. |
-| `bs shop` | [shop.md](shop.md) | Shopping & Coupons — Open Facts, Open Prices, Wikidata GTIN, FX, travel links, WAF diagnostics. |
-| `bs deals` | [deals.md](deals.md) | Shopping & Coupons — CheapShark, OzBargain/DealNews RSS, official offers, coupon-farm blocklist. |
-| `bs investors` | [investors.md](investors.md) | Startups, Investors & Grants — SEC EDGAR `Form D`/`Form C`, `Form ADV` links, open directories. |
-| `bs visas` | [visas.md](visas.md) | Travel, Visas & Maps — 15 official government portals, 8 types, anti-spoofing guard. |
-| `bs startups` | [startups.md](startups.md) | Startups, Investors & Grants — `--mode launches\|funding\|funded\|launch\|sponsors\|investors`. |
+| `bs sponsors` | [sponsors.md](sponsors.md) | Events, Vendors & Sponsors, OpenCollective GraphQL v2, GH Sponsors HTML, JSON-LD, ProPublica 990. |
+| `bs shop` | [shop.md](shop.md) | Shopping & Coupons, Open Facts, Open Prices, Wikidata GTIN, FX, travel links, WAF diagnostics. |
+| `bs deals` | [deals.md](deals.md) | Shopping & Coupons, CheapShark, OzBargain/DealNews RSS, official offers, coupon-farm blocklist. |
+| `bs investors` | [investors.md](investors.md) | Startups, Investors & Grants, SEC EDGAR `Form D`/`Form C`, `Form ADV` links, open directories. |
+| `bs visas` | [visas.md](visas.md) | Travel, Visas & Maps, 15 official government portals, 8 types, anti-spoofing guard. |
+| `bs startups` | [startups.md](startups.md) | Startups, Investors & Grants, `--mode launches\|funding\|funded\|launch\|sponsors\|investors`. |
 | `bs media` | [media.md](media.md) | Zero-key Wikimedia, Openverse, NASA, Archive, Met, Art Institute, Iconify, Poly Haven (`gif`/`3d`). |
-| `bs maps` | [maps.md](maps.md) | Travel, Visas & Maps — OpenStreetMap Nominatim/Overpass (`--preset`) or Google Maps. |
+| `bs maps` | [maps.md](maps.md) | Travel, Visas & Maps, OpenStreetMap Nominatim/Overpass (`--preset`) or Google Maps. |
 | `bs prospects` | [prospects.md](prospects.md) | Ethical public-signal B2B/B2C discovery (zero personal email / LinkedIn scraping). |
 | `bs legal` | [legal.md](legal.md) | Official legal, regulation, and case-law search across 7 jurisdictions (15 zero-key sources). |
 | `bs safety` | [safety.md](safety.md) | openFDA, DailyMed, RxNorm, CPSC, NHTSA, CFPB, NADAC, and Open Food Facts 0–100 score. |
+| `bs markets` | [markets.md](markets.md) | Global markets router: 109 zero-key HTTPS endpoints across 70 countries + `GLOBAL`, 10 categories, disclaimer. |
 | `bs events-calc` | [events-calc.md](events-calc.md) | Deterministic venue layout sizer, Hamilton budget splitter, and RFP Markdown generator. |
 
-### Local Files, MCP & Operations (9)
+### Local Files, MCP & Operations (14)
 
 | Command / Topic | Guide | Summary |
 | --- | --- | --- |
 | `bs local` / `bs find` | [local.md](local.md) | Read-only local file search, props/MIME spoof, archives, duplicates, threat scan, and AI sessions. |
 | `bs watch` | [watch.md](watch.md) | Local price ATL tracking, restock flip alerts, JSONPath/CSS selectors, and SHA-256 page-diff snapshots. |
 | `bs mcp` | [mcp.md](mcp.md) | Run the MCP server over `stdio` or Streamable HTTP (`/mcp`). |
-| Skills & Plugins | [skills.md](skills.md) | Bundled skill definitions and plugin integration guidance. |
+| Skills & Plugins | [skills.md](skills.md) | 1 unified skill (`SKILL.md`) with 7 lazy domain reference guides. |
 | `bs install` (`install-mcp`) | [install-mcp.md](install-mcp.md) | Register Beast Search with supported IDEs and AI clients. |
 | `bs uninstall` (`uninstall-mcp`) | [uninstall.md](uninstall.md) | Surgically remove Beast Search entries from local IDEs and clients. |
 | `bs bench` | [bench.md](bench.md) | Run bot-detection, search quality, and CLI smoke benchmarks. |
 | `bs update` (`upgrade`) | [update.md](update.md) | Check or install verified GitHub Release updates for `bs`. |
 | `bs shell` | [shell.md](shell.md) | Interactive `bs>` REPL session in the terminal. |
+| `bs analytics` | [analytics.md](analytics.md) | Local privacy-preserving NDJSON analytics spool with daily-salted HMAC-SHA256 hashing. |
+| `bs auth` | [auth.md](auth.md) | Optional fail-closed OS keyring credentials for login-gated non-YouTube social reads. |
+| `bs hook` | [hooks.md](hooks.md) | Native zero-network, fail-open IDE lifecycle hook handlers across hook-capable clients. |
+| Monitoring & Canaries | [monitoring.md](monitoring.md) | Source overlay layout, SSRF/size limits, and automated weekly health monitoring. |
+| `bs status` (Runtime) | [runtime.md](runtime.md) | On-device `static-embed` runtime asset status, cache paths, and offline flags. |
 
-## Optional Local AI (`Vision, OCR & Embeddings`)
+## Local Runtime (`static-embed` & Deterministic Extraction)
 
-Beast Search requires **no local or cloud AI models** to run. Optional, **off-by-default** sidecar integration hooks for vision extraction, OCR, and embeddings live in `bs-core/src/local_ai.rs` so teams that want local multimodal enrichment can opt in explicitly without inflating the default binary or adding mandatory dependencies.
+Beast Search requires **no cloud APIs or external runtimes** to run. On-device semantic indexing is provided by `static-embed` (`~29 MiB` cached on disk, `~3.7 MiB` packed in memory, integrity-verified with SHA-256, zero cloud calls), while structured extraction runs via fast deterministic parsers (`JSON-LD`, hydration blobs, HTML tables, DOM density, and markup extractors) with graceful offline fallback. See [runtime.md](runtime.md) for status fields, cache paths, and offline flags.
 
 ## License & Honest Zero-Key Design
 

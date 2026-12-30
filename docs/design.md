@@ -4,7 +4,7 @@
 
 Back to [Docs Index](README.md) · [UI Libraries](ui.md) · [Fonts](fonts.md) · [Colors](colors.md)
 
-## Part 1 — Marketing Overview
+## Part 1: Marketing Overview
 
 Building an interface or documenting an existing brand's visual language usually means inspecting stylesheets for hours to copy colors, font families, spacing scales, and corner radii. Keeping those tokens consistent across design docs and frontend stylesheets takes even longer.
 
@@ -18,7 +18,7 @@ Who it's for:
 
 ---
 
-## Part 2 — Technical Reference
+## Part 2: Technical Reference
 
 ### Architecture
 

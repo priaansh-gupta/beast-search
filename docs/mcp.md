@@ -1,12 +1,12 @@
 # Beast Search MCP Server (`bs mcp`)
 
-`bs mcp` exposes Beast Search as a Model Context Protocol (MCP) server over `stdio` (default) or Streamable HTTP (`/mcp`). It supports four exposure modes (`lean`, `discover`, `full`, and `custom`) across **47 tools** so coding assistants stay within tight context budgets while keeping every web, developer, research, and local capability reachable.
+`bs mcp` exposes Beast Search as a Model Context Protocol (MCP) server over `stdio` (default) or Streamable HTTP (`/mcp`). In `v0.5.0`, it exposes **1 unified tool (`bs_run`)** (`readOnlyHint: true`, `destructiveHint: false`, `idempotentHint: true`) routing all **`53` canonical actions** (`52` leaf `batch` actions, `markets` #53) so coding assistants keep context usage ultra-lean.
 
-## Part 1 — Marketing Overview
+## Part 1: Marketing Overview
 
 Loading dozens of verbose tool definitions into every conversation burns an AI assistant's context window before you even ask a question. Teams end up turning off useful tools just to leave room for their actual work.
 
-Beast Search solves tool bloat with flexible exposure tiers inside one lightweight local server. Keep your assistant ultra-lean with just two dynamic discovery tools, focus strictly on core search and reading, or enable compact or full tool access whenever a workflow calls for it—complete with self-healing error guidance and automatic truncation for oversized results.
+Beast Search solves tool bloat with flexible exposure tiers inside one lightweight local server. Keep your assistant ultra-lean with just two dynamic discovery tools, focus strictly on core search and reading, or enable compact or full tool access whenever a workflow calls for it, complete with self-healing error guidance and automatic truncation for oversized results.
 
 Who it's for:
 
@@ -16,7 +16,7 @@ Who it's for:
 
 ---
 
-## Part 2 — Technical Reference
+## Part 2: Technical Reference
 
 ### Architecture Diagram
 
@@ -30,7 +30,7 @@ flowchart LR
     E --> F
     F -- "lean (1,033 chars)" --> G["search + fetch"]
     F -- "discover (1,022 chars, -96.3%)" --> H["search_tools + call_tool"]
-    F -- "full (47 tools)" --> I["All 47 tools"]
+    F -- "bs_run (1 tool)" --> I["All 53 canonical actions"]
     F -- "custom" --> J["--tools / config.toml"]
     G --> K["Work Semaphore (4) + PageCache (16 / 4 MiB / 5m TTL)"]
     H --> K
@@ -176,7 +176,7 @@ Combine `--mode discover` with `--compact-schemas`, which keeps `name`, `inputSc
 | MCP Mode | Tools | RPC Chars | Tools JSON | Est. Tokens | Savings vs `full` |
 | --- | --- | --- | --- | --- | --- |
 | **`discover`** | `2` (`search_tools`, `call_tool`) | **`1,022`** | `941` | `~235` | **`-96.3%`** |
-| **`lean`** | `2` (`search`, `fetch`) | **`1,033`** | `989` | `~247` | — (under `1,100`-char cap) |
+| **`lean`** | `2` (`search`, `fetch`) | **`1,033`** | `989` | `~247` |, (under `1,100`-char cap) |
 | **`full --compact-schemas`** | **`39`** | **`12,952`** | `12,871` | `~3,218` | **`-49.7%`** |
 | **`full`** | **`39`** | **`25,680`** | `25,599` | `~6,400` | baseline |
 

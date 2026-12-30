@@ -1,14 +1,14 @@
 # Deals & Coupons (`bs deals`)
 
-**Deals & Coupons** (`bs deals`) finds verified-source deals and official merchant offer pages across CheapShark, OzBargain RSS, DealNews RSS, first-party `/deals`/`/offers`/`/student-discount`/`/sales` URLs, and curated Reddit deal communities—with a strict **SEO coupon-farm blocklist** and explicit **`VerifiedStatus` provenance** on every item.
+**Deals & Coupons** (`bs deals`) finds verified-source deals and official merchant offer pages across CheapShark, OzBargain RSS, DealNews RSS, first-party `/deals`/`/offers`/`/student-discount`/`/sales` URLs, and curated Reddit deal communities, with a strict **SEO coupon-farm blocklist** and explicit **`VerifiedStatus` provenance** on every item.
 
 Back to [Docs Index](README.md) · [Shopping & Product Lookup](shop.md) · [Free Tiers & Credits](free.md) · [Communities](communities.md) · [Reddit](reddit.md)
 
-## Part 1 — Marketing Overview
+## Part 1: Marketing Overview
 
-Searching for a coupon code online usually lands you on a farm of spam pages pushing dead, fabricated discount codes. It wastes time and erodes trust—especially when an AI assistant promises checkout savings based on stale snippets.
+Searching for a coupon code online usually lands you on a farm of spam pages pushing dead, fabricated discount codes. It wastes time and erodes trust, especially when an AI assistant promises checkout savings based on stale snippets.
 
-Beast Search filters out coupon farms before results ever reach you. It gathers transparent public deal feeds, links straight to official merchant offer and student-discount pages, and labels every listing with clear provenance so you always know where a deal came from—and never claims a discount is guaranteed until you verify it at checkout.
+Beast Search filters out coupon farms before results ever reach you. It gathers transparent public deal feeds, links straight to official merchant offer and student-discount pages, and labels every listing with clear provenance so you always know where a deal came from, and never claims a discount is guaranteed until you verify it at checkout.
 
 Who it's for:
 
@@ -18,7 +18,7 @@ Who it's for:
 
 ---
 
-## Part 2 — Technical Reference
+## Part 2: Technical Reference
 
 ### Architecture (`v0.2.0`)
 
@@ -54,10 +54,10 @@ bs deals [query] [OPTIONS]
 ### Provenance, Attribution & Blocklist Guarantees
 
 - **`VerifiedStatus` enum:**
-  - `MerchantOfficial` — First-party merchant offer/sales/student-discount URLs.
-  - `CommunityReported` — Community deal feeds such as OzBargain RSS, DealNews RSS, and CheapShark.
-  - `ExpiredReported` — Deals marked expired in upstream metadata.
-  - `Unverified` — Any other source whose checkout status cannot be confirmed.
+  - `MerchantOfficial`, First-party merchant offer/sales/student-discount URLs.
+  - `CommunityReported`, Community deal feeds such as OzBargain RSS, DealNews RSS, and CheapShark.
+  - `ExpiredReported`, Deals marked expired in upstream metadata.
+  - `Unverified`, Any other source whose checkout status cannot be confirmed.
 - **Coupon-farm blocklist (`BLOCKED_COUPON_FARM_DOMAINS` / `is_blocked_coupon_farm`):** Strips low-trust SEO coupon farms while explicitly allowing transparent community deal aggregators (`ozbargain.com.au`, `dealnews.com`).
 - **CheapShark attribution:** Always preserves the required `https://www.cheapshark.com/redirect?dealID=...` redirect URL (`CHEAPSHARK_REDIRECT_BASE`).
 - **Mandatory disclaimer (`DEAL_DISCLAIMER`):** Every `DealsReport` includes an explicit disclaimer stating that `bs deals` **never claims checkout validity**.

@@ -11,8 +11,13 @@ use serde_json::{Map, Value, json};
 use crate::cli::McpModeArg;
 
 const EMBEDDED_PLUGIN_JSON: &str = include_str!("../../../plugin.json");
-const EMBEDDED_RULES_MD: &str = include_str!("../../../rules/AGENTS.md");
-const EMBEDDED_HOOKS_JSON: &str = include_str!("../../../hooks.json");
+const EMBEDDED_RULES_MD: &str = include_str!("../../../rules/beast-search.md");
+const EMBEDDED_HOOKS_JSON: &str = include_str!("../../../hooks/hooks.json");
+
+/// Start marker wrapping the managed VS Code Copilot instruction block.
+pub(crate) const COPILOT_MARKER_START: &str = "<!-- beast-search:start -->";
+/// End marker wrapping the managed VS Code Copilot instruction block.
+pub(crate) const COPILOT_MARKER_END: &str = "<!-- beast-search:end -->";
 
 /// Supported MCP/plugin host applications.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -142,14 +147,27 @@ pub fn normalize_native_binary_path(exe: &Path, home: Option<&Path>) -> PathBuf 
     cleaned
 }
 
+fn strip_outer_quotes(raw: &str) -> &str {
+    let bytes = raw.as_bytes();
+    if bytes.len() >= 2
+        && ((bytes[0] == b'"' && bytes[bytes.len() - 1] == b'"')
+            || (bytes[0] == b'\'' && bytes[bytes.len() - 1] == b'\''))
+    {
+        &raw[1..raw.len() - 1]
+    } else {
+        raw
+    }
+}
+
 fn strip_windows_verbatim_prefix(path: &Path) -> PathBuf {
     let s = path.to_string_lossy();
-    if let Some(rest) = s.strip_prefix(r"\\?\UNC\") {
+    let unquoted = strip_outer_quotes(s.trim());
+    if let Some(rest) = unquoted.strip_prefix(r"\\?\UNC\") {
         PathBuf::from(format!(r"\\{rest}"))
-    } else if let Some(rest) = s.strip_prefix(r"\\?\") {
+    } else if let Some(rest) = unquoted.strip_prefix(r"\\?\") {
         PathBuf::from(rest)
     } else {
-        path.to_path_buf()
+        PathBuf::from(unquoted)
     }
 }
 
@@ -251,7 +269,11 @@ pub fn install_mcp_configs_for_clients(
             match client {
                 McpClient::Antigravity => write_antigravity_plugin(&path, &clean_bin, &args)?,
                 McpClient::Codex => write_codex_toml(&path, &clean_bin, &args)?,
-                McpClient::Vscode => write_json_config(&path, "servers", &clean_bin, &args)?,
+                McpClient::Vscode => {
+                    write_json_config(&path, "servers", &clean_bin, &args)?;
+                    let copilot_path = copilot_instructions_path(&home);
+                    upsert_copilot_instructions(&copilot_path)?;
+                }
                 McpClient::Zed => write_json_config(&path, "context_servers", &clean_bin, &args)?,
                 McpClient::Opencode => write_opencode_json(&path, &clean_bin, &args)?,
                 _ => write_json_config(&path, "mcpServers", &clean_bin, &args)?,
@@ -728,14 +750,113 @@ fn write_codex_toml(path: &Path, binary_path: &Path, args: &[&str]) -> Result<()
     atomic_write_with_backup(path, &updated)
 }
 
+pub(crate) fn copilot_instructions_path(home: &Path) -> PathBuf {
+    home.join(".github").join("copilot-instructions.md")
+}
+
+/// Returns `true` when `path` contains a managed `beast-search` Copilot instruction block.
+#[must_use]
+pub(crate) fn has_copilot_instructions_block(path: &Path) -> bool {
+    let Ok(raw) = std::fs::read_to_string(path) else {
+        return false;
+    };
+    let clean = raw.trim_start_matches('\u{FEFF}');
+    find_copilot_marker_range(clean).is_some()
+}
+
+fn find_copilot_marker_range(content: &str) -> Option<(usize, usize)> {
+    let start = content.find(COPILOT_MARKER_START)?;
+    let search_after = start + COPILOT_MARKER_START.len();
+    let rel_end = content[search_after..].find(COPILOT_MARKER_END)?;
+    let end = search_after + rel_end + COPILOT_MARKER_END.len();
+    Some((start, end))
+}
+
+fn render_copilot_marker_block() -> String {
+    format!(
+        "{COPILOT_MARKER_START}\n{}\n{COPILOT_MARKER_END}",
+        EMBEDDED_RULES_MD.trim()
+    )
+}
+
+/// Idempotently inserts or updates the managed `beast-search` marker block in
+/// a `.github/copilot-instructions.md` file. Returns `true` when the file changed.
+pub fn upsert_copilot_instructions(path: &Path) -> Result<bool> {
+    let existing = match std::fs::read_to_string(path) {
+        Ok(content) => content,
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => String::new(),
+        Err(err) => return Err(err.into()),
+    };
+    let clean = existing.trim_start_matches('\u{FEFF}');
+    let block = render_copilot_marker_block();
+
+    let updated = if let Some((start, end)) = find_copilot_marker_range(clean) {
+        format!("{}{block}{}", &clean[..start], &clean[end..])
+    } else if clean.contains(COPILOT_MARKER_START) {
+        return Err(BeastError::Config(format!(
+            "unclosed {COPILOT_MARKER_START} marker in {}",
+            path.display()
+        )));
+    } else if clean.trim().is_empty() {
+        format!("{block}\n")
+    } else {
+        format!("{}\n\n{block}\n", clean.trim_end_matches(['\r', '\n']))
+    };
+
+    if updated == clean && !existing.is_empty() {
+        return Ok(false);
+    }
+    if existing.is_empty() {
+        atomic_write_utf8(path, &updated)?;
+    } else {
+        atomic_write_with_backup(path, &updated)?;
+    }
+    Ok(true)
+}
+
+/// Idempotently removes the managed `beast-search` marker block from a
+/// `.github/copilot-instructions.md` file. Deletes the file only if it becomes empty.
+/// Returns `true` when the marker block was removed.
+pub fn remove_copilot_instructions_block(path: &Path) -> Result<bool> {
+    let existing = match std::fs::read_to_string(path) {
+        Ok(content) => content,
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Ok(false),
+        Err(err) => return Err(err.into()),
+    };
+    let clean = existing.trim_start_matches('\u{FEFF}');
+    let Some((start, end)) = find_copilot_marker_range(clean) else {
+        return Ok(false);
+    };
+
+    let before = clean[..start].trim_end_matches(['\r', '\n']);
+    let after = clean[end..].trim_start_matches(['\r', '\n']);
+    let updated = match (before.is_empty(), after.is_empty()) {
+        (true, true) => String::new(),
+        (true, false) => format!("{}\n", after.trim_end_matches(['\r', '\n'])),
+        (false, true) => format!("{before}\n"),
+        (false, false) => format!("{before}\n\n{}\n", after.trim_end_matches(['\r', '\n'])),
+    };
+
+    if updated.is_empty() {
+        std::fs::remove_file(path)?;
+    } else {
+        atomic_write_utf8(path, &updated)?;
+    }
+    Ok(true)
+}
+
 fn write_antigravity_plugin(plugin_dir: &Path, binary_path: &Path, args: &[&str]) -> Result<()> {
     std::fs::create_dir_all(plugin_dir.join("rules"))?;
+    std::fs::create_dir_all(plugin_dir.join("hooks"))?;
     atomic_write_utf8(&plugin_dir.join("plugin.json"), EMBEDDED_PLUGIN_JSON)?;
     atomic_write_utf8(
-        &plugin_dir.join("rules").join("AGENTS.md"),
+        &plugin_dir.join("rules").join("beast-search.md"),
         EMBEDDED_RULES_MD,
     )?;
-    atomic_write_utf8(&plugin_dir.join("hooks.json"), EMBEDDED_HOOKS_JSON)?;
+    atomic_write_utf8(
+        &plugin_dir.join("hooks").join("hooks.json"),
+        EMBEDDED_HOOKS_JSON,
+    )?;
     write_json_config(
         &plugin_dir.join("mcp_config.json"),
         "mcpServers",
@@ -743,11 +864,15 @@ fn write_antigravity_plugin(plugin_dir: &Path, binary_path: &Path, args: &[&str]
         args,
     )?;
 
-    // Copy skills/ and assets/bs-logo.png when invoked from a repository checkout.
+    // Copy skills/, sources/, and assets/bs-logo.png when invoked from a repository checkout.
     if let Ok(cwd) = std::env::current_dir() {
         let src_skills = cwd.join("skills");
         if src_skills.is_dir() {
             copy_dir_recursive(&src_skills, &plugin_dir.join("skills"))?;
+        }
+        let src_sources = cwd.join("sources");
+        if src_sources.is_dir() {
+            copy_dir_recursive(&src_sources, &plugin_dir.join("sources"))?;
         }
         let src_logo = cwd.join("assets").join("bs-logo.png");
         if src_logo.is_file() {
@@ -843,5 +968,151 @@ mod tests {
             assert!(item.description.contains("Why OFF:"));
             assert!(item.description.contains("[0 MB]"));
         }
+    }
+
+    #[test]
+    fn antigravity_plugin_writes_rules_hooks_and_sources() {
+        let tmp = tempfile::tempdir().unwrap();
+        let plugin_dir = tmp.path().join("beast-search");
+        write_antigravity_plugin(
+            &plugin_dir,
+            Path::new(r"C:\Users\Jane Doe\bin\bs.exe"),
+            &["mcp"],
+        )
+        .unwrap();
+
+        assert!(plugin_dir.join("plugin.json").is_file());
+        assert!(plugin_dir.join("rules").join("beast-search.md").is_file());
+        assert!(plugin_dir.join("hooks").join("hooks.json").is_file());
+        assert!(!plugin_dir.join("rules").join("AGENTS.md").exists());
+        assert!(!plugin_dir.join("hooks.json").exists());
+
+        let mcp_raw = std::fs::read_to_string(plugin_dir.join("mcp_config.json")).unwrap();
+        let parsed: Value = serde_json::from_str(&mcp_raw).unwrap();
+        assert_eq!(
+            parsed["mcpServers"]["beast-search"]["command"],
+            json!(r"C:\Users\Jane Doe\bin\bs.exe")
+        );
+        assert_eq!(parsed["mcpServers"]["beast-search"]["args"], json!(["mcp"]));
+
+        if Path::new("sources").is_dir() {
+            assert!(plugin_dir.join("sources").is_dir());
+        }
+    }
+
+    #[test]
+    fn binary_paths_with_spaces_and_quotes_are_normalized() {
+        let tmp = tempfile::tempdir().unwrap();
+        let quoted_verbatim = Path::new(r#""\\?\C:\Users\Jane Doe\bin\bs.exe""#);
+        let normalized = normalize_native_binary_path(quoted_verbatim, None);
+        assert_eq!(normalized, PathBuf::from(r"C:\Users\Jane Doe\bin\bs.exe"));
+
+        let clients = [
+            McpClient::Cursor,
+            McpClient::Codex,
+            McpClient::Opencode,
+            McpClient::Zed,
+        ];
+        install_mcp_configs_for_clients(
+            &clients,
+            quoted_verbatim,
+            McpModeArg::Lean,
+            &[],
+            false,
+            Some(tmp.path()),
+            Some(tmp.path()),
+        )
+        .unwrap();
+
+        let cursor_json: Value = serde_json::from_str(
+            &std::fs::read_to_string(client_config_path(
+                McpClient::Cursor,
+                tmp.path(),
+                tmp.path(),
+            ))
+            .unwrap(),
+        )
+        .unwrap();
+        assert_eq!(
+            cursor_json["mcpServers"]["beast-search"]["command"],
+            json!(r"C:\Users\Jane Doe\bin\bs.exe")
+        );
+        assert_eq!(
+            cursor_json["mcpServers"]["beast-search"]["args"],
+            json!(["mcp"])
+        );
+
+        let codex_toml =
+            std::fs::read_to_string(client_config_path(McpClient::Codex, tmp.path(), tmp.path()))
+                .unwrap();
+        assert!(codex_toml.contains(r#"command = "C:\\Users\\Jane Doe\\bin\\bs.exe""#));
+        assert!(codex_toml.contains(r#"args = ["mcp"]"#));
+
+        let opencode_json: Value = serde_json::from_str(
+            &std::fs::read_to_string(client_config_path(
+                McpClient::Opencode,
+                tmp.path(),
+                tmp.path(),
+            ))
+            .unwrap(),
+        )
+        .unwrap();
+        assert_eq!(
+            opencode_json["mcp"]["beast-search"]["command"],
+            json!([r"C:\Users\Jane Doe\bin\bs.exe", "mcp"])
+        );
+    }
+
+    #[test]
+    fn copilot_marker_block_is_idempotent_and_preserves_user_content() {
+        let tmp = tempfile::tempdir().unwrap();
+        let file = tmp.path().join(".github").join("copilot-instructions.md");
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        std::fs::write(&file, "# Repo Rules\nKeep edits minimal.\n").unwrap();
+
+        assert!(upsert_copilot_instructions(&file).unwrap());
+        let after_first = std::fs::read_to_string(&file).unwrap();
+        assert!(after_first.contains("# Repo Rules\nKeep edits minimal."));
+        assert!(after_first.contains(COPILOT_MARKER_START));
+        assert!(after_first.contains(COPILOT_MARKER_END));
+        assert!(has_copilot_instructions_block(&file));
+
+        // Second upsert is a no-op.
+        assert!(!upsert_copilot_instructions(&file).unwrap());
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), after_first);
+
+        // Removing marker block restores user content cleanly.
+        assert!(remove_copilot_instructions_block(&file).unwrap());
+        let after_remove = std::fs::read_to_string(&file).unwrap();
+        assert_eq!(after_remove, "# Repo Rules\nKeep edits minimal.\n");
+        assert!(!has_copilot_instructions_block(&file));
+
+        // Second removal is a no-op.
+        assert!(!remove_copilot_instructions_block(&file).unwrap());
+    }
+
+    #[test]
+    fn copilot_marker_block_only_file_is_removed_on_cleanup() {
+        let tmp = tempfile::tempdir().unwrap();
+        let file = tmp.path().join(".github").join("copilot-instructions.md");
+        assert!(upsert_copilot_instructions(&file).unwrap());
+        assert!(file.is_file());
+        assert!(remove_copilot_instructions_block(&file).unwrap());
+        assert!(!file.exists());
+        assert!(file.parent().unwrap().is_dir());
+    }
+
+    #[test]
+    fn embedded_manifests_use_v050_paths_and_default_emits_no_mode_flag() {
+        assert!(!EMBEDDED_RULES_MD.is_empty());
+        assert!(!EMBEDDED_HOOKS_JSON.is_empty());
+        assert!(!EMBEDDED_PLUGIN_JSON.is_empty());
+        let snippet = cli_only_snippet(Path::new("/usr/local/bin/bs"), McpModeArg::Lean, &[]);
+        let parsed: Value = serde_json::from_str(&snippet).unwrap();
+        let args = parsed["mcpServers"]["beast-search"]["args"]
+            .as_array()
+            .unwrap();
+        assert_eq!(args, &vec![json!("mcp")]);
+        assert!(!snippet.contains("--mode"));
     }
 }

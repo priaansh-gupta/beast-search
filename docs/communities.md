@@ -4,9 +4,9 @@ Beast Search **Events & Communities** (`bs communities`) discovers public commun
 
 Back to [Docs Index](README.md) · [Reddit](reddit.md) · [Intent](intent.md) · [Custom Sources](sources.md)
 
-## Part 1 — Marketing Overview
+## Part 1: Marketing Overview
 
-Finding the right niche community—whether it is a chat group for builders, a local founders circle, a federated forum, or a public broadcast channel—usually means bouncing between cluttered directory sites filled with expired links and pop-ups.
+Finding the right niche community, whether it is a chat group for builders, a local founders circle, a federated forum, or a public broadcast channel, usually means bouncing between cluttered directory sites filled with expired links and pop-ups.
 
 Beast Search gathers public, zero-key community discovery into one fast lookup. It searches curated open community lists and public federated directories so you can find active groups by topic without handing over cookies, logins, or paid scraping subscriptions.
 
@@ -18,7 +18,7 @@ Who it's for:
 
 ---
 
-## Part 2 — Technical Reference
+## Part 2: Technical Reference
 
 ### Architecture (`v0.2.0`)
 
@@ -77,7 +77,7 @@ bs communities "local founders" --persona founder --limit 10 --json
 
 ### MCP Tool
 
-Tool name: `communities` (available in `full` — **39 tools**, `custom`, and `discover` — **2 tools** modes).
+Tool name: `communities` (available in `full`, **39 tools**, `custom`, and `discover`, **2 tools** modes).
 
 **Request:**
 
@@ -108,7 +108,7 @@ Tool name: `communities` (available in `full` — **39 tools**, `custom`, and `d
 }
 ```
 
-### Fail-Safe Overlay Support (`sources/`) — Customizability
+### Fail-Safe Overlay Support (`sources/`): Customizability
 
 Add custom communities without recompiling by placing `communities.toml` or `communities.json` (with a `[[communities]]` array) in your `sources/` directory (see [sources.md](sources.md)). Missing or malformed overlay entries emit warnings and never crash discovery.
 

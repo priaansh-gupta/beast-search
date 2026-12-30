@@ -1,16 +1,16 @@
 # Public Legal & Case-Law Discovery (`bs legal`)
 
-Beast Search helps you discover official legislation, federal regulations, court decisions, and government journals across seven major jurisdictions—with zero mandatory API keys and clear links straight to the authoritative government source.
+Beast Search helps you discover official legislation, federal regulations, court decisions, and government journals across seven major jurisdictions, with zero mandatory API keys and clear links straight to the authoritative government source.
 
 Back to [Docs Index](README.md) · [APIs](apis.md) · [Sources](sources.md)
 
 > **Important:** Informational reference only. This output is **NOT legal advice** and does not create an attorney-client relationship. Always verify current statutory text, regulations, and case law on the linked official government portal.
 
-## Part 1 — Marketing Overview
+## Part 1: Marketing Overview
 
 Tracking regulatory changes, proposed bills, or landmark court decisions usually means hopping across a dozen government portals, deciphering inconsistent search forms, or paying for expensive legal research subscriptions just to find a public document.
 
-Beast Search brings fifteen official public government and intergovernmental sources into one unified lookup. In seconds, you get matching laws, regulations, judgments, and daily official journal notices across the United States, United Kingdom, European Union, Germany, Canada, Australia, and Japan—complete with direct links to the official text.
+Beast Search brings fifteen official public government and intergovernmental sources into one unified lookup. In seconds, you get matching laws, regulations, judgments, and daily official journal notices across the United States, United Kingdom, European Union, Germany, Canada, Australia, and Japan, complete with direct links to the official text.
 
 Who it's for:
 
@@ -20,7 +20,7 @@ Who it's for:
 
 ---
 
-## Part 2 — Technical Reference
+## Part 2: Technical Reference
 
 ### Architecture Diagram
 

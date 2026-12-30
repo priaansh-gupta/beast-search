@@ -107,7 +107,7 @@ Ejemplo de envoltorio de error autorreparable (`--json`):
 
 ### Preguntas frecuentes
 
-**¿`bs research` requiere una clave de OpenAI o Anthropic?**
+**¿`bs research` requiere una clave de LLM API?**
 No. Realiza localmente la expansión de consultas sin LLM, el ranking RRF y la compresión BM25.
 
 **¿Qué fuentes académicas consulta por defecto?**

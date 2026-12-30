@@ -15,18 +15,19 @@ use crate::academia_cli::{
 };
 use crate::bench::{BenchOptions, run_bench};
 use crate::config::{
-    ConfigMcpMode, config_get, config_list, config_reset, config_set, run_config, validate_tools,
+    ConfigMcpMode, config_get, config_list, config_reset, config_set_verified, run_config,
 };
+use crate::input_heal::{error_envelope_from_beast_error, format_envelope_human, suggest_closest};
 use crate::install_mcp::{
     McpClient, install_mcp_configs, install_mcp_configs_for_clients, resolve_native_binary_path,
 };
 use crate::interactive::{
     run_install_mcp_interactive, run_repl, run_uninstall_interactive, status_line,
 };
-use crate::resolve::input_heal::{ErrorEnvelope, suggest_closest};
 use crate::sources_cli::{
-    run_sources_export_opml, run_sources_import_opml, run_sources_init, run_sources_list,
-    run_sources_validate,
+    run_sources_add, run_sources_custom_list, run_sources_export_opml, run_sources_import_opml,
+    run_sources_init, run_sources_list, run_sources_remove, run_sources_sync, run_sources_test,
+    run_sources_validate, run_sources_verify, unknown_sources_subcommand_envelope,
 };
 use crate::uninstall::{
     InstalledState, binary_uninstall_instructions, inspect_installed_beast_clients,
@@ -35,6 +36,7 @@ use crate::uninstall::{
 use crate::update::run_update;
 use crate::wire::{
     CLI_COMPACT, run_crawl, run_extract, run_fetch, run_map, run_mcp, run_search, run_search_batch,
+    run_status,
 };
 use crate::wire_domains::{
     build_auth_fallback, run_audit, run_batch_cli, run_design, run_doomscroll_with_auth, run_git,
@@ -50,9 +52,11 @@ use crate::wire_ext::{
 };
 use crate::wire_v019::{run_apis, run_books, run_colors, run_fonts, run_free, run_ui};
 use crate::wire_v21::{
-    run_legal, run_prospects, run_safety, run_watch_page, run_watch_price, run_watch_status,
+    run_legal, run_markets, run_prospects, run_safety, run_watch_page, run_watch_price,
+    run_watch_status,
 };
 
+#[optimize(size)]
 fn rusty_clap_styles() -> Styles {
     let rust_primary = Color::Rgb(RgbColor(199, 77, 51));
     let rust_gold = Color::Rgb(RgbColor(199, 150, 77));
@@ -116,7 +120,7 @@ pub enum Commands {
         /// Search queries (1..=5).
         #[arg(required = true, num_args = 1..=5)]
         queries: Vec<String>,
-        /// Maximum number of results per query (1..=20).
+        /// Maximum number of results per query (0..=20; 0 returns empty immediately).
         #[arg(long, default_value_t = 8)]
         limit: usize,
         /// Emit structured JSON instead of plain-text output.
@@ -157,11 +161,11 @@ pub enum Commands {
         /// Skip interactive prompts and configure all detected clients.
         #[arg(short = 'y', long)]
         yes: bool,
-        /// MCP tool mode to register (`lean`, `full`, or `custom`).
-        #[arg(long, value_enum)]
+        /// Deprecated legacy flag (hidden; ignored — `bs v0.5.0` registers unified `bs_run`).
+        #[arg(long, value_enum, hide = true)]
         mode: Option<McpModeArg>,
-        /// Comma-separated list of enabled MCP tools (implies `--mode custom`).
-        #[arg(long, value_delimiter = ',')]
+        /// Deprecated legacy flag (hidden; ignored — `bs v0.5.0` registers unified `bs_run`).
+        #[arg(long, value_delimiter = ',', hide = true)]
         tools: Vec<String>,
     },
     /// Surgically uninstall the Beast Search plugin & MCP entries from local IDEs/clients.
@@ -199,6 +203,55 @@ pub enum Commands {
     },
     /// Start interactive Beast Search shell (`bs>`).
     Shell,
+    /// Show read-only local runtime asset status (zero disk writes).
+    Status {
+        /// Emit structured JSON matching `schema/runtime_assets_status_v050.json`.
+        #[arg(long)]
+        json: bool,
+    },
+    /// Query global markets data (zero-key source routing with mandatory disclaimer).
+    Markets {
+        /// Optional ticker, symbol, or market query.
+        query: Option<String>,
+        /// Optional ISO country/jurisdiction code filter (e.g. `US`, `MY`, `GB`, `GLOBAL`).
+        #[arg(long)]
+        country: Option<String>,
+        /// Optional category filter (`central-banks`, `equities`, `filings`, `crypto`, `defi`, `prediction`, `trade`, `commodities`, `sanctions`, `macro`).
+        #[arg(long)]
+        category: Option<String>,
+        /// Maximum sources returned (`0` short-circuits with disclaimer; capped at `100`).
+        #[arg(long, default_value_t = bs_social::markets::DEFAULT_MARKETS_LIMIT)]
+        limit: usize,
+        /// Force offline/stub routing mode without network requests.
+        #[arg(long)]
+        offline: bool,
+        /// Emit structured JSON.
+        #[arg(long)]
+        json: bool,
+    },
+    /// Native fail-open IDE hook handler (`session-start`, `pre-tool-use`, `post-tool-use`, `stop`).
+    Hook {
+        /// Hook event name.
+        event: String,
+        /// Target IDE adapter (`antigravity`, `claude-code`, `cursor`, `codex`, `gemini`, `opencode`, `auto`).
+        #[arg(long, default_value = "auto")]
+        ide: String,
+    },
+    /// Manage optional read-only burner-account credentials for login-gated social reads.
+    Auth {
+        #[command(subcommand)]
+        command: AuthCommands,
+    },
+    /// Record, query, summarize, or prune local privacy-preserving analytics events.
+    Analytics {
+        #[command(subcommand)]
+        command: AnalyticsCommands,
+    },
+    /// Verify local overlays/pack manifest integrity or sync Tier-B runtime data packs.
+    Sources {
+        #[command(subcommand)]
+        command: Box<SourcesCommands>,
+    },
     /// Search tech & global/local news across Google News RSS, HN, Lobsters, Product Hunt, Dev.to, and RSS.
     News(Box<NewsArgs>),
     /// Search Reddit or extract a Reddit thread and comment tree.
@@ -352,7 +405,7 @@ pub enum Commands {
         #[arg(long)]
         json: bool,
     },
-    /// Search jobs across 10 ATS APIs, 7 free remote feeds, and 100+ regional job boards.
+    /// Search jobs across 10 ATS APIs, 8 free remote feeds, and 100+ regional job boards.
     Jobs(Box<JobsArgs>),
     /// Run zero-LLM multi-angle deep research with RRF diversity, BM25 compression, and `[1]..[N]` citations.
     Research(Box<ResearchArgs>),
@@ -395,6 +448,9 @@ pub enum Commands {
     /// Discover, statically audit, and SHA-256 pin agent skills and MCP packages.
     #[command(name = "skill-search", visible_alias = "skill")]
     SkillSearch(Box<SkillSearchArgs>),
+    /// Discover, statically audit, and SHA-256 pin MCP packages (routes to `skill-search --kind mcp`).
+    #[command(name = "mcp-search")]
+    McpSearch(Box<SkillSearchArgs>),
     /// Search universities, scholarships, standardized entrance exams, student visas, and exchanges.
     Academia(Box<AcademiaArgs>),
     /// Discover public communities across Discord, Threads, WhatsApp Channels, Reddit, forums, Lemmy, Matrix, and Slack.
@@ -491,7 +547,7 @@ pub enum Commands {
         /// Country code for Apple App Store public reviews (default: `us`).
         #[arg(long)]
         country: Option<String>,
-        /// Maximum deduplicated signals returned (1..=100).
+        /// Maximum deduplicated signals returned (0..=100; 0 returns empty immediately).
         #[arg(long, default_value_t = 25)]
         limit: usize,
         /// Emit structured JSON.
@@ -508,7 +564,7 @@ pub enum Commands {
         /// Optional document kind (`legislation`, `regulation`, `case-law`, `official-journal`).
         #[arg(long)]
         kind: Option<String>,
-        /// Maximum documents returned (1..=50).
+        /// Maximum documents returned (0..=50; 0 returns empty immediately).
         #[arg(long, default_value_t = 15)]
         limit: usize,
         /// List configured zero-key official legal sources and exit.
@@ -534,7 +590,7 @@ pub enum Commands {
         /// Optional vehicle model year for `vehicle-recall`.
         #[arg(long = "year")]
         model_year: Option<u16>,
-        /// Maximum records returned (1..=50).
+        /// Maximum records returned (0..=50; 0 returns empty immediately).
         #[arg(long, default_value_t = 15)]
         limit: usize,
         /// List configured zero-key global consumer safety sources and exit.
@@ -620,7 +676,7 @@ pub struct ShopArgs {
     /// Optional ISO-4217 target currency code for FX conversion (e.g. `USD`, `EUR`).
     #[arg(long)]
     pub currency: Option<String>,
-    /// Maximum items returned per section (1..=50).
+    /// Maximum items returned per section (0..=50; 0 returns empty immediately).
     #[arg(long, default_value_t = 10)]
     pub limit: usize,
     /// Wrap external output in explicit untrusted-data boundary tags.
@@ -642,12 +698,253 @@ pub struct DealsArgs {
     /// Optional region code (e.g. `AU`, `US`, `GB`, `IN`).
     #[arg(long)]
     pub region: Option<String>,
-    /// Maximum deal items returned (1..=50).
+    /// Maximum deal items returned (0..=50; 0 returns empty immediately).
     #[arg(long, default_value_t = 15)]
     pub limit: usize,
     /// Wrap external output in explicit untrusted-data boundary tags.
     #[arg(long)]
     pub wrap_untrusted: bool,
+    /// Emit structured JSON.
+    #[arg(long)]
+    pub json: bool,
+}
+
+#[derive(Debug, Subcommand)]
+pub enum AuthCommands {
+    /// Show configured auth status (never prints secrets).
+    Status {
+        /// Optional platform filter (`x`, `instagram`, `linkedin`, `facebook`, `tiktok`, or `source:<id>`).
+        platform: Option<String>,
+        /// Emit structured JSON.
+        #[arg(long)]
+        json: bool,
+    },
+    /// Store an optional burner-account credential via `--stdin` or `--from-env`.
+    Set {
+        /// Platform name (`x`, `instagram`, `linkedin`, `facebook`, `tiktok`, or `source:<id>`).
+        platform: String,
+        /// Acknowledge burner-account and Terms of Service risks.
+        #[arg(long)]
+        accept_tos: bool,
+        /// Allow restricted-permission plaintext storage when OS keyring is unavailable.
+        #[arg(long)]
+        allow_plaintext_auth_file: bool,
+        /// Read credential from stdin.
+        #[arg(long)]
+        stdin: bool,
+        /// Read credential from the named environment variable.
+        #[arg(long)]
+        from_env: Option<String>,
+        /// Emit structured JSON.
+        #[arg(long)]
+        json: bool,
+    },
+    /// Wipe and remove stored credentials for a platform.
+    Remove {
+        /// Platform name.
+        platform: String,
+        /// Emit structured JSON.
+        #[arg(long)]
+        json: bool,
+    },
+    /// Verify stored credential integrity for a platform.
+    Verify {
+        /// Platform name.
+        platform: String,
+        /// Emit structured JSON.
+        #[arg(long)]
+        json: bool,
+    },
+}
+
+/// Subcommands for `bs analytics`.
+#[derive(Debug, Subcommand)]
+pub enum AnalyticsCommands {
+    /// Append a local event to the analytics NDJSON spool.
+    Record {
+        /// Event/action name (e.g. `search`, `fetch`, `mcp_call`).
+        event: String,
+        /// Optional domain or category tag.
+        #[arg(long)]
+        domain: Option<String>,
+        /// Optional detail payload (stored only as daily CSPRNG-salted HMAC-SHA256 hash).
+        #[arg(long)]
+        detail: Option<String>,
+        /// Optional custom NDJSON spool path.
+        #[arg(long)]
+        spool: Option<PathBuf>,
+        /// Emit structured JSON.
+        #[arg(long)]
+        json: bool,
+    },
+    /// Query recorded analytics events (read-only; creates zero files if absent).
+    Query {
+        /// Optional exact event/action filter.
+        #[arg(long)]
+        event: Option<String>,
+        /// Optional exact domain/category filter.
+        #[arg(long)]
+        domain: Option<String>,
+        /// Optional minimum Unix epoch timestamp (inclusive).
+        #[arg(long)]
+        since: Option<u64>,
+        /// Maximum number of most-recent matching events to return.
+        #[arg(long, default_value_t = 100)]
+        limit: usize,
+        /// Optional custom NDJSON spool path.
+        #[arg(long)]
+        spool: Option<PathBuf>,
+        /// Emit structured JSON.
+        #[arg(long)]
+        json: bool,
+    },
+    /// Summarize recorded analytics events (read-only; creates zero files if absent).
+    Summary {
+        /// Optional minimum Unix epoch timestamp (inclusive).
+        #[arg(long)]
+        since: Option<u64>,
+        /// Optional custom NDJSON spool path.
+        #[arg(long)]
+        spool: Option<PathBuf>,
+        /// Emit structured JSON.
+        #[arg(long)]
+        json: bool,
+    },
+    /// Prune analytics events older than the retention window (creates zero files if absent).
+    Prune {
+        /// Retention age in seconds (default: 90 days).
+        #[arg(
+            long,
+            default_value_t = crate::analytics_cli::DEFAULT_PRUNE_MAX_AGE_SECS
+        )]
+        older_than_secs: u64,
+        /// Optional custom NDJSON spool path.
+        #[arg(long)]
+        spool: Option<PathBuf>,
+        /// Emit structured JSON.
+        #[arg(long)]
+        json: bool,
+    },
+}
+
+/// Subcommands for `bs sources`.
+#[derive(Debug, Subcommand)]
+pub enum SourcesCommands {
+    /// Verify local overlays, `pack_manifest.toml` pins/SPDX, and Tier-A pack integrity.
+    Verify {
+        /// Optional path to the sources directory (defaults to `./sources` or OS sources dir).
+        #[arg(long)]
+        dir: Option<PathBuf>,
+        /// Optional explicit path to `pack_manifest.toml`.
+        #[arg(long)]
+        manifest: Option<PathBuf>,
+        /// Emit structured JSON.
+        #[arg(long)]
+        json: bool,
+    },
+    /// Synchronize Tier-B runtime data packs into the local cache.
+    Sync {
+        /// Optional path to the sources directory (defaults to `./sources` or OS sources dir).
+        #[arg(long)]
+        dir: Option<PathBuf>,
+        /// Optional explicit path to `pack_manifest.toml`.
+        #[arg(long)]
+        manifest: Option<PathBuf>,
+        /// Optional cache directory for downloaded Tier-B packs.
+        #[arg(long)]
+        cache_dir: Option<PathBuf>,
+        /// Guarantee zero network calls (also enabled when `BS_OFFLINE=1`).
+        #[arg(long)]
+        offline: bool,
+        /// Show planned Tier-B packs without writing files or making network calls.
+        #[arg(long)]
+        dry_run: bool,
+        /// Emit structured JSON.
+        #[arg(long)]
+        json: bool,
+    },
+    /// Register a BYO custom source in `custom.toml`.
+    Add(Box<SourcesAddArgs>),
+    /// List configured BYO custom sources.
+    List {
+        /// Emit structured JSON.
+        #[arg(long)]
+        json: bool,
+    },
+    /// Test a configured BYO custom source live.
+    Test {
+        /// Source identifier to test.
+        id: String,
+        /// Optional query string for `{query}` template substitution.
+        #[arg(long)]
+        query: Option<String>,
+        /// Maximum items to display.
+        #[arg(long, default_value_t = 5)]
+        limit: usize,
+        /// Emit structured JSON.
+        #[arg(long)]
+        json: bool,
+    },
+    /// Remove a configured BYO custom source by ID.
+    Remove {
+        /// Source identifier to remove.
+        id: String,
+        /// Emit structured JSON.
+        #[arg(long)]
+        json: bool,
+    },
+    /// Catch-all for unknown `bs sources <subcommand>` with fuzzy hints.
+    #[command(external_subcommand)]
+    Other(Vec<String>),
+}
+
+/// Arguments for `bs sources add`.
+#[derive(Debug, clap::Args)]
+pub struct SourcesAddArgs {
+    /// Unique source identifier (`[a-z0-9][a-z0-9_-]{0,63}`).
+    pub id: String,
+    /// Optional human-readable display name.
+    #[arg(long)]
+    pub name: Option<String>,
+    /// Logical domain tag (`news`, `jobs`, `papers`, `datasets`, `markets`, `custom`).
+    #[arg(long)]
+    pub domain: Option<String>,
+    /// Static endpoint URL.
+    #[arg(long)]
+    pub url: Option<String>,
+    /// Query URL template supporting `{query}` and `{limit}`.
+    #[arg(long)]
+    pub query_url: Option<String>,
+    /// HTTP method (`get` or read-only `post`).
+    #[arg(long, default_value = "get")]
+    pub method: String,
+    /// Optional JSON body template for read-only POST requests.
+    #[arg(long)]
+    pub body_template: Option<String>,
+    /// Auth mode (`none`, `bearer`, `header`, `basic`, `query_param`, `cookie`).
+    #[arg(long, default_value = "none")]
+    pub auth: String,
+    /// Custom header name when `--auth header`.
+    #[arg(long)]
+    pub header_name: Option<String>,
+    /// Query parameter name when `--auth query_param`.
+    #[arg(long)]
+    pub param_name: Option<String>,
+    /// Credential ID stored in `bs auth` (e.g. `source:my-api`).
+    #[arg(long)]
+    pub auth_ref: Option<String>,
+    /// Environment variable supplying the credential (never a raw secret).
+    #[arg(long)]
+    pub api_key_env: Option<String>,
+    /// Response format (`auto`, `json`, `rss`, `atom`, `html`, `text`).
+    #[arg(long, default_value = "auto")]
+    pub format: String,
+    /// Optional sandboxed `jaq` filter for JSON responses.
+    #[arg(long)]
+    pub jq: Option<String>,
+    /// Optional CSS selector for HTML responses.
+    #[arg(long)]
+    pub css_selector: Option<String>,
     /// Emit structured JSON.
     #[arg(long)]
     pub json: bool,
@@ -897,6 +1194,9 @@ pub struct AuditArgs {
     /// Run CRO & behavioral psychology audit (or pass `checklist` as target).
     #[arg(long)]
     pub cro: bool,
+    /// Output format (`json` or `sarif`).
+    #[arg(long, default_value = "json")]
+    pub format: String,
     /// Maximum additional internal pages for link-graph PageRank.
     #[arg(long, default_value_t = 0)]
     pub max_graph_pages: usize,
@@ -925,6 +1225,24 @@ pub struct LocalArgs {
     /// Inspect read-only file properties, SHA-256, magic MIME, and spoof checks.
     #[arg(long)]
     pub props: Option<PathBuf>,
+    /// Filter results by file extension(s) (comma-separated, e.g. `rs,toml`).
+    #[arg(long, value_delimiter = ',')]
+    pub ext: Vec<String>,
+    /// Minimum file size in bytes.
+    #[arg(long)]
+    pub min_size: Option<u64>,
+    /// Maximum file size in bytes.
+    #[arg(long)]
+    pub max_size: Option<u64>,
+    /// Filter results by MIME type.
+    #[arg(long)]
+    pub mime: Option<String>,
+    /// Write a directory index snapshot to this path.
+    #[arg(long)]
+    pub snapshot: Option<PathBuf>,
+    /// Search against a previously saved directory index snapshot.
+    #[arg(long)]
+    pub from_snapshot: Option<PathBuf>,
     /// List mounted drives/volumes (read-only).
     #[arg(long)]
     pub all_drives: bool,
@@ -1122,6 +1440,15 @@ pub struct ExtractArgs {
     /// Timeout in seconds.
     #[arg(long, default_value_t = 30)]
     pub timeout: u64,
+    /// Extraction mode (`auto`, `structured`, `markdown`, `json_ld`, `tables`).
+    #[arg(long)]
+    pub mode: Option<String>,
+    /// Content sampling strategy (`prefix`, `head-middle-tail`).
+    #[arg(long)]
+    pub sampling: Option<String>,
+    /// Optional jq projection expression applied to structured extraction output.
+    #[arg(long)]
+    pub jq: Option<String>,
 }
 
 /// Arguments for `bs crawl`.
@@ -1182,14 +1509,14 @@ pub struct McpArgs {
     /// Allow unauthenticated `--http` on non-loopback interfaces.
     #[arg(long)]
     pub no_auth: bool,
-    /// Tool exposure profile (`lean` = 2 tools, `discover` = 2-tool meta-router, `full` = all tools, `custom` = `--tools`). Defaults to `config.toml`'s `mcp_mode`.
-    #[arg(long, value_enum)]
+    /// Deprecated: ignored; MCP now serves the unified `bs_run` tool unconditionally.
+    #[arg(long, value_enum, hide = true)]
     pub mode: Option<McpModeArg>,
     /// Strip verbose prose and annotations from `tools/list` and lazy discovery schemas.
     #[arg(long)]
     pub compact_schemas: bool,
-    /// Comma-separated list of enabled MCP tools (for `--mode custom`).
-    #[arg(long, value_delimiter = ',')]
+    /// Deprecated: ignored; MCP now serves the unified `bs_run` tool unconditionally.
+    #[arg(long, value_delimiter = ',', hide = true)]
     pub tools: Vec<String>,
     /// Expose `format` and `css_selector` on `fetch` in lean mode.
     #[arg(long)]
@@ -1214,11 +1541,11 @@ pub struct ConfigArgs {
     pub key: Option<String>,
     /// Configuration value for `bs config set <key> <value>`, or name/file for `bs config sources`.
     pub value: Option<String>,
-    /// MCP tool exposure mode (`lean`, `full`, or `custom`).
-    #[arg(long, value_enum)]
+    /// Deprecated MCP tool exposure mode (`lean`, `full`, or `custom`).
+    #[arg(long, value_enum, hide = true)]
     pub mode: Option<ConfigMcpModeArg>,
-    /// Comma-separated list of enabled MCP tools (for `custom` mode).
-    #[arg(long, value_delimiter = ',')]
+    /// Deprecated comma-separated list of enabled MCP tools (for `custom` mode).
+    #[arg(long, value_delimiter = ',', hide = true)]
     pub tools: Option<Vec<String>>,
     /// Allowed local root path(s) (repeatable).
     #[arg(long = "allow-local-root")]
@@ -1357,6 +1684,9 @@ pub struct MapsArgs {
     /// Use Google Maps fallback instead of OSM.
     #[arg(long)]
     pub google: bool,
+    /// Filter results to places missing a listed website.
+    #[arg(long)]
+    pub missing_website: bool,
     /// Optional Overpass preset (`events-venues`, `events-vendors`, `transit`).
     #[arg(long)]
     pub preset: Option<String>,
@@ -1405,6 +1735,15 @@ pub struct GitArgs {
     /// Emit a structural anatomy summary of the repository (v0.4.0 wiring).
     #[arg(long)]
     pub anatomy: bool,
+    /// Generate a ready-to-paste rebuild prompt summarizing the repository.
+    #[arg(long)]
+    pub reverse: bool,
+    /// Show commit history timeline for a single file path inside the repository.
+    #[arg(long)]
+    pub history: Option<String>,
+    /// Disable default secret redaction on ingested repository contents.
+    #[arg(long)]
+    pub no_redact: bool,
     /// Search package registry (`github`, `crates`, `npm`, `pypi`).
     #[arg(long)]
     pub search: Option<String>,
@@ -1414,9 +1753,15 @@ pub struct GitArgs {
     /// Optional branch or git ref.
     #[arg(long)]
     pub branch: Option<String>,
-    /// Optional subpath filter inside repo.
-    #[arg(long)]
+    /// Optional subpath filter inside repo (alias: `--path`).
+    #[arg(long, alias = "path")]
     pub subpath: Option<String>,
+    /// Filter git history starting from this ref or date expression.
+    #[arg(long)]
+    pub since: Option<String>,
+    /// Filter git history by author name or email.
+    #[arg(long)]
+    pub author: Option<String>,
     /// Maximum search results.
     #[arg(long, default_value_t = 10)]
     pub limit: usize,
@@ -1557,6 +1902,18 @@ pub struct PkgArgs {
     /// Check OSV security advisories (enabled by default).
     #[arg(long, default_value_t = true, action = clap::ArgAction::Set)]
     pub advisories: bool,
+    /// Emit an SBOM JSON document (`cyclonedx` or `spdx`).
+    #[arg(long)]
+    pub sbom: Option<String>,
+    /// Evaluate SPDX license policy against the package or manifest.
+    #[arg(long)]
+    pub policy: bool,
+    /// Allow strong copyleft licenses (GPL/AGPL/SSPL) when `--policy` is set.
+    #[arg(long)]
+    pub allow_copyleft: bool,
+    /// Run static security lint checks on a GitHub Actions workflow YAML file.
+    #[arg(long)]
+    pub lint_actions: Option<PathBuf>,
     /// Emit structured JSON.
     #[arg(long)]
     pub json: bool,
@@ -1612,7 +1969,14 @@ pub struct OsintArgs {
 #[derive(Debug, clap::Args)]
 pub struct VulnArgs {
     /// Vulnerability query, CVE ID, product, or package name.
-    pub query: String,
+    #[arg(required_unless_present = "sbom_file")]
+    pub query: Option<String>,
+    /// Optional SBOM JSON file (`CycloneDX` or `SPDX`) to scan for vulnerabilities.
+    #[arg(long)]
+    pub sbom_file: Option<PathBuf>,
+    /// Output format (`json` or `sarif`).
+    #[arg(long, default_value = "json")]
+    pub format: String,
     /// Maximum advisories to return.
     #[arg(long, default_value_t = 10)]
     pub limit: usize,
@@ -1813,6 +2177,9 @@ pub struct FreeArgs {
 pub struct SkillSearchArgs {
     /// Keywords, `owner/repo`, URL, local directory, `.zip`, or `mcp.json`.
     pub target: String,
+    /// Candidate kind filter (`skill`, `mcp`, `plugin`, `all`).
+    #[arg(long)]
+    pub kind: Option<String>,
     /// Save a deterministic SHA-256 rug-pull pin snapshot to this file.
     #[arg(long)]
     pub pin: Option<PathBuf>,
@@ -1840,27 +2207,27 @@ pub enum ExtractMethod {
     Delete,
 }
 
-/// MCP tool mode CLI option.
+/// Deprecated MCP tool mode CLI option (MCP serves `bs_run` unconditionally).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
 pub enum McpModeArg {
-    /// Minimal 2-tool mode (`search` and `fetch`).
+    /// Deprecated alias; server exposes unified `bs_run`.
     Lean,
-    /// Progressive-discovery 2-tool meta-router (`search_tools` and `call_tool` -> all 32+ tools).
+    /// Deprecated alias; server exposes unified `bs_run`.
     Discover,
-    /// Full scraper mode (all 32+ tools exposed directly).
+    /// Deprecated alias; server exposes unified `bs_run`.
     Full,
-    /// Custom subset of tools configured via `--tools` or `config.toml`.
+    /// Deprecated alias; server exposes unified `bs_run`.
     Custom,
 }
 
-/// Persistent `bs config --mode` CLI option.
+/// Deprecated persistent `bs config --mode` CLI option.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
 pub enum ConfigMcpModeArg {
-    /// Minimal 2-tool mode (`search` and `fetch`).
+    /// Minimal 2-tool legacy profile (`search` and `fetch`).
     Lean,
-    /// Full scraper mode (all 6 tools).
+    /// Full legacy profile (all tools).
     Full,
-    /// Custom tool subset.
+    /// Custom legacy tool subset.
     Custom,
 }
 
@@ -1932,10 +2299,7 @@ pub async fn dispatch(cli: Cli) -> Result<()> {
     };
     let as_json = command_uses_json(&cli.command);
     crate::resolve::set_suppress_resolved_banners(as_json || cli.quiet);
-    if cli.no_color {
-        // Note: clap styles are evaluated at parse time; downstream helpers honor NO_COLOR.
-        crate::resolve::set_suppress_resolved_banners(as_json || cli.quiet);
-    }
+    crate::tui::set_no_color(cli.no_color);
     let text_only = cli.text_only;
     let max_chars = cli.max_chars;
     let budget_tokens = cli.budget_tokens;
@@ -1972,7 +2336,31 @@ fn command_uses_json(command: &Commands) -> bool {
         | Commands::Prospects { json, .. }
         | Commands::Legal { json, .. }
         | Commands::SiteCheck { json, .. }
-        | Commands::Safety { json, .. } => *json,
+        | Commands::Safety { json, .. }
+        | Commands::Status { json }
+        | Commands::Markets { json, .. } => *json,
+        Commands::Hook { .. } => true,
+        Commands::Auth { command } => match command {
+            AuthCommands::Status { json, .. }
+            | AuthCommands::Set { json, .. }
+            | AuthCommands::Remove { json, .. }
+            | AuthCommands::Verify { json, .. } => *json,
+        },
+        Commands::Analytics { command } => match command {
+            AnalyticsCommands::Record { json, .. }
+            | AnalyticsCommands::Query { json, .. }
+            | AnalyticsCommands::Summary { json, .. }
+            | AnalyticsCommands::Prune { json, .. } => *json,
+        },
+        Commands::Sources { command } => match command.as_ref() {
+            SourcesCommands::Verify { json, .. }
+            | SourcesCommands::Sync { json, .. }
+            | SourcesCommands::List { json }
+            | SourcesCommands::Test { json, .. }
+            | SourcesCommands::Remove { json, .. } => *json,
+            SourcesCommands::Add(args) => args.json,
+            SourcesCommands::Other(args) => args.iter().any(|a| a == "--json"),
+        },
         Commands::Fetch(a) => a.json,
         Commands::Crawl(a) => a.json,
         Commands::Bench(a) => a.json,
@@ -1986,7 +2374,7 @@ fn command_uses_json(command: &Commands) -> bool {
         Commands::Maps(a) => a.json,
         Commands::Git(a) => a.json,
         Commands::Design(a) => a.json,
-        Commands::Audit(a) => a.json,
+        Commands::Audit(a) => a.json || a.format.eq_ignore_ascii_case("sarif"),
         Commands::Local(a) => a.json,
         Commands::Jobs(a) => a.json,
         Commands::Research(a) => a.json,
@@ -1994,7 +2382,7 @@ fn command_uses_json(command: &Commands) -> bool {
         Commands::Dataset(a) => a.json,
         Commands::Pkg(a) => a.json,
         Commands::Osint(a) => a.json,
-        Commands::Vuln(a) => a.json,
+        Commands::Vuln(a) => a.json || a.format.eq_ignore_ascii_case("sarif"),
         Commands::Books(a) => a.json,
         Commands::Music(a) => a.json,
         Commands::Shop(a) => a.json,
@@ -2004,7 +2392,7 @@ fn command_uses_json(command: &Commands) -> bool {
         Commands::Colors(a) => a.json,
         Commands::Apis(a) => a.json,
         Commands::Free(a) => a.json,
-        Commands::SkillSearch(a) => a.json,
+        Commands::SkillSearch(a) | Commands::McpSearch(a) => a.json,
         Commands::Academia(a) => match &a.action {
             AcademiaAction::Uni { json, .. }
             | AcademiaAction::Scholarships { json, .. }
@@ -2039,7 +2427,10 @@ async fn dispatch_inner(
             limit,
             wrap_untrusted,
             json,
-        } => Box::pin(run_search(&query, limit, json, wrap_untrusted)).await,
+        } => {
+            let norm = crate::normalize::normalize_query(&query);
+            Box::pin(run_search(&norm.normalized, limit, json, wrap_untrusted)).await
+        }
         Commands::SearchBatch {
             queries,
             limit,
@@ -2092,6 +2483,9 @@ async fn dispatch_inner(
                 args.cookies,
                 &args.impersonate,
                 args.timeout,
+                args.mode,
+                args.sampling,
+                args.jq,
                 args.json,
             ))
             .await
@@ -2155,50 +2549,30 @@ async fn dispatch_inner(
             tools,
         } => {
             let exe = resolve_native_binary_path()?;
-            if !tools.is_empty() {
-                validate_tools(&tools)?;
+            if mode.is_some() || !tools.is_empty() {
+                eprintln!(
+                    "warn [install] --mode and --tools are deprecated and ignored (bs v0.5.0 registers unified bs_run)."
+                );
             }
             let use_wizard = client.is_none()
                 && !yes
                 && !dry_run
-                && mode.is_none()
-                && tools.is_empty()
                 && std::io::stdin().is_terminal()
                 && std::io::stdout().is_terminal();
             let reports = if use_wizard {
                 run_install_mcp_interactive(&exe, McpModeArg::Lean)?
+            } else if let Some(c) = client {
+                install_mcp_configs_for_clients(
+                    &[c.into()],
+                    &exe,
+                    McpModeArg::Lean,
+                    &[],
+                    dry_run,
+                    None,
+                    None,
+                )?
             } else {
-                let effective_mode = match (mode, tools.is_empty()) {
-                    (Some(m), _) => m,
-                    (None, false) => McpModeArg::Custom,
-                    (None, true) => McpModeArg::Lean,
-                };
-                if let Some(c) = client {
-                    install_mcp_configs_for_clients(
-                        &[c.into()],
-                        &exe,
-                        effective_mode,
-                        &tools,
-                        dry_run,
-                        None,
-                        None,
-                    )?
-                } else if !tools.is_empty() {
-                    let detected =
-                        install_mcp_configs(None, &exe, effective_mode, true, None, None)?;
-                    let clients: Vec<McpClient> = detected.into_iter().map(|r| r.client).collect();
-                    install_mcp_configs_for_clients(
-                        &clients,
-                        &exe,
-                        effective_mode,
-                        &tools,
-                        dry_run,
-                        None,
-                        None,
-                    )?
-                } else {
-                    install_mcp_configs(None, &exe, effective_mode, dry_run, None, None)?
-                }
+                install_mcp_configs(None, &exe, McpModeArg::Lean, dry_run, None, None)?
             };
             if reports.is_empty() {
                 println!(
@@ -2330,7 +2704,7 @@ async fn dispatch_inner(
                                 "missing value for config key '{k}'"
                             ))
                         })?;
-                        let p = config_set(k, v)?;
+                        let p = config_set_verified(k, v).await?;
                         println!("updated {k} in {}", p.display());
                         return Ok(());
                     }
@@ -2365,9 +2739,15 @@ async fn dispatch_inner(
                                 return run_sources_export_opml(std::path::Path::new(f));
                             }
                             other => {
-                                return Err(bs_core::error::BeastError::Config(format!(
-                                    "unknown sources action '{other}' (expected list, init, validate, import-opml, or export-opml)"
-                                )));
+                                let hint = crate::input_heal::format_invalid_value_hint(
+                                    "sources action",
+                                    other,
+                                    &["list", "init", "validate", "import-opml", "export-opml"],
+                                    &[],
+                                    "bs config sources",
+                                    "bs config sources list",
+                                );
+                                return Err(bs_core::error::BeastError::Config(hint));
                             }
                         }
                     }
@@ -2387,6 +2767,142 @@ async fn dispatch_inner(
             }
             run_config(eff_mode, eff_tools, eff_roots, eff_show, reset, json)
         }
+        Commands::Sources { command } => match *command {
+            SourcesCommands::Verify {
+                dir,
+                manifest,
+                json,
+            } => run_sources_verify(dir.as_deref(), manifest.as_deref(), json),
+            SourcesCommands::Sync {
+                dir,
+                manifest,
+                cache_dir,
+                offline,
+                dry_run,
+                json,
+            } => {
+                run_sources_sync(
+                    dir.as_deref(),
+                    manifest.as_deref(),
+                    cache_dir.as_deref(),
+                    offline,
+                    dry_run,
+                    json,
+                )
+                .await
+            }
+            SourcesCommands::Add(args) => {
+                let SourcesAddArgs {
+                    id,
+                    name,
+                    domain,
+                    url,
+                    query_url,
+                    method,
+                    body_template,
+                    auth,
+                    header_name,
+                    param_name,
+                    auth_ref,
+                    api_key_env,
+                    format,
+                    jq,
+                    css_selector,
+                    json,
+                } = *args;
+                let parsed_method = match method.trim().to_ascii_lowercase().as_str() {
+                    "get" => bs_core::overlay::CustomSourceMethod::Get,
+                    "post" => bs_core::overlay::CustomSourceMethod::Post,
+                    other => {
+                        return Err(BeastError::Config(
+                            crate::input_heal::format_invalid_value_hint(
+                                "--method",
+                                other,
+                                &["get", "post"],
+                                &[],
+                                "bs sources add",
+                                "bs sources add my-api --url https://example.com/feed.xml --method get",
+                            ),
+                        ));
+                    }
+                };
+                let parsed_auth = match auth.trim().to_ascii_lowercase().as_str() {
+                    "none" => bs_core::overlay::CustomSourceAuthMode::None,
+                    "bearer" => bs_core::overlay::CustomSourceAuthMode::Bearer,
+                    "header" => bs_core::overlay::CustomSourceAuthMode::Header,
+                    "basic" => bs_core::overlay::CustomSourceAuthMode::Basic,
+                    "query_param" | "query-param" | "query" => {
+                        bs_core::overlay::CustomSourceAuthMode::QueryParam
+                    }
+                    "cookie" => bs_core::overlay::CustomSourceAuthMode::Cookie,
+                    other => {
+                        return Err(BeastError::Config(
+                            crate::input_heal::format_invalid_value_hint(
+                                "--auth",
+                                other,
+                                &["none", "bearer", "header", "basic", "query_param", "cookie"],
+                                &[],
+                                "bs sources add",
+                                "bs sources add my-api --url https://example.com/api --auth bearer --api-key-env MY_API_KEY",
+                            ),
+                        ));
+                    }
+                };
+                let parsed_format = match format.trim().to_ascii_lowercase().as_str() {
+                    "auto" => bs_core::overlay::CustomSourceFormat::Auto,
+                    "json" => bs_core::overlay::CustomSourceFormat::Json,
+                    "rss" => bs_core::overlay::CustomSourceFormat::Rss,
+                    "atom" => bs_core::overlay::CustomSourceFormat::Atom,
+                    "html" => bs_core::overlay::CustomSourceFormat::Html,
+                    "text" | "txt" => bs_core::overlay::CustomSourceFormat::Text,
+                    other => {
+                        return Err(BeastError::Config(
+                            crate::input_heal::format_invalid_value_hint(
+                                "--format",
+                                other,
+                                &["auto", "json", "rss", "atom", "html", "text"],
+                                &[],
+                                "bs sources add",
+                                "bs sources add my-api --url https://example.com/feed.xml --format auto",
+                            ),
+                        ));
+                    }
+                };
+                let spec = bs_core::overlay::CustomSourceSpec {
+                    id,
+                    name,
+                    domain,
+                    url,
+                    query_url,
+                    method: parsed_method,
+                    body_template,
+                    headers: std::collections::HashMap::new(),
+                    auth: parsed_auth,
+                    header_name,
+                    param_name,
+                    auth_ref,
+                    api_key_env,
+                    format: parsed_format,
+                    jq,
+                    css_selector,
+                    enabled: Some(true),
+                };
+                run_sources_add(spec, json)
+            }
+            SourcesCommands::List { json } => run_sources_custom_list(json),
+            SourcesCommands::Test {
+                id,
+                query,
+                limit,
+                json,
+            } => run_sources_test(&id, query.as_deref(), limit, json).await,
+            SourcesCommands::Remove { id, json } => run_sources_remove(&id, json),
+            SourcesCommands::Other(args) => {
+                let bad = args.first().map(String::as_str).unwrap_or("");
+                let env = unknown_sources_subcommand_envelope(bad);
+                Err(BeastError::Config(env.to_json_string()))
+            }
+        },
         Commands::Bench(args) => {
             let BenchArgs {
                 bots,
@@ -2442,6 +2958,103 @@ async fn dispatch_inner(
             json,
         } => run_update(check, version, json).await,
         Commands::Shell => Box::pin(run_repl()).await,
+        Commands::Status { json } => run_status(json),
+        Commands::Markets {
+            query,
+            country,
+            category,
+            limit,
+            offline,
+            json,
+        } => run_markets(query, country, category, limit, offline, json),
+        Commands::Hook { event, ide } => {
+            let _ = crate::hook::run_hook_stdio(&event, &ide);
+            Ok(())
+        }
+        Commands::Auth { command } => match command {
+            AuthCommands::Status { platform, json } => {
+                crate::auth_cli::run_auth_status(platform, json)
+            }
+            AuthCommands::Set {
+                platform,
+                accept_tos,
+                allow_plaintext_auth_file,
+                stdin,
+                from_env,
+                json,
+            } => crate::auth_cli::run_auth_set(
+                platform,
+                accept_tos,
+                allow_plaintext_auth_file,
+                stdin,
+                from_env,
+                json,
+            ),
+            AuthCommands::Remove { platform, json } => {
+                crate::auth_cli::run_auth_remove(platform, json)
+            }
+            AuthCommands::Verify { platform, json } => {
+                crate::auth_cli::run_auth_verify(platform, json)
+            }
+        },
+        Commands::Analytics { command } => {
+            let (spool, action, as_json) = match command {
+                AnalyticsCommands::Record {
+                    event,
+                    domain,
+                    detail,
+                    spool,
+                    json,
+                } => (
+                    spool,
+                    crate::analytics_cli::AnalyticsAction::Record {
+                        event,
+                        domain,
+                        detail,
+                    },
+                    json,
+                ),
+                AnalyticsCommands::Query {
+                    event,
+                    domain,
+                    since,
+                    limit,
+                    spool,
+                    json,
+                } => (
+                    spool,
+                    crate::analytics_cli::AnalyticsAction::Query {
+                        event,
+                        domain,
+                        since_epoch_s: since,
+                        limit,
+                    },
+                    json,
+                ),
+                AnalyticsCommands::Summary { since, spool, json } => (
+                    spool,
+                    crate::analytics_cli::AnalyticsAction::Summary {
+                        since_epoch_s: since,
+                    },
+                    json,
+                ),
+                AnalyticsCommands::Prune {
+                    older_than_secs,
+                    spool,
+                    json,
+                } => (
+                    spool,
+                    crate::analytics_cli::AnalyticsAction::Prune { older_than_secs },
+                    json,
+                ),
+            };
+            let spool_path =
+                spool.unwrap_or_else(crate::analytics_cli::default_analytics_spool_path);
+            let payload = crate::analytics_cli::run_analytics_action(&spool_path, action)?;
+            let summary = serde_json::to_string_pretty(&payload).unwrap_or_default();
+            crate::wire::print_json_or_pretty(&payload, as_json, &summary);
+            Ok(())
+        }
         Commands::News(args) => {
             Box::pin(run_news_with_options(
                 args.query,
@@ -2589,8 +3202,27 @@ async fn dispatch_inner(
                 limit,
                 json,
             } = *args;
+            let norm = crate::normalize::normalize_query(&query);
+            let mut eff_sources = sources;
+            if eff_sources.is_empty()
+                && let Some(h) = norm.hints.as_ref()
+            {
+                for s in &h.source_hints {
+                    if matches!(
+                        s.as_str(),
+                        "arxiv" | "openalex" | "semanticscholar" | "europepmc"
+                    ) {
+                        eff_sources.push(s.clone());
+                    }
+                }
+            }
             Box::pin(run_papers_with_opts(
-                query, sources, limit, extract, download, json,
+                norm.normalized,
+                eff_sources,
+                limit,
+                extract,
+                download,
+                json,
             ))
             .await
         }
@@ -2645,6 +3277,7 @@ async fn dispatch_inner(
                 args.city,
                 args.lat,
                 args.lon,
+                args.missing_website,
                 auth,
                 args.json,
             ))
@@ -2751,17 +3384,23 @@ async fn dispatch_inner(
                 arch,
                 advise,
                 anatomy,
+                reverse,
+                history,
+                no_redact,
                 search,
                 awesome,
                 branch,
                 subpath,
+                since,
+                author,
                 limit,
                 json,
             } = *args;
             if anatomy {
                 let path = std::path::Path::new(&target);
                 let digest = if path.exists() {
-                    let req = bs_dev::git::RepoIngestRequest::new(&target);
+                    let mut req = bs_dev::git::RepoIngestRequest::new(&target);
+                    req.no_redact = no_redact;
                     bs_dev::git::ingest_local_dir(&req).map_err(|e| {
                         bs_core::BeastError::ExtractionFailed(format!(
                             "git --anatomy ingest failed: {e}"
@@ -2770,7 +3409,8 @@ async fn dispatch_inner(
                 } else {
                     let svc = crate::wire::build_services(false)?;
                     let dev = bs_dev::DevService::new(svc.fetcher);
-                    let req = bs_dev::git::RepoIngestRequest::new(&target);
+                    let mut req = bs_dev::git::RepoIngestRequest::new(&target);
+                    req.no_redact = no_redact;
                     dev.ingest_repo(&req).await.map_err(|e| {
                         bs_core::BeastError::ExtractionFailed(format!(
                             "git --anatomy ingest failed: {e}"
@@ -2812,12 +3452,17 @@ async fn dispatch_inner(
                 arch,
                 global_budget_tokens,
                 advise,
+                no_redact,
                 eff_search,
                 awesome,
                 branch,
                 subpath,
+                since,
+                author,
                 limit,
                 json,
+                reverse,
+                history,
             ))
             .await
         }
@@ -2852,6 +3497,7 @@ async fn dispatch_inner(
                 keywords,
                 a11y,
                 cro,
+                format,
                 max_graph_pages,
                 graph_db,
                 json,
@@ -2861,6 +3507,7 @@ async fn dispatch_inner(
                 keywords,
                 a11y,
                 cro,
+                format,
                 max_graph_pages,
                 graph_db,
                 json,
@@ -2880,6 +3527,12 @@ async fn dispatch_inner(
                 scan,
                 check_scanners,
                 git_status,
+                ext,
+                min_size,
+                max_size,
+                mime,
+                snapshot,
+                from_snapshot,
                 mode,
                 limit,
                 json,
@@ -2898,6 +3551,12 @@ async fn dispatch_inner(
                 scan,
                 check_scanners,
                 git_status,
+                ext,
+                min_size,
+                max_size,
+                mime,
+                snapshot,
+                from_snapshot,
                 json,
             ))
             .await
@@ -2910,6 +3569,10 @@ async fn dispatch_inner(
         } => Box::pin(run_batch_cli(spec, compact, no_fallbacks, json)).await,
         Commands::Jobs(args) => {
             if args.analyze {
+                crate::wire_ext::validate_jobs_filters(
+                    args.country.as_deref(),
+                    args.region.as_deref(),
+                )?;
                 if args.limit == 0 {
                     let analytics = bs_jobs::analyze_jobs(&[]);
                     if args.json {
@@ -2961,8 +3624,11 @@ async fn dispatch_inner(
                 }
                 return Ok(());
             }
+            let norm_query = args
+                .query
+                .map(|q| crate::normalize::normalize_query(&q).normalized);
             Box::pin(run_jobs(
-                args.query,
+                norm_query,
                 args.company,
                 args.country,
                 args.region,
@@ -2975,8 +3641,9 @@ async fn dispatch_inner(
             .await
         }
         Commands::Research(args) => {
+            let norm = crate::normalize::normalize_query(&args.query);
             Box::pin(run_research(
-                args.query,
+                norm.normalized,
                 args.depth,
                 global_budget_tokens.unwrap_or(8_000),
                 args.per_domain,
@@ -2988,9 +3655,12 @@ async fn dispatch_inner(
             .await
         }
         Commands::Docs(args) => {
+            let norm_query = args
+                .query
+                .map(|q| crate::normalize::normalize_query(&q).normalized);
             Box::pin(run_docs(
                 args.target,
-                args.query,
+                norm_query,
                 args.version,
                 args.ecosystem,
                 args.llms,
@@ -3003,6 +3673,7 @@ async fn dispatch_inner(
         }
         Commands::Dataset(args) => {
             if args.preview {
+                let parsed_sources = crate::wire_ext::parse_dataset_sources_checked(&args.sources)?;
                 if args.limit == 0 {
                     let payload = serde_json::json!({
                         "mode": "preview",
@@ -3019,6 +3690,9 @@ async fn dispatch_inner(
                 }
                 let svc = crate::wire::build_services(false)?;
                 let mut req = bs_dev::dataset::DatasetSearchRequest::new(&args.query);
+                if !parsed_sources.is_empty() {
+                    req.sources = parsed_sources;
+                }
                 req.limit_per_source = args.limit.clamp(1, 25);
                 let res = bs_dev::dataset::search_datasets(svc.fetcher.as_ref(), &req).await?;
                 let qcfg = bs_dev::dataset::quality::QualityConfig::default();
@@ -3079,6 +3753,10 @@ async fn dispatch_inner(
                 args.check_manifest,
                 args.upgrade_plan,
                 args.advisories,
+                args.sbom,
+                args.policy,
+                args.allow_copyleft,
+                args.lint_actions,
                 args.json,
             ))
             .await
@@ -3372,24 +4050,74 @@ async fn dispatch_inner(
             .await
         }
         Commands::Vuln(args) => {
-            let q = args.query.trim();
+            let fmt = args.format.trim().to_ascii_lowercase();
+            if !matches!(fmt.as_str(), "json" | "sarif") {
+                return Err(bs_core::error::BeastError::Config(format!(
+                    "invalid --format '{}' for bs vuln (expected json or sarif)",
+                    args.format
+                )));
+            }
+            let as_json = args.json || fmt == "sarif";
+            if let Some(ref sbom_path) = args.sbom_file {
+                let payload = serde_json::json!({
+                    "error": {
+                        "code": "UNSUPPORTED",
+                        "message": format!(
+                            "bs vuln --sbom-file ({}) is not yet supported; query by CVE, GHSA, or OSV ID instead",
+                            sbom_path.display()
+                        ),
+                        "hint": "Use `bs vuln CVE-2024-3094 --json` or `bs pkg --manifest Cargo.toml` for dependency audits."
+                    },
+                    "exit_code": 2,
+                });
+                if as_json {
+                    crate::wire::print_json_or_pretty(&payload, true, "");
+                    return Err(bs_core::error::BeastError::Config(format!(
+                        "unsupported: --sbom-file '{}' is not yet supported",
+                        sbom_path.display()
+                    )));
+                }
+                return Err(bs_core::error::BeastError::Config(format!(
+                    "unsupported: --sbom-file '{}' is not yet supported; use `bs vuln <CVE|GHSA|OSV>` or `bs pkg --manifest <file>`",
+                    sbom_path.display()
+                )));
+            }
+            let raw_query = args
+                .query
+                .clone()
+                .ok_or(bs_core::error::BeastError::SearchEmptyQuery)?;
+            let q = raw_query.trim();
             if q.is_empty() {
                 return Err(bs_core::error::BeastError::SearchEmptyQuery);
+            }
+            if fmt == "sarif" {
+                let payload = serde_json::json!({
+                    "error": {
+                        "code": "UNSUPPORTED",
+                        "message": "SARIF output for `bs vuln` is not supported; use `--format json`",
+                        "example": format!("bs vuln {q} --format json")
+                    },
+                    "exit_code": 2,
+                });
+                crate::wire::print_json_or_pretty(&payload, true, "");
+                return Err(bs_core::error::BeastError::Config(
+                    "unsupported: --format sarif is not yet supported for `bs vuln`; use `--format json`"
+                        .to_string(),
+                ));
             }
             if args.limit == 0 {
                 let payload = serde_json::json!({
                     "mode": "vuln",
-                    "query": args.query,
+                    "query": raw_query,
                     "count": 0,
                     "reports": [],
                     "warnings": [],
                 });
-                if args.json {
+                if as_json {
                     crate::wire::print_json_or_pretty(&payload, true, "");
                 } else {
                     crate::wire::print_cli_text(&format!(
-                        "Vulnerability results for '{}' (0):",
-                        args.query
+                        "Vulnerability results for '{raw_query}' (0):",
                     ));
                 }
                 return Ok(());
@@ -3494,17 +4222,16 @@ async fn dispatch_inner(
             reports.truncate(args.limit);
             let payload = serde_json::json!({
                 "mode": "vuln",
-                "query": args.query,
+                "query": raw_query,
                 "count": reports.len(),
                 "reports": reports,
                 "warnings": warnings,
             });
-            if args.json {
+            if as_json {
                 crate::wire::print_json_or_pretty(&payload, true, "");
             } else {
                 let mut lines = vec![format!(
-                    "Vulnerability results for '{}' ({}):",
-                    args.query,
+                    "Vulnerability results for '{raw_query}' ({}):",
                     reports.len()
                 )];
                 for r in &reports {
@@ -3798,6 +4525,18 @@ async fn dispatch_inner(
         Commands::SkillSearch(args) => {
             Box::pin(run_skill_search(
                 args.target,
+                args.kind,
+                args.pin,
+                args.verify_pin,
+                args.limit,
+                args.json,
+            ))
+            .await
+        }
+        Commands::McpSearch(args) => {
+            Box::pin(run_skill_search(
+                args.target,
+                args.kind.or_else(|| Some("mcp".to_string())),
                 args.pin,
                 args.verify_pin,
                 args.limit,
@@ -3894,51 +4633,92 @@ fn error_code_and_exit(err: &BeastError) -> (&'static str, i32) {
     match err {
         BeastError::SearchEmptyQuery => ("empty_query", 2),
         BeastError::InvalidUrl(_) => ("invalid_url", 2),
+        BeastError::NonPublicAddress(_) => ("ssrf_blocked", 1),
         BeastError::Config(_) => ("invalid_config", 2),
         _ => ("runtime_error", 1),
     }
 }
 
-/// Formats a [`BeastError`] as a structured human or `--json` error envelope.
+/// Maps a [`BeastError`] to its CLI process exit code, honoring an explicit
+/// `exit_code` field inside an embedded JSON error envelope (e.g. `SOURCE_NOT_FOUND` -> `1`).
+#[must_use]
+pub fn error_exit_code(err: &BeastError) -> u8 {
+    if let BeastError::Config(msg) = err {
+        let trimmed = msg.trim_start();
+        if trimmed.starts_with('{')
+            && let Ok(val) = serde_json::from_str::<serde_json::Value>(trimmed)
+            && val.get("error").is_some_and(serde_json::Value::is_object)
+            && let Some(code) = val.get("exit_code").and_then(serde_json::Value::as_i64)
+            && let Ok(byte) = u8::try_from(code)
+        {
+            return byte;
+        }
+        if trimmed.starts_with("[SOURCE_NOT_FOUND]") {
+            return 1;
+        }
+    }
+    let (_, default_code) = error_code_and_exit(err);
+    u8::try_from(default_code).unwrap_or(1)
+}
+
+/// Formats a [`BeastError`] as a structured human or canonical nested `--json` error envelope.
 #[must_use]
 pub fn format_cli_error(err: &BeastError, json: bool) -> String {
+    let env = if matches!(err, BeastError::NonPublicAddress(_)) {
+        bs_core::error_envelope::ErrorEnvelope::new(
+            "SSRF_BLOCKED",
+            err.to_string(),
+            false,
+            "Target resolved to a non-public or blocked address. Use a public http:// or https:// URL.",
+        )
+        .with_field("url")
+        .with_retry_example("bs fetch https://example.com")
+        .with_exit_code(1)
+    } else {
+        error_envelope_from_beast_error(err)
+    };
     if !json {
-        return ErrorEnvelope::from_beast_error(err).format(false);
+        if let BeastError::Config(msg) = err
+            && msg.trim_start().starts_with('{')
+            && let Ok(parsed) = serde_json::from_str::<bs_core::error_envelope::ErrorEnvelope>(msg)
+        {
+            return format_envelope_human(&parsed);
+        }
+        return format_envelope_human(&env);
     }
-    let (default_code, default_exit_code) = error_code_and_exit(err);
+    let (_, default_exit_code) = error_code_and_exit(err);
     if let BeastError::Config(msg) = err
         && msg.trim_start().starts_with('{')
         && let Ok(mut val) = serde_json::from_str::<serde_json::Value>(msg)
         && let Some(obj) = val.as_object_mut()
-        && obj.contains_key("error")
     {
-        obj.entry("code".to_string())
-            .or_insert_with(|| serde_json::Value::String(default_code.to_string()));
-        obj.entry("why".to_string())
-            .or_insert_with(|| serde_json::Value::String(String::new()));
-        if !obj.contains_key("hint")
-            && let Some(suggestion) = obj.get("suggestion").cloned()
-        {
-            obj.insert("hint".to_string(), suggestion);
+        if obj.get("error").is_some_and(serde_json::Value::is_object) {
+            obj.entry("exit_code".to_string())
+                .or_insert_with(|| serde_json::json!(default_exit_code));
+            return serde_json::to_string(&val).unwrap_or_else(|_| msg.clone());
         }
-        obj.entry("hint".to_string())
-            .or_insert_with(|| serde_json::Value::String(String::new()));
-        obj.entry("example".to_string())
-            .or_insert(serde_json::Value::Null);
-        obj.entry("exit_code".to_string())
-            .or_insert_with(|| serde_json::json!(default_exit_code));
-        return serde_json::to_string(&val).unwrap_or_else(|_| msg.clone());
+        if let Some(err_msg) = obj.get("error").and_then(|v| v.as_str()) {
+            let mut wrapped = bs_core::error_envelope::ErrorEnvelope::new(
+                obj.get("code")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("INVALID_CONFIG"),
+                err_msg,
+                obj.get("retryable")
+                    .and_then(|v| v.as_bool())
+                    .unwrap_or(false),
+                obj.get("hint")
+                    .or_else(|| obj.get("suggestion"))
+                    .and_then(|v| v.as_str())
+                    .unwrap_or(&env.error.hint),
+            )
+            .with_exit_code(default_exit_code);
+            if let Some(ex) = obj.get("example").and_then(|v| v.as_str()) {
+                wrapped = wrapped.with_retry_example(ex);
+            }
+            return wrapped.to_json_string();
+        }
     }
-    let env = ErrorEnvelope::from_beast_error(err);
-    serde_json::json!({
-        "code": default_code,
-        "error": env.error,
-        "why": env.why,
-        "hint": env.suggestion,
-        "example": env.example,
-        "exit_code": default_exit_code,
-    })
-    .to_string()
+    env.with_exit_code(default_exit_code).to_json_string()
 }
 
 #[cfg(test)]
@@ -3951,8 +4731,11 @@ mod w0_error_envelope_tests {
         let out = format_cli_error(&err, true);
         let parsed: serde_json::Value =
             serde_json::from_str(&out).expect("must be valid JSON error envelope");
-        assert!(parsed.get("error").and_then(|v| v.as_str()).is_some());
-        assert!(parsed.get("hint").and_then(|v| v.as_str()).is_some());
+        assert_eq!(parsed["error"]["code"], "EMPTY_QUERY");
+        assert!(parsed["error"]["message"].as_str().is_some());
+        assert_eq!(parsed["error"]["retryable"], false);
+        assert!(parsed["error"]["hint"].as_str().is_some());
+        assert_eq!(parsed["exit_code"], 2);
     }
 
     #[test]
@@ -3961,8 +4744,11 @@ mod w0_error_envelope_tests {
         let out = format_cli_error(&err, true);
         let parsed: serde_json::Value =
             serde_json::from_str(&out).expect("must be valid JSON error envelope");
-        assert!(parsed.get("error").and_then(|v| v.as_str()).is_some());
-        assert!(parsed.get("hint").and_then(|v| v.as_str()).is_some());
+        assert!(parsed["error"]["code"].as_str().is_some());
+        assert!(parsed["error"]["message"].as_str().is_some());
+        assert_eq!(parsed["error"]["retryable"], false);
+        assert!(parsed["error"]["hint"].as_str().is_some());
+        assert_eq!(parsed["exit_code"], 2);
     }
 
     #[test]
@@ -3972,13 +4758,62 @@ mod w0_error_envelope_tests {
         let out = format_cli_error(&err, true);
         let parsed: serde_json::Value =
             serde_json::from_str(&out).expect("must be valid JSON error envelope");
+        assert_eq!(parsed["error"]["message"].as_str(), Some("invalid flag"));
+        assert_eq!(parsed["error"]["hint"].as_str(), Some("use --kind product"));
+        assert_eq!(parsed["error"]["retryable"], false);
+        assert_eq!(parsed["exit_code"], 2);
+    }
+
+    #[test]
+    fn error_exit_code_matches_embedded_source_not_found_envelope() {
+        let env = crate::sources_cli::unknown_custom_source_envelope("missing-src", &[]);
+        let json_err = BeastError::Config(env.to_json_string());
+        let formatted = format_cli_error(&json_err, true);
+        let parsed: serde_json::Value =
+            serde_json::from_str(&formatted).expect("must be valid JSON error envelope");
+        assert_eq!(parsed["error"]["code"], "SOURCE_NOT_FOUND");
+        assert_eq!(parsed["exit_code"], 1);
+        assert_eq!(error_exit_code(&json_err), 1);
+
+        let text_err = BeastError::Config(format!(
+            "[{}] {}\nhint: {}",
+            env.error.code, env.error.message, env.error.hint
+        ));
+        assert_eq!(error_exit_code(&text_err), 1);
+
         assert_eq!(
-            parsed.get("error").and_then(|v| v.as_str()),
-            Some("invalid flag")
+            error_exit_code(&BeastError::Config("invalid --limit".to_string())),
+            2
         );
-        assert_eq!(
-            parsed.get("hint").and_then(|v| v.as_str()),
-            Some("use --kind product")
+        assert_eq!(error_exit_code(&BeastError::SearchEmptyQuery), 2);
+    }
+
+    #[test]
+    fn json_error_envelope_for_ssrf_blocked_uses_canonical_code() {
+        let err = BeastError::NonPublicAddress("127.0.0.1".to_string());
+        let out = format_cli_error(&err, true);
+        let parsed: serde_json::Value =
+            serde_json::from_str(&out).expect("must be valid JSON error envelope");
+        assert_eq!(parsed["error"]["code"], "SSRF_BLOCKED");
+        assert_eq!(parsed["error"]["retryable"], false);
+        assert_eq!(parsed["exit_code"], 1);
+        assert_eq!(error_exit_code(&err), 1);
+    }
+
+    #[test]
+    fn unknown_sources_subcommand_returns_single_json_envelope() {
+        let env = crate::sources_cli::unknown_sources_subcommand_envelope("lits");
+        let err = BeastError::Config(env.to_json_string());
+        let out = format_cli_error(&err, true);
+        let parsed: serde_json::Value =
+            serde_json::from_str(&out).expect("must parse as exactly one JSON object");
+        assert_eq!(parsed["error"]["code"], "UNKNOWN_SUBCOMMAND");
+        assert_eq!(parsed["exit_code"], 2);
+        assert_eq!(error_exit_code(&err), 2);
+        assert!(
+            parsed["error"]["did_you_mean"]
+                .as_array()
+                .is_some_and(|arr| arr.iter().any(|v| v == "list"))
         );
     }
 
@@ -4027,10 +4862,14 @@ mod w0_error_envelope_tests {
     fn b14_unified_json_error_envelope_has_required_fields() {
         let out = format_cli_error(&BeastError::SearchEmptyQuery, true);
         let parsed: serde_json::Value = serde_json::from_str(&out).expect("valid JSON");
-        for field in ["code", "error", "why", "hint", "example", "exit_code"] {
+        let err_obj = parsed
+            .get("error")
+            .and_then(|v| v.as_object())
+            .unwrap_or_else(|| panic!("expected nested 'error' object in {out}"));
+        for field in ["code", "message", "retryable", "hint"] {
             assert!(
-                parsed.get(field).is_some(),
-                "missing field '{field}' in {out}"
+                err_obj.contains_key(field),
+                "missing field 'error.{field}' in {out}"
             );
         }
         assert_eq!(parsed.get("exit_code").and_then(|v| v.as_i64()), Some(2));
@@ -4081,5 +4920,304 @@ mod w0_error_envelope_tests {
         let f = Cli::try_parse_from(["bs", "fetch", "https://example.com", "--wrap-untrusted"])
             .expect("fetch --wrap-untrusted");
         assert!(matches!(f.command, Commands::Fetch(ref a) if a.wrap_untrusted));
+    }
+
+    #[test]
+    fn p1_pkg_git_audit_flags_parse() {
+        let pkg = Cli::try_parse_from([
+            "bs",
+            "pkg",
+            "serde",
+            "--sbom",
+            "cyclonedx",
+            "--policy",
+            "--allow-copyleft",
+        ])
+        .expect("pkg P1 flags should parse");
+        match pkg.command {
+            Commands::Pkg(a) => {
+                assert_eq!(a.sbom.as_deref(), Some("cyclonedx"));
+                assert!(a.policy);
+                assert!(a.allow_copyleft);
+                assert!(a.lint_actions.is_none());
+            }
+            _ => panic!("expected Commands::Pkg"),
+        }
+
+        let pkg_lint =
+            Cli::try_parse_from(["bs", "pkg", "--lint-actions", ".github/workflows/ci.yml"])
+                .expect("pkg --lint-actions should parse");
+        match pkg_lint.command {
+            Commands::Pkg(a) => {
+                assert_eq!(
+                    a.lint_actions.as_deref(),
+                    Some(std::path::Path::new(".github/workflows/ci.yml"))
+                );
+            }
+            _ => panic!("expected Commands::Pkg"),
+        }
+
+        let git_default =
+            Cli::try_parse_from(["bs", "git", "owner/repo"]).expect("git default should parse");
+        assert!(matches!(git_default.command, Commands::Git(ref a) if !a.no_redact));
+
+        let git_no_redact = Cli::try_parse_from(["bs", "git", "owner/repo", "--no-redact"])
+            .expect("git --no-redact should parse");
+        assert!(matches!(git_no_redact.command, Commands::Git(ref a) if a.no_redact));
+
+        let audit_default = Cli::try_parse_from(["bs", "audit", "https://example.com"])
+            .expect("audit default should parse");
+        assert!(!command_uses_json(&audit_default.command));
+        assert!(matches!(
+            audit_default.command,
+            Commands::Audit(ref a) if a.format == "json"
+        ));
+
+        let audit_sarif =
+            Cli::try_parse_from(["bs", "audit", "https://example.com", "--format", "sarif"])
+                .expect("audit --format sarif should parse");
+        assert!(command_uses_json(&audit_sarif.command));
+        assert!(matches!(
+            audit_sarif.command,
+            Commands::Audit(ref a) if a.format == "sarif"
+        ));
+    }
+
+    #[test]
+    fn w11_v050_status_mcp_search_and_markets_parse_and_schema() {
+        let status_plain = Cli::try_parse_from(["bs", "status"]).expect("bs status should parse");
+        assert!(!command_uses_json(&status_plain.command));
+        let status_json =
+            Cli::try_parse_from(["bs", "status", "--json"]).expect("bs status --json should parse");
+        assert!(command_uses_json(&status_json.command));
+
+        let nonexistent = std::env::temp_dir().join("beast-search-w11-nonexistent-cache-dir");
+        let payload = crate::wire::collect_runtime_assets_status(&nonexistent);
+        assert!(
+            !nonexistent.exists(),
+            "status must perform zero disk writes"
+        );
+        let obj = payload.as_object().expect("status payload must be object");
+        assert_eq!(obj.len(), 7, "schema has additionalProperties: false");
+        for key in [
+            "ready",
+            "version",
+            "bytes",
+            "cache_dir",
+            "compact_extract_ready",
+            "static_embed_ready",
+            "last_error",
+        ] {
+            assert!(obj.contains_key(key), "missing key '{key}'");
+        }
+        assert_eq!(payload["ready"], false);
+        assert_eq!(payload["bytes"], 0);
+        assert_eq!(payload["version"], "");
+        assert!(payload["last_error"].is_null());
+
+        let mcp_search = Cli::try_parse_from(["bs", "mcp-search", "postgres", "--json"])
+            .expect("bs mcp-search should parse");
+        assert!(command_uses_json(&mcp_search.command));
+        assert!(matches!(mcp_search.command, Commands::McpSearch(_)));
+
+        let skill_kind =
+            Cli::try_parse_from(["bs", "skill-search", "postgres", "--kind", "mcp", "--json"])
+                .expect("bs skill-search --kind mcp should parse");
+        assert!(matches!(
+            skill_kind.command,
+            Commands::SkillSearch(ref a) if a.kind.as_deref() == Some("mcp")
+        ));
+
+        let markets =
+            Cli::try_parse_from(["bs", "markets", "AAPL", "--json"]).expect("bs markets parses");
+        assert!(command_uses_json(&markets.command));
+        assert!(matches!(
+            markets.command,
+            Commands::Markets {
+                query: Some(ref q),
+                country: None,
+                category: None,
+                limit: bs_social::markets::DEFAULT_MARKETS_LIMIT,
+                offline: false,
+                json: true,
+            } if q == "AAPL"
+        ));
+
+        let markets_flags = Cli::try_parse_from([
+            "bs",
+            "markets",
+            "bnm",
+            "--country",
+            "MY",
+            "--category",
+            "central-banks",
+            "--limit",
+            "5",
+            "--offline",
+            "--json",
+        ])
+        .expect("bs markets flags parse");
+        assert!(command_uses_json(&markets_flags.command));
+        assert!(matches!(
+            markets_flags.command,
+            Commands::Markets {
+                query: Some(ref q),
+                country: Some(ref c),
+                category: Some(ref cat),
+                limit: 5,
+                offline: true,
+                json: true,
+            } if q == "bnm" && c == "MY" && cat == "central-banks"
+        ));
+    }
+
+    #[test]
+    fn w11_v050_new_cli_flags_parse() {
+        let local = Cli::try_parse_from([
+            "bs",
+            "local",
+            "config",
+            "--ext",
+            "rs,toml",
+            "--min-size",
+            "10",
+            "--max-size",
+            "1000",
+            "--mime",
+            "text/plain",
+            "--snapshot",
+            "snap.json",
+            "--from-snapshot",
+            "old.json",
+            "--all-drives",
+        ])
+        .expect("local v0.5.0 flags should parse");
+        match local.command {
+            Commands::Local(a) => {
+                assert_eq!(a.ext, vec!["rs", "toml"]);
+                assert_eq!(a.min_size, Some(10));
+                assert_eq!(a.max_size, Some(1000));
+                assert_eq!(a.mime.as_deref(), Some("text/plain"));
+                assert_eq!(
+                    a.snapshot.as_deref(),
+                    Some(std::path::Path::new("snap.json"))
+                );
+                assert_eq!(
+                    a.from_snapshot.as_deref(),
+                    Some(std::path::Path::new("old.json"))
+                );
+                assert!(a.all_drives);
+            }
+            _ => panic!("expected Commands::Local"),
+        }
+
+        let extract = Cli::try_parse_from([
+            "bs",
+            "extract",
+            "get",
+            "https://example.com",
+            "-",
+            "--mode",
+            "structured",
+            "--sampling",
+            "head-middle-tail",
+            "--jq",
+            ".items[]",
+        ])
+        .expect("extract v0.5.0 flags should parse");
+        match extract.command {
+            Commands::Extract(a) => {
+                assert_eq!(a.mode.as_deref(), Some("structured"));
+                assert_eq!(a.sampling.as_deref(), Some("head-middle-tail"));
+                assert_eq!(a.jq.as_deref(), Some(".items[]"));
+            }
+            _ => panic!("expected Commands::Extract"),
+        }
+
+        let vuln_sbom =
+            Cli::try_parse_from(["bs", "vuln", "--sbom-file", "bom.json", "--format", "sarif"])
+                .expect("vuln --sbom-file --format sarif should parse");
+        assert!(command_uses_json(&vuln_sbom.command));
+        match vuln_sbom.command {
+            Commands::Vuln(a) => {
+                assert!(a.query.is_none());
+                assert_eq!(
+                    a.sbom_file.as_deref(),
+                    Some(std::path::Path::new("bom.json"))
+                );
+                assert_eq!(a.format, "sarif");
+            }
+            _ => panic!("expected Commands::Vuln"),
+        }
+
+        let maps = Cli::try_parse_from(["bs", "maps", "coffee", "--missing-website"])
+            .expect("maps --missing-website should parse");
+        assert!(matches!(maps.command, Commands::Maps(ref a) if a.missing_website));
+
+        let intent = Cli::try_parse_from(["bs", "intent", "crm", "--kind", "buying_intent"])
+            .expect("intent --kind buying_intent should parse");
+        assert!(matches!(
+            intent.command,
+            Commands::Intent {
+                kind: Some(ref k),
+                ..
+            } if k == "buying_intent"
+        ));
+
+        let git = Cli::try_parse_from([
+            "bs",
+            "git",
+            "owner/repo",
+            "--since",
+            "HEAD~5",
+            "--author",
+            "alice",
+            "--path",
+            "src/",
+        ])
+        .expect("git v0.5.0 flags should parse");
+        assert!(matches!(
+            git.command,
+            Commands::Git(ref a) if a.since.as_deref() == Some("HEAD~5")
+                && a.author.as_deref() == Some("alice")
+                && a.subpath.as_deref() == Some("src/")
+        ));
+    }
+
+    #[test]
+    fn analytics_subcommands_parse_and_detect_json() {
+        let rec = Cli::try_parse_from([
+            "bs",
+            "analytics",
+            "record",
+            "search",
+            "--domain",
+            "web",
+            "--detail",
+            "q",
+            "--json",
+        ])
+        .expect("analytics record parses");
+        assert!(command_uses_json(&rec.command));
+
+        let q = Cli::try_parse_from([
+            "bs",
+            "analytics",
+            "query",
+            "--event",
+            "search",
+            "--limit",
+            "5",
+        ])
+        .expect("analytics query parses");
+        assert!(!command_uses_json(&q.command));
+
+        let s = Cli::try_parse_from(["bs", "analytics", "summary", "--since", "100", "--json"])
+            .expect("analytics summary parses");
+        assert!(command_uses_json(&s.command));
+
+        let p = Cli::try_parse_from(["bs", "analytics", "prune", "--older-than-secs", "3600"])
+            .expect("analytics prune parses");
+        assert!(!command_uses_json(&p.command));
     }
 }

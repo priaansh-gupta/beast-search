@@ -4,7 +4,7 @@ Beast Search (`bs insta`) discovers public Instagram profiles and posts from the
 
 Back to [Docs Index](README.md) · [Facebook](facebook.md) · [TikTok](tiktok.md) · [X](x.md)
 
-## Part 1 — Marketing Overview
+## Part 1: Marketing Overview
 
 Brand teams, creators, and researchers often need to locate a public Instagram account or verify a recent public campaign post without getting pulled into a mobile app or paying for a social-analytics platform.
 
@@ -18,7 +18,7 @@ Who it's for:
 
 ---
 
-## Part 2 — Technical Reference
+## Part 2: Technical Reference
 
 ### Architecture (`v0.2.0`)
 
@@ -57,7 +57,7 @@ bs insta "https://www.instagram.com/rustlang/" --json
 
 ### MCP Tool
 
-Tool name: `social` with `platform: "insta"` (available in `full` — 39 tools, `custom`, and `discover` — 2 tools modes).
+Tool name: `social` with `platform: "insta"` (available in `full`, 39 tools, `custom`, and `discover`, 2 tools modes).
 
 **Request:**
 

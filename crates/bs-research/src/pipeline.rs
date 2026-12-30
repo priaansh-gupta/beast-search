@@ -27,7 +27,7 @@ use crate::types::{
     AngleQuery, MAX_DEPTH, ResearchAngle, ResearchConfig, ResearchDossier, ResearchError,
     ResearchResult,
 };
-use crate::window::{CivilDate, DateMatch, DateRange, ResearchSource};
+use crate::window::{CivilDate, DateMatch, DateRange, ResearchSource, filter_strictly_before_date};
 
 const MAX_EXPANSION_LINKS_FETCHED: usize = 3;
 
@@ -80,7 +80,21 @@ impl ResearchEngine {
 
         let started = Instant::now();
         let active_range = self.config.time_filter.resolve(CivilDate::today_utc())?;
-        let time_filter_active = active_range.is_some();
+        let target_cutoff = self
+            .config
+            .target_date
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(|s| {
+                CivilDate::parse_ymd(s).ok_or_else(|| {
+                    ResearchError::InvalidFilter(format!(
+                        "invalid 'target_date' '{s}' (expected YYYY-MM-DD)"
+                    ))
+                })
+            })
+            .transpose()?;
+        let time_filter_active = active_range.is_some() || target_cutoff.is_some();
         let route = route_query(&normalized);
         let routed_sources = if self.config.sources.is_some() {
             None
@@ -109,8 +123,18 @@ impl ResearchEngine {
         let mut warnings: Vec<String> = Vec::new();
         let mut total_candidates = 0usize;
 
+        if self.config.offline {
+            warnings.push(
+                "offline mode active: skipped network fetches (CAG/CRAG local-only)".to_string(),
+            );
+        }
         if let Some(ref r) = active_range {
             warnings.push(format!("time_filter active: {}", r.label));
+        }
+        if let Some(cutoff) = target_cutoff {
+            warnings.push(format!(
+                "target_date cutoff active: published_at < {cutoff}"
+            ));
         }
 
         let initial_angles = decompose_query(&normalized, self.config.reference_year);
@@ -129,7 +153,7 @@ impl ResearchEngine {
             steps_used += round_queries.len();
             all_angles.extend(round_queries.clone());
 
-            if run_web {
+            if run_web && !self.config.offline {
                 let (web_batches, web_warnings, web_count) = fan_out_web(
                     Arc::clone(&self.search_provider),
                     &round_queries,
@@ -161,7 +185,7 @@ impl ResearchEngine {
                     self.config.per_domain,
                     self.config.max_sources,
                 );
-                if effective_fetch_pages {
+                if effective_fetch_pages && !self.config.offline {
                     let outbound = hydrate_outbound_links(
                         Arc::clone(&self.fetcher),
                         &intermediate,
@@ -195,6 +219,12 @@ impl ResearchEngine {
         if let Some(ref range) = active_range {
             filter_batches_by_date_range(&mut batches, range);
         }
+        if let Some(cutoff) = target_cutoff {
+            for batch in &mut batches {
+                let docs = std::mem::take(&mut batch.docs);
+                batch.docs = filter_strictly_before_date(docs, cutoff);
+            }
+        }
 
         let (fused_selected, rrf_diags) = fuse_with_domain_cap_and_diagnostics(
             &batches,
@@ -216,7 +246,7 @@ impl ResearchEngine {
             ));
         }
 
-        if effective_fetch_pages && !selected.is_empty() {
+        if effective_fetch_pages && !self.config.offline && !selected.is_empty() {
             hydrate_selected_bodies(
                 Arc::clone(&self.fetcher),
                 &mut selected,
@@ -285,11 +315,13 @@ impl ResearchEngine {
         warnings: &mut Vec<String>,
         total_candidates: &mut usize,
     ) {
-        if source_enabled_in(
-            effective_sources,
-            ResearchSource::Arxiv,
-            self.config.include_academic,
-        ) {
+        if !self.config.offline
+            && source_enabled_in(
+                effective_sources,
+                ResearchSource::Arxiv,
+                self.config.include_academic,
+            )
+        {
             let (acad_res, (extra_batches, extra_warnings)) = tokio::join!(
                 fetch_academic_batch(Arc::clone(&self.fetcher), query, self.config.hits_per_query),
                 fetch_scholarly_extras_batch(
@@ -315,7 +347,9 @@ impl ResearchEngine {
             warnings.extend(extra_warnings);
         }
 
-        if let Some(route) = auto_route {
+        if !self.config.offline
+            && let Some(route) = auto_route
+        {
             let (vert_batches, vert_warnings) = fetch_vertical_batches(
                 Arc::clone(&self.fetcher),
                 query,
@@ -330,11 +364,13 @@ impl ResearchEngine {
             warnings.extend(vert_warnings);
         }
 
-        if source_enabled_in(
-            effective_sources,
-            ResearchSource::Hn,
-            self.config.include_academic,
-        ) {
+        if !self.config.offline
+            && source_enabled_in(
+                effective_sources,
+                ResearchSource::Hn,
+                self.config.include_academic,
+            )
+        {
             match fetch_hn_batch(Arc::clone(&self.fetcher), query, self.config.hits_per_query).await
             {
                 Ok((hn_batch, hn_warnings)) => {
@@ -348,11 +384,13 @@ impl ResearchEngine {
             }
         }
 
-        if source_enabled_in(
-            effective_sources,
-            ResearchSource::News,
-            self.config.include_academic,
-        ) {
+        if !self.config.offline
+            && source_enabled_in(
+                effective_sources,
+                ResearchSource::News,
+                self.config.include_academic,
+            )
+        {
             match fetch_news_batch(Arc::clone(&self.fetcher), query, self.config.hits_per_query)
                 .await
             {
@@ -367,11 +405,13 @@ impl ResearchEngine {
             }
         }
 
-        if source_enabled_in(
-            effective_sources,
-            ResearchSource::Reddit,
-            self.config.include_academic,
-        ) {
+        if !self.config.offline
+            && source_enabled_in(
+                effective_sources,
+                ResearchSource::Reddit,
+                self.config.include_academic,
+            )
+        {
             let hint = active_range.map_or("all", DateRange::reddit_time_hint);
             match fetch_reddit_batch(
                 Arc::clone(&self.fetcher),
@@ -392,11 +432,13 @@ impl ResearchEngine {
             }
         }
 
-        if source_enabled_in(
-            effective_sources,
-            ResearchSource::Polymarket,
-            self.config.include_academic,
-        ) {
+        if !self.config.offline
+            && source_enabled_in(
+                effective_sources,
+                ResearchSource::Polymarket,
+                self.config.include_academic,
+            )
+        {
             match fetch_polymarket_batch(
                 Arc::clone(&self.fetcher),
                 query,

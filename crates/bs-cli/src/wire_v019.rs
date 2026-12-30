@@ -17,8 +17,6 @@ fn social_err(err: impl std::fmt::Display) -> BeastError {
     BeastError::ExtractionFailed(err.to_string())
 }
 
-const VALID_BOOK_SOURCES: &str = "openlibrary (ol), archive (ia, internet_archive), doab, openstax, gutendex (gutenberg), google (google_books, googlebooks)";
-
 fn parse_book_source(raw: &str) -> Option<BookSource> {
     match raw.trim().to_ascii_lowercase().as_str() {
         "openlibrary" | "ol" => Some(BookSource::OpenLibrary),
@@ -39,8 +37,23 @@ fn parse_book_sources_checked(sources: &[String]) -> Result<Vec<BookSource>> {
             continue;
         }
         let src = parse_book_source(trimmed).ok_or_else(|| {
-            BeastError::Config(format!(
-                "invalid --source '{trimmed}' for bs books; expected one of: {VALID_BOOK_SOURCES}"
+            BeastError::Config(crate::input_heal::format_invalid_value_hint(
+                "--source",
+                trimmed,
+                &[
+                    "openlibrary",
+                    "ol",
+                    "archive",
+                    "ia",
+                    "doab",
+                    "openstax",
+                    "gutendex",
+                    "gutenberg",
+                    "google",
+                ],
+                &[],
+                "bs books",
+                "bs books \"rust\" --source openlibrary",
             ))
         })?;
         parsed.push(src);
@@ -203,9 +216,17 @@ pub fn run_ui(
             print_json_or_pretty(&preset, as_json, &summary);
             return Ok(());
         }
-        return Err(BeastError::Config(format!(
-            "unknown --theme '{theme_name}' for bs ui (run 'bs ui --theme list' to see available themes)"
-        )));
+        let theme_ids: Vec<&str> = list_themes(None).iter().map(|t| t.id.as_str()).collect();
+        return Err(BeastError::Config(
+            crate::input_heal::format_invalid_value_hint(
+                "--theme",
+                theme_name,
+                &theme_ids,
+                &[],
+                "bs ui",
+                "bs ui --theme list",
+            ),
+        ));
     }
     let req = UiSearchRequest {
         query,
@@ -294,12 +315,35 @@ pub async fn run_fonts(
     as_json: bool,
 ) -> Result<()> {
     if scale {
+        if let Some(bp) = base_px
+            && (!bp.is_finite() || bp <= 0.0)
+        {
+            return Err(BeastError::Config(format!(
+                "invalid --base-px '{bp}' for bs fonts (must be a positive finite number)"
+            )));
+        }
         let parsed_ratio = match ratio.as_deref() {
-            Some(r) => Some(bs_dev::fonts::TypeScaleRatio::parse_loose(r).ok_or_else(|| {
-                BeastError::Config(format!(
-                    "invalid --ratio '{r}' (expected minor-second, major-second, minor-third, major-third, perfect-fourth, augmented-fourth, perfect-fifth, or golden-ratio)"
-                ))
-            })?),
+            Some(r) => Some(
+                bs_dev::fonts::TypeScaleRatio::parse_loose(r).ok_or_else(|| {
+                    BeastError::Config(crate::input_heal::format_invalid_value_hint(
+                        "--ratio",
+                        r,
+                        &[
+                            "minor-second",
+                            "major-second",
+                            "minor-third",
+                            "major-third",
+                            "perfect-fourth",
+                            "augmented-fourth",
+                            "perfect-fifth",
+                            "golden-ratio",
+                        ],
+                        &[],
+                        "bs fonts --scale",
+                        "bs fonts --scale --ratio major-third",
+                    ))
+                })?,
+            ),
             None => None,
         };
         let ts = build_type_scale_with_opts(base_px, parsed_ratio, min_vp, max_vp);
@@ -332,15 +376,27 @@ pub async fn run_fonts(
         return Ok(());
     }
     if fontsource {
-        let svc = build_services(false)?;
-        let entries =
-            bs_dev::fonts::fetch_fontsource_catalog(svc.fetcher.as_ref(), None, false).await?;
+        let cat = match category.as_deref() {
+            Some(raw) => Some(FontCategory::parse_loose(raw).ok_or_else(|| {
+                BeastError::Config(crate::input_heal::format_invalid_value_hint(
+                    "--category",
+                    raw,
+                    &["sans", "serif", "mono", "display", "handwriting"],
+                    &[],
+                    "bs fonts",
+                    "bs fonts --category sans",
+                ))
+            })?),
+            None => None,
+        };
         if limit == 0 {
             let empty: Vec<bs_dev::fonts::FontEntry> = Vec::new();
             print_json_or_pretty(&empty, as_json, "");
             return Ok(());
         }
-        let cat = category.as_deref().and_then(FontCategory::parse_loose);
+        let svc = build_services(false)?;
+        let entries =
+            bs_dev::fonts::fetch_fontsource_catalog(svc.fetcher.as_ref(), None, false).await?;
         let hits = bs_dev::fonts::search_fontsource_entries(
             &entries,
             query.as_deref(),
@@ -377,13 +433,32 @@ pub async fn run_fonts(
         print_json_or_pretty(&pairs, as_json, &summary);
         return Ok(());
     }
+    let cat = match category.as_deref() {
+        Some(raw) => Some(FontCategory::parse_loose(raw).ok_or_else(|| {
+            BeastError::Config(format!(
+                "invalid --category '{raw}' for bs fonts (expected sans, serif, mono, display, or handwriting)"
+            ))
+        })?),
+        None => None,
+    };
+    let src = match source.as_deref() {
+        Some(raw) => Some(FontSource::parse_loose(raw).ok_or_else(|| {
+            BeastError::Config(crate::input_heal::format_invalid_value_hint(
+                "--source",
+                raw,
+                &["google", "fontshare", "fontsource", "system"],
+                &[],
+                "bs fonts",
+                "bs fonts --source google",
+            ))
+        })?),
+        None => None,
+    };
     if limit == 0 {
         let empty: Vec<bs_dev::fonts::FontEntry> = Vec::new();
         print_json_or_pretty(&empty, as_json, "");
         return Ok(());
     }
-    let cat = category.as_deref().and_then(FontCategory::parse_loose);
-    let src = source.as_deref().and_then(FontSource::parse_loose);
     let cap = limit.clamp(1, font_catalog().len().max(1));
     let fonts = search_fonts(query.as_deref(), cat, src, cap);
     let summary = fonts
@@ -490,7 +565,21 @@ pub fn run_colors(
             let base = a.ok_or_else(|| BeastError::Config("bs colors harmony <color> [--scheme complementary|analogous|triadic|split-complementary|tetradic|monochromatic]".into()))?;
             let raw_scheme = scheme.as_deref().unwrap_or("complementary");
             let parsed = HarmonyScheme::parse_loose(raw_scheme).ok_or_else(|| {
-                BeastError::Config(format!("unknown harmony scheme '{raw_scheme}'"))
+                BeastError::Config(crate::input_heal::format_invalid_value_hint(
+                    "--scheme",
+                    raw_scheme,
+                    &[
+                        "complementary",
+                        "analogous",
+                        "triadic",
+                        "split-complementary",
+                        "tetradic",
+                        "monochromatic",
+                    ],
+                    &[],
+                    "bs colors harmony",
+                    "bs colors harmony \"#3b82f6\" --scheme triadic",
+                ))
             })?;
             let res = harmony(&base, parsed).map_err(|e| BeastError::Config(e.to_string()))?;
             let hexes: Vec<&str> = res.colors.iter().map(|c| c.hex.as_str()).collect();
@@ -557,9 +646,24 @@ pub fn run_colors(
             print_json_or_pretty(&list, as_json, &summary);
             Ok(())
         }
-        other => Err(BeastError::Config(format!(
-            "unknown colors action '{other}' (expected convert, contrast, diff, harmony, mix, lightness, palette; run 'bs colors --help' for usage)"
-        ))),
+        other => Err(BeastError::Config(
+            crate::input_heal::format_invalid_value_hint(
+                "colors action",
+                other,
+                &[
+                    "convert",
+                    "contrast",
+                    "diff",
+                    "harmony",
+                    "mix",
+                    "lightness",
+                    "palette",
+                ],
+                &[],
+                "bs colors",
+                "bs colors convert \"#3b82f6\"",
+            ),
+        )),
     }
 }
 

@@ -3,6 +3,10 @@
 use bs_core::error_envelope::{ErrorEnvelope, did_you_mean};
 use serde::{Deserialize, Serialize};
 
+use crate::input_heal::{
+    DetectedInput, ExtractedQueryHints, detect_input, extract_multi_token_hints,
+};
+
 /// Result of normalizing a raw user/LLM query string.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct NormalizedQuery {
@@ -12,6 +16,12 @@ pub struct NormalizedQuery {
     pub normalized: String,
     /// Ordered list of normalization steps that modified the query.
     pub changes: Vec<String>,
+    /// Auto-detected semantic kind for the normalized query, when non-keyword.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub detected_kind: Option<String>,
+    /// Multi-token structured hints (URLs, domains, handles, repos, time window, source hints).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hints: Option<ExtractedQueryHints>,
 }
 
 const CONVERSATIONAL_PREFIXES: &[&str] = &[
@@ -101,10 +111,36 @@ pub fn normalize_query(raw: &str) -> NormalizedQuery {
         changes.push("collapsed_whitespace".to_string());
     }
 
+    let detected_kind = match detect_input(&final_norm) {
+        DetectedInput::Url(_) => Some("url".to_string()),
+        DetectedInput::BareDomain(_) => Some("bare_domain".to_string()),
+        DetectedInput::RepoSlug(_) => Some("repo_slug".to_string()),
+        DetectedInput::LocalPath(_) => Some("local_path".to_string()),
+        DetectedInput::Handle(_) => Some("handle".to_string()),
+        DetectedInput::PackageVersion { .. } => Some("package_version".to_string()),
+        DetectedInput::Doi(_) => Some("doi".to_string()),
+        DetectedInput::Keyword(_) => None,
+    };
+    let extracted = extract_multi_token_hints(&final_norm);
+    let has_hints = !extracted.urls.is_empty()
+        || !extracted.domains.is_empty()
+        || !extracted.handles.is_empty()
+        || !extracted.repos.is_empty()
+        || extracted.window.is_some()
+        || !extracted.source_hints.is_empty();
+    let hints = if has_hints {
+        changes.push("extracted_multi_token_hints".to_string());
+        Some(extracted)
+    } else {
+        None
+    };
+
     NormalizedQuery {
         original: raw.to_string(),
         normalized: final_norm,
         changes,
+        detected_kind,
+        hints,
     }
 }
 

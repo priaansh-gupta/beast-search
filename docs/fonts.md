@@ -1,10 +1,10 @@
-# Fonts & Colors — Open-Source Fonts & Typography (`bs fonts`)
+# Fonts & Colors: Open-Source Fonts & Typography (`bs fonts`)
 
 `bs fonts` searches 113 curated open-source fonts offline (Google Fonts, Fontshare, Bunny Fonts, Open Foundry), queries the zero-key **`1,700+`** Fontsource catalog (`--fontsource`), suggests heading/body/mono pairings (`--pairing`), generates fluid type scales (`--scale`), and runs typography hygiene checks (`--hygiene`). It works as a fast **`fontsource typography scale generator cli`**.
 
 Back to [Docs Index](README.md) · [Colors](colors.md) · [Design Tokens](design.md) · [UI Libraries](ui.md)
 
-## Part 1 — Marketing Overview
+## Part 1: Marketing Overview
 
 Picking readable, matching typefaces usually takes too much guesswork. Designers bounce between foundry sites, check available weights, calculate responsive type scales by hand, and test heading-plus-body combinations just to find a balanced pairing without commercial licensing fees.
 
@@ -18,7 +18,7 @@ Who it's for:
 
 ---
 
-## Part 2 — Technical Reference
+## Part 2: Technical Reference
 
 ### Architecture
 

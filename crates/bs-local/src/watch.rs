@@ -7,12 +7,58 @@ use notify::{EventKind, RecommendedWatcher, RecursiveMode, Watcher};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
+use std::io::Write;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use tokio::sync::mpsc;
 
 const WATCH_STATE_SCHEMA_VERSION: u32 = 1;
 const MAX_PRICE_HISTORY: usize = 128;
 const MAX_EXCERPT_CHARS: usize = 240;
+const MAX_TEMP_CREATE_ATTEMPTS: u32 = 16;
+const MAX_RENAME_RETRIES: u32 = 8;
+
+static TEMP_FILE_SEQ: AtomicU64 = AtomicU64::new(0);
+
+fn next_watch_temp_path(target: &Path) -> PathBuf {
+    let name = target
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or("watch-state");
+    let pid = std::process::id();
+    let seq = TEMP_FILE_SEQ.fetch_add(1, Ordering::Relaxed);
+    target.with_file_name(format!("{name}.{pid}.{seq}.tmp"))
+}
+
+fn is_transient_rename_error(err: &std::io::Error) -> bool {
+    if err.kind() == std::io::ErrorKind::PermissionDenied {
+        return true;
+    }
+    #[cfg(windows)]
+    {
+        // ERROR_ACCESS_DENIED (5), ERROR_SHARING_VIOLATION (32), ERROR_LOCK_VIOLATION (33)
+        matches!(err.raw_os_error(), Some(5 | 32 | 33))
+    }
+    #[cfg(not(windows))]
+    {
+        false
+    }
+}
+
+fn rename_with_retry(src: &Path, dst: &Path) -> std::io::Result<()> {
+    let mut attempt = 0u32;
+    loop {
+        match std::fs::rename(src, dst) {
+            Ok(()) => return Ok(()),
+            Err(err) if is_transient_rename_error(&err) && attempt < MAX_RENAME_RETRIES => {
+                attempt += 1;
+                let delay_ms = (1u64 << attempt.min(5)) * 2;
+                std::thread::sleep(std::time::Duration::from_millis(delay_ms));
+            }
+            Err(err) => return Err(err),
+        }
+    }
+}
 
 /// Stock availability state for tracked product watches.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -184,25 +230,52 @@ impl WatchStateStore {
             .map_err(|e| LocalError::WatchError(format!("failed to parse watch state: {e}")))
     }
 
-    /// Atomically persists `state` by writing a sibling temp file and renaming it into place.
+    /// Atomically persists `state` by writing a unique sibling temp file and renaming it into place.
     pub fn save(&self, state: &WatchState) -> Result<()> {
         if let Some(parent) = self.path.parent()
             && !parent.as_os_str().is_empty()
         {
             std::fs::create_dir_all(parent)?;
         }
-        let tmp_name = format!(
-            ".{}.tmp",
-            self.path
-                .file_name()
-                .and_then(|n| n.to_str())
-                .unwrap_or("watch-state")
-        );
-        let tmp_path = self.path.with_file_name(tmp_name);
         let encoded = serde_json::to_vec_pretty(state)
             .map_err(|e| LocalError::WatchError(format!("failed to serialize watch state: {e}")))?;
-        std::fs::write(&tmp_path, encoded)?;
-        std::fs::rename(&tmp_path, &self.path)?;
+
+        let mut tmp_path = next_watch_temp_path(&self.path);
+        let mut attempts = 0u32;
+        let mut file = loop {
+            match std::fs::OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .open(&tmp_path)
+            {
+                Ok(f) => break f,
+                Err(err)
+                    if err.kind() == std::io::ErrorKind::AlreadyExists
+                        && attempts < MAX_TEMP_CREATE_ATTEMPTS =>
+                {
+                    attempts += 1;
+                    tmp_path = next_watch_temp_path(&self.path);
+                }
+                Err(err) => return Err(err.into()),
+            }
+        };
+
+        if let Err(err) = file.write_all(&encoded) {
+            drop(file);
+            let _ = std::fs::remove_file(&tmp_path);
+            return Err(err.into());
+        }
+        if let Err(err) = file.flush().and_then(|()| file.sync_all()) {
+            drop(file);
+            let _ = std::fs::remove_file(&tmp_path);
+            return Err(err.into());
+        }
+        drop(file);
+
+        if let Err(err) = rename_with_retry(&tmp_path, &self.path) {
+            let _ = std::fs::remove_file(&tmp_path);
+            return Err(err.into());
+        }
         Ok(())
     }
 
@@ -997,5 +1070,73 @@ mod tests {
         let ft = evaluate_watch_selector(&WatchSelector::full_text(), "  hello   world \n");
         assert!(ft.matched);
         assert_eq!(ft.extracted, vec!["hello world"]);
+    }
+
+    #[test]
+    fn watch_state_store_uses_unique_pid_seq_temp_and_cleans_up_on_failure() {
+        let dir = tempdir().unwrap();
+        let target = dir.path().join("watch_state.json");
+        let pid = std::process::id().to_string();
+
+        let tmp_a = next_watch_temp_path(&target);
+        let tmp_b = next_watch_temp_path(&target);
+        let name_a = tmp_a.file_name().unwrap().to_str().unwrap();
+        let name_b = tmp_b.file_name().unwrap().to_str().unwrap();
+        assert_ne!(tmp_a, tmp_b);
+        assert_ne!(name_a, ".watch_state.json.tmp");
+        assert!(name_a.starts_with("watch_state.json."));
+        assert!(name_a.contains(&format!(".{pid}.")));
+        assert!(name_a.ends_with(".tmp"));
+        assert!(name_b.contains(&format!(".{pid}.")));
+
+        // Successful save leaves zero sibling `.tmp` files behind.
+        let store = WatchStateStore::new(&target);
+        let state = WatchState::default();
+        store.save(&state).unwrap();
+        assert!(target.exists());
+        let leftovers: Vec<_> = std::fs::read_dir(dir.path())
+            .unwrap()
+            .filter_map(|e| e.ok())
+            .filter(|e| e.file_name().to_string_lossy().ends_with(".tmp"))
+            .collect();
+        assert!(
+            leftovers.is_empty(),
+            "expected no leftover tmp files: {leftovers:?}"
+        );
+
+        // Rename failure (target is an existing directory) returns Err and cleans up temp file.
+        let fail_dir = dir.path().join("as_directory");
+        std::fs::create_dir_all(&fail_dir).unwrap();
+        let fail_store = WatchStateStore::new(&fail_dir);
+        assert!(fail_store.save(&state).is_err());
+        let fail_leftovers: Vec<_> = std::fs::read_dir(dir.path())
+            .unwrap()
+            .filter_map(|e| e.ok())
+            .filter(|e| e.file_name().to_string_lossy().ends_with(".tmp"))
+            .collect();
+        assert!(
+            fail_leftovers.is_empty(),
+            "expected failed save to clean up temp file: {fail_leftovers:?}"
+        );
+    }
+
+    #[test]
+    fn transient_rename_error_classifies_permission_and_not_found() {
+        let perm = std::io::Error::new(std::io::ErrorKind::PermissionDenied, "locked");
+        assert!(is_transient_rename_error(&perm));
+
+        let missing = std::io::Error::new(std::io::ErrorKind::NotFound, "gone");
+        assert!(!is_transient_rename_error(&missing));
+
+        #[cfg(windows)]
+        {
+            for code in [5, 32, 33] {
+                let err = std::io::Error::from_raw_os_error(code);
+                assert!(
+                    is_transient_rename_error(&err),
+                    "expected Windows error {code} to be transient"
+                );
+            }
+        }
     }
 }

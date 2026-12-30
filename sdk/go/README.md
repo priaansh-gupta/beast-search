@@ -1,6 +1,6 @@
 # beast-search Go SDK
 
-Idiomatic zero-dependency Go module wrapping the Beast Search (`bs`) CLI (`v0.4.9` feature set).
+Zero-key, zero-dependency Go SDK for Beast Search (`bs`) — web search, research, markets, OSINT, stealth page fetching, and unified MCP (`bs_run`) tooling (`v0.5.0` feature set).
 
 - Module: `github.com/priaansh-gupta/beast-search/sdk/go`
 - Go version: `1.22+`
@@ -58,21 +58,20 @@ Checks, in order:
 ## Commands
 
 Typed methods wrapping `--json` calls via `exec.CommandContext` (never shell-interpolated):
-- **Core search, fetch & docs**: `Search`, `Fetch`, `Extract`, `Docs`, `Research`, `Git`, `Pkg`, `Papers`
-- **Discovery, funding & travel**: `Jobs`, `Startups` (supports `Mode: "investors"`), `Investors`, `Sponsors`, `Visas`, `Communities`, `Music` (supports `Kind: "sfx"`), `Shop`, `Deals`, `AcademiaUni`, `AcademiaScholarships`, `AcademiaTests`, `AcademiaVisa`, `AcademiaExchanges`
-- **Lead finder, legal, consumer safety & watch (`v0.4.9`)**: `Prospects` (`Mode: "b2b" | "b2c"`), `Legal`, `Safety` (recalls, drug labels/pricing, CFPB complaints, food scores), `WatchStatus`, `WatchPrice`, `WatchPage`
-- **Audits, recon, design & local intel**: `Audit`, `Hunter` (Identity Lookup), `Colors`, `Local` (strictly read-only local file intel)
-- **Config & source overlays**: `ConfigGet`, `ConfigSet`, `ConfigList`, `ConfigReset`, `ConfigSourcesList`, `ConfigSourcesInit`, `ConfigSourcesValidate`, `ConfigSourcesImportOPML`, `ConfigSourcesExportOPML`
-- **Optional local AI**: `LocalAIStatus`, `LocalAISetTier` (`off | low | medium | high`)
+- **Core search, fetch & docs**: `Search`, `SearchBatch`, `Fetch`, `Extract`, `Crawl`, `Map`, `Batch`, `Docs`, `Research`, `Dataset`, `Git`, `Pkg`, `Papers`, `Vuln`, `SiteCheck`
+- **Discovery, funding & travel**: `Jobs`, `Startups` (supports `Mode: "investors"`), `Investors`, `Sponsors`, `Visas`, `Communities`, `Music` (supports `Kind: "sfx"`), `Shop`, `Deals`, `Markets`, `AcademiaUni`, `AcademiaScholarships`, `AcademiaTests`, `AcademiaVisa`, `AcademiaExchanges`
+- **Lead finder, legal, consumer safety & watch**: `Prospects` (`Mode: "b2b" | "b2c"`), `Legal`, `Safety` (recalls, drug labels/pricing, CFPB complaints, food scores), `WatchStatus`, `WatchPrice`, `WatchPage`
+- **Audits, recon, design, skills & local intel**: `Audit`, `Hunter` (Identity Lookup), `UI`, `Fonts`, `Colors`, `Design`, `APIs`, `Free`, `SkillSearch`, `MCPSearch`, `Local` (strictly read-only local file intel), `Media`, `News` (supports `Topic`), `Maps`, `Intent`, `Patents`, `Books`, `Reddit`, `X`, `LinkedIn`, `YouTube`, `Insta`, `TikTok`, `Facebook`, `Doomscroll`
+- **Config, source overlays, auth, analytics, hooks & runtime assets**: `ConfigGet`, `ConfigSet`, `ConfigList`, `ConfigReset`, `ConfigSourcesList`, `ConfigSourcesInit`, `ConfigSourcesValidate`, `ConfigSourcesImportOPML`, `ConfigSourcesExportOPML`, `AuthStatus`, `AuthSet`, `AuthRemove`, `AuthVerify`, `AnalyticsRecord`, `AnalyticsQuery`, `AnalyticsSummary`, `AnalyticsPrune`, `Hook`, `RuntimeAssetsStatus`
 
-## Optional Local AI Sidecar Config
+> Note: `fetch_batch` is an MCP-only (`bs_run`) batch action with no dedicated CLI subcommand (`cli_subcommand: null` in `tests/parity_matrix.json`).
 
-Local AI is **off by default**, ships with **zero bundled weights**, and uses **zero C FFI** inside `bs`. Optionally configure external sidecar model paths via `ConfigSet`:
+## Runtime Assets Status
+
+Query read-only local runtime asset status (`bs status --json`, zero disk writes):
 
 ```go
-_, _ = client.ConfigSet(ctx, "extract_model_path", "/path/to/local/extract-model")
-_, _ = client.ConfigSet(ctx, "vision_model_path", "/path/to/local/vision-model")
-status, _ := client.LocalAIStatus(ctx)
+status, err := client.RuntimeAssetsStatus(ctx)
 ```
 
 ## Tests

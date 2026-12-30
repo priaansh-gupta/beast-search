@@ -178,6 +178,21 @@ pub struct MapPlace {
     pub url: String,
 }
 
+/// Filters `places` to those missing a public website (for `--missing-website` lead filtering).
+#[must_use]
+pub fn filter_missing_website(places: Vec<MapPlace>) -> Vec<MapPlace> {
+    places
+        .into_iter()
+        .filter(|place| {
+            place
+                .website
+                .as_deref()
+                .map(str::trim)
+                .is_none_or(str::is_empty)
+        })
+        .collect()
+}
+
 /// Common natural-language category prefixes mapped to Overpass QL tag filters.
 const AMENITY_PREFIXES: &[(&str, &str)] = &[
     ("coffee shops", r#"["amenity"="cafe"]"#),
@@ -1354,5 +1369,28 @@ mod tests {
         );
         assert_eq!(res.items[1].phone.as_deref(), Some("+1-415-555-0200"));
         assert_eq!(res.items[1].lat, Some(37.78));
+    }
+
+    #[test]
+    fn filter_missing_website_retains_only_places_without_website() {
+        let mk = |name: &str, website: Option<&str>| MapPlace {
+            name: name.to_string(),
+            lat: None,
+            lon: None,
+            category: None,
+            address: None,
+            website: website.map(str::to_string),
+            phone: None,
+            source: "osm_overpass".to_string(),
+            url: "https://www.openstreetmap.org/node/1".to_string(),
+        };
+        let filtered = filter_missing_website(vec![
+            mk("None Site", None),
+            mk("Empty Site", Some("")),
+            mk("Blank Site", Some("   ")),
+            mk("Has Site", Some("https://example.com")),
+        ]);
+        let names: Vec<&str> = filtered.iter().map(|p| p.name.as_str()).collect();
+        assert_eq!(names, vec!["None Site", "Empty Site", "Blank Site"]);
     }
 }

@@ -1,10 +1,10 @@
 {
   "name": "beast-search",
-  "version": "0.4.10",
+  "version": "0.5.0",
   "license": "AGPL-3.0-only",
-  "description": "Zero-dependency Rust stealth web search, fetch, HTML-to-Markdown extraction, crawler, and MCP plugin (bs).",
+  "description": "Zero-key single-binary Rust search, stealth fetch, crawl, and 1-tool MCP plugin (bs_run, 53 actions) with BYO custom sources + auth, self-healing ErrorEnvelope, markets, jobs, papers, academia, news, and osint.",
   "skills": "./skills/",
-  "rules": "./rules/AGENTS.md",
+  "rules": "./rules/beast-search.md",
   "hooks": "./hooks/hooks.json",
   "mcpServers": "./.mcp.json",
   "interface": {

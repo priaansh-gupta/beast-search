@@ -1,189 +1,216 @@
 <p align="center">
-  <img src="../../assets/bs-banner.svg" alt="Beast Search (bs) — ज़ीरो-की Rust वेब सर्च, स्टेल्थ फ़ेच, डीप रिसर्च, शॉपिंग व कूपन, पहचान खोज और MCP सर्वर" width="100%" />
+  <img src="../../assets/bs-banner.svg" alt="Beast Search (bs): Zero-key Rust web search, stealth fetch, deep research, shopping & coupons, Identity Lookup, and 1-tool MCP server" width="100%" />
 </p>
 
 <p align="center">
   <a href="https://github.com/priaansh-gupta/beast-search/actions/workflows/ci.yml"><img src="https://github.com/priaansh-gupta/beast-search/actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
-  <a href="https://github.com/priaansh-gupta/beast-search/releases"><img src="https://img.shields.io/github/v/release/priaansh-gupta/beast-search?label=release&color=c74d33" alt="Release v0.4.0" /></a>
-  <img src="https://img.shields.io/badge/rust-1.98%2B-c74d33.svg" alt="Rust 1.98+" />
-  <img src="https://img.shields.io/badge/binary-26.92%20MiB-1D1B1A.svg" alt="Binary 26.92 MiB" />
-  <img src="https://img.shields.io/badge/unsafe-0%20blocks-c7964d.svg" alt="0 unsafe blocks" />
-  <img src="https://img.shields.io/badge/MCP-47%20tools-c7964d.svg" alt="MCP 47 tools" />
-  <a href="../../docs/README.md"><img src="https://img.shields.io/badge/docs-63%20guides-839794.svg" alt="62 गाइड" /></a>
+  <a href="https://github.com/priaansh-gupta/beast-search/releases"><img src="https://img.shields.io/github/v/release/priaansh-gupta/beast-search?label=release&color=c74d33" alt="Release v0.5.0" /></a>
+  <img src="https://img.shields.io/badge/rust-1.101%2B-c74d33.svg" alt="Rust 1.101+" />
+  <img src="https://img.shields.io/badge/crates-14%20pure%20safe%20Rust-1D1B1A.svg" alt="14 pure safe-Rust crates" />
+  <img src="https://img.shields.io/badge/memory-~12%20MiB%20RSS-c7964d.svg" alt="~12 MiB RSS" />
+  <img src="https://img.shields.io/badge/MCP-1%20tool%20%2F%2053%20actions-c7964d.svg" alt="1-tool MCP bs_run (53 actions)" />
+  <a href="../../docs/README.md"><img src="https://img.shields.io/badge/docs-68%20guides-839794.svg" alt="68 guides" /></a>
   <a href="../../LICENSE"><img src="https://img.shields.io/badge/license-AGPL--3.0--only-839794.svg" alt="License: AGPL-3.0-only" /></a>
 </p>
 
 # Beast Search (`bs`)
 
-**सिर्फ़ वेब सर्च करने के लिए प्रति-क्रेडिट API शुल्क देना या गीगाबाइट भर का हेडलेस Chrome चलाना बंद करें।**
-**एक 26.92 MiB Rust बाइनरी आपको 32+ ज़ीरो-की सर्च, रिसर्च, शॉपिंग और इंटेलिजेंस वर्कफ़्लो देता है — AI एजेंट प्लगइन, स्टैंडअलोन CLI और मल्टी-लैंग्वेज SDK के रूप में तैयार।**
+**वेब खोज के लिए प्रति-क्रेडिट API शुल्क देना या गीगाबाइट हेडलेस Chrome चलाना बंद करें।**
+**एक शुद्ध सुरक्षित Rust बाइनरी (`v0.5.0`, MSRV `1.101`) देता है 40 ज़ीरो-की खोज, शोध, बाज़ार और इंटेलिजेंस वर्कफ़्लो: CLI, 1-टूल MCP सर्वर (`bs_run`, `readOnlyHint: true`, `53` कैनोनिकल एक्शन) और 4-भाषा SDK के रूप में।**
 
-Python, Node.js, Deno, Docker या Chromium की कोई ज़रूरत नहीं।
+> *नोट: यह पृष्ठ **`v0.5.0`** (MSRV `1.101`, `14` crates, `53` `bs_run` एक्शन, `1` एकीकृत स्किल + `7` संदर्भ, `5,099` Rust / `5,170` कुल टेस्ट) रूट `README.md` के साथ सिंक किया गया है। यह भी देखें: [FAQ (500 प्रश्न)](../FAQ/hi.md)।*
+
+No Python, Node.js, Deno, Docker, or Chromium required. Zero mandatory API keys. On install, `bs` sets up its **custom-packed local runtime** (`static-embed` on-device semantic indexing, `~29 MiB` cached on disk / `~3.7 MiB` packed, integrity-verified SHA-256) so semantic indexing runs **100% locally on your CPU** with zero cloud calls and graceful offline fallback. Structured extraction (`compact-extract`) runs fast pure-Rust deterministic parsers (`JSON-LD`, hydration blobs, HTML tables, DOM density, PDF/markup extractors) with zero neural extraction download.
 
 ```bash
-npx @priaansh-gupta/beast-search   # तुरंत चलाएँ और इंटरैक्टिव `bs install` शुरू करें
+npx @priaansh-gupta/beast-search
 ```
 
-**[त्वरित इंस्टॉलेशन](#त्वरित-इंस्टॉलेशन-और-ai-एजेंट-कनेक्ट-करें)** · **[फ़ीचर्स](../../FEATURES.md)** · **[दस्तावेज़ (62 गाइड)](../../docs/README.md)** · **[बेंचमार्क](../../BENCHMARKS.md)** · **[FAQ](../faq/hi.md)** · **[SDKs](#sdks-और-पैकेज)** · **[सुरक्षा और लाइसेंस](#सुरक्षा-गोपनीयता-और-लाइसेंस)**
+*Runs immediately and launches the interactive `bs install` setup. See [all install options](#quick-install--connect-your-ai-agent) for Homebrew, Scoop, Cargo, Python (`uvx`), and Docker.*
+
+**[Quick Install](#quick-install--connect-your-ai-agent)** · **[Features](../../FEATURES.md)** · **[Docs (68 Guides)](../../docs/README.md)** · **[Benchmarks](../../BENCHMARKS.md)** · **[FAQ](../FAQ/hi.md)** · **[SDKs](#sdks--packages)** · **[Security & License](#security-privacy--licensing)**
 
 ---
 
-## फ़ीचर मैट्रिक्स
+## Feature Matrix
 
 <p align="center">
-  <img src="../../assets/bs-features.svg" alt="Beast Search 32-कार्ड फ़ीचर मैट्रिक्स (16 बाएँ, 16 दाएँ)" width="100%" />
+  <img src="../../assets/bs-features.svg" alt="Beast Search 40-card feature matrix (20 left, 20 right)" width="100%" />
 </p>
 
-| कोर वेब, AI, डेव और डिज़ाइन | इकोसिस्टम, डिस्कवरी और दैनिक उपयोग |
+| Core Web, AI, Dev & Design | Ecosystems, Discovery & Everyday Life |
 | :--- | :--- |
-| **वेब सर्च** — बिना किसी API की के कई सर्च इंजन से साफ़, रैंक किए गए परिणाम | **स्टार्टअप, निवेशक और ग्रांट** — नए लॉन्च, सक्रिय फंडिंग, निवेशक फ़ाइलिंग और नॉन-डायल्यूटिव ग्रांट ट्रैक करें |
-| **स्टेल्थ फ़ेच** — भारी ब्राउज़र मेमोरी के बिना आधुनिक, सुरक्षित वेब पेज आसानी से पढ़ें | **इवेंट, वेंडर और स्पॉन्सर** — वेन्यू, स्थानीय वेंडर, सार्वजनिक कम्युनिटी और पिछले इवेंट स्पॉन्सर खोजें |
-| **स्मार्ट एक्सट्रैक्ट** — उलझे वेब पेज, PDF, डॉक्स और शीट्स को साफ़ Markdown में बदलें | **शॉपिंग और कूपन** — दुनिया भर में उत्पादों की तुलना करें, करेंसी-समायोजित दाम देखें और सही डील्स खोजें |
-| **साइट क्रॉल और मैप** — सेकंडों में पूरी वेबसाइट की संरचना, साइटमैप और मुख्य पेज जानें | **APIs और फ़्री टियर्स** — चुनिंदा पब्लिक API देखें और किसी भी प्रोजेक्ट के लिए ज़ीरो-कॉस्ट स्टैक बनाएँ |
-| **डीप रिसर्च** — प्रमाणित स्रोतों और ताज़ा परिणामों से संरचित, उद्धृत ब्रीफ़ प्राप्त करें | **कस्टमाइज़ेशन** — बिल्ट-इन डिफ़ॉल्ट को जोखिम में डाले बिना अपने फ़ीड, डायरेक्टरी और प्राथमिकताएँ जोड़ें |
-| **बैच वर्कफ़्लो** — दर्जनों चरणों को जोड़ें ताकि बहु-स्तरीय रिसर्च एक ही बार में पूरा हो | **जॉब्स** — स्मार्ट रोल मैचिंग के साथ सत्यापित नियोक्ताओं, लाइव फ़ीड और क्षेत्रीय जॉब बोर्ड में खोजें |
-| **विज़न, OCR और एम्बेडिंग्स**\* — वैकल्पिक लोकल ऐड-ऑन जो इमेज पढ़ते हैं और AI टोकन बचाते हैं | **पहचान खोज** — एक ही पास में पब्लिक यूज़रनेम, डोमेन, टेक स्टैक और ऑनलाइन फ़ुटप्रिंट जाँचें |
-| **स्किल सर्च** — एजेंट स्किल्स खोजें और सेटअप से पहले उनमें जोखिम की जाँच करें | **विश्वविद्यालय और छात्रवृत्ति** — वैश्विक कॉलेज, स्कॉलरशिप, प्रवेश परीक्षाएँ और एक्सचेंज प्रोग्राम की तुलना करें |
-| **लाइव डॉक्स** — पुराने अनुमानों के बिना नवीनतम फ़्रेमवर्क, लाइब्रेरी और भाषा डॉक्स पाएँ | **पेपर्स, बुक्स और पेटेंट** — वैध ओपन-एक्सेस पेपर, पब्लिक-डोमेन किताबें और वैश्विक पेटेंट खोजें |
-| **ओपन डेटासेट** — रिसर्च, एनालिटिक्स और मशीन लर्निंग के लिए साफ़ सार्वजनिक डेटासेट खोजें | **समाचार और ट्रेंड्स** — वैश्विक व स्थानीय समाचार, आर्थिक कैलेंडर और उभरते कम्युनिटी विषयों को फ़ॉलो करें |
-| **पैकेज और सुरक्षा** — डिपेंडेंसी ऑडिट करें, ज्ञात कमज़ोरियाँ पहचानें और सुरक्षित अपग्रेड की योजना बनाएँ | **मीडिया, संगीत और साउंड** — मुफ़्त इमेज, वीडियो, आइकन, ट्रैक, लिरिक्स, रेडियो और साउंड इफ़ेक्ट पाएँ |
-| **Git इंटेलिजेंस** — आर्किटेक्चर मैप और बदलाव की समझ से अनजान रिपॉज़िटरी तुरंत समझें | **Reddit और Discord** — वास्तविक चर्चाएँ, समस्याएँ और सक्रिय सार्वजनिक सर्वर खोजें |
-| **SEO, GEO और AEO** — रैंकिंग की कमियाँ, AI-तैयारी, कीवर्ड और एक्सेसिबिलिटी सुधार पहचानें | **X और Threads** — माइक्रोब्लॉग पर सार्वजनिक बातचीत, अपडेट और चर्चाएँ ट्रैक करें |
-| **डिज़ाइन सिस्टम** — लाइव साइट्स से रंग, स्पेसिंग और टोकन निकालकर तैयार स्पेक्स बनाएँ | **YouTube, IG और Facebook** — वीडियो, कैप्शन, ट्रांसक्रिप्ट और पब्लिक क्रिएटर प्रोफ़ाइल खोजें |
-| **UI और थीम** — चुनिंदा कॉम्पोनेंट लाइब्रेरी, थीम प्रीसेट और कन्वर्ज़न पैटर्न चुनें | **यात्रा, वीज़ा और मैप्स** — आधिकारिक सरकारी वीज़ा गाइड और स्थानीय स्थानों की जानकारी पाएँ |
-| **फ़ॉन्ट्स और कलर्स** — ओपन फ़ॉन्ट्स, फ़्लूइड टाइप स्केल और एक्सेसिबल कलर पैलेट देखें | **फ़ाइल सर्च** — डुप्लिकेट, मेटाडेटा, खतरों और पुरानी AI चैट्स के लिए लोकल फ़ाइलें सुरक्षित रूप से जाँचें |
-
-*\*वैकल्पिक **विज़न, OCR और एम्बेडिंग्स** हुक्स डिफ़ॉल्ट रूप से बंद रहते हैं, इनमें कोई बंडल मॉडल वेट नहीं होता, और कॉन्फ़िगर न होने पर ये आसानी से फ़ॉलबैक करते हैं।*
+| **Web Search**: Clean, ranked results across multiple search engines with zero API keys | **Startups, Investors & Grants**: Track new launches, active funding, investor filings, and non-dilutive grants |
+| **Stealth Fetch**: Read modern, protected web pages cleanly without bloated browser memory | **Lead Finder**: Surface ethical B2B/B2C public company and community buying signals |
+| **Smart Extract**: Turn cluttered pages, PDFs, docs, and sheets into Markdown | **Events, Vendors & Sponsors**: Find venues, local vendors, public communities, and past event sponsors |
+| **Document Index**: Zero-embedding section trees, boilerplate scoring, and clean table extraction | **Shopping & Coupons**: Compare products worldwide, check currency-adjusted prices, and find honest deals |
+| **Site Crawl & Map**: Discover an entire site's structure, sitemaps, and key pages in seconds | **Legal & Finance**: Search official legislation, regulations, case law, and public filings across 7 jurisdictions |
+| **Deep Research**: Get structured, cited briefs built from corroborated sources and fresh results | **Consumer Safety**: Check global recalls, drug labels, pricing, and food scores across 26 sources |
+| **Multi-Step Workflows**: Chain 32-step DAG workflows with 10 ready-to-run `recipes/*.json` presets | **APIs, Free Tiers & Alternatives**: Browse curated public APIs and build a zero-cost starter stack for any project |
+| **Price & Page Watch**: Track all-time-low prices, restock flips, and JSONPath/CSS page diffs locally | **Global Markets, Trade & Crypto**: Read-only macro, trade, and market indicators (`markets` #53) with mandatory disclaimer |
+| **On-Device Intelligence**: `static-embed` CPU semantic indexing (`~29 MiB` cached) + deterministic structured extraction | **Jobs & Hiring**: Pure-Rust ATS parsers, multi-board specs, JSON-LD, zero-LLM facets & `bs jobs --analyze` |
+| **Skill Search**: Discover agent skills and scan them for risks before they touch your setup | **Web & Identity Check**: Passive `bs hunter --site` (headers, TLS, DoH DNS, blocklists) + footprints |
+| **Live Docs**: Pull up-to-date framework, library, and language docs without stale guesses | **Universities & Scholarships**: Compare global schools, scholarships, entrance exams, and exchange programs |
+| **Open Datasets**: Cross-source reranker, HF licenses & preview, plus heuristic quality checks | **Papers, Books & Patents**: arXiv, bioRxiv, medRxiv, Crossref, BibTeX/RIS & provenance ledgers |
+| **Package Safety & Bugs**: `bs vuln`/`cve`/`sec` (NVD 2.0, KEV, EPSS, OSV, GHSA, MITRE) + SARIF export | **News & Trends**: Streaming RSS/Atom feeds via `quick-xml`/`feed-rs` (`bs-social::news`), calendars & trends |
+| **Security Scanner**: Passive static secret rules, OWASP links, PR diff-gating & triage schemas | **Media, Music & Sound**: Find free images, videos, icons, tracks, lyrics, radio, and sound effects |
+| **Git Intelligence**: `bs git --anatomy`, PageRank maps, ADR advice & `estimated_tokens_saved` receipts | **Reddit & Discord**: Surface real discussions, pain points, and active public servers |
+| **SEO, GEO & AEO**: Spot ranking gaps, AI-readiness issues, keywords, and accessibility fixes | **X & Threads**: Track public conversations, updates, and discussions across microblogs |
+| **Design Systems**: Capture colors, spacing, and tokens from live sites into ready-to-use specs | **YouTube, TikTok & IG**: Shorts/embed/live IDs, `oEmbed`, captions & optional `--media-sidecar` |
+| **UI & Themes**: Pick from curated component libraries, theme presets, and conversion patterns | **Travel, Visas & Maps**: Explore official government visa guides and rich local place discovery |
+| **Fonts & Colors**: Explore open fonts, build fluid type scales, and check accessible palettes | **File Search**: Inspect local files safely with `grep-searcher`, duplicates, metadata, threats & AI chats |
+| **Intent & Pain Points**: Surface buyer-intent discussions, complaints, and comparisons with sentiment scoring | **Analytics & Monitoring**: `bs status --json`, `bs analytics` (`redb`), `bs hook`, and weekly source canaries |
 
 ---
 
-## बेंचमार्क
+## Benchmarks & Verified `v0.5.0` Facts
 
-नीचे दिए गए सभी आँकड़े सत्यापित **`v0.4.0`** रिलीज़ बिल्ड से हैं। 61 साइट्स का पूरा विवरण और रीप्रोड्यूसिबल कमांड: [`BENCHMARKS.md`](../../BENCHMARKS.md)।
+Final LLVM PGO `bs 0.5.0` benchmark numbers are tracked in [`benchmarks/v0.5.0.json`](../../benchmarks/v0.5.0.json) and [`BENCHMARKS.md`](../../BENCHMARKS.md).
 
-| मीट्रिक | सत्यापित `v0.4.0` परिणाम | विवरण |
+| Metric | Verified `v0.5.0` Result | Detail |
 | :--- | :--- | :--- |
-| **बाइनरी आकार** | **`27.774 MiB`** (`29,123,072` B) | स्ट्रिप्ड सिंगल एग्ज़ीक्यूटेबल (`bs 0.4.0`) |
-| **वॉर्म स्टार्टअप** | **`61.28 ms`** माध्यिका | 3 वॉर्म रन (`59.64`–`90.36 ms`) |
-| **लाइव सर्च (30 क्वेरी)** | **`29 / 30` (`96.67%`)** | `0.7565 s` med, `1.3159 s` p95, `20.57 MiB` RSS |
-| **बॉट-प्रोटेक्टेड फ़ेच (61 साइट)** | **`44 / 61` (`72.13%`)** | `1.4579 s` med, `5.1848 s` p95, `41.42 MiB` RSS |
-| **HTML पार्स (`bs_5000`)** | **`1.1084 ms`** औसत | `37.70 ms` Python बेसलाइन से **`34.0×`** तेज़ |
-| **टेस्ट और सुरक्षा** | **`710` पास / `0` फ़ेल / `0` इग्नोर** | `0` `unsafe` ब्लॉक, `0` ज्ञात CVE |
+| **Workspace & toolchain** | **`14` pure safe-Rust crates** | MSRV **`1.101`** (Rust `1.101.0`, Edition `2024`, `trim-paths = "object"`) |
+| **Automated tests** | **`5,099` Rust (+ `53` doc) + `71` Go/Py/TS = `5,170`** | `0` failing, `0` ignored |
+| **Security & licenses** | **`0` CVEs · `cargo deny` exit `0`** | `#![forbid(unsafe_code)]`, `96` verified clone-ledger entries |
+| **Data packs (`ruzstd`)** | **`10` Tier-A packs (`636,640 B`)** | Compressed against `15 MiB` cap (`4.05%`) |
+| **MCP `bs_run` (200 calls)** | **`0.18 ms` `p50` / `0.31 ms` `p95`** | `1` tool (`53` actions), `11.71 MiB` RSS, `0` errors |
+| **कोल्ड स्टार्ट और बाइनरी (PGO `v0.5.0`)** | **`53.74 ms` मध्यिका (`--version`)** | `55.86 ms` `status --json`, `44.74 MiB` (`46,909,440` B), `0.10%` 1k-req ड्रिफ्ट |
 
 <p align="center">
   <picture>
     <source media="(max-width: 720px)" srcset="../../assets/bs-bench-stacked.svg" />
-    <img src="../../assets/bs-bench.svg" alt="Beast Search v0.4.0 बेंचमार्क तुलना" width="100%" />
+    <img src="../../assets/bs-bench.svg" alt="Beast Search v0.5.0 Benchmark Comparison" width="100%" />
   </picture>
 </p>
 
-### यह कैसे तुलना करता है
+<!-- sanitize:comparison-start -->
+### When to Pair / How It Compares
 
-सामान्य ओपन-सोर्स और होस्टेड वर्कफ़्लो की तथ्यात्मक तुलना:
+Factual positioning across common open-source and hosted workflows:
 
-| दृष्टिकोण | Beast Search (`bs`) | वैकल्पिक वर्कफ़्लो |
+| Approach | Beast Search (`bs`) | Alternative Workflow |
 | :--- | :--- | :--- |
-| **URL-to-Markdown और क्रॉलिंग** | सिंगल लोकल Rust बाइनरी, कोई क्रेडिट शुल्क नहीं, Docker की ज़रूरत नहीं | होस्टेड APIs (जैसे Firecrawl) लोकल एग्ज़ीक्यूशन के बदले मैनेज्ड क्लाउड क्यू देते हैं |
-| **एजेंट सर्च और उद्धृत रिसर्च** | ज़ीरो-की मल्टी-इंजन सर्च और 4-स्टेज उद्धृत रिसर्च ब्रीफ़ | API-फ़र्स्ट सर्च टूल्स (जैसे Tavily, Exa, Perplexity) मैनेज्ड इंडेक्स और LLM संश्लेषण देते हैं |
-| **सुरक्षित पेज फ़ेचिंग** | हल्का TLS इम्परसनेशन और सैंडबॉक्स्ड JS (`41.42 MiB` Peak RSS) | हेडलेस ब्राउज़र (जैसे Crawl4AI, Playwright) भारी क्लाइंट-साइड ऐप्स के लिए पूरा Chromium चलाते हैं |
-| **सेल्फ़-होस्टेड मेटा-सर्च** | एक बाइनरी में बिल्ट-इन इंजन और वैकल्पिक कस्टम SearXNG सपोर्ट | होस्टेड SearXNG Docker के ज़रिए मल्टी-यूज़र वेब UI और Python सर्वर देता है |
-| **पहचान खोज** | एक कमांड में हैंडल, डोमेन, टेक स्टैक, RDAP, CT और IOC जाँच | समर्पित टूल्स (जैसे Sherlock, Maigret, Findomain) एकल रेकॉन कार्य पर केंद्रित हैं |
-| **SEO, GEO और AEO ऑडिट** | पब्लिक-सिग्नल कीवर्ड खोज, पेज ऑडिट और एक्सेसिबिलिटी जाँच | कमर्शियल सूट (जैसे DataForSEO, Ahrefs) प्रोप्राइटरी क्लिकस्ट्रीम और बैकलिंक ग्राफ़ जोड़ते हैं |
-| **एजेंट स्किल सुरक्षा** | इंस्टॉल से पहले स्टैटिक स्कैनिंग और टैम्पर-डिटेक्शन पिनिंग | एंटरप्राइज़ स्कैनर (जैसे Snyk Agent Scan, SkillSpector) पॉलिसी डैशबोर्ड के साथ जुड़ते हैं |
+| **URL-to-Markdown & Crawling** | Single local Rust binary, zero per-credit fees, no Docker required | Hosted APIs (e.g., Firecrawl) trade local execution for managed cloud queues |
+| **Agent Search & Cited Research** | Zero-key multi-engine search and 4-stage cited research briefs | API-first search tools (e.g., Tavily, Exa, Perplexity) offer managed indexes and LLM synthesis |
+| **Protected Page Fetching** | Lightweight TLS impersonation and sandboxed JS | Headless browsers (e.g., Crawl4AI, Playwright) run full Chromium for heavy client-side apps |
+| **Self-Hosted Meta-Search** | Built-in engines in one binary, plus optional custom SearXNG support | Hosted SearXNG provides a multi-user web UI and pluggable Python server via Docker |
+| **Identity Lookup** | Handles, domains, tech stacks, RDAP, CT, and IOC checks in one command | Dedicated tools (e.g., Sherlock, Maigret, Findomain) focus deeply on single recon tasks |
+| **SEO, GEO & AEO Audits** | Public-signal keyword discovery, page audits, and accessibility checks | Commercial suites (e.g., DataForSEO, Ahrefs) add proprietary clickstream and backlink graphs |
+| **Agent Skill Security** | Static scanning and tamper-detection pinning before install | Enterprise scanners (e.g., Snyk Agent Scan, SkillSpector) integrate with policy dashboards |
+<!-- sanitize:comparison-end -->
 
 ---
 
-## त्वरित इंस्टॉलेशन और AI एजेंट कनेक्ट करें
+## Quick Install & Connect Your AI Agent
 
-### 1. CLI इंस्टॉल करें
+### 1. Install the CLI
+
+**npm (Node.js ≥ 18):**
 
 ```bash
-# npx (Node.js >= 18) के ज़रिए तुरंत चलाएँ या ग्लोबली इंस्टॉल करें
-npm install -g @priaansh-gupta/beast-search
-bs install
+npm install -g @priaansh-gupta/beast-search && bs install
+```
 
-# या crates.io (Rust 1.98+) से इंस्टॉल करें
-cargo install bs-cli
-bs install
+**macOS / Linux (Homebrew):**
 
-# या न्यूनतम रीड-ओनली कंटेनर चलाएँ
+```bash
+brew install priaansh-gupta/search/beast-search
+```
+
+**Windows (Scoop):**
+
+```bash
+scoop bucket add search https://github.com/priaansh-gupta/search-scoop && scoop install beast-search
+```
+
+**Rust prebuilt binary (Cargo Binstall):**
+
+```bash
+cargo binstall bs-cli
+```
+
+**Python launcher (zero Rust/Node):**
+
+```bash
+uvx --from beast-search-cli bs --version
+```
+
+**Docker (read-only container):**
+
+```bash
 docker run --rm -i --read-only --cap-drop ALL --memory 64m ghcr.io/priaansh-gupta/beast-search:latest mcp
 ```
 
-### 2. अपना AI कोडिंग IDE कनेक्ट करें
+### 2. Connect Your AI Coding IDE
 
-अन्य MCP सर्वरों को छुए बिना इंस्टॉल किए गए क्लाइंट कॉन्फ़िगर करने के लिए `bs install` (या `bs install --dry-run`) चलाएँ। हटाने के लिए `bs uninstall` चलाएँ।
+Run `bs install` (or `bs install --dry-run`) to configure installed clients without touching sibling MCP servers. Remove anytime with `bs uninstall`.
 
-| IDE / एजेंट | सेटअप |
+<!-- sanitize:comparison-start -->
+| IDE / Agent | Setup |
 | :--- | :--- |
 | **Google Antigravity** | `bs install --client antigravity` |
-| **Claude Code** | `/plugin marketplace add priaansh-gupta/beast-search` फिर `/plugin install beast-search@beast-search` |
+| **Claude Code** | `/plugin marketplace add priaansh-gupta/beast-search` then `/plugin install beast-search@beast-search` |
 | **Claude Desktop** | `bs install --client claude-desktop` |
 | **OpenAI Codex CLI** | `bs install --client codex` |
 | **Cursor** | `bs install --client cursor` |
 | **OpenCode / VS Code / Gemini CLI** | `bs install --client opencode` / `vscode` / `gemini` |
-| **Windsurf, Cline, Zed** | `bs install` (इंटरैक्टिव मल्टी-सिलेक्ट TUI) |
+| **Windsurf, Cline, Zed** | `bs install` (interactive multi-select TUI) |
+<!-- sanitize:comparison-end -->
 
-### 3. अपना MCP मोड चुनें
+### 3. Run the 1-Tool MCP Server (`bs_run`)
 
 ```bash
-bs mcp --mode lean                         # डिफ़ॉल्ट: search + fetch (2 टूल)
-bs mcp --mode discover                     # सभी 43 टूल्स पर मेटा-राउटर (2 टूल, -96.5% कैरेक्टर)
-bs mcp --mode full --compact-schemas       # सभी 43 टूल कॉम्प्रेस्ड
-bs mcp --mode full                         # पूरा 43-टूल कैटलॉग
-bs mcp --mode custom --tools search,fetch,research,git
-bs mcp --http --host 127.0.0.1 --port 8080 --auth-token "$BEAST_MCP_AUTH_TOKEN"
+bs mcp                                                                            # stdio: 1 tool (bs_run, 53 actions)
+bs mcp --http --host 127.0.0.1 --port 8080 --auth-token "$BEAST_MCP_AUTH_TOKEN"  # Streamable HTTP /mcp
 ```
 
-हर त्रुटि एक संरचित सेल्फ़-हीलिंग एन्वलप (`code`, `message`, `retryable`, `did_you_mean`, `retry_example`, `hint`) लौटाती है ताकि इंसान और AI एजेंट दोनों अगली कोशिश में आसानी से ठीक हो सकें।
+Every error returns a structured self-healing envelope (`code`, `message`, `retryable`, `did_you_mean`, `retry_example`, `hint`) so both humans and AI agents recover cleanly on the next try.
 
 ---
 
-## आर्किटेक्चर
+## Architecture
 
 <p align="center">
-  <img src="../../assets/bs-architecture.svg" alt="Beast Search 15-crate Rust वर्कस्पेस आर्किटेक्चर" width="100%" />
+  <img src="../../assets/bs-architecture.svg" alt="Beast Search 14-crate pure safe-Rust workspace architecture" width="100%" />
 </p>
 
 ---
 
-## फ़ीचर कैटलॉग और दस्तावेज़
+## Feature Catalog & Docs
 
-हर क्षमता के लिए **[`docs/README.md`](../../docs/README.md)** (`62` गाइड) में अपना **मार्केटिंग ओवरव्यू**, **तकनीकी संदर्भ**, **Mermaid आर्किटेक्चर डायग्राम** और कॉपी-पेस्ट CLI/MCP उदाहरण दिए गए हैं:
+Every capability ships with a guide inside **[`docs/README.md`](../../docs/README.md)** (`68` Markdown docs):
 
-| श्रेणी | गाइड | मुख्य वर्कफ़्लो |
+| Category | Guides | Key Workflows |
 | :--- | :---: | :--- |
-| **कोर वेब, रिसर्च और कॉन्फ़िग** | `12` | वेब सर्च, स्टेल्थ फ़ेच, Markdown एक्सट्रैक्शन, साइट क्रॉल और मैप, बैच DAGs, वर्कफ़्लो रेसिपीज़ (`recipes/*.json`), डीप रिसर्च, कस्टम ओवरले, SDKs |
-| **डेवलपर, सुरक्षा और डिज़ाइन** | `11` | लाइव डॉक्स, Git आर्किटेक्चर, पैकेज ऑडिट, स्किल सुरक्षा, पहचान खोज, SEO/GEO/AEO ऑडिट, डिज़ाइन सिस्टम, UI, फ़ॉन्ट्स, कलर्स, APIs और फ़्री टियर |
-| **डेटा, कॉमर्स और डिस्कवरी** | `30` | शॉपिंग और कूपन, पब्लिक प्रॉस्पेक्ट्स (`prospects`), कानूनी खोज (`legal`), रिकॉल और खाद्य सुरक्षा (`safety`), इवेंट कैलकुलेटर (`events-calc`), जॉब्स, स्टार्टअप, निवेशक, ग्रांट, स्पॉन्सर, यूनिवर्सिटी और स्कॉलरशिप, यात्रा और वीज़ा, पेपर, बुक्स, पेटेंट, डेटासेट, न्यूज़, कम्युनिटी, म्यूज़िक और SFX, मीडिया, मैप्स और सोशल प्लेटफ़ॉर्म |
-| **लोकल फ़ाइलें, MCP और ऑप्स** | `9` | रीड-ओनली फ़ाइल इंटेल, मूल्य और पेज-डिफ़ वॉच (`watch`), AI सेशन हिस्ट्री, MCP सर्वर मोड्स, एजेंट स्किल्स, इंस्टॉलर, बेंचमार्क, सेल्फ़-अपडेट, इंटरैक्टिव शेल |
+| **Core Web, Research & Config** | `12` | Web search, stealth fetch, Markdown extraction, site crawl & map, batch DAGs, workflow recipes (`recipes/*.json`), deep research, custom overlays, SDKs |
+| **Developer, Security & Design** | `11` | Live docs, git architecture, package audits, skill security, Identity Lookup, SEO/GEO/AEO audits, design systems, UI, fonts, colors, APIs & free tiers |
+| **Data, Markets, Commerce & Discovery** | `31` | Shopping & coupons, Lead Finder (`prospects`), legal search (`legal`), Consumer Safety (`safety`), global markets (`markets` #53), jobs, startups, investors, grants, sponsors, universities & scholarships, travel & visas, papers, books, patents, datasets, news, communities, music & SFX, media, maps, and social platforms |
+| **Local Files, MCP, Operations & Platform** | `14` | Read-only file intel, watch, AI sessions, 1-tool `bs_run` MCP, unified skill (`1` + `7` refs), installer, benchmarks, self-update, shell, [`auth`](../../docs/auth.md), [`analytics`](../../docs/analytics.md), [`hooks`](../../docs/hooks.md), [`runtime`](../../docs/runtime.md), [`monitoring`](../../docs/monitoring.md) |
 
 ---
 
-## SDKs और पैकेज
+## SDKs & Packages
 
-Beast Search को सीधे अपने ऐप्स, एजेंट्स या CI पाइपलाइन में एम्बेड करें — वही बाइनरी, टाइप्ड क्लाइंट्स, ज़ीरो वेंडर लॉक-इन:
-
-| इकोसिस्टम | पैकेज | सबसे उपयुक्त |
+| Ecosystem | Package | Best For |
 | :--- | :--- | :--- |
-| **Rust** | `bs-sdk = "0.4.0"` ([गाइड](../../docs/sdk.md)) | नेटिव टाइप्ड बिल्डर्स, हुक्स, SSRF-सेफ़ वेबहुक या डायरेक्ट क्रेट एम्बेडिंग |
-| **Python** | [`sdk/python/`](../../sdk/python/) (`beast-search`) | AI पाइपलाइन, डेटा वर्कफ़्लो और वैकल्पिक लोकल साइडकार कॉन्फ़िगरेशन |
-| **TypeScript** | [`sdk/ts/`](../../sdk/ts/) (`@priaansh-gupta/beast-search-sdk`) | Node.js सेवाएँ, वेब ऐप्स और एजेंट टूलचेन (ESM और CJS) |
-| **Go** | [`sdk/go/`](../../sdk/go/) | लोकल `bs` CLI को रैप करने वाली हल्की बैकएंड सेवाएँ |
-| **npm CLI** | `@priaansh-gupta/beast-search` | ऑटोमैटिक SHA-256 बाइनरी वेरिफ़िकेशन के साथ तुरंत इंस्टॉल (Rust की ज़रूरत नहीं) |
+| **Rust** | `bs-sdk = "0.5.0"` ([guide](../../docs/sdk.md)) | Native typed builders, hooks, SSRF-safe webhooks, or direct crate embedding |
+| **Python** | [`beast-search`](../../sdk/python/) (`pip install beast-search`) | Typed AI pipelines and data workflows |
+| **Python CLI** | [`beast-search-cli`](../../packaging/pypi-cli/) (`uvx --from beast-search-cli bs`) | SHA-256 verified binary launcher (zero Rust/Node required) |
+| **TypeScript** | [`@priaansh-gupta/beast-search-sdk`](../../sdk/ts/) (`npm install @priaansh-gupta/beast-search-sdk`) | Zero-dep ESM SDK for Node.js services, web apps, and agent toolchains |
+| **Go** | [`github.com/priaansh-gupta/beast-search/sdk/go`](https://pkg.go.dev/github.com/priaansh-gupta/beast-search/sdk/go@v0.5.0) | Lightweight backend services wrapping the local `bs` CLI |
+| **npm CLI** | `@priaansh-gupta/beast-search` | Instant install with automatic SHA-256 binary verification (no Rust toolchain needed) |
 
 ---
 
-## सुरक्षा, गोपनीयता और लाइसेंस
+## Security, Privacy & Licensing
 
-- **मेमोरी और डिपेंडेंसी सुरक्षा:** सभी 14 वर्कस्पेस क्रेट्स और `bs-cli/src/main.rs` में `#![forbid(unsafe_code)]` (`0` `unsafe {` ब्लॉक); `cargo-audit` **`0` CVE** रिपोर्ट करता है (ट्रांज़िटिव अनमेंटेन्ड चेतावनी के लिए [`SECURITY.md`](../../SECURITY.md) देखें)।
-- **SSRF और DNS पिनिंग:** गैर-HTTP(S) स्कीम, क्रेडेंशियल, `localhost`, प्राइवेट/लूपबैक/लिंक-लोकल/CGNAT/ULA IPv4 व IPv6, NAT64 और 6to4 को अस्वीकार करता है; सत्यापित IP को पिन करता है और हर रीडायरेक्ट को दोबारा जाँचता है (`MAX_REDIRECTS = 5`)।
-- **ऑफ़लाइन QuickJS-NG सैंडबॉक्स:** `16 MiB` हीप, `256 KiB` स्टैक, `5s` इंटरप्ट; फ़ाइलसिस्टम, नेटवर्क, प्रोसेस या एनवायरनमेंट वेरिएबल तक ज़ीरो एक्सेस।
-- **एंटी-स्पूफ़िंग आधिकारिक वीज़ा गार्ड:** `bs visas` पोर्टल्स को सत्यापित आधिकारिक सरकारी डोमेन तक सीमित रखता है और पुरानी हार्डकोड फ़ीस से बचता है।
-- **रीड-ओनली `bs local`:** जब तक `allow_local_roots` स्पष्ट रूप से कॉन्फ़िगर न हो, MCP में फेल-क्लोज़्ड रहता है; `.git`, `.ssh`, `.env*` और क्रेडेंशियल फ़ाइलों को ब्लॉक करता है।
-- **वैकल्पिक सोशल-ओनली BYOK:** सीक्रेट्स `Debug` लॉग्स में छिप जाते हैं, अनसेट `${...}` टेम्प्लेट अनाम मोड में चले जाते हैं, और निजी ब्राउज़र प्रोफ़ाइल कभी नहीं पढ़े जाते।
-- **लाइसेंस:** **[`AGPL-3.0-only`](../../LICENSE)** के तहत प्रकाशित। जो संगठन `AGPL-3.0-only` नहीं अपना सकते उनके लिए **कमर्शियल डुअल लाइसेंस** उपलब्ध है ([`CLA.md`](../../CLA.md) देखें)। थर्ड-पार्टी `CC BY 4.
+- **Memory & Dependency Safety:** `#![forbid(unsafe_code)]` across all `14` workspace crates and `bs-cli/src/main.rs` (`0` `unsafe {` blocks); `cargo audit` **`0` vulnerabilities**, `cargo deny` exit `0` (see [`SECURITY.md`](../../SECURITY.md)).
+- **Fail-Closed Defaults:** `allow_local_roots = []` across every local-path MCP action with per-tool `batch` taint blocking; fail-closed `bs auth` OS keyring (`KEYRING_UNAVAILABLE` unless explicit `--accept-tos --allow-plaintext-auth-file`).
+- **SSRF & DNS Pinning:** Rejects non-HTTP(S) schemes, credentials, `localhost`, private/loopback/link-local/CGNAT/ULA IPv4 & IPv6, NAT64, and 6to4; pins validated IPs and re-checks every redirect (`MAX_REDIRECTS = 5`).
+- **Offline QuickJS-NG Sandbox:** `16 MiB` heap, `256 KiB` stack, `5s` interrupt; zero filesystem, network, process, or env access.
+- **Anti-Spoofing Official Visa Guard:** `bs visas` restricts portals to verified official government domains and avoids hardcoded stale fees.
+- **License:** Published under **[`AGPL-3.0-only`](../../LICENSE)**. A **Commercial Dual License** is available for organizations that cannot adopt `AGPL-3.0-only` (see [`CLA.md`](../../CLA.md)).
 
 ---
 
-[योगदान](../../CONTRIBUTING.md) · [आचार संहिता](../../CODE_OF_CONDUCT.md) · [सुरक्षा नीति](../../SECURITY.md) · [एक्सेसिबिलिटी](../../ACCESSIBILITY.md) · [FAQ](../faq/hi.md) · [चेंजलॉग](../../CHANGELOG.md) · [CLA](../../CLA.md) · [LLM इंडेक्स](../../llms.txt) · [पूर्ण LLM संदर्भ](../../llms-full.txt)
+[Contributing](../../CONTRIBUTING.md) · [Code of Conduct](../../CODE_OF_CONDUCT.md) · [Governance](../../GOVERNANCE.md) · [Maintainers](../../MAINTAINERS.md) · [Security Policy](../../SECURITY.md) · [Accessibility](../../ACCESSIBILITY.md) · [Upgrading](../../UPGRADING.md) · [FAQ](../FAQ/hi.md) · [Changelog](../../CHANGELOG.md) · [CLA](../../CLA.md) · [LLM Index](../../llms.txt) · [Full LLM Reference](../../llms-full.txt)

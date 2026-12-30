@@ -237,7 +237,7 @@ fn prune_mode_balanced_differential_and_options() {
         r#"<div class="sidebar-links"><a href="/a">Link A</a> <a href="/b">Link B</a> <a href="/c">Link C</a> <a href="/d">Link D</a> <a href="/e">Link E</a></div>"#,
         r#"<div class="content">"#,
         r#"<h2>Main Story</h2>"#,
-        r#"<p>This is a substantial paragraph of real editorial content explaining the architecture and performance characteristics of the system in detail.</p>"#,
+        r#"<p>This is a substantial paragraph of real editorial content explaining the architecture and performance characteristics of the system in detail, with clear benchmarks and reproducible findings.</p>"#,
         r#"<p>Read the <a href="/docs">documentation</a> for more details.</p>"#,
         r#"<pre><code>let x = 1;\nlet y = 2;\nlet z = 3;</code></pre>"#,
         r#"</div>"#,

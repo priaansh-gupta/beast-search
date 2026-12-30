@@ -2,11 +2,11 @@
 
 `bs local` (aliases `bs find` / `bs files`) searches local project files by fuzzy path, Tantivy BM25 content, or hybrid ranking, watches approved directories for live events, queries local AI coding session logs across nine providers, and provides **100% read-only file intelligence** (`--props`, `--all-drives`, `--list-archive`, `--duplicates`, `--scan`, `--check-scanners`). It enforces a fail-closed `allow_local_roots` allowlist and blocks sensitive paths like `.git`, `.ssh`, `.env*`, and credential files.
 
-## Part 1 — Marketing Overview
+## Part 1: Marketing Overview
 
 Finding a specific note, setting, disguised file, or forgotten debugging session on a busy computer should not require uploading your home directory to the cloud or running a heavy background indexer.
 
-Beast Search provides fast, read-only local file intelligence that stays completely locked down until you explicitly approve which folders it may read. Once enabled, you can search filenames and contents, peek inside archives without extracting them, spot duplicate files, run safety checks, and recall past AI assistant sessions—all with zero destructive actions.
+Beast Search provides fast, read-only local file intelligence that stays completely locked down until you explicitly approve which folders it may read. Once enabled, you can search filenames and contents, peek inside archives without extracting them, spot duplicate files, run safety checks, and recall past AI assistant sessions, all with zero destructive actions.
 
 Who it's for:
 
@@ -16,7 +16,7 @@ Who it's for:
 
 ---
 
-## Part 2 — Technical Reference
+## Part 2: Technical Reference
 
 ### Architecture Diagram
 
@@ -167,7 +167,7 @@ Error: bs local requires <query> or --sessions / --watch
 ### Honest Zero-Key Boundaries
 
 - `bs local` runs 100% locally with zero API keys and zero network calls.
-- It does not perform OCR on scanned PDFs or images unless an optional external `local_ai` backend is explicitly configured (`local_ai.tier` defaults to `off`).
+- It extracts text from structured documents and code without running cloud models or external runtimes.
 - Binary files, files over `2 MiB`, and sensitive dotfiles are skipped rather than indexed.
 
 ### FAQ
@@ -176,7 +176,9 @@ Error: bs local requires <query> or --sessions / --watch
 No. `features.local.enabled` defaults to `false` and `allow_local_roots` defaults to empty, so you must explicitly pass `--root` / `--allow-local-root` or save roots in `config.toml`.
 
 **Which AI coding assistants does `--sessions` search?**
+<!-- sanitize:comparison-start -->
 It discovers local logs from Claude Code (`~/.claude/projects`), Claude Desktop, OpenAI Codex (`~/.codex/sessions`), Cursor, Antigravity (`~/.gemini/antigravity/brain`), Pi, Prime Agent, Google AI Studio, and Gemini CLI.
+<!-- sanitize:comparison-end -->
 
 **Can I run `bs local` inside MCP?**
 Yes, but only after adding allowed directories to `allow_local_roots` in `config.toml` and enabling the `local` tool in `full`, `discover`, or `custom` mode.

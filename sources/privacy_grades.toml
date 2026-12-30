@@ -1,0 +1,146 @@
+# Beast Search declarative zero-key privacy & license grading source registry.
+# License: AGPL-3.0-only
+#
+# All entries are public open-source license registries, tracking-parameter
+# rule sets, or terms-of-service rating sources requiring zero mandatory API keys.
+
+schema_version = 2
+domain = "privacy_grades"
+disclaimer = "Informational privacy, tracking, and software license metadata only. This output is NOT legal advice; review upstream license texts and privacy policies directly."
+disable = []
+
+[[sources]]
+id = "spdx-license-list"
+name = "SPDX License List Data"
+region = "global"
+country = "GLOBAL"
+kind = "license-registry"
+category = "licensing"
+format = "json"
+parser_kind = "json"
+auth = "none"
+license = "CC0-1.0"
+tier = "A-ruzstd"
+enabled = true
+ttl_secs = 604800
+etag_enabled = true
+url = "https://raw.githubusercontent.com/spdx/license-list-data/main/json/licenses.json"
+attribution_url = "https://spdx.org/licenses/"
+notes = "Canonical SPDX license identifiers and metadata under CC0-1.0."
+
+[[sources]]
+id = "blue-oak-council"
+name = "Blue Oak Council Permissive License List"
+region = "global"
+country = "GLOBAL"
+kind = "license-rating"
+category = "licensing"
+format = "json"
+parser_kind = "json"
+auth = "none"
+license = "CC0-1.0"
+tier = "A-ruzstd"
+enabled = true
+ttl_secs = 604800
+etag_enabled = true
+url = "https://blueoakcouncil.org/list.json"
+attribution_url = "https://blueoakcouncil.org/list"
+notes = "Permissive software license quality ratings under CC0-1.0."
+
+[[sources]]
+id = "clearurls-rules"
+name = "ClearURLs Tracking Parameter Rules"
+region = "global"
+country = "GLOBAL"
+kind = "tracker-rules"
+category = "privacy"
+format = "json"
+parser_kind = "json"
+auth = "none"
+license = "LGPL-3.0"
+tier = "B-runtime"
+enabled = true
+ttl_secs = 604800
+etag_enabled = true
+url = "https://rules2.clearurls.xyz/data.min.json"
+refresh_url = "https://rules2.clearurls.xyz/data.min.json"
+attribution_url = "https://github.com/ClearURLs/Rules"
+notes = "Runtime-cached URL tracking parameter stripping rules."
+
+[[sources]]
+id = "tosdr-services-api"
+name = "Terms of Service; Didn't Read (ToS;DR) API"
+region = "global"
+country = "GLOBAL"
+kind = "privacy-grade"
+category = "privacy"
+format = "json"
+parser_kind = "json"
+auth = "none"
+license = "CC-BY-SA-4.0"
+tier = "C-live-api"
+enabled = true
+ttl_secs = 86400
+etag_enabled = true
+url = "https://api.tosdr.org/service/v3/"
+query_url = "https://api.tosdr.org/search/v5/?query={query}"
+attribution_url = "https://tosdr.org/"
+notes = "Community-rated terms of service and privacy policy grades."
+
+[[sources]]
+id = "duckduckgo-tracker-radar"
+name = "DuckDuckGo Tracker Radar"
+region = "global"
+country = "GLOBAL"
+kind = "tracker-rules"
+category = "privacy"
+format = "json"
+parser_kind = "json"
+auth = "none"
+license = "Apache-2.0"
+tier = "B-runtime"
+enabled = true
+ttl_secs = 604800
+etag_enabled = true
+url = "https://github.com/duckduckgo/tracker-radar"
+attribution_url = "https://github.com/duckduckgo/tracker-radar"
+notes = "Open dataset of third-party web tracker domains and fingerprinting prevalence."
+
+[[sources]]
+id = "easylist-privacy"
+name = "EasyPrivacy Filter List"
+region = "global"
+country = "GLOBAL"
+kind = "tracker-rules"
+category = "privacy"
+format = "text"
+parser_kind = "text"
+auth = "none"
+license = "CC-BY-SA-3.0"
+tier = "B-runtime"
+enabled = true
+ttl_secs = 86400
+etag_enabled = true
+url = "https://easylist.to/easylist/easyprivacy.txt"
+refresh_url = "https://easylist.to/easylist/easyprivacy.txt"
+attribution_url = "https://easylist.to/"
+notes = "Runtime-cached community tracker-blocking filter list."
+
+[[sources]]
+id = "eff-privacy-updates"
+name = "EFF Privacy & Digital Rights RSS"
+region = "global"
+country = "GLOBAL"
+kind = "privacy-news"
+category = "privacy"
+format = "rss"
+parser_kind = "rss"
+auth = "none"
+license = "CC-BY-3.0-US"
+tier = "C-live-api"
+enabled = true
+ttl_secs = 3600
+etag_enabled = true
+url = "https://www.eff.org/rss/updates.xml"
+attribution_url = "https://www.eff.org/"
+notes = "Electronic Frontier Foundation privacy analysis and guidance feed."

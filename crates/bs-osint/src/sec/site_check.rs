@@ -729,6 +729,62 @@ pub fn build_doh_url(domain: &str, record_type: &str) -> String {
     format!("{CLOUDFLARE_DOH_URL}?name={encoded_name}&type={encoded_type}")
 }
 
+/// Canonicalizes an audited `http`/`https` URL and removes common tracking
+/// query parameters (`utm_*`, `fbclid`, `gclid`, etc.) via [`bs_core::url_norm`].
+#[must_use]
+pub fn clean_audited_url(raw: &str) -> Option<String> {
+    bs_core::url_norm::normalize_url_strip_tracking(raw)
+}
+
+/// Cleans an audited `http`/`https` URL with length bounding and additional
+/// caller-supplied tracking parameter rules (supports trailing `*` prefixes),
+/// reusing [`bs_core::url_norm`].
+#[must_use]
+pub fn clean_audited_url_with_rules(raw: &str, extra_tracking_keys: &[&str]) -> Option<String> {
+    let bounded = bs_core::url_norm::strip_tracking_params_bounded(raw, extra_tracking_keys);
+    bs_core::url_norm::normalize_url_strip_tracking(&bounded)
+}
+
+/// Extracts exact literal/prefix tracking query parameter names from a runtime-fetched
+/// `ClearURLs`-compatible JSON ruleset (`{"providers": {"<name>": {"rules": [...]}}}`).
+///
+/// Only simple alphanumeric/underscore/hyphen keys (optionally ending in `.*` or `*`)
+/// are returned; complex regex patterns are skipped so the linear-time URL cleaner in
+/// `bs_core::url_norm` never executes untrusted regular expressions. No `LGPL-3.0`
+/// ruleset data is bundled in the binary.
+pub fn extract_tracking_keys_from_clearurls_json(
+    raw_json: &str,
+) -> Result<Vec<String>, serde_json::Error> {
+    let root: serde_json::Value = serde_json::from_str(raw_json)?;
+    let mut keys = std::collections::BTreeSet::new();
+    if let Some(providers) = root.get("providers").and_then(serde_json::Value::as_object) {
+        for provider in providers.values() {
+            if let Some(rules) = provider.get("rules").and_then(serde_json::Value::as_array) {
+                for rule in rules {
+                    let Some(raw) = rule.as_str() else {
+                        continue;
+                    };
+                    let trimmed = raw.trim();
+                    let normalized = if let Some(prefix) = trimmed.strip_suffix(".*") {
+                        format!("{prefix}*")
+                    } else {
+                        trimmed.to_owned()
+                    };
+                    let body = normalized.strip_suffix('*').unwrap_or(&normalized);
+                    if !body.is_empty()
+                        && body
+                            .bytes()
+                            .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
+                    {
+                        keys.insert(normalized.to_ascii_lowercase());
+                    }
+                }
+            }
+        }
+    }
+    Ok(keys.into_iter().collect())
+}
+
 /// Parses a Cloudflare / Google DoH JSON response.
 pub fn parse_doh_response(raw: &str) -> Result<DohResponse, serde_json::Error> {
     serde_json::from_str(raw)
@@ -1337,5 +1393,53 @@ mod tests {
 
         let posture = DnsPosture::from_doh_records(true, vec![], vec![], vec![]);
         assert!(!posture.dnssec_enabled);
+    }
+
+    #[test]
+    fn cleans_audited_urls_via_url_norm() {
+        assert_eq!(
+            clean_audited_url("HTTPS://Example.COM:443/audit/?utm_source=x&fbclid=1&id=7#frag")
+                .as_deref(),
+            Some("https://example.com/audit?id=7")
+        );
+        assert_eq!(clean_audited_url("javascript:alert(1)"), None);
+
+        assert_eq!(
+            clean_audited_url_with_rules(
+                "https://Example.com/page/?utm_medium=rss&pk_campaign=spring&ref=nav&b=2&a=1#sec",
+                &["pk_*", "ref"],
+            )
+            .as_deref(),
+            Some("https://example.com/page?a=1&b=2")
+        );
+        assert_eq!(clean_audited_url_with_rules("not a url", &["pk_*"]), None);
+    }
+
+    #[test]
+    fn extracts_clearurls_runtime_keys_safely_and_cleans_url() {
+        let rules_json = r#"{
+            "providers": {
+                "global": {
+                    "rules": ["utm_.*", "fbclid", "pk_campaign", "(?:complex|regex)"]
+                },
+                "shop": {
+                    "rules": ["aff_id", "  ", "ref*"]
+                }
+            }
+        }"#;
+        let keys = extract_tracking_keys_from_clearurls_json(rules_json).unwrap();
+        assert_eq!(
+            keys,
+            vec!["aff_id", "fbclid", "pk_campaign", "ref*", "utm_*"]
+        );
+        let key_refs: Vec<&str> = keys.iter().map(String::as_str).collect();
+        assert_eq!(
+            clean_audited_url_with_rules(
+                "https://example.com/item?id=99&aff_id=42&ref_src=ad&utm_term=rust",
+                &key_refs,
+            )
+            .as_deref(),
+            Some("https://example.com/item?id=99")
+        );
     }
 }

@@ -1,5 +1,7 @@
 # Beast Search `extract`: HTTP リクエストとファイル抽出
 
+> <!-- v0.5.0-sync -->**`v0.5.0` 同期メモ:** MSRV `1.101`・`14` 純粋 safe-Rust クレート・`bs_run` 単一ツール MCP（`53` 正規アクション、`markets` #53）・`1` 統合スキル + `7` リファレンス・`5,099` Rust / `5,170` 合計テストに対応。最新の英語正本は [docs/README.md](../../../docs/README.md) を参照してください。
+
 `bs extract` はカスタムヘッダー・ボディ・Cookie を付けた HTTP `get` / `post` / `put` / `delete` リクエストを送信し、抽出した内容をファイルへ保存します。出力ファイルの拡張子 (`.md`、`.txt`、`.html`、`.json`) に応じて形式が自動選択されます。
 
 ## パート 1 — 製品概要
@@ -114,7 +116,7 @@ extract = true
 - **`ocr_mobile`** (専用 OCR)
 - **`vision_model`** (`tier = "high"` 時のビジョン OCR およびシーンキャプション)
 
-すべてのフックは既定で **`off`**（同梱重みゼロ、C FFI ゼロ、自動ダウンロードゼロ）です。未配置または無効時は `LocalAiOutcome::Fallback` を返し、純 Rust の `bs-extract` / `BM25F` へ安全にフォールバックします。[設定ガイド](config.md) を参照してください。
+すべてのフックは既定で **`off`**（同梱重みゼロ、C FFI ゼロ、自動ダウンロードゼロ）です。未配置または無効時は `LocalAiOutcome::Fallback` を返し、純 Rust の `bs-extract` / `BM25F` へ安全にフォールバックします。[設定ガイド](../../../docs/config.md) を参照してください。
 
 ### キーレス運用の現実的な境界
 
@@ -131,4 +133,4 @@ extract = true
 **MCP の `extract` ツールはディスクにファイルを書き込みますか？**
 いいえ。抽出したテキストを呼び出し元へ直接返し、`css_selector` に加えて `regex` マッチにも対応します。
 
-[ドキュメント一覧に戻る](README.md)。
+[ドキュメント一覧に戻る](../../../docs/README.md)。

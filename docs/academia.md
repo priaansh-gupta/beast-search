@@ -4,7 +4,7 @@ Beast Search (`bs academia`) provides zero-key discovery for **global universiti
 
 Back to [Docs Index](README.md) · [Travel, Visas & Maps](visas.md) · [Papers](papers.md) · [Books](books.md) · [Datasets](dataset.md)
 
-## Part 1 — Marketing Overview
+## Part 1: Marketing Overview
 
 Planning international study or research mobility usually means opening dozens of disconnected tabs: one site for university rankings and public/private status, another for scholarship deadlines that vanish into PDFs, a third for entrance exam calendars, and government portals scattered across different domains. Commercial education aggregators often bury official links behind lead-capture forms or outdated summaries.
 
@@ -18,7 +18,7 @@ Who it's for:
 
 ---
 
-## Part 2 — Technical Reference
+## Part 2: Technical Reference
 
 ### Architecture
 
@@ -126,7 +126,7 @@ Tool name: `academia` (available in `full`, `custom`, and `discover` modes; part
 ### Safety, License & Legal Open-Access Boundaries
 
 - Zero API keys or accounts required.
-- All student visa URLs are verified official government portals (`is_official_gov_url` anti-spoofing rules). Fees and deadlines change frequently — always verify directly on the returned `official_url`.
+- All student visa URLs are verified official government portals (`is_official_gov_url` anti-spoofing rules). Fees and deadlines change frequently, always verify directly on the returned `official_url`.
 - When paired with [`bs papers`](papers.md) and [`bs books`](books.md), `--extract` and `--download` operate strictly on **legal, open-access, and public-domain** sources. Paywalled or unauthorized shadow libraries are never accessed.
 - Custom university or exam portals can be added via fail-safe [`sources/`](sources.md) overlays.
 

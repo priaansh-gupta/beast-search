@@ -334,7 +334,8 @@ fn archive_cache_path(slug: &str, branch_ref: &str) -> std::path::PathBuf {
 fn digest_cache_branch_key(branch_ref: &str, req: &RepoIngestRequest) -> String {
     let subpath = req.subpath.as_deref().unwrap_or("");
     let compress = u8::from(req.compress);
-    format!("{branch_ref}|sub={subpath}|c={compress}")
+    let no_redact = u8::from(req.no_redact);
+    format!("{branch_ref}|sub={subpath}|c={compress}|nr={no_redact}")
 }
 
 fn digest_cache_path(slug: &str, branch_ref: &str) -> std::path::PathBuf {
@@ -616,10 +617,15 @@ fn ingest_raw_bytes(
         };
         let orig_bytes = raw_text.len();
         let orig_lines = raw_text.lines().count();
-        let final_text = if req.compress {
-            super::skeleton::skeletonize_source(&norm_path, &raw_text)
-        } else {
+        let redacted_text = if req.no_redact {
             raw_text
+        } else {
+            super::redact::redact_secrets(&raw_text).text
+        };
+        let final_text = if req.compress {
+            super::skeleton::skeletonize_source(&norm_path, &redacted_text)
+        } else {
+            redacted_text
         };
         let est_tokens = estimate_tokens(&final_text);
         total_bytes = total_bytes.saturating_add(orig_bytes);
@@ -632,7 +638,11 @@ fn ingest_raw_bytes(
         });
     }
 
-    files.sort_by(|a, b| a.path.cmp(&b.path));
+    files.sort_by(|a, b| {
+        let a_pri = super::anatomy::is_priority_doc(&a.path);
+        let b_pri = super::anatomy::is_priority_doc(&b.path);
+        b_pri.cmp(&a_pri).then_with(|| a.path.cmp(&b.path))
+    });
     let files_analyzed = files.len();
     let estimated_tokens: usize = files.iter().map(|f| f.estimated_tokens).sum();
 
@@ -1137,12 +1147,15 @@ mod git_url_tests {
             subpath: None,
             compress: false,
             exclude_patterns: vec![],
+            no_redact: false,
             limits: IngestLimits::default(),
         };
         let mut sub_req = base_req.clone();
         sub_req.subpath = Some("src".to_string());
         let mut comp_req = base_req.clone();
         comp_req.compress = true;
+        let mut unredacted_req = base_req.clone();
+        unredacted_req.no_redact = true;
         assert_ne!(
             digest_cache_branch_key(branch, &base_req),
             digest_cache_branch_key(branch, &sub_req)
@@ -1150,6 +1163,10 @@ mod git_url_tests {
         assert_ne!(
             digest_cache_branch_key(branch, &base_req),
             digest_cache_branch_key(branch, &comp_req)
+        );
+        assert_ne!(
+            digest_cache_branch_key(branch, &base_req),
+            digest_cache_branch_key(branch, &unredacted_req)
         );
     }
 
@@ -1189,6 +1206,7 @@ mod git_url_tests {
             subpath: Some("src".to_string()),
             compress: false,
             exclude_patterns: vec![],
+            no_redact: false,
             limits: IngestLimits::default(),
         };
         let entries = vec![
@@ -1200,5 +1218,51 @@ mod git_url_tests {
         let digest = ingest_raw_bytes(&req, entries, &[]).expect("digest");
         let paths: Vec<&str> = digest.files.iter().map(|f| f.path.as_str()).collect();
         assert_eq!(paths, vec!["src/main.rs", "src/nested/mod.rs"]);
+    }
+
+    #[test]
+    fn ingest_redacts_secrets_by_default_and_supports_no_redact_opt_out() {
+        let secret = "AKIAIOSFODNN7EXAMPLE";
+        let entries = vec![(
+            "config.env".to_string(),
+            format!("AWS_ACCESS_KEY_ID={secret}\n").into_bytes(),
+        )];
+
+        let default_req = RepoIngestRequest::new("owner/repo");
+        assert!(!default_req.no_redact);
+        let redacted = ingest_raw_bytes(&default_req, entries.clone(), &[]).expect("redacted");
+        assert!(!redacted.content.contains(secret));
+        assert!(redacted.content.contains("[REDACTED:token]"));
+
+        let mut opt_out_req = RepoIngestRequest::new("owner/repo");
+        opt_out_req.no_redact = true;
+        let raw = ingest_raw_bytes(&opt_out_req, entries, &[]).expect("unredacted");
+        assert!(raw.content.contains(secret));
+        assert!(!raw.content.contains("[REDACTED:token]"));
+    }
+
+    #[test]
+    fn ingest_prioritizes_agents_readme_and_contributing_with_tokens() {
+        let req = RepoIngestRequest::new("owner/repo");
+        let entries = vec![
+            ("src/z.rs".to_string(), b"pub fn z() {}".to_vec()),
+            ("README.md".to_string(), b"# Repo".to_vec()),
+            ("AGENTS.md".to_string(), b"# Agents instructions".to_vec()),
+            ("CONTRIBUTING.md".to_string(), b"# Contributing".to_vec()),
+            ("a.rs".to_string(), b"pub fn a() {}".to_vec()),
+        ];
+        let digest = ingest_raw_bytes(&req, entries, &[]).expect("digest");
+        let paths: Vec<&str> = digest.files.iter().map(|f| f.path.as_str()).collect();
+        assert_eq!(
+            paths,
+            vec![
+                "AGENTS.md",
+                "CONTRIBUTING.md",
+                "README.md",
+                "a.rs",
+                "src/z.rs"
+            ]
+        );
+        assert!(digest.files.iter().all(|f| f.estimated_tokens > 0));
     }
 }

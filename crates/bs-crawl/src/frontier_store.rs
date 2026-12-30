@@ -228,6 +228,56 @@ impl RedbFrontierStore {
             .map_err(|e| map_redb_err("len queue table", e))? as usize)
     }
 
+    /// Lock-free MVCC read of the earliest queued [`FrontierEntry`] without
+    /// acquiring a write transaction or modifying queue state.
+    pub(crate) fn peek_next(&self) -> Result<Option<FrontierEntry>> {
+        let tx = self
+            .db
+            .begin_read()
+            .map_err(|e| map_redb_err("begin peek read tx", e))?;
+        let table = tx
+            .open_table(QUEUE_TABLE)
+            .map_err(|e| map_redb_err("open queue peek table", e))?;
+        let Some(first) = table
+            .first()
+            .map_err(|e| map_redb_err("first queue row", e))?
+        else {
+            return Ok(None);
+        };
+        let entry = serde_json::from_str::<FrontierEntry>(first.1.value()).ok();
+        Ok(entry)
+    }
+
+    /// Lock-free MVCC snapshot of frontier table counts (`queue`, `seen`,
+    /// `inflight`, `exported`) using a single read transaction.
+    pub(crate) fn peek_counts(&self) -> Result<(usize, usize, usize, usize)> {
+        let tx = self
+            .db
+            .begin_read()
+            .map_err(|e| map_redb_err("begin peek counts tx", e))?;
+        let queue_len = tx
+            .open_table(QUEUE_TABLE)
+            .map_err(|e| map_redb_err("open queue counts table", e))?
+            .len()
+            .map_err(|e| map_redb_err("len queue counts", e))? as usize;
+        let seen_len = tx
+            .open_table(SEEN_TABLE)
+            .map_err(|e| map_redb_err("open seen counts table", e))?
+            .len()
+            .map_err(|e| map_redb_err("len seen counts", e))? as usize;
+        let inflight_len =
+            tx.open_table(INFLIGHT_TABLE)
+                .map_err(|e| map_redb_err("open inflight counts table", e))?
+                .len()
+                .map_err(|e| map_redb_err("len inflight counts", e))? as usize;
+        let exported_len =
+            tx.open_table(EXPORTED_TABLE)
+                .map_err(|e| map_redb_err("open exported counts table", e))?
+                .len()
+                .map_err(|e| map_redb_err("len exported counts", e))? as usize;
+        Ok((queue_len, seen_len, inflight_len, exported_len))
+    }
+
     pub(crate) fn enqueue_batch(
         &self,
         candidates: Vec<FrontierEntry>,

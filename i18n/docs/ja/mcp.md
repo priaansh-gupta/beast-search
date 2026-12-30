@@ -1,5 +1,7 @@
 # Beast Search MCP サーバー (`bs mcp`)
 
+> <!-- v0.5.0-sync -->**`v0.5.0` 同期メモ:** MSRV `1.101`・`14` 純粋 safe-Rust クレート・`bs_run` 単一ツール MCP（`53` 正規アクション、`markets` #53）・`1` 統合スキル + `7` リファレンス・`5,099` Rust / `5,170` 合計テストに対応。最新の英語正本は [docs/README.md](../../../docs/README.md) を参照してください。
+
 `bs mcp` は、Beast Search を `stdio`（既定）または Streamable HTTP (`/mcp`) 経由の Model Context Protocol (MCP) サーバーとして公開します。**39 ツール** に対して 4 つの公開モード（`lean`、`discover`、`full`、`custom`）を備え、Web・開発・調査・ローカルの各機能へアクセスしつつ、AI コーディングアシスタントのコンテキスト予算を低く保てます。
 
 ## パート 1 — 製品概要
@@ -184,4 +186,4 @@ allow_local_roots = []
 - **自己修復 `ErrorEnvelope`:** エラー時は `blocked_captcha`、`rate_limited`、`upstream_timeout`、`not_found`、`network_error`、`invalid_query` などの構造化診断とともに `did_you_mean`、`retry_example`、`hint` を返し、エージェントが 1 ターンで自己修正できます。
 - **非ブロッキングの初回案内:** `first_run_seen == false` かつ `remind_after_sessions` 未設定の場合、`mcp` は `stdio` をブロックしたりチャットでキー/OTP を求めたりせず、4 択の短いヒント（既定のキー不要 Lean、モード/機能カスタマイズ、SNS のみ任意の BYOK 案内、後で通知）を表示します。
 
-[ドキュメント一覧](README.md)
+[ドキュメント一覧](../../../docs/README.md)

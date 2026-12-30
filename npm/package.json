@@ -1,8 +1,8 @@
 {
   "name": "@priaansh-gupta/beast-search",
-  "version": "0.4.10",
+  "version": "0.5.0",
   "mcpName": "io.github.priaansh-gupta/beast-search",
-  "description": "Standalone zero-dependency Rust stealth web search, fetch, extract, crawl, and MCP server (`bs`).",
+  "description": "Zero-key single-binary Rust web search, stealth fetch, research, and 1-tool MCP server (bs_run, 53 read-only actions).",
   "license": "AGPL-3.0-only",
   "repository": {
     "type": "git",
@@ -28,10 +28,32 @@
   "keywords": [
     "web-search",
     "mcp",
-    "scraping",
+    "mcp-server",
+    "model-context-protocol",
+    "ai-agents",
+    "zero-api-key",
+    "stealth-fetch",
+    "deep-research",
+    "web-scraping",
     "crawler",
     "markdown",
+    "osint",
+    "seo-audit",
+    "local-first",
     "rust",
-    "cli"
+    "cli",
+    "zero-key",
+    "agent-tools",
+    "html-to-markdown",
+    "aeo",
+    "geo",
+    "rss",
+    "markets",
+    "jobs",
+    "papers",
+    "news",
+    "self-healing",
+    "security-scanner",
+    "rag"
   ]
 }

@@ -5,6 +5,7 @@ use bs_core::{
     BeastError, Result,
     traits::{SearchInfobox, SearchResult},
 };
+use serde::{Deserialize, Serialize};
 
 /// Default maximum number of search hits returned when unspecified.
 pub const DEFAULT_LIMIT: usize = 8;
@@ -14,6 +15,121 @@ pub const MAX_LIMIT: usize = 20;
 
 /// Maximum Unicode character length of a formatted snippet or answer before `"…"`.
 pub const MAX_SNIPPET: usize = 500;
+
+/// Maximum Unicode character length of a compact [`SummaryCard`] summary.
+pub const MAX_SUMMARY_CARD_CHARS: usize = 240;
+
+/// Compact top-entity summary card header derived from a [`SearchResult`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SummaryCard {
+    /// Primary entity or title surfaced at the top of the search result.
+    pub entity: String,
+    /// Concise single-paragraph summary capped at [`MAX_SUMMARY_CARD_CHARS`].
+    pub summary: String,
+    /// Source URL backing the summary, when available.
+    pub source_url: Option<String>,
+    /// Number of valid hits (with non-empty URLs) in the result set.
+    pub top_hits: usize,
+    /// Deduplicated engine names contributing to the result set.
+    pub engines: Vec<String>,
+}
+
+impl SummaryCard {
+    /// Formats this card as a compact header line suitable for prepending to search output.
+    #[must_use]
+    pub fn to_header_line(&self) -> String {
+        let mut line = if self.summary.is_empty() {
+            format!("Summary: {}", self.entity)
+        } else {
+            format!("Summary: {} — {}", self.entity, self.summary)
+        };
+        if let Some(ref url) = self.source_url {
+            line.push_str(" (");
+            line.push_str(url);
+            line.push(')');
+        }
+        line
+    }
+}
+
+/// Builds a compact top-entity [`SummaryCard`] from a [`SearchResult`].
+///
+/// Prefers the first non-empty infobox, falls back to the first non-empty direct
+/// answer, and finally falls back to the top valid search hit. Returns `None` when
+/// no infobox, answer, or valid hit exists.
+#[must_use]
+pub fn build_summary_card(res: &SearchResult) -> Option<SummaryCard> {
+    let valid_hits: Vec<_> = res.hits.iter().filter(|h| !h.url.is_empty()).collect();
+    let mut engines = Vec::new();
+    for hit in &valid_hits {
+        let eng = hit.engine.trim();
+        if !eng.is_empty() && !engines.iter().any(|e: &String| e == eng) {
+            engines.push(eng.to_string());
+        }
+    }
+
+    if let Some(info) = res.infoboxes.iter().find(|b| !b.content.trim().is_empty()) {
+        let entity = {
+            let t = clean_snippet(&info.title);
+            if t.is_empty() {
+                clean_snippet(&res.query)
+            } else {
+                t
+            }
+        };
+        let summary = truncate_chars(&clean_snippet(&info.content), MAX_SUMMARY_CARD_CHARS);
+        let source_url = valid_hits.first().map(|h| h.url.clone());
+        return Some(SummaryCard {
+            entity,
+            summary,
+            source_url,
+            top_hits: valid_hits.len(),
+            engines,
+        });
+    }
+
+    if let Some(answer) = res.answers.iter().find(|a| !a.trim().is_empty()) {
+        let entity = clean_snippet(&res.query);
+        let summary = truncate_chars(&clean_snippet(answer), MAX_SUMMARY_CARD_CHARS);
+        let source_url = valid_hits.first().map(|h| h.url.clone());
+        return Some(SummaryCard {
+            entity,
+            summary,
+            source_url,
+            top_hits: valid_hits.len(),
+            engines,
+        });
+    }
+
+    let top = valid_hits.first()?;
+    let entity = {
+        let t = clean_snippet(&top.title);
+        if t.is_empty() {
+            clean_snippet(&res.query)
+        } else {
+            t
+        }
+    };
+    let summary = truncate_chars(&clean_snippet(&top.snippet), MAX_SUMMARY_CARD_CHARS);
+    Some(SummaryCard {
+        entity,
+        summary,
+        source_url: Some(top.url.clone()),
+        top_hits: valid_hits.len(),
+        engines,
+    })
+}
+
+fn truncate_chars(text: &str, max_chars: usize) -> String {
+    if let Some((cutoff_byte, _)) = text.char_indices().nth(max_chars) {
+        let mut out = String::with_capacity(cutoff_byte + '…'.len_utf8());
+        out.push_str(&text[..cutoff_byte]);
+        out.push('…');
+        out
+    } else {
+        text.to_string()
+    }
+}
 
 /// Sorted table of all 249 officially assigned ISO 3166-1 alpha-2 country codes.
 const ISO_3166_ALPHA2: &[&str] = &[
@@ -320,5 +436,51 @@ mod tests {
         assert_eq!(q.limit, DEFAULT_LIMIT);
         assert_eq!(q.country.as_deref(), Some("FR"));
         assert!(SearchQuery::new("rust").with_country("XX").is_err());
+    }
+
+    #[test]
+    fn build_summary_card_prefers_infobox_then_answer_then_hit() {
+        use bs_core::traits::SearchHit;
+
+        let empty = SearchResult::default();
+        assert!(build_summary_card(&empty).is_none());
+
+        let with_hit = SearchResult {
+            query: "rust".to_string(),
+            hits: vec![
+                SearchHit {
+                    title: "Rust Language".to_string(),
+                    url: "https://www.rust-lang.org/".to_string(),
+                    snippet: "A language empowering everyone.".to_string(),
+                    engine: "duckduckgo".to_string(),
+                    score: 0.9,
+                },
+                SearchHit {
+                    title: "Rust Book".to_string(),
+                    url: "https://doc.rust-lang.org/book/".to_string(),
+                    snippet: "The Rust Programming Language book.".to_string(),
+                    engine: "bing".to_string(),
+                    score: 0.8,
+                },
+            ],
+            ..SearchResult::default()
+        };
+        let card = build_summary_card(&with_hit).expect("hit card");
+        assert_eq!(card.entity, "Rust Language");
+        assert_eq!(card.top_hits, 2);
+        assert_eq!(card.engines, vec!["duckduckgo", "bing"]);
+        assert!(card.to_header_line().contains("https://www.rust-lang.org/"));
+
+        let mut with_infobox = with_hit;
+        with_infobox.infoboxes.push(SearchInfobox {
+            title: "Rust (programming language)".to_string(),
+            content: "Rust is a general-purpose systems programming language.".to_string(),
+        });
+        let info_card = build_summary_card(&with_infobox).expect("infobox card");
+        assert_eq!(info_card.entity, "Rust (programming language)");
+        assert_eq!(
+            info_card.source_url.as_deref(),
+            Some("https://www.rust-lang.org/")
+        );
     }
 }

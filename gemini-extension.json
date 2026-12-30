@@ -1,9 +1,9 @@
 {
   "name": "beast-search",
-  "version": "0.4.10",
+  "version": "0.5.0",
   "license": "AGPL-3.0-only",
-  "description": "Zero-dependency Rust stealth web search, fetch, HTML-to-Markdown extraction, crawler, and MCP extension (bs).",
-  "contextFileName": "rules/AGENTS.md",
+  "description": "Zero-key single-binary Rust search, stealth fetch, crawl, and 1-tool MCP extension (bs_run, 53 actions) with BYO custom sources + auth, self-healing ErrorEnvelope, markets, jobs, papers, academia, news, and osint.",
+  "contextFileName": "rules/beast-search.md",
   "mcpServers": {
     "beast-search": {
       "command": "npx",

@@ -1,0 +1,166 @@
+# Beast Search declarative zero-key international trade & customs source registry.
+# License: AGPL-3.0-only
+#
+# All entries are official government or intergovernmental public trade APIs
+# requiring zero mandatory API keys.
+
+schema_version = 2
+domain = "trade"
+disclaimer = "Informational international trade, tariff, and customs reference data only. Verify binding tariff classifications, export controls, and sanctions screening with official authorities."
+disable = []
+
+[[sources]]
+id = "world-bank-wits-sdmx"
+name = "World Bank WITS Tariff & Trade SDMX API"
+region = "global"
+country = "GLOBAL"
+kind = "tariffs"
+category = "tariffs"
+format = "xml"
+parser_kind = "sdmx"
+auth = "none"
+license = "CC-BY-4.0"
+tier = "C-live-api"
+enabled = true
+ttl_secs = 86400
+etag_enabled = true
+url = "https://wits.worldbank.org/API/V1/SDMX/V21/datasource/TRN"
+attribution_url = "https://wits.worldbank.org/"
+notes = "World Integrated Trade Solution public SDMX REST endpoint for tariff schedules."
+
+[[sources]]
+id = "un-comtrade-public-preview"
+name = "UN Comtrade Public Preview API"
+region = "global"
+country = "GLOBAL"
+kind = "trade-flows"
+category = "trade-flows"
+format = "json"
+parser_kind = "json"
+auth = "none"
+license = "CC-BY-4.0"
+tier = "C-live-api"
+enabled = true
+ttl_secs = 86400
+etag_enabled = true
+url = "https://comtradeapi.un.org/public/v1/preview/C/A/HS"
+query_url = "https://comtradeapi.un.org/public/v1/preview/C/A/HS?reporterCode={reporter}&period={year}&maxRecords={limit}"
+attribution_url = "https://comtradeplus.un.org/"
+notes = "Official United Nations international merchandise trade statistics preview API."
+
+[[sources]]
+id = "us-census-intl-trade"
+name = "US Census International Trade Exports API"
+region = "americas"
+country = "US"
+kind = "trade-flows"
+category = "trade-flows"
+format = "json"
+parser_kind = "json"
+auth = "none"
+license = "US-Gov-PD"
+tier = "C-live-api"
+enabled = true
+ttl_secs = 86400
+etag_enabled = true
+url = "https://api.census.gov/data/timeseries/intltrade/exports/hs"
+query_url = "https://api.census.gov/data/timeseries/intltrade/exports/hs?get=ALL_VAL_MO,E_COMMODITY&time={period}"
+attribution_url = "https://www.census.gov/data/developers/data-sets/international-trade.html"
+notes = "Official US Census Bureau Harmonized System export time-series API."
+
+[[sources]]
+id = "us-ita-consolidated-screening"
+name = "US ITA Consolidated Screening List"
+region = "americas"
+country = "US"
+kind = "sanctions"
+category = "compliance"
+format = "json"
+parser_kind = "json"
+auth = "none"
+license = "US-Gov-PD"
+tier = "C-live-api"
+enabled = true
+ttl_secs = 14400
+etag_enabled = true
+url = "https://data.trade.gov/downloadable_consolidated_screening_list/v1/consolidated.json"
+attribution_url = "https://www.trade.gov/consolidated-screening-list"
+notes = "Official US International Trade Administration export screening list JSON."
+
+[[sources]]
+id = "eurostat-comext-trade"
+name = "Eurostat International Trade in Goods API"
+region = "europe"
+country = "EU"
+kind = "trade-flows"
+category = "trade-flows"
+format = "json"
+parser_kind = "json"
+auth = "none"
+license = "CC-BY-4.0"
+tier = "C-live-api"
+enabled = true
+ttl_secs = 86400
+etag_enabled = true
+url = "https://ec.europa.eu/eurostat/api/dissemination/statistics/1.0/data/ext_lt_intratrd"
+attribution_url = "https://ec.europa.eu/eurostat/web/international-trade-in-goods"
+notes = "Official EU statistical office intra- and extra-EU goods trade series."
+
+[[sources]]
+id = "usitc-hts-search"
+name = "USITC Harmonized Tariff Schedule Search"
+region = "americas"
+country = "US"
+kind = "tariffs"
+category = "tariffs"
+format = "json"
+parser_kind = "json"
+auth = "none"
+license = "US-Gov-PD"
+tier = "C-live-api"
+enabled = true
+ttl_secs = 86400
+etag_enabled = true
+url = "https://hts.usitc.gov/reststop/search"
+query_url = "https://hts.usitc.gov/reststop/search?keyword={query}"
+attribution_url = "https://hts.usitc.gov/"
+notes = "Official US International Trade Commission HTS classification search API."
+
+[[sources]]
+id = "wb-trade-gdp-indicator"
+name = "World Bank Trade (% of GDP) Indicator"
+region = "global"
+country = "GLOBAL"
+kind = "trade-indicator"
+category = "trade-flows"
+format = "json"
+parser_kind = "json"
+auth = "none"
+license = "CC-BY-4.0"
+tier = "C-live-api"
+enabled = true
+ttl_secs = 86400
+etag_enabled = true
+url = "https://api.worldbank.org/v2/country/all/indicator/NE.TRD.GNFS.ZS?format=json"
+query_url = "https://api.worldbank.org/v2/country/{country}/indicator/NE.TRD.GNFS.ZS?format=json&per_page={limit}"
+attribution_url = "https://data.worldbank.org/indicator/NE.TRD.GNFS.ZS"
+notes = "World Bank global merchandise and services trade as a percentage of GDP."
+
+[[sources]]
+id = "wto-news-rss"
+name = "World Trade Organization Latest News RSS"
+region = "global"
+country = "GLOBAL"
+kind = "trade-news"
+category = "policy"
+format = "rss"
+parser_kind = "rss"
+auth = "none"
+license = "CC-BY-4.0"
+tier = "C-live-api"
+enabled = true
+ttl_secs = 3600
+etag_enabled = true
+url = "https://www.wto.org/library/rss/latest_news_e.xml"
+attribution_url = "https://www.wto.org/"
+notes = "Official WTO news, disputes, and trade policy updates RSS feed."

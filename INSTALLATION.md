@@ -1,10 +1,10 @@
 # Installing Beast Search (`bs`)
 
-**Beast Search (`bs`)** ships as a single standalone Rust binary (`27.774 MiB`, `93.57 ms` median warm start) with **zero mandatory API keys** and zero Python, Node.js, Deno, Docker, or Chromium runtime requirements. Pick the install method that fits your setup.
+**Beast Search (`bs`)** `v0.5.0` ships as a single standalone pure safe-Rust binary (`14` crates, `#![forbid(unsafe_code)]`, Rust `1.101.0` / MSRV `1.101`, `trim-paths = "object"`) with **zero mandatory API keys** and zero Python, Node.js, Deno, Docker, or Chromium runtime requirements. Pick the install method that fits your setup.
 
 ---
 
-## 1. Install via `npx`, `cargo install`, or Prebuilt `v0.4.9` Binaries
+## 1. Install via `npx`, `cargo install`, or Prebuilt `v0.5.0` Binaries
 
 ```bash
 # Run immediately via npx (Node.js >= 18, no Rust toolchain required)
@@ -18,7 +18,7 @@ bs install
 cargo binstall bs-cli
 bs install
 
-# Or compile from crates.io (Rust 1.98+)
+# Or compile from crates.io (Rust 1.101.0+ / MSRV 1.101)
 cargo install bs-cli
 bs install
 
@@ -40,7 +40,7 @@ Static release archives and SHA-256 checksums are published on the [GitHub Relea
 ### Linux / macOS Download & SHA-256 Verification
 
 ```bash
-VERSION="v0.4.9"
+VERSION="v0.5.0"
 TARGET="x86_64-unknown-linux-musl"
 BASE_URL="https://github.com/priaansh-gupta/beast-search/releases/download/${VERSION}"
 
@@ -59,7 +59,7 @@ bs --version
 ### Windows (PowerShell) Download & SHA-256 Verification
 
 ```powershell
-$Version = "v0.4.9"
+$Version = "v0.5.0"
 $BaseUrl = "https://github.com/priaansh-gupta/beast-search/releases/download/$Version"
 Invoke-WebRequest -Uri "$BaseUrl/bs-x86_64-pc-windows-msvc.zip" -OutFile "bs-x86_64-pc-windows-msvc.zip"
 Invoke-WebRequest -Uri "$BaseUrl/bs-x86_64-pc-windows-msvc.zip.sha256" -OutFile "bs-x86_64-pc-windows-msvc.zip.sha256"
@@ -87,7 +87,7 @@ bs update
 
 ## 2. Building from Source (`cargo build --release -p bs-cli`)
 
-Requires **Rust 1.98+** (Edition `2024`) and native build tools for BoringSSL (`wreq`) and QuickJS-NG (`rquickjs`).
+Requires **Rust `1.101.0`+** (`MSRV 1.101`, Edition `2024`) and native build tools for BoringSSL (`wreq`) and QuickJS-NG (`rquickjs`).
 
 ### OS Build Dependencies
 
@@ -116,7 +116,7 @@ cd beast-search
 cargo build --release -p bs-cli
 ```
 
-The binary outputs to `target/release/bs` (Unix) or `target\release\bs.exe` (Windows).
+The binary outputs to `target/release/bs` (Unix) or `target\release\bs.exe` (Windows) with `trim-paths = "object"`.
 
 ---
 
@@ -126,7 +126,7 @@ The `@priaansh-gupta/beast-search` wrapper requires **Node.js >= 18.0.0**. On fi
 
 ```bash
 npx --package @priaansh-gupta/beast-search bs --help
-npx -y --package @priaansh-gupta/beast-search bs mcp --mode discover
+npx -y --package @priaansh-gupta/beast-search bs mcp
 ```
 
 Set `BS_BINARY_PATH=/path/to/bs` to run a locally compiled binary instead of downloading.
@@ -154,14 +154,14 @@ docker run --rm -p 127.0.0.1:8080:8080 --read-only --cap-drop ALL --memory 64m \
 
 | Ecosystem | Install / Reference | Notes |
 | :--- | :--- | :--- |
-| **Rust SDK** | `bs-sdk = "0.4.9"` | Native crate embedding (`crates/bs-sdk/`) |
+| **Rust SDK** | `bs-sdk = "0.5.0"` | Native crate embedding (`crates/bs-sdk/`) |
 | **Python SDK** | `pip install beast-search` | Zero-dep typed wrapper (`sdk/python/`) |
 | **Python CLI** | `pip install beast-search-cli` / `uvx --from beast-search-cli bs` | SHA-256 verified binary launcher (`packaging/pypi-cli/`) |
 | **TypeScript SDK** | `npm install @priaansh-gupta/beast-search-sdk` | Zero-dep ESM SDK (`sdk/ts/`) |
-| **Go SDK** | `go get github.com/priaansh-gupta/beast-search/sdk/go@v0.4.9` | Indexed on `pkg.go.dev` once `sdk/go/v0.4.9` tag is pushed |
+| **Go SDK** | `go get github.com/priaansh-gupta/beast-search/sdk/go@v0.5.0` | Indexed on `pkg.go.dev` once `sdk/go/v0.5.0` tag is pushed |
 | **Homebrew (macOS/Linux)** | `brew install priaansh-gupta/search/beast-search` | Official tap: [`priaansh-gupta/homebrew-search`](https://github.com/priaansh-gupta/homebrew-search) |
 | **Scoop (Windows)** | `scoop bucket add search https://github.com/priaansh-gupta/search-scoop` then `scoop install beast-search` | Official bucket: [`priaansh-gupta/search-scoop`](https://github.com/priaansh-gupta/search-scoop) |
-| **winget / AUR** | `packaging/{winget,aur}/` | Pre-filled SHA-256 manifests ready for submission |
+| **winget / AUR** | `packaging/{winget,aur}/` | Release templates updated post-tag |
 
 ---
 
@@ -176,13 +176,15 @@ bs install
 # Preview changes without modifying client configs
 bs install --dry-run
 
-# Non-interactive flags for scripts and CI
-bs install --client antigravity --mode discover
-bs install --client claude-desktop --mode full
-bs install --client cursor --mode custom --tools search,fetch,research,git
+# Non-interactive client install for scripts and CI
+bs install --client antigravity
+bs install --client cursor
 
 # Update persistent config.toml any time
 bs config
+
+# Verify runtime status and local cache health
+bs status --json
 
 # Cleanly remove Beast Search without touching sibling MCP servers
 bs uninstall --dry-run
@@ -191,6 +193,7 @@ bs uninstall
 
 *(Aliases: `bs install-mcp`, `bs uninstall-mcp`.)*
 
+<!-- sanitize:comparison-start -->
 Supported `--client` values: `antigravity`, `claude`, `claude-code`, `claude-desktop`, `cursor`, `codex`, `gemini`, `vscode`, `windsurf`, `cline`, `zed`, `opencode`.
 
 ### Native Plugin Bundles
@@ -202,16 +205,13 @@ Supported `--client` values: `antigravity`, `claude`, `claude-code`, `claude-des
 | **Claude Desktop** | `bs install --client claude-desktop` (`mcpb/manifest.json` with masked `user_config`) |
 | **OpenAI Codex CLI** | `bs install --client codex` (`.codex-plugin/plugin.json`) |
 | **Cursor** | `bs install --client cursor` (`.cursor-plugin/plugin.json` with optional `variables`) |
+<!-- sanitize:comparison-end -->
 
-### MCP Exposure Modes
+### 1-Tool MCP Server (`bs_run`)
 
-| Mode | Tools Exposed | Notes |
-| :--- | :--- | :--- |
-| `lean` *(default)* | `2` (`search`, `fetch`) | Compact default |
-| `discover` | `2` (`search_tools`, `call_tool`) | Meta-router over all **47** tools |
-| `full --compact-schemas` | `47` | All tools with compressed schemas |
-| `full` | `47` | Complete catalog (`local` gated by `allow_local_roots`) |
-| `custom` | User allowlist | Exact subset via `--tools` or `config.toml` |
+`v0.5.0` exposes a **single read-only MCP tool**:
+
+- **`bs_run`** (`readOnlyHint: true`, `destructiveHint: false`, `idempotentHint: true`), routes all **53** canonical read-only actions (`52` leaf `batch` actions, `markets` #53). Zero user-facing MCP server `--mode` or `--tools` flags; zero `bs_config`.
 
 ### Streamable HTTP Transport (`bs mcp --http`)
 
@@ -230,31 +230,28 @@ bs mcp --http \
 | `--auth-token <TOKEN>` | `BEAST_MCP_AUTH_TOKEN` | Bearer token required in `Authorization: Bearer ...` |
 | `--allowed-host <HOST>` | *(repeatable)* | Allowed `Host` header values for DNS-rebinding protection |
 | `--no-auth` | `false` | Allow unauthenticated `--http` on non-loopback interfaces |
-| `--mode <lean\|discover\|full\|custom>` | `lean` | Tool exposure profile |
-| `--compact-schemas` | `false` | Compress JSON schemas in `full` / `custom` modes |
-| `--tools <LIST>` | *(none)* | Comma-separated tool allowlist when `--mode custom` |
-| `--allow-local-root <DIR>` | *(repeatable)* | Grant `bs local` MCP access to specific directories |
-| `--extended-params` | `false` | Expose `format` and `css_selector` on `fetch` in `lean` mode |
+| `--allow-local-root <DIR>` | *(repeatable)* | Grant `bs local` and local-path MCP actions access to specific directories (default: fail-closed `[]`) |
 | `--no-fallbacks` | `false` | Disable link-preview fallback user agents when blocked |
 | `--cdp-url <WS_URL>` | *(none)* | Optional external Chromium WebSocket CDP endpoint (`ws://...`) |
 
 ---
 
-## 6. SDKs & Optional Local AI Sidecar Hooks
+## 6. SDKs & On-Device Runtime (`local_runtime`)
 
 All 4 SDKs wrap the same local `bs` capabilities:
 
-- **Rust:** Add `bs-sdk = "0.4.9"` to `Cargo.toml` (see [`docs/sdk.md`](docs/sdk.md)).
+- **Rust:** Add `bs-sdk = "0.5.0"` to `Cargo.toml` (see [`docs/sdk.md`](docs/sdk.md)).
 - **Python:** Install from [`sdk/python/`](sdk/python/) (`pip install ./sdk/python`).
 - **TypeScript:** Install from [`sdk/ts/`](sdk/ts/) (`@priaansh-gupta/beast-search-sdk`).
 - **Go:** Import from [`sdk/go/`](sdk/go/).
 
-### Optional Local AI Sidecar Config (Off by Default)
+### On-Device Runtime Assets (`BS_OFFLINE=1` Safe)
 
-Beast Search ships **zero bundled model weights** and requires **zero C FFI**. Optional **Vision, OCR & Embeddings** sidecar hooks in [`crates/bs-core/src/local_ai.rs`](crates/bs-core/src/local_ai.rs) are disabled by default and only activate if you explicitly configure an external local sidecar path in `config.toml`; otherwise `bs` uses pure-Rust extraction and text fallbacks.
+On install/update, `bs` can fetch the **custom-packed local runtime** (`static-embed`, `~29 MiB` cached on disk / `~3.7 MiB` packed, integrity-verified SHA-256) for instant CPU semantic indexing with zero cloud calls. Set `--offline`, `--no-fetch-runtime`, `CI=1`, or `BS_OFFLINE=1` to skip downloads cleanly. Structured extraction (`compact-extract`) uses fast pure-Rust deterministic parsers (`JSON-LD`, hydration blobs, HTML tables, DOM density, PDF/markup extractors) with zero neural extraction download. Remote asset URLs and SHA-256 digests are pinned in [`SECURITY.md`](SECURITY.md).
 
 Verify your installation end-to-end anytime with:
 
 ```bash
+bs status --json
 bs bench --smoke
 ```

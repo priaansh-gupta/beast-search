@@ -88,6 +88,16 @@ impl StartupDirectory {
     pub fn all() -> Vec<Self> {
         vec![Self::YCombinator, Self::ShowHn, Self::ProductHunt]
     }
+
+    /// Canonical snake_case directory identifier.
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::YCombinator => "yc",
+            Self::ShowHn => "show_hn",
+            Self::ProductHunt => "product_hunt",
+        }
+    }
 }
 
 /// Query parameters for `bs startups`.

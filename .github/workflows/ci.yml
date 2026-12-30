@@ -6,6 +6,10 @@ on:
   pull_request:
     branches: [main]
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
 
@@ -14,8 +18,34 @@ env:
   RUSTFLAGS: "-D warnings"
 
 jobs:
+  changes:
+    name: Detect changes
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      code: ${{ steps.filter.outputs.code }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Filter changed paths
+        id: filter
+        uses: dorny/paths-filter@v3
+        with:
+          filters: |
+            code:
+              - '**'
+              - '!**/*.md'
+              - '!docs/**'
+              - '!skills/**'
+              - '!LICENSE*'
+              - '!.gitignore'
+
   check-and-test:
     name: ${{ matrix.os }}
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
@@ -27,16 +57,33 @@ jobs:
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@stable
         with:
+          toolchain: "1.101.0"
           components: rustfmt, clippy
 
-      - name: Cache Cargo registry & target
-        uses: Swatinem/rust-cache@v2
+      - name: Configure sccache
+        uses: mozilla-actions/sccache-action@v0.0.9
+        continue-on-error: true
 
-      - name: Install Linux BoringSSL build dependencies
+      - name: Enable sccache wrapper when available
+        shell: bash
+        run: |
+          if command -v sccache >/dev/null 2>&1; then
+            echo "RUSTC_WRAPPER=sccache" >> "$GITHUB_ENV"
+            echo "SCCACHE_GHA_ENABLED=true" >> "$GITHUB_ENV"
+          fi
+
+      - name: Cache Cargo registry & metadata
+        uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: "${{ runner.os }}-ci"
+          cache-targets: false
+
+      - name: Install Linux BoringSSL build dependencies & mold linker
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends build-essential cmake clang libclang-dev nasm perl pkg-config
+          sudo apt-get install -y --no-install-recommends build-essential cmake clang libclang-dev mold nasm perl pkg-config
+          echo "RUSTFLAGS=${RUSTFLAGS} -C linker=clang -C link-arg=-fuse-ld=mold" >> "$GITHUB_ENV"
 
       - name: Install macOS BoringSSL build dependencies
         if: runner.os == 'macOS'
@@ -52,6 +99,13 @@ jobs:
           Add-Content -Path $env:GITHUB_PATH -Value "C:\Strawberry\perl\bin"
           Add-Content -Path $env:GITHUB_PATH -Value "C:\Program Files\NASM"
           Add-Content -Path $env:GITHUB_PATH -Value $llvmBin
+          # Linker note: rust-lld is bundled with rustc; keep default MSVC linker for BoringSSL C build compatibility.
+
+      - name: Install cargo-nextest
+        continue-on-error: true
+        uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-nextest
 
       - name: Format check
         run: cargo fmt --all -- --check
@@ -60,13 +114,21 @@ jobs:
         run: cargo clippy --workspace --all-targets --all-features -- -D warnings
 
       - name: Unit and integration tests
-        run: cargo test --workspace --all-targets
-
-      - name: Unit and integration tests (bs-extract adaptive)
-        run: cargo test -p bs-extract --all-targets --features adaptive
+        shell: bash
+        run: |
+          if cargo nextest --version >/dev/null 2>&1; then
+            cargo nextest run --workspace --all-targets --all-features
+          else
+            cargo test --workspace --all-targets --all-features
+          fi
 
       - name: Doctests
-        run: cargo test --workspace --doc
+        run: cargo test --workspace --all-features --doc
 
-      - name: Release build (bs-cli)
+      - name: Release build (bs-cli, PR ci-release profile)
+        if: github.event_name == 'pull_request'
+        run: cargo build --profile ci-release --locked -p bs-cli
+
+      - name: Release build (bs-cli, production release profile)
+        if: github.event_name != 'pull_request'
         run: cargo build --release --locked -p bs-cli

@@ -2,7 +2,7 @@
 
 `bs git` est une CLI d'**Intelligence Git** multi-forges sans clé et **`codebase pagerank architecture map rust cli`**. Elle transforme des dépôts publics ou des répertoires locaux en résumés prêts pour LLM (`--ingest`, `--compress`), diagrammes de modules Mermaid (`--diagram`), wikis de modules (`--wiki`), cartes d'architecture Personalized PageRank à 4 couches (`--arch`) et ADR de conception système en Rust pur avec dimensionnement de capacité (`--advise`).
 
-Retour à l'[Index de la documentation](README.md) · [Recherche de documentation](docs.md) · [Paquets](pkg.md)
+Retour à l'[Index de la documentation](../../../docs/README.md) · [Recherche de documentation](../../../docs/docs.md) · [Paquets](../../../docs/pkg.md)
 
 ## Partie 1 — Présentation produit
 
@@ -144,4 +144,4 @@ Oui. Passez le chemin du répertoire local, par exemple `bs git ./private-servic
 **`--compress` modifie-t-il le comportement du code ou les identifiants ?**
 Non. Il supprime les commentaires et les lignes vides superflues pour réduire la consommation de tokens tout en préservant la syntaxe structurelle.
 
-[Index de la documentation](README.md)
+[Index de la documentation](../../../docs/README.md)

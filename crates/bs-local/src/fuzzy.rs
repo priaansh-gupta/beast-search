@@ -1,6 +1,7 @@
 //! Sub-millisecond fuzzy path matching powered by `nucleo`.
 
 use crate::security::is_sensitive_path;
+use crate::walk::FileFilter;
 use nucleo::pattern::{CaseMatching, Normalization, Pattern};
 use nucleo::{Config, Matcher, Utf32Str};
 use serde::{Deserialize, Serialize};
@@ -37,6 +38,7 @@ impl FuzzyMatcher {
 
     /// Rank `paths` against `query` using `nucleo`, filtering out sensitive paths
     /// and returning at most `limit` results ordered by descending score then path.
+    #[optimize(speed)]
     pub fn rank_paths(&mut self, query: &str, paths: &[PathBuf], limit: usize) -> Vec<FuzzyMatch> {
         let trimmed = query.trim();
         if trimmed.is_empty() || limit == 0 {
@@ -80,6 +82,7 @@ impl FuzzyMatcher {
 
     /// Rank `paths` using extended fuzzy query syntax (`'exact`, `^prefix`, `suffix$`,
     /// `!negate`, and `|` OR clauses), excluding sensitive paths.
+    #[optimize(speed)]
     pub fn rank_paths_extended(
         &mut self,
         query: &str,
@@ -108,6 +111,47 @@ impl FuzzyMatcher {
         matches.sort_by(|a, b| b.score.cmp(&a.score).then_with(|| a.path.cmp(&b.path)));
         matches.truncate(limit);
         matches
+    }
+
+    /// Rank `paths` against `query` after applying `filter` (`--ext`, `--min-size`,
+    /// `--max-size`, `--mime`) without modifying [`Self::rank_paths`].
+    pub fn rank_paths_filtered(
+        &mut self,
+        query: &str,
+        paths: &[PathBuf],
+        limit: usize,
+        filter: &FileFilter,
+    ) -> Vec<FuzzyMatch> {
+        let norm = filter.normalized();
+        if norm.is_empty() {
+            return self.rank_paths(query, paths, limit);
+        }
+        let filtered: Vec<PathBuf> = paths
+            .iter()
+            .filter(|p| norm.matches_path(p))
+            .cloned()
+            .collect();
+        self.rank_paths(query, &filtered, limit)
+    }
+
+    /// Rank `paths` with extended fuzzy syntax after applying `filter`.
+    pub fn rank_paths_extended_filtered(
+        &mut self,
+        query: &str,
+        paths: &[PathBuf],
+        limit: usize,
+        filter: &FileFilter,
+    ) -> Vec<FuzzyMatch> {
+        let norm = filter.normalized();
+        if norm.is_empty() {
+            return self.rank_paths_extended(query, paths, limit);
+        }
+        let filtered: Vec<PathBuf> = paths
+            .iter()
+            .filter(|p| norm.matches_path(p))
+            .cloned()
+            .collect();
+        self.rank_paths_extended(query, &filtered, limit)
     }
 }
 
@@ -229,6 +273,7 @@ fn parse_term(token: &str) -> Option<QueryTerm> {
     })
 }
 
+#[optimize(speed)]
 fn score_clause(clause: &QueryClause, text: &str, matcher: &mut FuzzyMatcher) -> Option<u32> {
     let mut total_score = 0_u32;
     let mut matched_any = false;
@@ -374,5 +419,28 @@ mod tests {
         assert_eq!(q.clauses[0].terms[2].kind, QueryTermKind::Suffix);
         assert!(q.clauses[0].terms[3].negated);
         assert_eq!(q.clauses[1].terms[0].kind, QueryTermKind::Suffix);
+    }
+
+    #[test]
+    fn rank_paths_filtered_respects_ext_and_size() {
+        let dir = tempfile::tempdir().unwrap();
+        let small_rs = dir.path().join("alpha.rs");
+        let big_rs = dir.path().join("alpha_big.rs");
+        let md = dir.path().join("alpha.md");
+        std::fs::write(&small_rs, "x").unwrap();
+        std::fs::write(&big_rs, "fn alpha() { println!(\"hello\"); }").unwrap();
+        std::fs::write(&md, "# alpha doc").unwrap();
+
+        let paths = vec![small_rs, big_rs.clone(), md];
+        let filter = FileFilter {
+            extensions: vec!["rs".to_string()],
+            min_size: Some(10),
+            ..Default::default()
+        };
+
+        let mut matcher = FuzzyMatcher::new();
+        let hits = matcher.rank_paths_filtered("alpha", &paths, 10, &filter);
+        assert_eq!(hits.len(), 1);
+        assert_eq!(hits[0].path, big_rs);
     }
 }

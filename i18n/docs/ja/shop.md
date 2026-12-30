@@ -1,8 +1,10 @@
 # ショッピング & 商品検索 (`bs shop`)
 
+> <!-- v0.5.0-sync -->**`v0.5.0` 同期メモ:** MSRV `1.101`・`14` 純粋 safe-Rust クレート・`bs_run` 単一ツール MCP（`53` 正規アクション、`markets` #53）・`1` 統合スキル + `7` リファレンス・`5,099` Rust / `5,170` 合計テストに対応。最新の英語正本は [docs/README.md](../../../docs/README.md) を参照してください。
+
 **ショッピング & 商品検索** (`bs shop`) は、キー不要の商品検索、GTIN/EAN/UPC バーコード解決、クラウドソース価格データの取得、リアルタイム為替換算、航空券・列車の決定論的な比較リンク生成、そして制限付きマーケットプレイスに対する正直な WAF/CAPTCHA 診断を実行します。さらに `bs-extract::commerce` の純 Rust 固定小数点 `Money` パーサーと構造化ストア抽出器を組み合わせて動作します。
 
-[ドキュメント一覧](README.md) · [セール & クーポン](deals.md) · [スマート抽出](extract.md) · [マップ](maps.md) · [ビザ](visas.md)
+[ドキュメント一覧](../../../docs/README.md) · [セール & クーポン](deals.md) · [スマート抽出](extract.md) · [マップ](../../../docs/maps.md) · [ビザ](../../../docs/visas.md)
 
 ## パート 1 — 製品概要
 
@@ -131,7 +133,7 @@ bs config set features.shop.enabled false
 
 ### レート制限、安全性、自己修復 `ErrorEnvelope`
 
-- **User-Agent とキャッシュ:** `beast-search/0.4.5` (`SHOP_USER_AGENT`) を送信し、Frankfurter の為替レートを 24 時間キャッシュして負荷を軽減します。
+- **User-Agent とキャッシュ:** `beast-search/0.5.0` (`SHOP_USER_AGENT`) を送信し、Frankfurter の為替レートを 24 時間キャッシュして負荷を軽減します。
 - **SSRF 保護:** すべての外向きリクエストに SSRF 検証およびリダイレクト再検証を適用します。
 - **自己修復 `ErrorEnvelope`:** 不正な `--kind` や空クエリでは `hint` と `retry_example` を返します:
 

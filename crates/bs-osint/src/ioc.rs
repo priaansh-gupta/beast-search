@@ -9,18 +9,18 @@
 use std::fmt;
 use std::net::IpAddr;
 use std::str::FromStr;
+use std::sync::OnceLock;
 
 use bs_core::{FetchRequest, Fetcher};
+use regex::Regex;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use url::Url;
 
 use crate::error::{OsintError, Result};
+use crate::recon::MAX_THREAT_FEED_BYTES;
 
 /// Base endpoint for the public CC0 TweetFeed v1 API.
 pub const TWEETFEED_BASE_URL: &str = "https://api.tweetfeed.live/v1";
-
-/// Maximum response payload size accepted for IOC feeds (16 MiB).
-const MAX_FEED_BYTES: usize = 16 * 1024 * 1024;
 
 /// Time window supported by the TweetFeed v1 API.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -563,7 +563,7 @@ fn build_request(url: String) -> FetchRequest {
     ));
     req.allow_fallbacks = false;
     req.solve_challenges = false;
-    req.max_bytes = MAX_FEED_BYTES;
+    req.max_bytes = MAX_THREAT_FEED_BYTES;
     req
 }
 
@@ -679,6 +679,565 @@ pub async fn check_hash<F: Fetcher>(
         matched: !matches.is_empty(),
         matches,
     })
+}
+
+// ---------------------------------------------------------------------------
+// High-signal secret/token detection (masked diagnostics only)
+// ---------------------------------------------------------------------------
+
+/// High-signal secret/token finding.
+///
+/// Diagnostics strictly mask matched values and never echo raw secrets.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SecretFinding {
+    /// Stable detector rule identifier.
+    pub rule_id: String,
+    /// Provider or token family label (e.g. `AWS`, `GitHub`, `Slack`, `Stripe`, `OpenAI`).
+    pub provider: String,
+    /// 1-indexed line number where the token was detected.
+    pub line: usize,
+    /// 1-indexed column number (character offset) within the line.
+    pub column: usize,
+    /// Short masked prefix (e.g. `AKIA***`), never containing the raw secret.
+    pub masked_prefix: String,
+    /// Safe diagnostic message referencing only rule ID, masked prefix, and line.
+    pub message: String,
+}
+
+struct SecretRule {
+    id: &'static str,
+    provider: &'static str,
+    regex: Regex,
+    prefix_len: usize,
+}
+
+fn secret_rules() -> &'static [SecretRule] {
+    static RULES: OnceLock<Vec<SecretRule>> = OnceLock::new();
+    RULES.get_or_init(|| {
+        let specs: &[(&str, &str, &str, usize)] = &[
+            (
+                "aws_access_key_id",
+                "AWS",
+                r"\b(?:AKIA|ASIA)[0-9A-Z]{16}\b",
+                4,
+            ),
+            (
+                "github_pat_classic",
+                "GitHub",
+                r"\b(?:ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9]{36}\b",
+                4,
+            ),
+            (
+                "github_pat_fine_grained",
+                "GitHub",
+                r"\bgithub_pat_[A-Za-z0-9_]{22,255}\b",
+                11,
+            ),
+            (
+                "gitlab_token",
+                "GitLab",
+                r"\b(?:glpat|gldt|glft|glsoat|glrt)-[A-Za-z0-9_-]{20,50}\b",
+                6,
+            ),
+            (
+                "pypi_token",
+                "PyPI",
+                r"\bpypi-AgE(?:IcHlwaS5vcmc|NdGVzdC5weXBpLm9yZw)[A-Za-z0-9_-]{70,}\b",
+                9,
+            ),
+            (
+                "sendgrid_api_key",
+                "SendGrid",
+                r"\bSG\.[A-Za-z0-9_-]{22}\.[A-Za-z0-9_-]{43}\b",
+                5,
+            ),
+            (
+                "azure_storage_key",
+                "Azure",
+                r"\bAccountKey=[A-Za-z0-9+/=]{88}",
+                11,
+            ),
+            (
+                "npm_auth_token",
+                "npm",
+                r"//[^\s/]+/:_authToken=\s*(?:npm_[A-Za-z0-9]{30,}|[A-Fa-f0-9-]{36})",
+                11,
+            ),
+            (
+                "slack_token",
+                "Slack",
+                r"\bxox[bparsc]-[A-Za-z0-9-]{10,}\b",
+                5,
+            ),
+            (
+                "stripe_secret_key",
+                "Stripe",
+                r"\b(?:sk|rk)_(?:live|test)_[0-9A-Za-z]{20,}\b",
+                8,
+            ),
+            (
+                "openai_api_key",
+                "OpenAI",
+                r"\bsk-(?:proj-|svcacct-)?[A-Za-z0-9_-]{20,}\b",
+                3,
+            ),
+            (
+                "private_key_header",
+                "Generic",
+                r"-----BEGIN (?:RSA |EC |OPENSSH |DSA |ENCRYPTED )?PRIVATE KEY-----",
+                10,
+            ),
+        ];
+        specs
+            .iter()
+            .filter_map(|&(id, provider, pattern, prefix_len)| {
+                let regex = Regex::new(pattern).ok()?;
+                Some(SecretRule {
+                    id,
+                    provider,
+                    regex,
+                    prefix_len,
+                })
+            })
+            .collect()
+    })
+}
+
+fn mask_secret_prefix(matched: &str, rule: &SecretRule) -> String {
+    let desired = if rule.id == "openai_api_key" {
+        if matched.starts_with("sk-svcacct-") {
+            11
+        } else if matched.starts_with("sk-proj-") {
+            8
+        } else {
+            rule.prefix_len
+        }
+    } else {
+        rule.prefix_len
+    };
+    let char_count = matched.chars().count();
+    let keep = desired.min(char_count / 2).min(12);
+    let prefix: String = matched.chars().take(keep).collect();
+    format!("{prefix}***")
+}
+
+fn allowlist_pragma_regexes() -> &'static (Option<Regex>, Option<Regex>) {
+    static ALLOWLIST_RES: OnceLock<(Option<Regex>, Option<Regex>)> = OnceLock::new();
+    ALLOWLIST_RES.get_or_init(|| {
+        // Inline comment pragma (e.g. `# pragma: allowlist secret`, `// pragma: whitelist secret`).
+        let inline = Regex::new(
+            r"(?:#|//|/\*|--|<!--)[ \t]*pragma:[ \t]?(?:allow|white)list[ -]secret[^\n]*$",
+        )
+        .ok();
+        // Line-anchored next-line pragma prevents prefix text from smuggling arbitrary secrets.
+        let nextline = Regex::new(
+            r"^[ \t]*(?:#|//|/\*|--|<!--)[ \t]*pragma:[ \t]?allowlist[ -]nextline[ -]secret[^\n]*$",
+        )
+        .ok();
+        (inline, nextline)
+    })
+}
+
+/// Returns `true` when `line` is suppressed by an inline or previous-line allowlist pragma.
+fn is_secret_allowlisted(line: &str, prev_line: Option<&str>) -> bool {
+    let (inline, nextline) = allowlist_pragma_regexes();
+    inline.as_ref().is_some_and(|re| re.is_match(line))
+        || prev_line.is_some_and(|prev| nextline.as_ref().is_some_and(|re| re.is_match(prev)))
+}
+
+/// Scans `text` for high-signal secret/token prefixes (AWS, GitHub, GitLab, PyPI,
+/// SendGrid, Azure, npm, Slack, Stripe, OpenAI-like tokens, and PEM private key headers).
+///
+/// Honors inline `pragma: allowlist secret` and line-anchored
+/// `pragma: allowlist nextline secret` comments.
+///
+/// Returned diagnostics **never** include the raw secret value — only a short
+/// masked prefix, rule ID, and 1-indexed line/column coordinates.
+#[must_use]
+pub fn detect_secrets_in_text(text: &str) -> Vec<SecretFinding> {
+    detect_secrets_with_allowlist(text, &[])
+}
+
+/// Scans `text` for high-signal secrets while skipping inline/nextline allowlist pragmas
+/// and any finding whose `masked_prefix` or `rule_id:masked_prefix` appears in
+/// `baseline_allowlist`.
+#[must_use]
+pub fn detect_secrets_with_allowlist(
+    text: &str,
+    baseline_allowlist: &[&str],
+) -> Vec<SecretFinding> {
+    let rules = secret_rules();
+    let mut findings = Vec::new();
+    let mut prev_line: Option<&str> = None;
+    for (idx, line) in text.lines().enumerate() {
+        let line_no = idx + 1;
+        if is_secret_allowlisted(line, prev_line) {
+            prev_line = Some(line);
+            continue;
+        }
+        for rule in rules {
+            for m in rule.regex.find_iter(line) {
+                let column = line.get(..m.start()).map_or(1, |s| s.chars().count() + 1);
+                let masked_prefix = mask_secret_prefix(m.as_str(), rule);
+                let baseline_key = format!("{}:{masked_prefix}", rule.id);
+                if baseline_allowlist
+                    .iter()
+                    .any(|entry| *entry == masked_prefix || *entry == baseline_key)
+                {
+                    continue;
+                }
+                let message = format!(
+                    "Possible {} secret detected (rule={}, prefix={}, line={line_no})",
+                    rule.provider, rule.id, masked_prefix
+                );
+                findings.push(SecretFinding {
+                    rule_id: rule.id.to_owned(),
+                    provider: rule.provider.to_owned(),
+                    line: line_no,
+                    column,
+                    masked_prefix,
+                    message,
+                });
+            }
+        }
+        prev_line = Some(line);
+    }
+    findings
+}
+
+// ---------------------------------------------------------------------------
+// Identifier classifier
+// ---------------------------------------------------------------------------
+
+/// Classification of common OSINT, network, vulnerability, and entity identifiers.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum IdentifierKind {
+    /// RFC 4122 / 9562 UUID (`8-4-4-4-12` hex).
+    Uuid,
+    /// SHA-256 hex digest (64 hex chars).
+    Sha256,
+    /// SHA-1 hex digest (40 hex chars).
+    Sha1,
+    /// MD5 hex digest (32 hex chars).
+    Md5,
+    /// SHA-512 hex digest (128 hex chars).
+    Sha512,
+    /// IPv4 address.
+    Ipv4,
+    /// IPv6 address.
+    Ipv6,
+    /// DNS domain name.
+    Domain,
+    /// Full `http`/`https` URL.
+    Url,
+    /// CVE vulnerability identifier (`CVE-YYYY-NNNN...`).
+    Cve,
+    /// ENISA European Vulnerability Database identifier (`EUVD-YYYY-NNNN...`).
+    Euvd,
+    /// GitHub Security Advisory identifier (`GHSA-xxxx-xxxx-xxxx`).
+    Ghsa,
+    /// CWE weakness identifier (`CWE-NNN`).
+    Cwe,
+    /// Autonomous System Number (`ASNNNN`).
+    Asn,
+    /// ISO 17442 Legal Entity Identifier (20 chars: 18 alnum + 2 digits).
+    Lei,
+    /// Email address (`local@domain`).
+    Email,
+    /// JSON Web Token (`eyJ... . eyJ... . ...`).
+    Jwt,
+    /// EUI-48 MAC address (`AA:BB:CC:DD:EE:FF` or `AA-BB-CC-DD-EE-FF`).
+    MacAddress,
+    /// Unrecognized identifier string.
+    Unknown,
+}
+
+/// Result of classifying a raw identifier string.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ClassifiedIdentifier {
+    /// Original trimmed input string.
+    pub raw: String,
+    /// Normalized canonical representation.
+    pub normalized: String,
+    /// Detected [`IdentifierKind`].
+    pub kind: IdentifierKind,
+}
+
+fn is_uuid(s: &str) -> bool {
+    let bytes = s.as_bytes();
+    if bytes.len() != 36 {
+        return false;
+    }
+    bytes.iter().enumerate().all(|(i, b)| match i {
+        8 | 13 | 18 | 23 => *b == b'-',
+        _ => b.is_ascii_hexdigit(),
+    })
+}
+
+fn is_cve_id(s: &str) -> bool {
+    let upper = s.to_ascii_uppercase();
+    let Some(rest) = upper.strip_prefix("CVE-") else {
+        return false;
+    };
+    let Some((year, num)) = rest.split_once('-') else {
+        return false;
+    };
+    year.len() == 4
+        && year.bytes().all(|b| b.is_ascii_digit())
+        && num.len() >= 4
+        && num.bytes().all(|b| b.is_ascii_digit())
+}
+
+fn is_euvd_id(s: &str) -> bool {
+    let upper = s.to_ascii_uppercase();
+    let Some(rest) = upper.strip_prefix("EUVD-") else {
+        return false;
+    };
+    let Some((year, num)) = rest.split_once('-') else {
+        return false;
+    };
+    year.len() == 4
+        && year.bytes().all(|b| b.is_ascii_digit())
+        && num.len() >= 4
+        && num.bytes().all(|b| b.is_ascii_digit())
+}
+
+fn is_jwt_token(s: &str) -> bool {
+    let mut parts = s.split('.');
+    let (Some(header), Some(payload), Some(sig), None) =
+        (parts.next(), parts.next(), parts.next(), parts.next())
+    else {
+        return false;
+    };
+    let is_b64url = |p: &str| {
+        !p.is_empty()
+            && p.bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+    };
+    header.starts_with("eyJ")
+        && header.len() >= 10
+        && payload.starts_with("eyJ")
+        && payload.len() >= 10
+        && sig.len() >= 10
+        && is_b64url(header)
+        && is_b64url(payload)
+        && is_b64url(sig)
+}
+
+fn is_mac_address(s: &str) -> bool {
+    let bytes = s.as_bytes();
+    if bytes.len() != 17 {
+        return false;
+    }
+    let sep = bytes[2];
+    if sep != b':' && sep != b'-' {
+        return false;
+    }
+    bytes.iter().enumerate().all(|(i, b)| match i % 3 {
+        2 => *b == sep,
+        _ => b.is_ascii_hexdigit(),
+    })
+}
+
+fn is_ghsa_id(s: &str) -> bool {
+    let upper = s.to_ascii_uppercase();
+    let Some(rest) = upper.strip_prefix("GHSA-") else {
+        return false;
+    };
+    let mut parts = rest.split('-');
+    let (Some(a), Some(b), Some(c), None) =
+        (parts.next(), parts.next(), parts.next(), parts.next())
+    else {
+        return false;
+    };
+    [a, b, c]
+        .iter()
+        .all(|p| p.len() == 4 && p.bytes().all(|ch| ch.is_ascii_alphanumeric()))
+}
+
+fn is_cwe_id(s: &str) -> bool {
+    let upper = s.to_ascii_uppercase();
+    upper
+        .strip_prefix("CWE-")
+        .is_some_and(|rest| !rest.is_empty() && rest.bytes().all(|b| b.is_ascii_digit()))
+}
+
+fn is_asn_id(s: &str) -> bool {
+    let upper = s.to_ascii_uppercase();
+    upper.strip_prefix("AS").is_some_and(|rest| {
+        !rest.is_empty()
+            && rest.bytes().all(|b| b.is_ascii_digit())
+            && rest.parse::<u32>().is_ok_and(|n| n > 0)
+    })
+}
+
+fn is_lei_id(s: &str) -> bool {
+    let bytes = s.as_bytes();
+    bytes.len() == 20
+        && bytes.iter().all(u8::is_ascii_alphanumeric)
+        && bytes[18..20].iter().all(u8::is_ascii_digit)
+}
+
+fn is_email_addr(s: &str) -> bool {
+    if s.contains(char::is_whitespace) || s.contains('/') {
+        return false;
+    }
+    let Some((local, domain)) = s.split_once('@') else {
+        return false;
+    };
+    !local.is_empty() && !domain.contains('@') && crate::sec::site_check::is_valid_site_host(domain)
+}
+
+/// Classifies an arbitrary identifier string into a structured [`ClassifiedIdentifier`].
+///
+/// Recognizes URLs, emails, CVEs, GHSAs, CWEs, ASNs, UUIDs, IPv4/IPv6 addresses
+/// (including defanged forms), hex file digests (MD5, SHA-1, SHA-256, SHA-512),
+/// ISO 17442 LEIs, and DNS domains.
+#[must_use]
+pub fn classify_identifier(raw: &str) -> ClassifiedIdentifier {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return ClassifiedIdentifier {
+            raw: String::new(),
+            normalized: String::new(),
+            kind: IdentifierKind::Unknown,
+        };
+    }
+
+    if let Some(url) = normalize_ioc_url(trimmed) {
+        return ClassifiedIdentifier {
+            raw: trimmed.to_owned(),
+            normalized: url,
+            kind: IdentifierKind::Url,
+        };
+    }
+
+    if is_email_addr(trimmed) {
+        let normalized = trimmed.split_once('@').map_or_else(
+            || trimmed.to_owned(),
+            |(l, d)| format!("{l}@{}", d.to_ascii_lowercase()),
+        );
+        return ClassifiedIdentifier {
+            raw: trimmed.to_owned(),
+            normalized,
+            kind: IdentifierKind::Email,
+        };
+    }
+
+    if is_cve_id(trimmed) {
+        return ClassifiedIdentifier {
+            raw: trimmed.to_owned(),
+            normalized: trimmed.to_ascii_uppercase(),
+            kind: IdentifierKind::Cve,
+        };
+    }
+
+    if is_euvd_id(trimmed) {
+        return ClassifiedIdentifier {
+            raw: trimmed.to_owned(),
+            normalized: trimmed.to_ascii_uppercase(),
+            kind: IdentifierKind::Euvd,
+        };
+    }
+
+    if is_jwt_token(trimmed) {
+        return ClassifiedIdentifier {
+            raw: trimmed.to_owned(),
+            normalized: trimmed.to_owned(),
+            kind: IdentifierKind::Jwt,
+        };
+    }
+
+    if is_mac_address(trimmed) {
+        return ClassifiedIdentifier {
+            raw: trimmed.to_owned(),
+            normalized: trimmed.to_ascii_lowercase().replace('-', ":"),
+            kind: IdentifierKind::MacAddress,
+        };
+    }
+
+    if is_ghsa_id(trimmed) {
+        return ClassifiedIdentifier {
+            raw: trimmed.to_owned(),
+            normalized: trimmed.to_ascii_uppercase(),
+            kind: IdentifierKind::Ghsa,
+        };
+    }
+
+    if is_cwe_id(trimmed) {
+        return ClassifiedIdentifier {
+            raw: trimmed.to_owned(),
+            normalized: trimmed.to_ascii_uppercase(),
+            kind: IdentifierKind::Cwe,
+        };
+    }
+
+    if is_asn_id(trimmed) {
+        return ClassifiedIdentifier {
+            raw: trimmed.to_owned(),
+            normalized: trimmed.to_ascii_uppercase(),
+            kind: IdentifierKind::Asn,
+        };
+    }
+
+    if is_uuid(trimmed) {
+        return ClassifiedIdentifier {
+            raw: trimmed.to_owned(),
+            normalized: trimmed.to_ascii_lowercase(),
+            kind: IdentifierKind::Uuid,
+        };
+    }
+
+    let refanged = refang(trimmed);
+    if let Some(ip) = bs_core::ssrf::parse_ip_str(&refanged) {
+        let kind = match ip {
+            IpAddr::V4(_) => IdentifierKind::Ipv4,
+            IpAddr::V6(_) => IdentifierKind::Ipv6,
+        };
+        return ClassifiedIdentifier {
+            raw: trimmed.to_owned(),
+            normalized: ip.to_string(),
+            kind,
+        };
+    }
+
+    if let Some(hash) = normalize_ioc_hash(trimmed) {
+        let kind = match hash.len() {
+            32 => IdentifierKind::Md5,
+            40 => IdentifierKind::Sha1,
+            64 => IdentifierKind::Sha256,
+            128 => IdentifierKind::Sha512,
+            _ => IdentifierKind::Unknown,
+        };
+        return ClassifiedIdentifier {
+            raw: trimmed.to_owned(),
+            normalized: hash,
+            kind,
+        };
+    }
+
+    if is_lei_id(trimmed) {
+        return ClassifiedIdentifier {
+            raw: trimmed.to_owned(),
+            normalized: trimmed.to_ascii_uppercase(),
+            kind: IdentifierKind::Lei,
+        };
+    }
+
+    if !refanged.contains('/') && crate::sec::site_check::is_valid_site_host(&refanged) {
+        return ClassifiedIdentifier {
+            raw: trimmed.to_owned(),
+            normalized: refanged.trim_end_matches('.').to_ascii_lowercase(),
+            kind: IdentifierKind::Domain,
+        };
+    }
+
+    ClassifiedIdentifier {
+        raw: trimmed.to_owned(),
+        normalized: trimmed.to_owned(),
+        kind: IdentifierKind::Unknown,
+    }
 }
 
 #[cfg(test)]
@@ -964,5 +1523,136 @@ date,user,type,value,tags,tweet
         assert_eq!(rows[0].tags, vec!["#phish", "#apt"]);
         assert_eq!(rows[1].ioc_type, IocType::Ip);
         assert_eq!(match_ip(&rows, "[2001:db8::1]").len(), 1);
+    }
+
+    #[test]
+    fn detects_secrets_without_echoing_raw_values() {
+        let aws = ["AKIA", "IOSFODNN7EXAMPLE"].concat();
+        let gh = ["ghp_", &"a".repeat(36)].concat();
+        let slack = ["xoxb-", "1234567890-abcdef"].concat();
+        let stripe = ["sk_live_", &"9".repeat(24)].concat();
+        let openai = ["sk-proj-", &"Z".repeat(24)].concat();
+        let text =
+            format!("clean line\nAWS={aws}\nGH={gh}\nSL={slack}\nST={stripe}\nOA={openai}\n");
+
+        let findings = detect_secrets_in_text(&text);
+        assert_eq!(findings.len(), 5);
+        for (finding, raw) in findings.iter().zip([&aws, &gh, &slack, &stripe, &openai]) {
+            assert!(finding.masked_prefix.ends_with("***"));
+            assert!(!finding.message.contains(raw.as_str()));
+            assert!(!finding.masked_prefix.contains(raw.as_str()));
+        }
+        assert_eq!(findings[0].rule_id, "aws_access_key_id");
+        assert_eq!(findings[0].line, 2);
+        assert_eq!(findings[1].rule_id, "github_pat_classic");
+        assert_eq!(findings[1].line, 3);
+        assert_eq!(findings[2].rule_id, "slack_token");
+        assert_eq!(findings[2].line, 4);
+        assert_eq!(findings[3].rule_id, "stripe_secret_key");
+        assert_eq!(findings[3].line, 5);
+        assert_eq!(findings[4].rule_id, "openai_api_key");
+        assert_eq!(findings[4].masked_prefix, "sk-proj-***");
+        assert_eq!(findings[4].line, 6);
+    }
+
+    #[test]
+    fn classifies_common_osint_identifiers() {
+        assert_eq!(
+            classify_identifier("550e8400-e29b-41d4-a716-446655440000").kind,
+            IdentifierKind::Uuid
+        );
+        assert_eq!(
+            classify_identifier("e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855")
+                .kind,
+            IdentifierKind::Sha256
+        );
+        assert_eq!(
+            classify_identifier("da39a3ee5e6b4b0d3255bfef95601890afd80709").kind,
+            IdentifierKind::Sha1
+        );
+        assert_eq!(
+            classify_identifier("d41d8cd98f00b204e9800998ecf8427e").kind,
+            IdentifierKind::Md5
+        );
+        assert_eq!(
+            classify_identifier("198.51.100.42").kind,
+            IdentifierKind::Ipv4
+        );
+        assert_eq!(
+            classify_identifier("[2001:db8::1]").kind,
+            IdentifierKind::Ipv6
+        );
+        assert_eq!(
+            classify_identifier("evil[.]example").kind,
+            IdentifierKind::Domain
+        );
+        assert_eq!(
+            classify_identifier("https://example.com/a").kind,
+            IdentifierKind::Url
+        );
+        let cve = classify_identifier("cve-2024-12345");
+        assert_eq!(cve.kind, IdentifierKind::Cve);
+        assert_eq!(cve.normalized, "CVE-2024-12345");
+
+        let ghsa = classify_identifier("ghsa-abcd-efgh-ijkl");
+        assert_eq!(ghsa.kind, IdentifierKind::Ghsa);
+        assert_eq!(ghsa.normalized, "GHSA-ABCD-EFGH-IJKL");
+
+        assert_eq!(
+            classify_identifier("5493001KJTIIGC8Y1R12").kind,
+            IdentifierKind::Lei
+        );
+        assert_eq!(
+            classify_identifier("alice@Example.COM").normalized,
+            "alice@example.com"
+        );
+        assert_eq!(
+            classify_identifier("alice@Example.COM").kind,
+            IdentifierKind::Email
+        );
+        assert_eq!(classify_identifier("AS13335").kind, IdentifierKind::Asn);
+        assert_eq!(classify_identifier("CWE-79").kind, IdentifierKind::Cwe);
+        assert_eq!(
+            classify_identifier("euvd-2024-0001").kind,
+            IdentifierKind::Euvd
+        );
+        let mac = classify_identifier("AA-BB-CC-DD-EE-FF");
+        assert_eq!(mac.kind, IdentifierKind::MacAddress);
+        assert_eq!(mac.normalized, "aa:bb:cc:dd:ee:ff");
+        let jwt = [
+            "eyJhbGciOiJIUzI1NiJ9",
+            "eyJzdWIiOiIxMjM0NTY3ODkwIn0",
+            "dGVzdF9zaWduYXR1cmVfMTIz",
+        ]
+        .join(".");
+        assert_eq!(classify_identifier(&jwt).kind, IdentifierKind::Jwt);
+        assert_eq!(classify_identifier("   ").kind, IdentifierKind::Unknown);
+    }
+
+    #[test]
+    fn secret_allowlist_pragmas_and_new_provider_rules() {
+        let gl = ["glpat-", &"a".repeat(24)].concat();
+        let sg = ["SG.", &"a".repeat(22), ".", &"b".repeat(43)].concat();
+        let aws = ["AKIA", "IOSFODNN7EXAMPLE"].concat();
+        let text = format!(
+            "GITLAB={gl}\n\
+             SENDGRID={sg}\n\
+             INLINE={aws} # pragma: allowlist secret\n\
+             # pragma: allowlist nextline secret\n\
+             NEXT={aws}\n\
+             prefix # pragma: allowlist nextline secret\n\
+             UNSUPPRESSED={aws}\n"
+        );
+        let findings = detect_secrets_in_text(&text);
+        let ids: Vec<&str> = findings.iter().map(|f| f.rule_id.as_str()).collect();
+        assert_eq!(
+            ids,
+            vec!["gitlab_token", "sendgrid_api_key", "aws_access_key_id"]
+        );
+        assert_eq!(findings[2].line, 7);
+
+        let filtered = detect_secrets_with_allowlist(&text, &["gitlab_token:glpat-***"]);
+        assert_eq!(filtered.len(), 2);
+        assert!(!filtered.iter().any(|f| f.rule_id == "gitlab_token"));
     }
 }

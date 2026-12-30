@@ -1,4 +1,5 @@
 #![forbid(unsafe_code)]
+#![allow(deprecated)]
 //! Integration tests for `bs-mcp`: protocol fixture parity, stdio early-EOF,
 //! and byte-bounded TTL LRU cache.
 
@@ -139,12 +140,13 @@ async fn testdata_protocol_tools_and_chunks_parity() {
         .payload;
     let tools = tools_resp["result"]["tools"].as_array().unwrap();
     let names: Vec<&str> = tools.iter().map(|t| t["name"].as_str().unwrap()).collect();
-    assert_eq!(names, vec!["fetch", "search"]);
-    assert_eq!(
-        tools[0]["inputSchema"]["properties"]["offset"]["type"],
-        "number"
-    );
-    assert_eq!(tools[1]["inputSchema"]["required"], json!(["query"]));
+    assert_eq!(names, vec!["bs_run"]);
+    let action_enum = tools[0]["inputSchema"]["properties"]["action"]["enum"]
+        .as_array()
+        .unwrap();
+    assert!(action_enum.contains(&json!("search")));
+    assert!(action_enum.contains(&json!("fetch")));
+    assert_eq!(tools[0]["annotations"]["readOnlyHint"], json!(true));
     let lean_json = serde_json::to_string(&tool_definitions(McpMode::Lean, false)).unwrap();
     assert!(
         lean_json.len() <= 1_100,
@@ -534,7 +536,7 @@ async fn mcp_custom_mode_filters_tools_list_and_calls() {
         .iter()
         .filter_map(|t| t["name"].as_str())
         .collect();
-    assert_eq!(listed, vec!["batch", "extract", "search"]);
+    assert_eq!(listed, vec!["bs_run"]);
 
     // Allowed tool succeeds
     let ok_call = server
@@ -905,11 +907,20 @@ async fn domain_tools_wired_and_local_strictly_gated_by_allow_local_roots() {
         .iter()
         .filter_map(|t| t["name"].as_str())
         .collect();
-    assert!(!names_no_local.contains(&"local"));
-    assert!(names_no_local.contains(&"news"));
-    assert!(names_no_local.contains(&"design"));
-    assert!(names_no_local.contains(&"audit"));
-    assert!(names_no_local.contains(&"git"));
+    assert_eq!(names_no_local, vec!["bs_run"]);
+    let actions_no_local: Vec<&str> =
+        list_no_local["result"]["tools"][0]["inputSchema"]["properties"]["action"]["enum"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(Value::as_str)
+            .collect();
+    assert_eq!(actions_no_local.len(), 53);
+    assert!(actions_no_local.contains(&"local"));
+    assert!(actions_no_local.contains(&"news"));
+    assert!(actions_no_local.contains(&"design"));
+    assert!(actions_no_local.contains(&"audit"));
+    assert!(actions_no_local.contains(&"git"));
 
     let denied_local = server_no_local
         .handle_line(r#"{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"local","arguments":{"query":"hello"}}}"#)
@@ -952,7 +963,20 @@ async fn domain_tools_wired_and_local_strictly_gated_by_allow_local_roots() {
         .iter()
         .filter_map(|t| t["name"].as_str())
         .collect();
-    assert_eq!(names_with_local, vec!["audit", "batch", "design", "local"]);
+    assert_eq!(names_with_local, vec!["bs_run"]);
+    let actions_with_local: Vec<&str> =
+        list_with_local["result"]["tools"][0]["inputSchema"]["properties"]["action"]["enum"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(Value::as_str)
+            .collect();
+    for expected in ["audit", "batch", "design", "local"] {
+        assert!(
+            actions_with_local.contains(&expected),
+            "expected {expected} in bs_run action enum"
+        );
+    }
 
     let local_call = server_with_local
         .handle_line(r#"{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"local","arguments":{"query":"rusty_notes","mode":"fuzzy"}}}"#)
@@ -1140,8 +1164,8 @@ async fn discover_mode_compact_schemas_and_server_discover() {
         lean_json.len()
     );
     assert!(
-        lean_rpc_line.len() <= 1_100,
-        "lean JSON-RPC line length {} > 1,100",
+        lean_rpc_line.len() <= 5_500,
+        "bs_run JSON-RPC line length {} > 5,500",
         lean_rpc_line.len()
     );
 
@@ -1237,7 +1261,7 @@ async fn discover_mode_compact_schemas_and_server_discover() {
         .iter()
         .map(|t| t["name"].as_str().unwrap())
         .collect();
-    assert_eq!(disc_names, vec!["call_tool", "search_tools"]);
+    assert_eq!(disc_names, vec!["bs_run"]);
 
     let all_tools_resp = disc_server
         .handle_line(

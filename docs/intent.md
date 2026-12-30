@@ -4,11 +4,11 @@ Beast Search (`bs intent`) finds user pain points, product alternatives, how-to 
 
 Back to [Docs Index](README.md) · [Doomscroll](doomscroll.md) · [Communities](communities.md) · [Reddit](reddit.md)
 
-## Part 1 — Marketing Overview
+## Part 1: Marketing Overview
 
 Before building a feature or launching a product, you want to know what people actually complain about, what alternatives they switch to, and where existing guides fall short. Doing that by hand means guessing dozens of search queries and filtering out stale threads from years ago.
 
-Beast Search structures those lookups by user intent—pain points, alternatives, how-to questions, or comparisons—and focuses on recent community discussions so you spot real, current demand in seconds.
+Beast Search structures those lookups by user intent, pain points, alternatives, how-to questions, or comparisons, and focuses on recent community discussions so you spot real, current demand in seconds.
 
 Who it's for:
 
@@ -18,7 +18,7 @@ Who it's for:
 
 ---
 
-## Part 2 — Technical Reference
+## Part 2: Technical Reference
 
 ### Architecture (`v0.2.0`)
 
@@ -57,7 +57,7 @@ bs intent "postgres vs sqlite" --kind comparison --days 180
 
 ### MCP Tool
 
-Tool name: `intent` (available in `full` — 39 tools, `custom`, and `discover` — 2 tools modes).
+Tool name: `intent` (available in `full`, 39 tools, `custom`, and `discover`, 2 tools modes).
 
 **Request:**
 

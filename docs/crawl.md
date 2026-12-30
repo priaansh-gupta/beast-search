@@ -2,11 +2,11 @@
 
 `bs crawl` walks a website from a seed URL with bounded memory, concurrent workers, automatic throttling, and optional `redb` checkpointing for pause and resume. It exports discovered pages as JSONL, CSV, or Markdown.
 
-## Part 1 — Marketing Overview
+## Part 1: Marketing Overview
 
 Archiving a documentation site or knowledge base one page at a time is slow, and naive recursive scripts quickly exhaust memory or hammer target servers. When a crawl stops halfway through hundreds of pages, starting over wastes both time and bandwidth.
 
-Beast Search gives you controlled, bounded site crawling right on your machine. Set a depth limit, a page cap, and a worker count; requests stay politely paced inside your allowed domains and export cleanly for reading or indexing—with built-in checkpointing so you can pause and resume without re-fetching completed pages.
+Beast Search gives you controlled, bounded site crawling right on your machine. Set a depth limit, a page cap, and a worker count; requests stay politely paced inside your allowed domains and export cleanly for reading or indexing, with built-in checkpointing so you can pause and resume without re-fetching completed pages.
 
 Who it's for:
 
@@ -16,7 +16,7 @@ Who it's for:
 
 ---
 
-## Part 2 — Technical Reference
+## Part 2: Technical Reference
 
 ### Architecture Diagram
 

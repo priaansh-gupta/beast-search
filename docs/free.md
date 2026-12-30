@@ -4,7 +4,7 @@
 
 Back to [Docs Index](README.md) · [Startups](startups.md) · [Sponsors](sponsors.md)
 
-## Part 1 — Marketing Overview
+## Part 1: Marketing Overview
 
 Cloud bills add up quickly when you are learning, shipping a side project, or maintaining an open-source library. Many hosting, database, email, and design platforms offer generous free tiers or student and startup credits, but their terms sit buried on pricing pages or scattered across outdated community threads.
 
@@ -18,7 +18,7 @@ Who it's for:
 
 ---
 
-## Part 2 — Technical Reference
+## Part 2: Technical Reference
 
 ### Architecture
 

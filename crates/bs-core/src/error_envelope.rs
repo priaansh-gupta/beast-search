@@ -20,14 +20,23 @@ pub struct ErrorBody {
     pub retry_example: Option<String>,
     /// Concise actionable guidance for the caller.
     pub hint: String,
+    /// Optional compact JSON schema echo for the failing action to enable single-turn self-healing.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub expected_schema: Option<Value>,
+    /// Optional offending flag, field, or parameter name.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub field: Option<String>,
 }
 
-/// Wire-level self-healing error envelope:
-/// `{"error":{"code","message","retryable":bool,"did_you_mean"?:[...],"retry_example"?:str,"hint":str}}`.
+/// Wire-level self-healing error envelope conforming to `schema/error_envelope_v050.json`:
+/// `{"error":{"code","message","retryable":bool,"did_you_mean"?:[...],"retry_example"?:str,"hint":str,"expected_schema"?:obj,"field"?:str},"exit_code"?:int}`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ErrorEnvelope {
     /// Structured error payload.
     pub error: ErrorBody,
+    /// Optional process exit code when emitted by the CLI (`0..=255`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub exit_code: Option<i32>,
 }
 
 impl ErrorEnvelope {
@@ -47,7 +56,10 @@ impl ErrorEnvelope {
                 did_you_mean: None,
                 retry_example: None,
                 hint: hint.into(),
+                expected_schema: None,
+                field: None,
             },
+            exit_code: None,
         }
     }
 
@@ -74,6 +86,28 @@ impl ErrorEnvelope {
     #[must_use]
     pub fn with_hint(mut self, hint: impl Into<String>) -> Self {
         self.error.hint = hint.into();
+        self
+    }
+
+    /// Attaches a compact `expected_schema` JSON object echo for single-turn self-healing.
+    #[must_use]
+    pub fn with_expected_schema(mut self, schema: Value) -> Self {
+        self.error.expected_schema = if schema.is_null() { None } else { Some(schema) };
+        self
+    }
+
+    /// Attaches the offending `field`, flag, or parameter name.
+    #[must_use]
+    pub fn with_field(mut self, field: impl Into<String>) -> Self {
+        let s = field.into();
+        self.error.field = if s.trim().is_empty() { None } else { Some(s) };
+        self
+    }
+
+    /// Attaches an optional CLI process `exit_code` (`0..=255`).
+    #[must_use]
+    pub fn with_exit_code(mut self, code: i32) -> Self {
+        self.exit_code = Some(code);
         self
     }
 
@@ -331,6 +365,45 @@ mod tests {
         );
         let roundtrip: ErrorEnvelope = serde_json::from_value(val).expect("deserialize");
         assert_eq!(roundtrip, env);
+    }
+
+    #[test]
+    fn v050_optional_fields_serialize_roundtrip_and_accept_nulls() {
+        let env = ErrorEnvelope::invalid_query("missing query", None)
+            .with_field("query")
+            .with_expected_schema(json!({
+                "type": "object",
+                "required": ["query"]
+            }))
+            .with_exit_code(2);
+        let val = env.to_json_value();
+        assert_eq!(val["error"]["field"], json!("query"));
+        assert_eq!(
+            val["error"]["expected_schema"],
+            json!({ "type": "object", "required": ["query"] })
+        );
+        assert_eq!(val["exit_code"], json!(2));
+
+        let roundtrip: ErrorEnvelope = serde_json::from_value(val).expect("roundtrip");
+        assert_eq!(roundtrip, env);
+
+        let with_nulls = json!({
+            "error": {
+                "code": "INVALID_ARGS",
+                "message": "bad args",
+                "retryable": false,
+                "did_you_mean": null,
+                "retry_example": null,
+                "hint": "Check arguments.",
+                "expected_schema": null,
+                "field": null
+            },
+            "exit_code": null
+        });
+        let parsed: ErrorEnvelope = serde_json::from_value(with_nulls).expect("parse nulls");
+        assert_eq!(parsed.error.expected_schema, None);
+        assert_eq!(parsed.error.field, None);
+        assert_eq!(parsed.exit_code, None);
     }
 
     #[test]

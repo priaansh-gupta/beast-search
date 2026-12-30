@@ -18,7 +18,84 @@ use crate::util::{canonicalize_url, elapsed_ms, error_to_diagnostic};
 
 const INTENT_OVERALL_DEADLINE: Duration = Duration::from_secs(9);
 const INTENT_LEG_TIMEOUT: Duration = Duration::from_millis(4_500);
-const PULLPUSH_CONCURRENCY: usize = 2;
+const PULLPUSH_CONCURRENCY: usize = bs_core::MAX_CONCURRENT_PER_HOST;
+
+/// Curated open-source alternative mapping entry.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct OpenSourceAlternative {
+    /// Proprietary product or platform name.
+    pub proprietary: &'static str,
+    /// Open-source alternative names.
+    pub alternatives: &'static [&'static str],
+    /// Tool category label.
+    pub category: &'static str,
+}
+
+/// Curated lookup table for common `"open-source alternative to X"` queries.
+pub const OPEN_SOURCE_ALTERNATIVES: &[OpenSourceAlternative] = &[
+    OpenSourceAlternative {
+        proprietary: "Notion",
+        alternatives: &["AppFlowy", "Outline", "Logseq", "Affine"],
+        category: "knowledge-base",
+    },
+    OpenSourceAlternative {
+        proprietary: "Slack",
+        alternatives: &["Mattermost", "Zulip", "Element (Matrix)", "Rocket.Chat"],
+        category: "team-chat",
+    },
+    OpenSourceAlternative {
+        proprietary: "Firebase",
+        alternatives: &["Supabase", "Appwrite", "PocketBase"],
+        category: "baas",
+    },
+    OpenSourceAlternative {
+        proprietary: "Airtable",
+        alternatives: &["NocoDB", "Baserow", "Teable"],
+        category: "spreadsheet-db",
+    },
+    OpenSourceAlternative {
+        proprietary: "Elasticsearch",
+        alternatives: &["OpenSearch", "Meilisearch", "Typesense", "Tantivy"],
+        category: "search",
+    },
+    OpenSourceAlternative {
+        proprietary: "Figma",
+        alternatives: &["Penpot"],
+        category: "design",
+    },
+    OpenSourceAlternative {
+        proprietary: "Datadog",
+        alternatives: &["Grafana + Prometheus", "SigNoz", "OpenObserve"],
+        category: "observability",
+    },
+    OpenSourceAlternative {
+        proprietary: "Auth0",
+        alternatives: &["Keycloak", "SuperTokens", "Authentik"],
+        category: "identity",
+    },
+    OpenSourceAlternative {
+        proprietary: "Jira",
+        alternatives: &["Plane", "Linear-style Taiga", "OpenProject"],
+        category: "project-management",
+    },
+];
+
+/// Looks up curated open-source alternatives matching a product name or category substring.
+#[must_use]
+pub fn lookup_open_source_alternatives(query: &str) -> Vec<&'static OpenSourceAlternative> {
+    let needle = query.trim().to_ascii_lowercase();
+    if needle.is_empty() {
+        return Vec::new();
+    }
+    OPEN_SOURCE_ALTERNATIVES
+        .iter()
+        .filter(|entry| {
+            entry.proprietary.to_ascii_lowercase().contains(&needle)
+                || entry.category.to_ascii_lowercase().contains(&needle)
+                || needle.contains(&entry.proprietary.to_ascii_lowercase())
+        })
+        .collect()
+}
 
 /// Category of user intent discovered by `bs intent`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -137,59 +214,59 @@ pub async fn discover_intent(
     let pp_sem = Arc::new(Semaphore::new(PULLPUSH_CONCURRENCY));
 
     for (kind, probe_q) in probes {
-        if reddit_disabled {
-            continue;
-        }
-        let f_reddit = Arc::clone(&fetcher);
-        let q_reddit = probe_q.clone();
-        let pp_sem = Arc::clone(&pp_sem);
-        set.spawn(async move {
-            let Ok(_permit) = pp_sem.acquire_owned().await else {
-                return ("reddit".to_string(), Ok(Vec::new()), Vec::new());
-            };
-            let mut rq = RedditSearchQuery::new(q_reddit);
-            rq.sort = RedditSort::Relevance;
-            rq.time = reddit_time;
-            rq.limit = 10;
-            match tokio::time::timeout(INTENT_LEG_TIMEOUT, search_reddit(f_reddit, rq)).await {
-                Ok(Ok(res)) => {
-                    let items = res
-                        .items
-                        .into_iter()
-                        .map(|p| {
-                            let ts = (p.created_utc > 0.0).then_some(p.created_utc);
-                            let base_eng = (p.score + p.num_comments * 2).max(1) as f64;
-                            let score = base_eng * recency_multiplier(ts, now_secs, target_days);
-                            IntentItem {
-                                kind: classify_intent(&p.title, kind),
-                                source: if p.subreddit.is_empty() {
-                                    "reddit".to_string()
-                                } else {
-                                    format!("reddit/r/{}", p.subreddit)
-                                },
-                                title: p.title,
-                                url: p.permalink,
-                                engagement: p.score,
-                                comments: p.num_comments,
-                                snippet: p.selftext,
-                                created_utc: ts,
-                                score,
-                            }
-                        })
-                        .collect();
-                    ("reddit".to_string(), Ok(items), res.warnings)
+        if !reddit_disabled {
+            let f_reddit = Arc::clone(&fetcher);
+            let q_reddit = probe_q.clone();
+            let pp_sem = Arc::clone(&pp_sem);
+            set.spawn(async move {
+                let Ok(_permit) = pp_sem.acquire_owned().await else {
+                    return ("reddit".to_string(), Ok(Vec::new()), Vec::new());
+                };
+                let mut rq = RedditSearchQuery::new(q_reddit);
+                rq.sort = RedditSort::Relevance;
+                rq.time = reddit_time;
+                rq.limit = 10;
+                match tokio::time::timeout(INTENT_LEG_TIMEOUT, search_reddit(f_reddit, rq)).await {
+                    Ok(Ok(res)) => {
+                        let items = res
+                            .items
+                            .into_iter()
+                            .map(|p| {
+                                let ts = (p.created_utc > 0.0).then_some(p.created_utc);
+                                let base_eng = (p.score + p.num_comments * 2).max(1) as f64;
+                                let score =
+                                    base_eng * recency_multiplier(ts, now_secs, target_days);
+                                IntentItem {
+                                    kind: classify_intent(&p.title, kind),
+                                    source: if p.subreddit.is_empty() {
+                                        "reddit".to_string()
+                                    } else {
+                                        format!("reddit/r/{}", p.subreddit)
+                                    },
+                                    title: p.title,
+                                    url: p.permalink,
+                                    engagement: p.score,
+                                    comments: p.num_comments,
+                                    snippet: p.selftext,
+                                    created_utc: ts,
+                                    score,
+                                }
+                            })
+                            .collect();
+                        ("reddit".to_string(), Ok(items), res.warnings)
+                    }
+                    Ok(Err(e)) => ("reddit".to_string(), Err(e), Vec::new()),
+                    Err(_) => (
+                        "reddit".to_string(),
+                        Ok(Vec::new()),
+                        vec![PlatformDiagnostic::SourceError {
+                            platform: "reddit".to_string(),
+                            detail: format!("timed out after {}ms", INTENT_LEG_TIMEOUT.as_millis()),
+                        }],
+                    ),
                 }
-                Ok(Err(e)) => ("reddit".to_string(), Err(e), Vec::new()),
-                Err(_) => (
-                    "reddit".to_string(),
-                    Ok(Vec::new()),
-                    vec![PlatformDiagnostic::SourceError {
-                        platform: "reddit".to_string(),
-                        detail: format!("timed out after {}ms", INTENT_LEG_TIMEOUT.as_millis()),
-                    }],
-                ),
-            }
-        });
+            });
+        }
 
         let f_hn = Arc::clone(&fetcher);
         set.spawn(async move {
@@ -431,5 +508,19 @@ mod tests {
         let demand = res.demand.expect("demand summary");
         assert_eq!(demand.stories_count, 2);
         assert_eq!(demand.top5_points_sum, 205);
+    }
+
+    #[test]
+    fn open_source_alternatives_lookup_matches_products_and_categories() {
+        let es = lookup_open_source_alternatives("elasticsearch");
+        assert_eq!(es.len(), 1);
+        assert!(es[0].alternatives.contains(&"OpenSearch"));
+
+        let by_cat = lookup_open_source_alternatives("baas");
+        assert_eq!(by_cat.len(), 1);
+        assert_eq!(by_cat[0].proprietary, "Firebase");
+
+        assert!(lookup_open_source_alternatives("   ").is_empty());
+        assert_eq!(PULLPUSH_CONCURRENCY, bs_core::MAX_CONCURRENT_PER_HOST);
     }
 }

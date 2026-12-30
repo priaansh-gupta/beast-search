@@ -1,0 +1,48 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/priaansh-gupta/beast-search/schema/runtime_assets_status_v050.json",
+  "title": "Beast Search v0.5.0 Runtime Assets Status",
+  "description": "Read-only status payload returned by `bs status --json`, `bs_run(action='status')`, and all four SDKs' `runtime_assets_status` helper. Replaces removed legacy local_ai tier/OCR/vision status types.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "ready",
+    "version",
+    "bytes",
+    "cache_dir",
+    "compact_extract_ready",
+    "static_embed_ready",
+    "last_error"
+  ],
+  "properties": {
+    "ready": {
+      "type": "boolean",
+      "description": "True when all local runtime assets are present, verified, and ready for use."
+    },
+    "version": {
+      "type": "string",
+      "description": "Installed runtime asset manifest version string (empty string if not yet fetched)."
+    },
+    "bytes": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "Total on-disk size in bytes of verified runtime assets inside cache_dir."
+    },
+    "cache_dir": {
+      "type": "string",
+      "description": "Resolved platform cache directory holding verified runtime assets."
+    },
+    "compact_extract_ready": {
+      "type": "boolean",
+      "description": "True when the compact structured extraction asset is verified and ready."
+    },
+    "static_embed_ready": {
+      "type": "boolean",
+      "description": "True when the static semantic embedding asset is verified and ready."
+    },
+    "last_error": {
+      "type": ["string", "null"],
+      "description": "Most recent fetch or verification error message, or null when healthy."
+    }
+  }
+}

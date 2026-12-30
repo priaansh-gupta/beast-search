@@ -439,11 +439,17 @@ pub fn parse_shop_kind_or_envelope(raw: &str) -> Result<ShopKind> {
     raw.parse::<ShopKind>().map_err(|_| {
         let norm = raw.trim().to_ascii_lowercase();
         let suggestions = did_you_mean(&norm, VALID_SHOP_KINDS, 3, 3);
-        let env = ErrorEnvelope::invalid_flag(
-            format!("--kind {raw}"),
-            suggestions,
-            Some("bs shop \"oat milk\" --kind product --limit 10".to_string()),
-        );
+        let hint = format!("Allowed values: {}.", VALID_SHOP_KINDS.join(", "));
+        let env = ErrorEnvelope::new(
+            "INVALID_VALUE",
+            format!("Invalid value '{raw}' for --kind"),
+            false,
+            hint,
+        )
+        .with_field("kind")
+        .with_did_you_mean(suggestions)
+        .with_retry_example("bs shop \"oat milk\" --kind product --limit 10")
+        .with_exit_code(2);
         BeastError::Config(env.to_json_string())
     })
 }
@@ -453,11 +459,17 @@ pub fn parse_deal_category_or_envelope(raw: &str) -> Result<DealCategory> {
     raw.parse::<DealCategory>().map_err(|_| {
         let norm = raw.trim().to_ascii_lowercase();
         let suggestions = did_you_mean(&norm, VALID_DEAL_CATEGORIES, 3, 3);
-        let env = ErrorEnvelope::invalid_flag(
-            format!("--category {raw}"),
-            suggestions,
-            Some("bs deals \"laptop\" --category tech --limit 10".to_string()),
-        );
+        let hint = format!("Allowed values: {}.", VALID_DEAL_CATEGORIES.join(", "));
+        let env = ErrorEnvelope::new(
+            "INVALID_VALUE",
+            format!("Invalid value '{raw}' for --category"),
+            false,
+            hint,
+        )
+        .with_field("category")
+        .with_did_you_mean(suggestions)
+        .with_retry_example("bs deals \"laptop\" --category tech --limit 10")
+        .with_exit_code(2);
         BeastError::Config(env.to_json_string())
     })
 }
@@ -691,7 +703,8 @@ mod tests {
             panic!("expected BeastError::Config, got {err:?}");
         };
         let val: serde_json::Value = serde_json::from_str(&raw_json).expect("json error envelope");
-        assert_eq!(val["error"]["code"], "INVALID_FLAG");
+        assert_eq!(val["error"]["code"], "INVALID_VALUE");
+        assert_eq!(val["error"]["field"], "kind");
         assert_eq!(val["error"]["did_you_mean"][0], "product");
     }
 
@@ -702,7 +715,8 @@ mod tests {
             panic!("expected BeastError::Config, got {err:?}");
         };
         let val: serde_json::Value = serde_json::from_str(&raw_json).expect("json error envelope");
-        assert_eq!(val["error"]["code"], "INVALID_FLAG");
+        assert_eq!(val["error"]["code"], "INVALID_VALUE");
+        assert_eq!(val["error"]["field"], "category");
         assert_eq!(val["error"]["did_you_mean"][0], "tech");
     }
 

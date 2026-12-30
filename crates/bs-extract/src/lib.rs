@@ -33,6 +33,7 @@ pub mod negotiate;
 pub mod pageindex;
 pub mod parser;
 mod postprocess;
+pub use postprocess::sample_head_middle_tail;
 pub mod presets;
 pub mod prune;
 pub mod quality;

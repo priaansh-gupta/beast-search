@@ -1,5 +1,7 @@
 # Servidor MCP Beast Search (`bs mcp`)
 
+> <!-- v0.5.0-sync -->**Nota de sincronização `v0.5.0`:** Atualizado para MSRV `1.101`, `14` crates em Rust seguro, MCP de ferramenta única `bs_run` (`53` ações canônicas, `markets` #53), `1` skill unificada + `7` referências e `5,099` testes Rust / `5,170` no total. Consulte a referência canônica em [docs/README.md](../../../docs/README.md).
+
 `bs mcp` expõe o Beast Search como um servidor Model Context Protocol (MCP) via `stdio` (padrão) ou Streamable HTTP (`/mcp`). Ele suporta quatro modos de exposição (`lean`, `discover`, `full` e `custom`) em **39 ferramentas** para que assistentes de código fiquem dentro de orçamentos de contexto apertados mantendo todas as capacidades web, dev, pesquisa e locais acessíveis.
 
 ## Parte 1 — Visão geral do produto
@@ -184,4 +186,4 @@ Combine `--mode discover` com `--compact-schemas`, que mantém `name`, `inputSch
 - **`ErrorEnvelope` autorreparável:** Erros de ferramentas emitem diagnósticos estruturados (`blocked_captcha`, `rate_limited`, `upstream_timeout`, `not_found`, `network_error`, `invalid_query`) com campos `did_you_mean`, `retry_example` e `hint` para que agentes se corrijam em um único turno.
 - **Dica de onboarding não bloqueante:** Quando `first_run_seen == false` e `remind_after_sessions` não está definido, `mcp` exibe uma dica compacta de 4 opções (Lean padrão sem chaves, personalizar modo/recursos, nota BYOK opcional apenas para redes sociais, lembrar depois) sem bloquear `stdio` nem pedir chaves/OTPs no chat.
 
-[Índice de Documentação](README.md)
+[Índice de Documentação](../../../docs/README.md)

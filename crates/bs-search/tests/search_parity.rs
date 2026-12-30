@@ -300,7 +300,7 @@ async fn meta_search_fuses_rrf_trips_breaker_and_coalesces() {
         circuit_breaker_cooldown: Duration::from_secs(60),
         rrf_k: 60.0,
     };
-    let engine = Arc::new(MetaSearchEngine::with_config(mock.clone(), cfg));
+    let engine = Arc::new(MetaSearchEngine::with_config_in_memory(mock.clone(), cfg));
 
     // Reject invalid queries before hitting fetcher.
     assert!(matches!(
@@ -345,7 +345,7 @@ async fn meta_search_all_engines_fail_reports_unresponsive() {
         circuit_breaker_cooldown: Duration::from_secs(60),
         rrf_k: 60.0,
     };
-    let engine = MetaSearchEngine::with_config(mock, cfg);
+    let engine = MetaSearchEngine::with_config_in_memory(mock, cfg);
     let res = engine.search("rust", 8).await.unwrap();
     assert!(res.hits.is_empty());
     assert!(!res.unresponsive_engines.is_empty());

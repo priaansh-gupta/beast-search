@@ -2,7 +2,7 @@
 
 `bs search` runs a concurrent meta-search query across public search engines and returns deduplicated titles, URLs, and snippets with no API keys required. `bs search-batch` runs up to five queries in sequence and returns per-query deduplicated results in one call.
 
-## Part 1 — Marketing Overview
+## Part 1: Marketing Overview
 
 Finding reliable web links from a terminal or inside an AI assistant usually means registering for a paid search API key, tracking monthly quotas, and rotating credentials. When a single engine throttles a request or returns thin results, scripts break and agent workflows stall.
 
@@ -15,7 +15,7 @@ Finding reliable web links from a terminal or inside an AI assistant usually mea
 
 ---
 
-## Part 2 — Technical Reference
+## Part 2: Technical Reference
 
 ### Architecture Diagram
 

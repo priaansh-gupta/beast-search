@@ -1,0 +1,330 @@
+# Beast Search declarative zero-key public weather, climate & atmospheric source registry.
+# License: AGPL-3.0-only
+#
+# All entries are public weather, climate, air quality, marine, radar, or
+# hydrological endpoints requiring zero mandatory API keys.
+# Mandatory notice: Informational meteorological data only — verify warnings with official agencies.
+
+schema_version = 2
+domain = "weather"
+disclaimer = "Informational public weather and climate data only. Do not rely solely on aggregated feeds for life-safety decisions; verify severe weather warnings with your official national meteorological service."
+disable = []
+
+[[sources]]
+id = "open-meteo-forecast"
+name = "Open-Meteo Weather Forecast API"
+region = "global"
+country = "GLOBAL"
+kind = "weather-forecast"
+category = "forecast"
+format = "json"
+parser_kind = "json"
+auth = "none"
+license = "CC-BY-4.0"
+tier = "C-live-api"
+enabled = true
+ttl_secs = 900
+etag_enabled = true
+url = "https://api.open-meteo.com/v1/forecast"
+query_url = "https://api.open-meteo.com/v1/forecast?latitude={lat}&longitude={lon}&current=temperature_2m,precipitation,wind_speed_10m&hourly=temperature_2m,precipitation_probability"
+attribution_url = "https://open-meteo.com/en/docs"
+notes = "High-resolution global numerical weather forecast API aggregating national meteorological models. Non-commercial free tier requires no API key."
+
+[[sources]]
+id = "open-meteo-archive"
+name = "Open-Meteo Historical Weather Archive API"
+region = "global"
+country = "GLOBAL"
+kind = "weather-archive"
+category = "historical"
+format = "json"
+parser_kind = "json"
+auth = "none"
+license = "CC-BY-4.0"
+tier = "C-live-api"
+enabled = true
+ttl_secs = 86400
+etag_enabled = true
+url = "https://archive-api.open-meteo.com/v1/archive"
+query_url = "https://archive-api.open-meteo.com/v1/archive?latitude={lat}&longitude={lon}&start_date={start_date}&end_date={end_date}&daily=temperature_2m_max,temperature_2m_min,precipitation_sum"
+attribution_url = "https://open-meteo.com/en/docs/historical-weather-api"
+notes = "Historical reanalysis weather data back to 1940 (ERA5, ERA5-Land, CERRA). Zero API key required."
+
+[[sources]]
+id = "open-meteo-air-quality"
+name = "Open-Meteo Air Quality API"
+region = "global"
+country = "GLOBAL"
+kind = "air-quality"
+category = "atmospheric"
+format = "json"
+parser_kind = "json"
+auth = "none"
+license = "CC-BY-4.0"
+tier = "C-live-api"
+enabled = true
+ttl_secs = 1800
+etag_enabled = true
+url = "https://air-quality-api.open-meteo.com/v1/air-quality"
+query_url = "https://air-quality-api.open-meteo.com/v1/air-quality?latitude={lat}&longitude={lon}&current=pm10,pm2_5,european_aqi,us_aqi"
+attribution_url = "https://open-meteo.com/en/docs/air-quality-api"
+notes = "Global and European CAMS air quality forecasts including PM2.5, PM10, ozone, pollen, and AQI."
+
+[[sources]]
+id = "open-meteo-geocoding"
+name = "Open-Meteo Geocoding API"
+region = "global"
+country = "GLOBAL"
+kind = "geocoding"
+category = "location"
+format = "json"
+parser_kind = "json"
+auth = "none"
+license = "CC-BY-4.0"
+tier = "C-live-api"
+enabled = true
+ttl_secs = 86400
+etag_enabled = true
+url = "https://geocoding-api.open-meteo.com/v1/search"
+query_url = "https://geocoding-api.open-meteo.com/v1/search?name={query}&count={limit}&language=en&format=json"
+attribution_url = "https://open-meteo.com/en/docs/geocoding-api"
+notes = "GeoNames-backed global city and location geocoding returning coordinates, elevation, and timezone."
+
+[[sources]]
+id = "open-meteo-marine"
+name = "Open-Meteo Marine Weather API"
+region = "global"
+country = "GLOBAL"
+kind = "marine-weather"
+category = "marine"
+format = "json"
+parser_kind = "json"
+auth = "none"
+license = "CC-BY-4.0"
+tier = "C-live-api"
+enabled = true
+ttl_secs = 1800
+etag_enabled = true
+url = "https://marine-api.open-meteo.com/v1/marine"
+query_url = "https://marine-api.open-meteo.com/v1/marine?latitude={lat}&longitude={lon}&current=wave_height,wave_direction,wave_period"
+attribution_url = "https://open-meteo.com/en/docs/marine-weather-api"
+notes = "Global ocean wave height, swell, period, direction, and sea surface temperature forecasts."
+
+[[sources]]
+id = "open-meteo-elevation"
+name = "Open-Meteo Elevation API"
+region = "global"
+country = "GLOBAL"
+kind = "elevation"
+category = "topography"
+format = "json"
+parser_kind = "json"
+auth = "none"
+license = "CC-BY-4.0"
+tier = "C-live-api"
+enabled = true
+ttl_secs = 604800
+etag_enabled = true
+url = "https://api.open-meteo.com/v1/elevation"
+query_url = "https://api.open-meteo.com/v1/elevation?latitude={lat}&longitude={lon}"
+attribution_url = "https://open-meteo.com/en/docs/elevation-api"
+notes = "Copernicus DEM 90m terrain elevation lookup by latitude and longitude coordinates."
+
+[[sources]]
+id = "open-meteo-flood"
+name = "Open-Meteo Flood API"
+region = "global"
+country = "GLOBAL"
+kind = "hydrology"
+category = "flood"
+format = "json"
+parser_kind = "json"
+auth = "none"
+license = "CC-BY-4.0"
+tier = "C-live-api"
+enabled = true
+ttl_secs = 3600
+etag_enabled = true
+url = "https://flood-api.open-meteo.com/v1/flood"
+query_url = "https://flood-api.open-meteo.com/v1/flood?latitude={lat}&longitude={lon}&daily=river_discharge"
+attribution_url = "https://open-meteo.com/en/docs/flood-api"
+notes = "Global Flood Awareness System (GloFAS) river discharge forecasts and historical simulations."
+
+[[sources]]
+id = "open-meteo-ensemble"
+name = "Open-Meteo Ensemble Forecast API"
+region = "global"
+country = "GLOBAL"
+kind = "weather-ensemble"
+category = "forecast"
+format = "json"
+parser_kind = "json"
+auth = "none"
+license = "CC-BY-4.0"
+tier = "C-live-api"
+enabled = true
+ttl_secs = 3600
+etag_enabled = true
+url = "https://ensemble-api.open-meteo.com/v1/ensemble"
+query_url = "https://ensemble-api.open-meteo.com/v1/ensemble?latitude={lat}&longitude={lon}&hourly=temperature_2m,precipitation&models=icon_seamless"
+attribution_url = "https://open-meteo.com/en/docs/ensemble-api"
+notes = "Multi-model probabilistic ensemble weather forecast members (ECMWF, ICON EPS, GFS Ensemble)."
+
+[[sources]]
+id = "open-meteo-climate"
+name = "Open-Meteo Climate Change API"
+region = "global"
+country = "GLOBAL"
+kind = "climate-projection"
+category = "climate"
+format = "json"
+parser_kind = "json"
+auth = "none"
+license = "CC-BY-4.0"
+tier = "C-live-api"
+enabled = true
+ttl_secs = 86400
+etag_enabled = true
+url = "https://climate-api.open-meteo.com/v1/climate"
+query_url = "https://climate-api.open-meteo.com/v1/climate?latitude={lat}&longitude={lon}&start_date={start_date}&end_date={end_date}&models=EC_Earth3P_HR&daily=temperature_2m_mean"
+attribution_url = "https://open-meteo.com/en/docs/climate-api"
+notes = "IPCC CMIP6 HighResMIP downscaled daily climate projections spanning 1950 to 2050."
+
+[[sources]]
+id = "met-no-locationforecast"
+name = "MET Norway Locationforecast 2.0"
+region = "global"
+country = "NO"
+kind = "weather-forecast"
+category = "forecast"
+format = "json"
+parser_kind = "json"
+auth = "none"
+license = "CC-BY-4.0"
+tier = "C-live-api"
+enabled = true
+ttl_secs = 1800
+etag_enabled = true
+url = "https://api.met.no/weatherapi/locationforecast/2.0/compact"
+query_url = "https://api.met.no/weatherapi/locationforecast/2.0/compact?lat={lat}&lon={lon}"
+attribution_url = "https://api.met.no/weatherapi/locationforecast/2.0/documentation"
+notes = "Norwegian Meteorological Institute global 9-day GeoJSON weather forecast. Requires a contactable User-Agent header identifying the application."
+
+[[sources]]
+id = "nws-weather-gov"
+name = "US National Weather Service API"
+region = "americas"
+country = "US"
+kind = "weather-forecast"
+category = "alerts-and-forecast"
+format = "json"
+parser_kind = "json"
+auth = "none"
+license = "US-Gov-PD"
+tier = "C-live-api"
+enabled = true
+ttl_secs = 900
+etag_enabled = true
+url = "https://api.weather.gov"
+query_url = "https://api.weather.gov/points/{lat},{lon}"
+attribution_url = "https://www.weather.gov/documentation/services-web-api"
+notes = "Official NOAA National Weather Service US forecasts, observations, and active alerts. Requires a contactable User-Agent header."
+
+[[sources]]
+id = "brightsky-dwd"
+name = "Bright Sky (DWD Open Data)"
+region = "europe"
+country = "DE"
+kind = "weather-forecast"
+category = "forecast"
+format = "json"
+parser_kind = "json"
+auth = "none"
+license = "MIT"
+tier = "C-live-api"
+enabled = true
+ttl_secs = 900
+etag_enabled = true
+url = "https://api.brightsky.dev"
+query_url = "https://api.brightsky.dev/current_weather?lat={lat}&lon={lon}"
+attribution_url = "https://brightsky.dev/docs/"
+notes = "Open-source zero-key JSON API wrapping Deutscher Wetterdienst (DWD) observations, forecasts, radar, and alerts. Underlying data subject to DWD Open Data terms."
+
+[[sources]]
+id = "rainviewer-radar"
+name = "RainViewer Weather Radar API"
+region = "global"
+country = "GLOBAL"
+kind = "weather-radar"
+category = "radar"
+format = "json"
+parser_kind = "json"
+auth = "none"
+license = "Custom-Public"
+tier = "C-live-api"
+enabled = true
+ttl_secs = 300
+etag_enabled = true
+url = "https://api.rainviewer.com/public/weather-maps.json"
+attribution_url = "https://www.rainviewer.com/api.html"
+notes = "Global precipitation radar frame metadata and tile paths covering recent past and nowcast intervals. Free for non-commercial/small-scale use with attribution."
+
+[[sources]]
+id = "wttr-in"
+name = "wttr.in JSON Weather Service"
+region = "global"
+country = "GLOBAL"
+kind = "weather-forecast"
+category = "forecast"
+format = "json"
+parser_kind = "json"
+auth = "none"
+license = "Apache-2.0"
+tier = "C-live-api"
+enabled = true
+ttl_secs = 1800
+etag_enabled = true
+url = "https://wttr.in/?format=j1"
+query_url = "https://wttr.in/{location}?format=j1"
+attribution_url = "https://github.com/chubin/wttr.in"
+notes = "Zero-key global weather forecast and current conditions returned as structured JSON."
+
+[[sources]]
+id = "eccc-geomet-climate"
+name = "ECCC MSC GeoMet Climate Daily API"
+region = "americas"
+country = "CA"
+kind = "weather-archive"
+category = "historical"
+format = "json"
+parser_kind = "json"
+auth = "none"
+license = "OGL-Canada-2.0"
+tier = "C-live-api"
+enabled = true
+ttl_secs = 86400
+etag_enabled = true
+url = "https://api.weather.gc.ca/collections/climate-daily/items"
+query_url = "https://api.weather.gc.ca/collections/climate-daily/items?f=json&limit={limit}"
+attribution_url = "https://api.weather.gc.ca/openapi"
+notes = "Environment and Climate Change Canada OGC API - Features endpoint serving daily Canadian climate observations back to 1840."
+
+[[sources]]
+id = "smhi-snow1g"
+name = "SMHI Open Data Forecast API (snow1g)"
+region = "europe"
+country = "SE"
+kind = "weather-forecast"
+category = "forecast"
+format = "json"
+parser_kind = "json"
+auth = "none"
+license = "CC-BY-4.0"
+tier = "C-live-api"
+enabled = true
+ttl_secs = 1800
+etag_enabled = true
+url = "https://opendata-download-metfcst.smhi.se/api/category/snow1g/version/1/geotype/point/lon/18.06/lat/59.33/data.json"
+query_url = "https://opendata-download-metfcst.smhi.se/api/category/snow1g/version/1/geotype/point/lon/{lon}/lat/{lat}/data.json"
+attribution_url = "https://opendata.smhi.se/apidocs/"
+notes = "Swedish Meteorological and Hydrological Institute zero-key JSON point forecast API (snow1g v1; replaces retired pmp3g)."

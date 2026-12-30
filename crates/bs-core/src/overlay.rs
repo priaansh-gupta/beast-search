@@ -8,10 +8,14 @@ use std::collections::{HashMap, HashSet};
 use std::io::Read;
 use std::path::{Path, PathBuf};
 
+use quick_xml::{
+    Reader, XmlVersion,
+    events::{BytesStart, Event},
+};
 use serde::de::DeserializeOwned;
 use url::Url;
 
-use crate::local_ai::sha256_hex;
+use crate::download_verify::sha256_hex;
 use crate::ssrf::validate_public_http_url;
 
 /// Environment variable overriding the default sources overlay directory.
@@ -664,7 +668,12 @@ where
     let disables = extract_toml_disables(path, table, &mut diagnostics, sev);
     let mut entries = Vec::new();
 
-    if let Some(raw_arr) = table.get(collection_key) {
+    let resolved_arr = table.get(collection_key).or_else(|| {
+        (collection_key != "sources")
+            .then(|| table.get("sources"))
+            .flatten()
+    });
+    if let Some(raw_arr) = resolved_arr {
         match raw_arr.as_array() {
             Some(items) => {
                 let total = items.len();
@@ -1030,110 +1039,225 @@ pub struct OpmlFeed {
     pub category: Option<String>,
 }
 
-/// Parses `<outline>` feed entries from an OPML 2.0 XML document.
+/// Parses `<outline>` feed entries from an OPML 2.0 XML document using a streaming
+/// `quick-xml` [`Reader`].
 ///
-/// Validates every `xmlUrl` (and optional `htmlUrl`) via [`validate_public_http_url`];
-/// invalid/SSRF entries emit warnings and are skipped. Caps output at [`MAX_OVERLAY_ENTRIES`].
+/// Explicitly rejects `DOCTYPE`/DTD declarations, non-standard XML entity references
+/// (anything beyond `&amp;`, `&lt;`, `&gt;`, `&quot;`, `&apos;`, and numeric character
+/// references), and element nesting deeper than `16`. Validates every `xmlUrl` (and
+/// optional `htmlUrl`) via [`validate_public_http_url`]; invalid/SSRF entries emit
+/// warnings and are skipped. Caps output at [`MAX_OVERLAY_ENTRIES`].
 #[must_use]
 pub fn parse_opml_feeds(xml: &str) -> (Vec<OpmlFeed>, Vec<OverlayDiagnostic>) {
+    const MAX_OPML_DEPTH: usize = 16;
+
     let input = xml.trim_start_matches('\u{FEFF}');
+    let mut reader = Reader::from_str(input);
     let mut feeds = Vec::new();
     let mut diagnostics = Vec::new();
     let mut category_stack: Vec<Option<String>> = Vec::new();
-    let mut cursor = 0usize;
+    let mut element_depth = 0usize;
 
-    while let Some(rel_start) = input[cursor..].find('<') {
-        let tag_start = cursor + rel_start;
-        let Some(rel_end) = input[tag_start..].find('>') else {
-            break;
-        };
-        let tag_end = tag_start + rel_end;
-        let raw_tag = input[tag_start + 1..tag_end].trim();
-        cursor = tag_end + 1;
-
-        if raw_tag.starts_with('?') || raw_tag.starts_with('!') {
-            continue;
-        }
-        if let Some(closing) = raw_tag.strip_prefix('/') {
-            if closing.trim().eq_ignore_ascii_case("outline") {
-                category_stack.pop();
+    loop {
+        match reader.read_event() {
+            Ok(Event::Eof) => break,
+            Ok(Event::DocType(_)) => {
+                return (
+                    Vec::new(),
+                    vec![OverlayDiagnostic::warning(
+                        None,
+                        "OPML input rejected: DTD/ENTITY declarations are forbidden",
+                    )],
+                );
             }
-            continue;
-        }
-
-        let self_closing = raw_tag.ends_with('/');
-        let inner = if self_closing {
-            raw_tag[..raw_tag.len() - 1].trim()
-        } else {
-            raw_tag
-        };
-
-        let Some(name_end) = inner.find(|c: char| c.is_whitespace()) else {
-            if inner.eq_ignore_ascii_case("outline") && !self_closing {
-                category_stack.push(None);
+            Ok(Event::GeneralRef(entity)) => {
+                if !is_allowed_xml_entity(entity.as_ref()) {
+                    return (
+                        Vec::new(),
+                        vec![OverlayDiagnostic::warning(
+                            None,
+                            format!(
+                                "OPML input rejected: forbidden entity reference '&{};'",
+                                entity.as_ref()
+                            ),
+                        )],
+                    );
+                }
             }
-            continue;
-        };
-        let tag_name = &inner[..name_end];
-        if !tag_name.eq_ignore_ascii_case("outline") {
-            continue;
-        }
-
-        let attrs = parse_xml_attrs(&inner[name_end..]);
-        let xml_url = find_attr(&attrs, "xmlurl");
-        let text = find_attr(&attrs, "title").or_else(|| find_attr(&attrs, "text"));
-
-        if let Some(feed_url) = xml_url {
-            if feeds.len() >= MAX_OVERLAY_ENTRIES {
+            Ok(Event::Start(ref e)) => {
+                element_depth += 1;
+                if element_depth > MAX_OPML_DEPTH {
+                    diagnostics.push(OverlayDiagnostic::warning(
+                        None,
+                        format!("OPML nesting exceeds maximum depth {MAX_OPML_DEPTH}"),
+                    ));
+                    return (feeds, diagnostics);
+                }
+                if e.name().as_ref().eq_ignore_ascii_case("outline") {
+                    match process_opml_outline(
+                        e,
+                        false,
+                        &mut feeds,
+                        &mut category_stack,
+                        &mut diagnostics,
+                    ) {
+                        OutlineAction::Continue => {}
+                        OutlineAction::Stop => break,
+                        OutlineAction::Reject(msg) => {
+                            return (Vec::new(), vec![OverlayDiagnostic::warning(None, msg)]);
+                        }
+                    }
+                }
+            }
+            Ok(Event::Empty(ref e)) => {
+                if element_depth >= MAX_OPML_DEPTH {
+                    diagnostics.push(OverlayDiagnostic::warning(
+                        None,
+                        format!("OPML nesting exceeds maximum depth {MAX_OPML_DEPTH}"),
+                    ));
+                    return (feeds, diagnostics);
+                }
+                if e.name().as_ref().eq_ignore_ascii_case("outline") {
+                    match process_opml_outline(
+                        e,
+                        true,
+                        &mut feeds,
+                        &mut category_stack,
+                        &mut diagnostics,
+                    ) {
+                        OutlineAction::Continue => {}
+                        OutlineAction::Stop => break,
+                        OutlineAction::Reject(msg) => {
+                            return (Vec::new(), vec![OverlayDiagnostic::warning(None, msg)]);
+                        }
+                    }
+                }
+            }
+            Ok(Event::End(ref e)) => {
+                element_depth = element_depth.saturating_sub(1);
+                if e.name().as_ref().eq_ignore_ascii_case("outline") {
+                    category_stack.pop();
+                }
+            }
+            Ok(_) => {}
+            Err(err) => {
                 diagnostics.push(OverlayDiagnostic::warning(
                     None,
-                    format!("OPML exceeds {MAX_OVERLAY_ENTRIES} entries; truncating"),
+                    format!("OPML XML parse error: {err}"),
                 ));
                 break;
             }
-            if let Err(err) = validate_public_http_url(&feed_url) {
-                diagnostics.push(
-                    OverlayDiagnostic::warning(
-                        None,
-                        format!("rejected OPML xmlUrl '{feed_url}': {err}"),
-                    )
-                    .with_field("xmlUrl"),
-                );
-                if !self_closing {
-                    category_stack.push(None);
-                }
-                continue;
-            }
-            let html_url = find_attr(&attrs, "htmlurl").and_then(|u| {
-                if validate_public_http_url(&u).is_ok() {
-                    Some(u)
-                } else {
-                    diagnostics.push(
-                        OverlayDiagnostic::warning(
-                            None,
-                            format!("dropped unsafe OPML htmlUrl '{u}'"),
-                        )
-                        .with_field("htmlUrl"),
-                    );
-                    None
-                }
-            });
-            let category = category_stack.iter().rev().find_map(|c| c.clone());
-            feeds.push(OpmlFeed {
-                title: text.unwrap_or_else(|| feed_url.clone()),
-                xml_url: feed_url,
-                html_url,
-                category,
-            });
-            if !self_closing {
-                category_stack.push(None);
-            }
-        } else if !self_closing {
-            category_stack.push(text);
         }
     }
 
     (feeds, diagnostics)
+}
+
+enum OutlineAction {
+    Continue,
+    Stop,
+    Reject(String),
+}
+
+fn is_allowed_xml_entity(name: &str) -> bool {
+    matches!(name, "amp" | "lt" | "gt" | "quot" | "apos") || name.starts_with('#')
+}
+
+fn process_opml_outline(
+    e: &BytesStart<'_>,
+    self_closing: bool,
+    feeds: &mut Vec<OpmlFeed>,
+    category_stack: &mut Vec<Option<String>>,
+    diagnostics: &mut Vec<OverlayDiagnostic>,
+) -> OutlineAction {
+    let mut xml_url: Option<String> = None;
+    let mut html_url: Option<String> = None;
+    let mut title_attr: Option<String> = None;
+    let mut text_attr: Option<String> = None;
+
+    for attr_res in e.attributes() {
+        let attr = match attr_res {
+            Ok(a) => a,
+            Err(err) => {
+                diagnostics.push(OverlayDiagnostic::warning(
+                    None,
+                    format!("invalid OPML attribute: {err}"),
+                ));
+                continue;
+            }
+        };
+        let value = match attr.normalized_value(XmlVersion::Implicit1_0) {
+            Ok(v) => v.into_owned(),
+            Err(err) => {
+                return OutlineAction::Reject(format!(
+                    "OPML input rejected: forbidden entity or invalid attribute value ({err})"
+                ));
+            }
+        };
+        if value.is_empty() {
+            continue;
+        }
+        let key = attr.key.as_ref();
+        if key.eq_ignore_ascii_case("xmlurl") {
+            xml_url = Some(value);
+        } else if key.eq_ignore_ascii_case("htmlurl") {
+            html_url = Some(value);
+        } else if key.eq_ignore_ascii_case("title") {
+            title_attr = Some(value);
+        } else if key.eq_ignore_ascii_case("text") {
+            text_attr = Some(value);
+        }
+    }
+
+    let text = title_attr.or(text_attr);
+
+    if let Some(feed_url) = xml_url {
+        if feeds.len() >= MAX_OVERLAY_ENTRIES {
+            diagnostics.push(OverlayDiagnostic::warning(
+                None,
+                format!("OPML exceeds {MAX_OVERLAY_ENTRIES} entries; truncating"),
+            ));
+            return OutlineAction::Stop;
+        }
+        if let Err(err) = validate_public_http_url(&feed_url) {
+            diagnostics.push(
+                OverlayDiagnostic::warning(
+                    None,
+                    format!("rejected OPML xmlUrl '{feed_url}': {err}"),
+                )
+                .with_field("xmlUrl"),
+            );
+            if !self_closing {
+                category_stack.push(None);
+            }
+            return OutlineAction::Continue;
+        }
+        let validated_html = html_url.and_then(|u| {
+            if validate_public_http_url(&u).is_ok() {
+                Some(u)
+            } else {
+                diagnostics.push(
+                    OverlayDiagnostic::warning(None, format!("dropped unsafe OPML htmlUrl '{u}'"))
+                        .with_field("htmlUrl"),
+                );
+                None
+            }
+        });
+        let category = category_stack.iter().rev().find_map(|c| c.clone());
+        feeds.push(OpmlFeed {
+            title: text.unwrap_or_else(|| feed_url.clone()),
+            xml_url: feed_url,
+            html_url: validated_html,
+            category,
+        });
+        if !self_closing {
+            category_stack.push(None);
+        }
+    } else if !self_closing {
+        category_stack.push(text);
+    }
+
+    OutlineAction::Continue
 }
 
 /// Exports [`OpmlFeed`] entries as a valid OPML 2.0 XML document.
@@ -1198,67 +1322,6 @@ fn write_opml_outline(out: &mut String, feed: &OpmlFeed, indent: &str) {
     ));
 }
 
-fn find_attr(attrs: &[(String, String)], name_lower: &str) -> Option<String> {
-    attrs
-        .iter()
-        .find(|(k, _)| k.eq_ignore_ascii_case(name_lower))
-        .map(|(_, v)| v.clone())
-        .filter(|v| !v.is_empty())
-}
-
-fn parse_xml_attrs(raw: &str) -> Vec<(String, String)> {
-    let mut attrs = Vec::new();
-    let bytes = raw.as_bytes();
-    let mut i = 0usize;
-    while i < bytes.len() {
-        while i < bytes.len() && bytes[i].is_ascii_whitespace() {
-            i += 1;
-        }
-        let key_start = i;
-        while i < bytes.len() && !bytes[i].is_ascii_whitespace() && bytes[i] != b'=' {
-            i += 1;
-        }
-        let key = raw[key_start..i].trim();
-        if key.is_empty() {
-            break;
-        }
-        while i < bytes.len() && bytes[i].is_ascii_whitespace() {
-            i += 1;
-        }
-        if i >= bytes.len() || bytes[i] != b'=' {
-            continue;
-        }
-        i += 1;
-        while i < bytes.len() && bytes[i].is_ascii_whitespace() {
-            i += 1;
-        }
-        if i >= bytes.len() {
-            break;
-        }
-        let quote = bytes[i];
-        if quote == b'"' || quote == b'\'' {
-            i += 1;
-            let val_start = i;
-            while i < bytes.len() && bytes[i] != quote {
-                i += 1;
-            }
-            let val = unescape_xml(&raw[val_start..i]);
-            attrs.push((key.to_string(), val));
-            if i < bytes.len() {
-                i += 1;
-            }
-        } else {
-            let val_start = i;
-            while i < bytes.len() && !bytes[i].is_ascii_whitespace() {
-                i += 1;
-            }
-            let val = unescape_xml(&raw[val_start..i]);
-            attrs.push((key.to_string(), val));
-        }
-    }
-    attrs
-}
-
 fn escape_xml(raw: &str) -> String {
     let mut out = String::with_capacity(raw.len());
     for ch in raw.chars() {
@@ -1274,12 +1337,465 @@ fn escape_xml(raw: &str) -> String {
     out
 }
 
-fn unescape_xml(raw: &str) -> String {
-    raw.replace("&quot;", "\"")
-        .replace("&apos;", "'")
-        .replace("&lt;", "<")
-        .replace("&gt;", ">")
-        .replace("&amp;", "&")
+/// Overlay file basename for BYO custom source definitions (`custom.toml` / `custom.json`).
+pub const CUSTOM_SOURCES_OVERLAY_NAME: &str = "custom";
+
+/// HTTP method permitted for BYO custom sources (read-only `GET` or opt-in `POST` JSON body).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "UPPERCASE")]
+pub enum CustomSourceMethod {
+    /// HTTP GET (default).
+    #[default]
+    #[serde(alias = "get")]
+    Get,
+    /// Read-only HTTP POST with JSON body template.
+    #[serde(alias = "post")]
+    Post,
+}
+
+impl CustomSourceMethod {
+    /// Returns the uppercase HTTP method token.
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Get => "GET",
+            Self::Post => "POST",
+        }
+    }
+}
+
+/// Response parsing format for BYO custom sources.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum CustomSourceFormat {
+    /// Auto-detect from `Content-Type` header and leading payload bytes.
+    #[default]
+    Auto,
+    /// JSON API response (optional `jaq` filter + fallback field mapper).
+    Json,
+    /// RSS 2.0 XML feed.
+    Rss,
+    /// Atom 1.0 XML feed.
+    Atom,
+    /// HTML page (optional CSS selector or Markdown extraction).
+    Html,
+    /// Plain text / Markdown response.
+    Text,
+}
+
+impl CustomSourceFormat {
+    /// Returns the canonical lowercase format token.
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Auto => "auto",
+            Self::Json => "json",
+            Self::Rss => "rss",
+            Self::Atom => "atom",
+            Self::Html => "html",
+            Self::Text => "text",
+        }
+    }
+}
+
+/// Authentication mode for BYO custom sources (secrets are never stored in TOML).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CustomSourceAuthMode {
+    /// Unauthenticated public endpoint.
+    #[default]
+    None,
+    /// `Authorization: Bearer <secret>`.
+    Bearer,
+    /// Custom HTTP header `<header_name>: <secret>`.
+    Header,
+    /// `Authorization: Basic <base64(secret)>`.
+    Basic,
+    /// URL query parameter `<param_name>=<secret>`.
+    QueryParam,
+    /// `Cookie: <secret>`.
+    Cookie,
+}
+
+impl CustomSourceAuthMode {
+    /// Returns the canonical lowercase snake_case auth mode token.
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::None => "none",
+            Self::Bearer => "bearer",
+            Self::Header => "header",
+            Self::Basic => "basic",
+            Self::QueryParam => "query_param",
+            Self::Cookie => "cookie",
+        }
+    }
+}
+
+/// Declarative BYO custom source specification loaded from `sources/custom.toml` or
+/// `BS_SOURCES_DIR` / OS config dir `beast-search/sources/custom.toml`.
+///
+/// Never stores raw API keys, bearer tokens, or cookies: credentials are referenced via
+/// `auth_ref` (`bs auth set source:<id>`) or `api_key_env` (env var name only).
+#[derive(Debug, Clone, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
+pub struct CustomSourceSpec {
+    /// Unique identifier matching `[a-z0-9][a-z0-9_-]{0,63}`.
+    pub id: String,
+    /// Optional human-readable display name.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    /// Logical domain tag (`news`, `jobs`, `papers`, `datasets`, `markets`, `custom`, etc.).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub domain: Option<String>,
+    /// Static endpoint URL (used when `query_url` is absent or query is empty).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub url: Option<String>,
+    /// URL template supporting URL-encoded `{query}` and `{limit}` placeholders.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub query_url: Option<String>,
+    /// HTTP method (`GET` default, or read-only `POST` with JSON body).
+    #[serde(default)]
+    pub method: CustomSourceMethod,
+    /// Optional JSON body template for read-only `POST` requests (`{query}` JSON-escaped, `{limit}`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub body_template: Option<String>,
+    /// Optional non-secret static HTTP headers (sensitive auth headers are rejected by validation).
+    #[serde(default, skip_serializing_if = "HashMap::is_empty")]
+    pub headers: HashMap<String, String>,
+    /// Authentication mode resolved from `auth_ref` or `api_key_env`.
+    #[serde(default)]
+    pub auth: CustomSourceAuthMode,
+    /// Custom header name used when `auth = "header"`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub header_name: Option<String>,
+    /// Query parameter name used when `auth = "query_param"`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub param_name: Option<String>,
+    /// Credential ID stored in `bs auth` (e.g. `"source:my-api"`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub auth_ref: Option<String>,
+    /// Environment variable name supplying the credential (never a raw secret).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub api_key_env: Option<String>,
+    /// Response format (`auto`, `json`, `rss`, `atom`, `html`, `text`).
+    #[serde(default)]
+    pub format: CustomSourceFormat,
+    /// Optional sandboxed `jaq` filter applied to JSON responses.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub jq: Option<String>,
+    /// Optional CSS selector applied to HTML responses.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub css_selector: Option<String>,
+    /// Whether this custom source is enabled (defaults to `true`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub enabled: Option<bool>,
+}
+
+impl CustomSourceSpec {
+    /// Returns `true` unless explicitly disabled (`enabled = Some(false)`).
+    #[must_use]
+    pub fn is_enabled(&self) -> bool {
+        self.enabled.unwrap_or(true)
+    }
+
+    /// Returns the effective target URL for `query` and `limit` (rendering `{query}` and `{limit}`
+    /// when `query_url` is configured).
+    #[must_use]
+    pub fn resolve_target_url(&self, query: &str, limit: usize) -> Option<String> {
+        if let Some(tpl) = self
+            .query_url
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        {
+            return Some(render_query_template(tpl, query, limit));
+        }
+        self.url
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(|u| render_query_template(u, query, limit))
+    }
+
+    /// Returns custom header names that carry auth secrets (to redact/strip on cross-origin redirect).
+    #[must_use]
+    pub fn sensitive_header_names(&self) -> Vec<&str> {
+        let mut out = Vec::new();
+        if self.auth == CustomSourceAuthMode::Header
+            && let Some(name) = self
+                .header_name
+                .as_deref()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+        {
+            out.push(name);
+        }
+        out
+    }
+
+    /// Returns custom query parameter names that carry auth secrets (to redact/strip on cross-origin redirect).
+    #[must_use]
+    pub fn sensitive_param_names(&self) -> Vec<&str> {
+        let mut out = Vec::new();
+        if self.auth == CustomSourceAuthMode::QueryParam
+            && let Some(name) = self
+                .param_name
+                .as_deref()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+        {
+            out.push(name);
+        }
+        out
+    }
+}
+
+impl OverlayEntry for CustomSourceSpec {
+    fn id(&self) -> &str {
+        &self.id
+    }
+
+    fn urls(&self) -> Vec<&str> {
+        let mut out = Vec::new();
+        if let Some(u) = self.url.as_deref().filter(|s| !s.trim().is_empty()) {
+            out.push(u);
+        }
+        if let Some(q) = self.query_url.as_deref().filter(|s| !s.trim().is_empty()) {
+            out.push(q);
+        }
+        out
+    }
+
+    fn api_key_env(&self) -> Option<&str> {
+        self.api_key_env.as_deref()
+    }
+}
+
+/// Percent-encodes `raw` per RFC 3986 unreserved characters (`A-Z`, `a-z`, `0-9`, `-`, `_`, `.`, `~`).
+#[must_use]
+pub fn url_encode_component(raw: &str) -> String {
+    let mut out = String::with_capacity(raw.len());
+    for &b in raw.as_bytes() {
+        if b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.' | b'~') {
+            out.push(b as char);
+        } else {
+            out.push('%');
+            out.push(hex_upper(b >> 4));
+            out.push(hex_upper(b & 0x0f));
+        }
+    }
+    out
+}
+
+const fn hex_upper(nibble: u8) -> char {
+    match nibble {
+        0..=9 => (b'0' + nibble) as char,
+        10..=15 => (b'A' + (nibble - 10)) as char,
+        _ => '0',
+    }
+}
+
+/// Renders `{query}` (URL-encoded) and `{limit}` placeholders in a URL template.
+#[must_use]
+pub fn render_query_template(template: &str, query: &str, limit: usize) -> String {
+    let encoded_query = url_encode_component(query);
+    let limit_str = limit.to_string();
+    template
+        .replace("{query}", &encoded_query)
+        .replace("{limit}", &limit_str)
+}
+
+/// Renders `{query}` (JSON string content escaped) and `{limit}` in a POST JSON body template.
+#[must_use]
+pub fn render_json_body_template(template: &str, query: &str, limit: usize) -> String {
+    let quoted = serde_json::to_string(query).unwrap_or_else(|_| "\"\"".to_string());
+    let escaped_inner = quoted
+        .strip_prefix('"')
+        .and_then(|s| s.strip_suffix('"'))
+        .unwrap_or(&quoted);
+    let limit_str = limit.to_string();
+    template
+        .replace("{query}", escaped_inner)
+        .replace("{limit}", &limit_str)
+}
+
+/// Validates a [`CustomSourceSpec`] for identifier syntax, SSRF URL safety, header hygiene
+/// (no raw secrets in TOML), auth parameter completeness, and `api_key_env` identifier syntax.
+///
+/// # Errors
+///
+/// Returns a list of human-readable validation error strings.
+pub fn validate_custom_source_spec(spec: &CustomSourceSpec) -> Result<(), Vec<String>> {
+    let mut errors = Vec::new();
+    if crate::auth::validate_source_id(&spec.id).is_err() {
+        errors.push(format!(
+            "invalid custom source id '{}': expected [a-z0-9][a-z0-9_-]{{0,63}}",
+            spec.id
+        ));
+    }
+
+    let has_url = spec.url.as_deref().is_some_and(|s| !s.trim().is_empty());
+    let has_query_url = spec
+        .query_url
+        .as_deref()
+        .is_some_and(|s| !s.trim().is_empty());
+    if !has_url && !has_query_url {
+        errors.push("custom source must define at least one of 'url' or 'query_url'".to_string());
+    }
+
+    if let Some(u) = spec.url.as_deref().filter(|s| !s.trim().is_empty()) {
+        let rendered = render_query_template(u, "test", 5);
+        if let Err(err) = validate_public_http_url(&rendered) {
+            errors.push(format!("rejected 'url' ({u}): {err}"));
+        }
+    }
+    if let Some(qu) = spec.query_url.as_deref().filter(|s| !s.trim().is_empty()) {
+        let rendered = render_query_template(qu, "test", 5);
+        if let Err(err) = validate_public_http_url(&rendered) {
+            errors.push(format!("rejected 'query_url' ({qu}): {err}"));
+        }
+    }
+
+    if spec.auth == CustomSourceAuthMode::Header
+        && spec
+            .header_name
+            .as_deref()
+            .is_none_or(|h| h.trim().is_empty())
+    {
+        errors.push("auth = 'header' requires a non-empty 'header_name'".to_string());
+    }
+    if spec.auth == CustomSourceAuthMode::QueryParam
+        && spec
+            .param_name
+            .as_deref()
+            .is_none_or(|p| p.trim().is_empty())
+    {
+        errors.push("auth = 'query_param' requires a non-empty 'param_name'".to_string());
+    }
+
+    if let Some(hdr) = spec.header_name.as_deref()
+        && (hdr.contains('\r') || hdr.contains('\n'))
+    {
+        errors.push("header_name must not contain CR or LF characters".to_string());
+    }
+    if let Some(prm) = spec.param_name.as_deref()
+        && (prm.contains('\r') || prm.contains('\n'))
+    {
+        errors.push("param_name must not contain CR or LF characters".to_string());
+    }
+
+    if let Some(env_name) = spec.api_key_env.as_deref().filter(|s| !s.trim().is_empty())
+        && !is_valid_env_var_name(env_name)
+    {
+        errors.push(format!(
+            "invalid api_key_env '{env_name}': expected env var name matching [A-Za-z_][A-Za-z0-9_]*"
+        ));
+    }
+    if let Some(auth_ref) = spec.auth_ref.as_deref().filter(|s| !s.trim().is_empty()) {
+        let lower = auth_ref.trim().to_ascii_lowercase();
+        let valid_source_ref = lower
+            .strip_prefix(crate::auth::SOURCE_AUTH_PREFIX)
+            .is_some_and(|rest| crate::auth::validate_source_id(rest).is_ok());
+        if !valid_source_ref {
+            errors.push(format!(
+                "invalid auth_ref '{auth_ref}': expected 'source:<id>' matching [a-z0-9][a-z0-9_-]{{0,63}}"
+            ));
+        }
+    }
+
+    for key in spec.headers.keys() {
+        if key.contains('\r') || key.contains('\n') {
+            errors.push(format!(
+                "header name must not contain CR or LF characters: {:?}",
+                key
+            ));
+            continue;
+        }
+        let lower = key.to_ascii_lowercase();
+        if matches!(
+            lower.as_str(),
+            "authorization"
+                | "proxy-authorization"
+                | "cookie"
+                | "x-api-key"
+                | "api-key"
+                | "apikey"
+                | "auth-key"
+                | "host"
+                | "content-length"
+                | "transfer-encoding"
+                | "x-auth-token"
+                | "x-access-token"
+                | "x-secret-key"
+                | "private-token"
+                | "x-gitlab-token"
+                | "x-goog-api-key"
+                | "ocp-apim-subscription-key"
+                | "x-subscription-token"
+        ) {
+            errors.push(format!(
+                "refusing sensitive static header '{key}' in TOML; use auth_ref or api_key_env instead"
+            ));
+        }
+    }
+
+    if errors.is_empty() {
+        Ok(())
+    } else {
+        Err(errors)
+    }
+}
+
+/// Computes a non-secret SHA-256 hex cache-key fingerprint incorporating auth mode, credential
+/// fingerprint (`account_hash`), HTTP method, format, and `jq`/`css_selector` filter.
+///
+/// Guarantees raw secrets are never placed into cache keys.
+#[must_use]
+pub fn custom_source_cache_fingerprint(spec: &CustomSourceSpec, cred_hash: Option<&str>) -> String {
+    let canonical = format!(
+        "id={}\nmethod={}\nauth={}\nhdr={}\nprm={}\ncred={}\nfmt={}\njq={}\ncss={}",
+        spec.id,
+        spec.method.as_str(),
+        spec.auth.as_str(),
+        spec.header_name.as_deref().unwrap_or(""),
+        spec.param_name.as_deref().unwrap_or(""),
+        cred_hash.unwrap_or("none"),
+        spec.format.as_str(),
+        spec.jq.as_deref().unwrap_or(""),
+        spec.css_selector.as_deref().unwrap_or(""),
+    );
+    sha256_hex(canonical.as_bytes())
+}
+
+/// Loads BYO custom source specs from `<dir>/custom.json` and `<dir>/custom.toml`.
+#[must_use]
+pub fn load_custom_sources(dir: &Path) -> LoadedOverlay<CustomSourceSpec> {
+    load_overlay_dir::<CustomSourceSpec>(dir, CUSTOM_SOURCES_OVERLAY_NAME, "sources", Vec::new())
+}
+
+/// Loads BYO custom source specs from `BS_SOURCES_DIR` or the platform user config dir
+/// (`beast-search/sources/custom.toml`). Does not auto-load untrusted `./sources/custom.toml`
+/// from the current working directory.
+#[must_use]
+pub fn load_custom_sources_default() -> LoadedOverlay<CustomSourceSpec> {
+    let Some(user_dir) = resolve_sources_dir() else {
+        return LoadedOverlay {
+            items: Vec::new(),
+            disabled_ids: Vec::new(),
+            diagnostics: Vec::new(),
+        };
+    };
+    load_custom_sources(&user_dir)
+}
+
+/// Looks up a custom source spec by ID (case-insensitive).
+#[must_use]
+pub fn find_custom_source<'a>(
+    sources: &'a [CustomSourceSpec],
+    id: &str,
+) -> Option<&'a CustomSourceSpec> {
+    let needle = id.trim();
+    sources.iter().find(|s| s.id.eq_ignore_ascii_case(needle))
 }
 
 #[cfg(test)]
@@ -1693,5 +2209,146 @@ url = "https://example.com/2"
         let (safe, evil_diags) = parse_opml_feeds(evil);
         assert_eq!(safe.len(), 1);
         assert_eq!(evil_diags.len(), 1);
+    }
+
+    #[test]
+    fn opml_rejects_doctype_declarations() {
+        let dtd = r#"<?xml version="1.0"?>
+<!DOCTYPE opml SYSTEM "http://evil.example/bomb.dtd">
+<opml version="2.0"><body>
+  <outline text="Good" xmlUrl="https://example.com/feed.xml" />
+</body></opml>"#;
+        let (feeds, diags) = parse_opml_feeds(dtd);
+        assert!(feeds.is_empty());
+        assert_eq!(diags.len(), 1);
+        assert!(diags[0].message.contains("DTD/ENTITY"));
+    }
+
+    #[test]
+    fn opml_rejects_entity_expansion_in_text_and_attributes() {
+        let body_entity = r#"<?xml version="1.0"?>
+<opml version="2.0"><head><title>&lol;</title></head><body>
+  <outline text="Good" xmlUrl="https://example.com/feed.xml" />
+</body></opml>"#;
+        let (feeds, diags) = parse_opml_feeds(body_entity);
+        assert!(feeds.is_empty());
+        assert_eq!(diags.len(), 1);
+        assert!(diags[0].message.contains("entity"));
+
+        let attr_entity = r#"<?xml version="1.0"?>
+<opml version="2.0"><body>
+  <outline text="&foo;" xmlUrl="https://example.com/feed.xml" />
+</body></opml>"#;
+        let (feeds2, diags2) = parse_opml_feeds(attr_entity);
+        assert!(feeds2.is_empty());
+        assert_eq!(diags2.len(), 1);
+        assert!(diags2[0].message.contains("entity"));
+
+        let dtd_entity = r#"<?xml version="1.0"?>
+<!DOCTYPE opml [<!ENTITY lol "lol">]>
+<opml version="2.0"><body><outline text="&lol;" xmlUrl="https://example.com/f.xml" /></body></opml>"#;
+        let (feeds3, diags3) = parse_opml_feeds(dtd_entity);
+        assert!(feeds3.is_empty());
+        assert!(!diags3.is_empty());
+    }
+
+    #[test]
+    fn opml_rejects_depth_17_nesting_bomb_and_allows_depth_16() {
+        // 16 total open elements: opml(1) + body(2) + 13 folder outlines(3..=15) + leaf empty(16)
+        let mut ok_xml = String::from(r#"<opml version="2.0"><body>"#);
+        for i in 0..13 {
+            ok_xml.push_str(&format!(r#"<outline text="f{i}">"#));
+        }
+        ok_xml.push_str(r#"<outline text="Leaf" xmlUrl="https://example.com/leaf.xml" />"#);
+        for _ in 0..13 {
+            ok_xml.push_str("</outline>");
+        }
+        ok_xml.push_str("</body></opml>");
+        let (ok_feeds, ok_diags) = parse_opml_feeds(&ok_xml);
+        assert_eq!(ok_feeds.len(), 1);
+        assert!(ok_diags.is_empty(), "depth 16 should pass: {ok_diags:?}");
+
+        // 17 nested open elements: opml(1) + body(2) + 15 folder outlines(3..=17)
+        let mut bomb_xml = String::from(r#"<opml version="2.0"><body>"#);
+        for i in 0..15 {
+            bomb_xml.push_str(&format!(r#"<outline text="f{i}">"#));
+        }
+        bomb_xml.push_str(r#"<outline text="Leaf" xmlUrl="https://example.com/leaf.xml" />"#);
+        for _ in 0..15 {
+            bomb_xml.push_str("</outline>");
+        }
+        bomb_xml.push_str("</body></opml>");
+        let (bomb_feeds, bomb_diags) = parse_opml_feeds(&bomb_xml);
+        assert!(bomb_feeds.is_empty());
+        assert_eq!(bomb_diags.len(), 1);
+        assert!(bomb_diags[0].message.contains("maximum depth 16"));
+    }
+
+    #[test]
+    fn custom_source_spec_template_validation_and_fingerprint() {
+        let rendered = render_query_template(
+            "https://api.example.com/search?q={query}&n={limit}",
+            "rust async & more",
+            7,
+        );
+        assert_eq!(
+            rendered,
+            "https://api.example.com/search?q=rust%20async%20%26%20more&n=7"
+        );
+        let body = render_json_body_template(r#"{"q":"{query}","limit":{limit}}"#, "a\"b\\c", 10);
+        assert_eq!(body, r#"{"q":"a\"b\\c","limit":10}"#);
+
+        let mut spec = CustomSourceSpec {
+            id: "my-news".to_string(),
+            domain: Some("news".to_string()),
+            query_url: Some("https://api.example.com/news?q={query}&limit={limit}".to_string()),
+            auth: CustomSourceAuthMode::Header,
+            header_name: Some("X-Vendor-Key".to_string()),
+            auth_ref: Some("source:my-news".to_string()),
+            format: CustomSourceFormat::Json,
+            jq: Some(".items[]".to_string()),
+            ..CustomSourceSpec::default()
+        };
+        assert!(validate_custom_source_spec(&spec).is_ok());
+
+        let fp1 = custom_source_cache_fingerprint(&spec, Some("abcd1234"));
+        let fp2 = custom_source_cache_fingerprint(&spec, Some("deadbeef"));
+        assert_ne!(fp1, fp2);
+        assert!(!fp1.contains("abcd1234"));
+
+        // Sensitive raw header in TOML must be rejected.
+        spec.headers
+            .insert("Authorization".to_string(), "Bearer raw".to_string());
+        let errs = validate_custom_source_spec(&spec).expect_err("raw auth header rejected");
+        assert!(errs.iter().any(|e| e.contains("Authorization")));
+    }
+
+    #[test]
+    fn load_custom_sources_from_toml_roundtrip() {
+        let dir = temp_dir("custom_sources");
+        std::fs::write(
+            dir.join("custom.toml"),
+            r#"
+[[sources]]
+id = "acme-jobs"
+name = "Acme Jobs API"
+domain = "jobs"
+query_url = "https://jobs.example.com/api?q={query}&limit={limit}"
+method = "GET"
+auth = "bearer"
+auth_ref = "source:acme-jobs"
+format = "json"
+jq = ".results[]"
+"#,
+        )
+        .unwrap();
+        let loaded = load_custom_sources(&dir);
+        assert_eq!(loaded.items.len(), 1);
+        assert!(loaded.diagnostics.is_empty(), "{:?}", loaded.diagnostics);
+        assert_eq!(loaded.items[0].id, "acme-jobs");
+        assert_eq!(loaded.items[0].auth, CustomSourceAuthMode::Bearer);
+        assert_eq!(loaded.items[0].format, CustomSourceFormat::Json);
+        assert!(find_custom_source(&loaded.items, "ACME-JOBS").is_some());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

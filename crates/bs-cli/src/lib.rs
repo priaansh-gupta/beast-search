@@ -6,13 +6,19 @@
 //! [`bs_search`], [`bs_crawl`], and [`bs_mcp`].
 
 pub mod academia_cli;
+pub mod analytics_cli;
+pub mod auth_cli;
 pub mod bench;
 pub mod cli;
 pub mod config;
+pub mod custom_source;
+pub mod hook;
+pub mod input_heal;
 pub mod install_mcp;
 pub mod interactive;
 pub mod normalize;
 pub mod resolve;
+pub mod runtime_fetch;
 pub mod smoke;
 pub mod sources_cli;
 pub mod tui;

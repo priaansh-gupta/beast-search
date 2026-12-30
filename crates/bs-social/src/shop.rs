@@ -7,7 +7,7 @@
 //! - Open Prices (`https://prices.openfoodfacts.org/api/v1/prices`, ODbL)
 //! - Wikidata `wdt:P3962` GTIN SPARQL query builder & parser (CC0)
 //! - Optional `UPCITEMDB_KEY` env var hook (disabled by default; zero errors when unset)
-//! - Frankfurter FX (`https://api.frankfurter.dev/v1/latest`) with 24h [`FileCache`]
+//! - Frankfurter FX (`https://api.frankfurter.dev/v2/rates`) with 24h [`FileCache`]
 //! - Deterministic comparison deep links for `Flights` and `Trains` (`source_type: "comparison_link"`)
 
 use std::collections::BTreeMap;
@@ -43,14 +43,17 @@ pub const DEFAULT_SHOP_LIMIT: usize = 10;
 /// Hard upper bound for shopping result limits.
 pub const MAX_SHOP_LIMIT: usize = 50;
 
-/// Zero-key Frankfurter FX latest rates endpoint.
-pub const FRANKFURTER_LATEST_URL: &str = "https://api.frankfurter.dev/v1/latest";
+/// Zero-key Frankfurter FX v2 latest rates endpoint.
+pub const FRANKFURTER_LATEST_URL: &str = "https://api.frankfurter.dev/v2/rates";
 
 /// Zero-key Open Prices API endpoint (ODbL crowdsourced receipt prices).
 pub const OPEN_PRICES_API_URL: &str = "https://prices.openfoodfacts.org/api/v1/prices";
 
 /// Wikidata SPARQL endpoint for `wdt:P3962` GTIN lookups.
 pub const WIKIDATA_SPARQL_URL: &str = "https://query.wikidata.org/sparql";
+
+/// Zero-key JLCSearch electronic-component catalog API base URL.
+pub const JLCSEARCH_BASE_URL: &str = "https://jlcsearch.tscircuit.com";
 
 /// Optional environment variable name for UPCitemdb API access (disabled when unset).
 pub const UPCITEMDB_KEY_ENV: &str = "UPCITEMDB_KEY";
@@ -503,6 +506,48 @@ pub fn build_wikidata_gtin_url(gtin: &str) -> String {
     )
 }
 
+/// Builds a zero-key JLCSearch electronic-component lookup URL.
+///
+/// Uses `/components/list.json` when `category` is empty or contains non-slug characters,
+/// otherwise `/{category}/list.json`.
+#[must_use]
+pub fn build_jlcsearch_url(query: &str, category: &str, limit: usize) -> String {
+    let size = limit.clamp(1, MAX_SHOP_LIMIT);
+    let cat = category.trim().to_ascii_lowercase();
+    let path = if !cat.is_empty()
+        && cat
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
+    {
+        format!("{cat}/list.json")
+    } else {
+        "components/list.json".to_string()
+    };
+    let q = query.trim();
+    if q.is_empty() {
+        format!("{JLCSEARCH_BASE_URL}/{path}?limit={size}")
+    } else {
+        format!(
+            "{JLCSEARCH_BASE_URL}/{path}?search={}&limit={size}",
+            encode_param(q)
+        )
+    }
+}
+
+/// Builds a lightweight [`ComparisonLink`] pointing to JLCSearch for electronic components.
+#[must_use]
+pub fn build_jlcsearch_comparison_link(query: &str, category: &str) -> ComparisonLink {
+    let trimmed = query.trim();
+    ComparisonLink {
+        provider: "JLCSearch".to_string(),
+        label: format!("Search electronic components on JLCSearch: {trimmed}"),
+        url: build_jlcsearch_url(trimmed, category, DEFAULT_SHOP_LIMIT),
+        source_type: "comparison_link".to_string(),
+        note: "Zero-key JLCSearch catalog link; verify live stock and pricing directly."
+            .to_string(),
+    }
+}
+
 /// Returns the optional `UPCITEMDB_KEY` environment variable when set and non-empty.
 ///
 /// Disabled by default; never errors when unset.
@@ -705,22 +750,71 @@ pub fn parse_upcitemdb_response(json: &str, source_url: &str) -> Vec<ShopProduct
         .collect()
 }
 
-/// Parses a Frankfurter FX `/v1/latest` JSON payload.
+/// Parses a Frankfurter FX v2 JSON payload (`[{date,base,quote,rate}]` or
+/// `{date,base,quote,rate}`), with fallback support for v1
+/// (`{base,date,rates:{...}}`).
 #[must_use]
 pub fn parse_frankfurter_fx(json: &str) -> Option<FxRates> {
     let val: Value = serde_json::from_str(json).ok()?;
-    let base = opt_str(&val, "base")?.to_ascii_uppercase();
-    let date = opt_str(&val, "date");
-    let obj = val.get("rates")?.as_object()?;
-    let mut rates = BTreeMap::new();
-    for (k, v) in obj {
-        if let Some(rate) = v.as_f64()
-            && rate.is_finite()
-            && rate > 0.0
-        {
-            rates.insert(k.trim().to_ascii_uppercase(), rate);
-        }
+    if let Some(items) = val.as_array() {
+        return parse_frankfurter_fx_v2_slice(items);
     }
+    if let Some(obj) = val.as_object() {
+        // v2 single pair object: {date, base, quote, rate}
+        if obj.contains_key("quote") && obj.contains_key("rate") {
+            return parse_frankfurter_fx_v2_slice(std::slice::from_ref(&val));
+        }
+        // v1 fallback object: {base, date, rates: {...}}
+        let base = opt_str(&val, "base")?.to_ascii_uppercase();
+        let date = opt_str(&val, "date");
+        let rates_obj = val.get("rates")?.as_object()?;
+        let mut rates = BTreeMap::new();
+        for (k, v) in rates_obj {
+            if let Some(rate) = v.as_f64()
+                && rate.is_finite()
+                && rate > 0.0
+            {
+                rates.insert(k.trim().to_ascii_uppercase(), rate);
+            }
+        }
+        if rates.is_empty() {
+            return None;
+        }
+        return Some(FxRates { base, date, rates });
+    }
+    None
+}
+
+fn parse_frankfurter_fx_v2_slice(items: &[Value]) -> Option<FxRates> {
+    let mut base: Option<String> = None;
+    let mut date: Option<String> = None;
+    let mut rates = BTreeMap::new();
+
+    for item in items {
+        let Some(item_base) = opt_str(item, "base").map(|s| s.to_ascii_uppercase()) else {
+            continue;
+        };
+        let Some(quote) = opt_str(item, "quote").map(|s| s.to_ascii_uppercase()) else {
+            continue;
+        };
+        let Some(rate) = item.get("rate").and_then(Value::as_f64) else {
+            continue;
+        };
+        if !rate.is_finite() || rate <= 0.0 {
+            continue;
+        }
+        match base.as_deref() {
+            None => base = Some(item_base),
+            Some(existing) if existing == item_base => {}
+            Some(_) => continue,
+        }
+        if date.is_none() {
+            date = opt_str(item, "date");
+        }
+        rates.insert(quote, rate);
+    }
+
+    let base = base?;
     if rates.is_empty() {
         return None;
     }
@@ -736,7 +830,7 @@ pub async fn fetch_fx_rates(fetcher: &dyn Fetcher, base_currency: &str) -> Optio
         return None;
     }
     let cache = FileCache::new("shop-fx");
-    let cache_key = format!("frankfurter-v1-latest-{base}");
+    let cache_key = format!("frankfurter-v2-latest-{base}");
     if let Some(cached) = cache.get_with_ttl::<FxRates>(&cache_key, FX_CACHE_TTL) {
         return Some(cached);
     }
@@ -1152,6 +1246,12 @@ mod tests {
         }
     }"#;
 
+    const FRANKFURTER_V2_FIXTURE: &str = r#"[
+        {"date": "2026-12-20", "base": "USD", "quote": "EUR", "rate": 0.92},
+        {"date": "2026-12-20", "base": "USD", "quote": "GBP", "rate": 0.79},
+        {"date": "2026-12-20", "base": "USD", "quote": "INR", "rate": 84.5}
+    ]"#;
+
     const WIKIDATA_GTIN_FIXTURE: &str = r#"{
         "results": {
             "bindings": [
@@ -1197,12 +1297,48 @@ mod tests {
         assert_eq!(prices[0].source, "open-prices-odbl");
         assert_eq!(prices[0].location_name.as_deref(), Some("Carrefour Market"));
 
-        let fx = parse_frankfurter_fx(FRANKFURTER_FIXTURE).expect("fx parsed");
+        // v1 fallback
+        let fx = parse_frankfurter_fx(FRANKFURTER_FIXTURE).expect("fx v1 parsed");
         assert_eq!(fx.base, "USD");
         assert_eq!(fx.convert(10.0, "EUR"), Some(9.2));
         // Convert 9.2 EUR -> USD via USD base rates
         assert_eq!(fx.convert_between(9.2, "EUR", "USD"), Some(10.0));
         assert_eq!(fx.convert_between(3.49, "EUR", "EUR"), Some(3.49));
+
+        // v2 array
+        let fx_v2 = parse_frankfurter_fx(FRANKFURTER_V2_FIXTURE).expect("fx v2 array parsed");
+        assert_eq!(fx_v2.base, "USD");
+        assert_eq!(fx_v2.date.as_deref(), Some("2026-12-20"));
+        assert_eq!(fx_v2.convert(10.0, "EUR"), Some(9.2));
+        assert_eq!(fx_v2.convert(10.0, "GBP"), Some(7.9));
+        assert_eq!(fx_v2.convert(10.0, "INR"), Some(845.0));
+
+        // v2 single object
+        let fx_pair = parse_frankfurter_fx(
+            r#"{"date":"2026-12-20","base":"eur","quote":"usd","rate":1.087}"#,
+        )
+        .expect("fx v2 pair parsed");
+        assert_eq!(fx_pair.base, "EUR");
+        assert_eq!(fx_pair.date.as_deref(), Some("2026-12-20"));
+        assert_eq!(fx_pair.rates.get("USD").copied(), Some(1.087));
+
+        // v2 skips invalid rates and mismatched base
+        let fx_filtered = parse_frankfurter_fx(
+            r#"[
+                {"date":"2026-12-20","base":"USD","quote":"BAD","rate":-1.0},
+                {"date":"2026-12-20","base":"USD","quote":"EUR","rate":0.92},
+                {"date":"2026-12-20","base":"GBP","quote":"JPY","rate":195.0}
+            ]"#,
+        )
+        .expect("fx v2 filtered parsed");
+        assert_eq!(fx_filtered.base, "USD");
+        assert_eq!(fx_filtered.rates.len(), 1);
+        assert_eq!(fx_filtered.rates.get("EUR").copied(), Some(0.92));
+        assert!(parse_frankfurter_fx("[]").is_none());
+        assert!(
+            parse_frankfurter_fx(r#"{"date":"2026-12-20","base":"USD","quote":"EUR","rate":0}"#)
+                .is_none()
+        );
     }
 
     #[test]
@@ -1262,7 +1398,7 @@ mod tests {
                 .with_json("world.openpetfoodfacts.org", r#"{"status":0}"#)
                 .with_json("prices.openfoodfacts.org", OPEN_PRICES_FIXTURE)
                 .with_json("query.wikidata.org", WIKIDATA_GTIN_FIXTURE)
-                .with_json("api.frankfurter.dev", FRANKFURTER_FIXTURE),
+                .with_json("api.frankfurter.dev", FRANKFURTER_V2_FIXTURE),
         );
         let report = search_shop(
             mock.clone(),
@@ -1346,5 +1482,59 @@ mod tests {
         assert!(report.products.is_empty());
         assert!(report.prices.is_empty());
         assert!(report.warnings.is_empty());
+    }
+
+    #[test]
+    fn builds_jlcsearch_url_and_comparison_link() {
+        assert_eq!(
+            build_jlcsearch_url("esp32 s3", "microcontrollers", 20),
+            "https://jlcsearch.tscircuit.com/microcontrollers/list.json?search=esp32%20s3&limit=20"
+        );
+        assert_eq!(
+            build_jlcsearch_url("10k", "../bad", 100),
+            "https://jlcsearch.tscircuit.com/components/list.json?search=10k&limit=50"
+        );
+        assert_eq!(
+            build_jlcsearch_url("", "", 0),
+            "https://jlcsearch.tscircuit.com/components/list.json?limit=1"
+        );
+
+        let link = build_jlcsearch_comparison_link("STM32F4", "microcontrollers");
+        assert_eq!(link.provider, "JLCSearch");
+        assert_eq!(link.source_type, "comparison_link");
+        assert!(link.url.starts_with(JLCSEARCH_BASE_URL));
+        assert!(link.url.contains("STM32F4"));
+    }
+
+    #[test]
+    fn regional_fx_and_gated_marketplace_edge_cases() {
+        let mut rates = std::collections::BTreeMap::new();
+        rates.insert("EUR".to_string(), 0.92);
+        rates.insert("INR".to_string(), 83.5);
+        rates.insert("BAD".to_string(), 0.0);
+        rates.insert("NAN".to_string(), f64::NAN);
+        let fx = FxRates {
+            base: "USD".to_string(),
+            date: Some("2026-12-29".to_string()),
+            rates,
+        };
+
+        assert_eq!(fx.convert_between(92.0, "eur", "inr"), Some(8350.0));
+        assert_eq!(fx.convert_between(92.0, "EUR", "USD"), Some(100.0));
+        assert_eq!(fx.convert_between(10.0, "BAD", "USD"), None);
+        assert_eq!(fx.convert_between(10.0, "USD", "NAN"), None);
+        assert_eq!(fx.convert_between(f64::INFINITY, "USD", "EUR"), None);
+        assert_eq!(fx.convert_between(10.0, "USD", "ZZZ"), None);
+
+        for regional in [
+            "https://www.amazon.co.jp/dp/B012345678",
+            "https://www.ebay.de/itm/123456",
+            "sub.flipkart.com",
+        ] {
+            assert!(
+                detect_gated_marketplace(regional).is_some(),
+                "expected regional marketplace gated: {regional}"
+            );
+        }
     }
 }

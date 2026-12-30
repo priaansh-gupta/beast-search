@@ -1527,6 +1527,317 @@ impl ActionConfirmToken {
 }
 
 // ---------------------------------------------------------------------------
+// 7. Pure-Rust Doc-Field Extraction & EXIF/XMP/ICC Header Presence Detection
+// ---------------------------------------------------------------------------
+
+/// Default byte cap when reading a text document for field extraction (256 KiB).
+pub const MAX_DOC_FIELD_EXTRACT_BYTES: usize = 256 * 1024;
+/// Default byte cap when probing image headers for EXIF/XMP/ICC presence (256 KiB).
+pub const MAX_METADATA_PROBE_BYTES: usize = 256 * 1024;
+/// Maximum number of extracted values retained per field category.
+const MAX_EXTRACTED_ITEMS: usize = 64;
+
+/// Structured metadata fields extracted from plain text documents without external deps.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ExtractedDocFields {
+    /// Deduplicated date strings (`YYYY-MM-DD`, `YYYY/MM/DD`, `DD.MM.YYYY`).
+    pub dates: Vec<String>,
+    /// Deduplicated correspondent/author/sender values from header-style lines.
+    pub correspondents: Vec<String>,
+    /// Deduplicated tags from `Tags:`/`Keywords:` lines and `#hashtag` tokens.
+    pub tags: Vec<String>,
+}
+
+/// Extract dates, correspondents/authors, and tags from UTF-8 text (bounded & safe).
+#[must_use]
+pub fn extract_doc_fields(text: &str) -> ExtractedDocFields {
+    let mut out = ExtractedDocFields::default();
+    let bounded = truncate_utf8_str(text, MAX_DOC_FIELD_EXTRACT_BYTES);
+
+    for line in bounded.lines() {
+        let trimmed = line.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        if let Some((key, val)) = trimmed.split_once(':') {
+            let key_lc = key.trim().to_ascii_lowercase();
+            let val_trimmed = val.trim();
+            if !val_trimmed.is_empty() {
+                if matches!(
+                    key_lc.as_str(),
+                    "from" | "author" | "correspondent" | "sender" | "by"
+                ) {
+                    push_unique_bounded(&mut out.correspondents, val_trimmed.to_string());
+                } else if matches!(key_lc.as_str(), "tags" | "keywords" | "tag") {
+                    for part in val_trimmed.split([',', ';']) {
+                        let tag = part.trim().trim_start_matches('#').to_ascii_lowercase();
+                        if !tag.is_empty() {
+                            push_unique_bounded(&mut out.tags, tag);
+                        }
+                    }
+                }
+            }
+        }
+
+        // Extract #hashtags
+        for token in trimmed.split_whitespace() {
+            if let Some(rest) = token.strip_prefix('#') {
+                let tag: String = rest
+                    .chars()
+                    .take_while(|c| c.is_ascii_alphanumeric() || *c == '_' || *c == '-')
+                    .collect();
+                if tag.len() >= 2 && tag.chars().any(|c| c.is_ascii_alphabetic()) {
+                    push_unique_bounded(&mut out.tags, tag.to_ascii_lowercase());
+                }
+            }
+        }
+
+        // Extract YYYY-MM-DD / YYYY/MM/DD / DD.MM.YYYY date patterns
+        extract_dates_from_line(trimmed, &mut out.dates);
+    }
+
+    out
+}
+
+/// Read up to `max_bytes` from `path` (denying sensitive paths and binary NUL data)
+/// and extract document fields.
+pub fn extract_doc_fields_from_file(path: &Path, max_bytes: usize) -> Result<ExtractedDocFields> {
+    if is_sensitive_path(path) {
+        return Err(LocalError::SensitivePathDenied(path.to_path_buf()));
+    }
+    let cap = if max_bytes == 0 {
+        MAX_DOC_FIELD_EXTRACT_BYTES
+    } else {
+        max_bytes.min(MAX_DOC_FIELD_EXTRACT_BYTES)
+    };
+    let mut file = File::open(path)?;
+    let mut buf = vec![0u8; cap];
+    let n = file.read(&mut buf)?;
+    buf.truncate(n);
+    if buf.contains(&0) {
+        return Ok(ExtractedDocFields::default());
+    }
+    let text = String::from_utf8_lossy(&buf);
+    Ok(extract_doc_fields(&text))
+}
+
+fn push_unique_bounded(target: &mut Vec<String>, item: String) {
+    if target.len() >= MAX_EXTRACTED_ITEMS || item.is_empty() {
+        return;
+    }
+    if !target.iter().any(|existing| existing == &item) {
+        target.push(item);
+    }
+}
+
+fn extract_dates_from_line(line: &str, out: &mut Vec<String>) {
+    let bytes = line.as_bytes();
+    if bytes.len() < 10 {
+        return;
+    }
+    let mut i = 0usize;
+    while i + 10 <= bytes.len() && out.len() < MAX_EXTRACTED_ITEMS {
+        let win = &bytes[i..i + 10];
+        let is_iso_like = is_digits(&win[0..4])
+            && matches!(win[4], b'-' | b'/')
+            && is_digits(&win[5..7])
+            && win[7] == win[4]
+            && is_digits(&win[8..10]);
+        let is_dmy_dot = is_digits(&win[0..2])
+            && win[2] == b'.'
+            && is_digits(&win[3..5])
+            && win[5] == b'.'
+            && is_digits(&win[6..10]);
+
+        let left_ok = i == 0 || !bytes[i - 1].is_ascii_alphanumeric();
+        let right_ok = i + 10 == bytes.len() || !bytes[i + 10].is_ascii_alphanumeric();
+
+        if left_ok && right_ok && (is_iso_like || is_dmy_dot) {
+            let valid = if is_iso_like {
+                let month = parse_two_digits(&win[5..7]);
+                let day = parse_two_digits(&win[8..10]);
+                (1..=12).contains(&month) && (1..=31).contains(&day)
+            } else {
+                let day = parse_two_digits(&win[0..2]);
+                let month = parse_two_digits(&win[3..5]);
+                (1..=12).contains(&month) && (1..=31).contains(&day)
+            };
+            if valid {
+                let candidate = String::from_utf8_lossy(win).into_owned();
+                push_unique_bounded(out, candidate);
+                i += 10;
+                continue;
+            }
+        }
+        i += 1;
+    }
+}
+
+fn is_digits(slice: &[u8]) -> bool {
+    slice.iter().all(u8::is_ascii_digit)
+}
+
+fn parse_two_digits(slice: &[u8]) -> u8 {
+    (slice[0] - b'0') * 10 + (slice[1] - b'0')
+}
+
+/// Presence flags for embedded EXIF, XMP, and ICC color-profile metadata headers.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ImageMetadataPresence {
+    /// Whether an EXIF metadata block was detected.
+    pub has_exif: bool,
+    /// Whether an XMP metadata packet was detected.
+    pub has_xmp: bool,
+    /// Whether an ICC color profile block was detected.
+    pub has_icc: bool,
+    /// Detected image container format (`JPEG`, `PNG`, `WebP`), if recognized.
+    pub format: Option<String>,
+}
+
+/// Pure-Rust bounded header parser detecting EXIF, XMP, and ICC presence in JPEG, PNG, and WebP.
+#[must_use]
+pub fn detect_image_metadata_presence(raw: &[u8]) -> ImageMetadataPresence {
+    let data = &raw[..raw.len().min(MAX_METADATA_PROBE_BYTES)];
+    let mut out = ImageMetadataPresence::default();
+
+    if data.starts_with(b"\xff\xd8\xff") {
+        out.format = Some("JPEG".to_string());
+        scan_jpeg_segments(data, &mut out);
+    } else if data.starts_with(b"\x89PNG\r\n\x1a\n") {
+        out.format = Some("PNG".to_string());
+        scan_png_chunks(data, &mut out);
+    } else if data.len() >= 12 && &data[..4] == b"RIFF" && &data[8..12] == b"WEBP" {
+        out.format = Some("WebP".to_string());
+        scan_webp_chunks(data, &mut out);
+    }
+
+    if !out.has_xmp && contains_bytes(data, b"<x:xmpmeta") {
+        out.has_xmp = true;
+    }
+
+    out
+}
+
+/// Probe up to [`MAX_METADATA_PROBE_BYTES`] from `path` for EXIF/XMP/ICC metadata presence.
+pub fn probe_image_metadata_file(path: &Path) -> Result<ImageMetadataPresence> {
+    if is_sensitive_path(path) {
+        return Err(LocalError::SensitivePathDenied(path.to_path_buf()));
+    }
+    let mut file = File::open(path)?;
+    let mut buf = vec![0u8; MAX_METADATA_PROBE_BYTES];
+    let n = file.read(&mut buf)?;
+    buf.truncate(n);
+    Ok(detect_image_metadata_presence(&buf))
+}
+
+fn scan_jpeg_segments(data: &[u8], out: &mut ImageMetadataPresence) {
+    let mut pos = 2usize;
+    let mut segments = 0usize;
+    while pos + 4 <= data.len() && segments < 256 {
+        segments += 1;
+        if data[pos] != 0xFF {
+            break;
+        }
+        while pos < data.len() && data[pos] == 0xFF {
+            pos += 1;
+        }
+        if pos >= data.len() {
+            break;
+        }
+        let marker = data[pos];
+        pos += 1;
+        // Start of Scan (0xDA) or End of Image (0xD9) ends header metadata region.
+        if marker == 0xDA || marker == 0xD9 {
+            break;
+        }
+        // Standalone markers without length field.
+        if marker == 0x01 || (0xD0..=0xD7).contains(&marker) {
+            continue;
+        }
+        if pos + 2 > data.len() {
+            break;
+        }
+        let seg_len = u16::from_be_bytes([data[pos], data[pos + 1]]) as usize;
+        if seg_len < 2 {
+            break;
+        }
+        let payload_start = pos + 2;
+        let payload_end = pos.saturating_add(seg_len).min(data.len());
+        let payload = &data[payload_start..payload_end];
+
+        if marker == 0xE1 {
+            if payload.starts_with(b"Exif\0\0") {
+                out.has_exif = true;
+            } else if payload.starts_with(b"http://ns.adobe.com/xap/1.0/\0") {
+                out.has_xmp = true;
+            }
+        } else if marker == 0xE2 && payload.starts_with(b"ICC_PROFILE\0") {
+            out.has_icc = true;
+        }
+
+        pos = pos.saturating_add(seg_len);
+    }
+}
+
+fn scan_png_chunks(data: &[u8], out: &mut ImageMetadataPresence) {
+    let mut pos = 8usize;
+    let mut chunks = 0usize;
+    while pos + 8 <= data.len() && chunks < 512 {
+        chunks += 1;
+        let len =
+            u32::from_be_bytes([data[pos], data[pos + 1], data[pos + 2], data[pos + 3]]) as usize;
+        let chunk_type = &data[pos + 4..pos + 8];
+        let payload_start = pos + 8;
+        let payload_end = payload_start.saturating_add(len).min(data.len());
+        let payload = &data[payload_start..payload_end];
+
+        match chunk_type {
+            b"eXIf" => out.has_exif = true,
+            b"iCCP" => out.has_icc = true,
+            b"iTXt" if payload.starts_with(b"XML:com.adobe.xmp") => out.has_xmp = true,
+            b"IEND" => break,
+            _ => {}
+        }
+
+        let Some(next) = payload_start
+            .checked_add(len)
+            .and_then(|v| v.checked_add(4))
+        else {
+            break;
+        };
+        if next > data.len() {
+            break;
+        }
+        pos = next;
+    }
+}
+
+fn scan_webp_chunks(data: &[u8], out: &mut ImageMetadataPresence) {
+    let mut pos = 12usize;
+    let mut chunks = 0usize;
+    while pos + 8 <= data.len() && chunks < 512 {
+        chunks += 1;
+        let fourcc = &data[pos..pos + 4];
+        let len = u32::from_le_bytes([data[pos + 4], data[pos + 5], data[pos + 6], data[pos + 7]])
+            as usize;
+        match fourcc {
+            b"EXIF" => out.has_exif = true,
+            b"XMP " => out.has_xmp = true,
+            b"ICCP" => out.has_icc = true,
+            _ => {}
+        }
+        let padded = len.saturating_add(len & 1);
+        let Some(next) = pos.checked_add(8).and_then(|v| v.checked_add(padded)) else {
+            break;
+        };
+        if next > data.len() {
+            break;
+        }
+        pos = next;
+    }
+}
+
+// ---------------------------------------------------------------------------
 // Helpers
 // ---------------------------------------------------------------------------
 
@@ -1957,5 +2268,89 @@ rule CustomBeacon {
 
         let listing = list_tar_entries_with_limit(&archive_path, 100, true, 4 * 1024).unwrap();
         assert!(listing.truncated, "decompression limit must set truncated");
+    }
+
+    #[test]
+    fn extract_doc_fields_parses_dates_correspondents_and_tags() {
+        let sample = "\
+From: Alice Example <alice@example.org>
+Tags: invoice, Q4-2026, #finance
+Date: 2026-12-28
+Follow-up on 29.12.2026 and 2026/01/15 #rust_lang
+";
+        let fields = extract_doc_fields(sample);
+        assert_eq!(
+            fields.correspondents,
+            vec!["Alice Example <alice@example.org>"]
+        );
+        assert!(fields.dates.contains(&"2026-12-28".to_string()));
+        assert!(fields.dates.contains(&"29.12.2026".to_string()));
+        assert!(fields.dates.contains(&"2026/01/15".to_string()));
+        assert!(fields.tags.contains(&"invoice".to_string()));
+        assert!(fields.tags.contains(&"q4-2026".to_string()));
+        assert!(fields.tags.contains(&"finance".to_string()));
+        assert!(fields.tags.contains(&"rust_lang".to_string()));
+    }
+
+    #[test]
+    fn detect_image_metadata_presence_handles_jpeg_png_and_webp() {
+        // Minimal JPEG with APP1 Exif, APP1 XMP, APP2 ICC, and SOS
+        let mut jpeg = vec![0xFF, 0xD8];
+        let mut push_seg = |marker: u8, payload: &[u8]| {
+            let len = (payload.len() + 2) as u16;
+            jpeg.push(0xFF);
+            jpeg.push(marker);
+            jpeg.extend_from_slice(&len.to_be_bytes());
+            jpeg.extend_from_slice(payload);
+        };
+        push_seg(0xE1, b"Exif\0\0II*\0");
+        push_seg(0xE1, b"http://ns.adobe.com/xap/1.0/\0<x:xmpmeta/>");
+        push_seg(0xE2, b"ICC_PROFILE\0\x01\x01");
+        jpeg.extend_from_slice(&[0xFF, 0xDA]);
+
+        let jpeg_meta = detect_image_metadata_presence(&jpeg);
+        assert_eq!(jpeg_meta.format.as_deref(), Some("JPEG"));
+        assert!(jpeg_meta.has_exif);
+        assert!(jpeg_meta.has_xmp);
+        assert!(jpeg_meta.has_icc);
+
+        // Minimal PNG with eXIf, iCCP, and iTXt XMP chunks
+        let mut png = b"\x89PNG\r\n\x1a\n".to_vec();
+        let mut push_png = |ctype: &[u8; 4], payload: &[u8]| {
+            png.extend_from_slice(&(payload.len() as u32).to_be_bytes());
+            png.extend_from_slice(ctype);
+            png.extend_from_slice(payload);
+            png.extend_from_slice(&[0, 0, 0, 0]);
+        };
+        push_png(b"eXIf", b"II*\0");
+        push_png(b"iCCP", b"sRGB\0\0");
+        push_png(b"iTXt", b"XML:com.adobe.xmp\0\0\0\0\0<x/>");
+        push_png(b"IEND", b"");
+
+        let png_meta = detect_image_metadata_presence(&png);
+        assert_eq!(png_meta.format.as_deref(), Some("PNG"));
+        assert!(png_meta.has_exif);
+        assert!(png_meta.has_xmp);
+        assert!(png_meta.has_icc);
+
+        // Minimal WebP with EXIF, XMP , ICCP chunks
+        let mut webp = b"RIFF\x00\x00\x00\x00WEBP".to_vec();
+        let mut push_webp = |fourcc: &[u8; 4], payload: &[u8]| {
+            webp.extend_from_slice(fourcc);
+            webp.extend_from_slice(&(payload.len() as u32).to_le_bytes());
+            webp.extend_from_slice(payload);
+            if payload.len() & 1 == 1 {
+                webp.push(0);
+            }
+        };
+        push_webp(b"EXIF", b"exif");
+        push_webp(b"XMP ", b"xmp");
+        push_webp(b"ICCP", b"icc");
+
+        let webp_meta = detect_image_metadata_presence(&webp);
+        assert_eq!(webp_meta.format.as_deref(), Some("WebP"));
+        assert!(webp_meta.has_exif);
+        assert!(webp_meta.has_xmp);
+        assert!(webp_meta.has_icc);
     }
 }

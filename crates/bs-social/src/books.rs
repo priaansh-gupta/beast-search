@@ -458,6 +458,32 @@ pub fn dedup_and_rank_books(batches: Vec<(f64, Vec<BookItem>)>, limit: usize) ->
     items
 }
 
+/// Normalizes a raw ISBN-10 or ISBN-13 string by stripping hyphens and whitespace.
+///
+/// Uppercases a trailing `'x'` check digit for ISBN-10 and returns `None` for
+/// inputs that do not conform to ISBN-10 or ISBN-13 structure.
+#[must_use]
+pub fn normalize_isbn(raw: &str) -> Option<String> {
+    let cleaned: String = raw
+        .chars()
+        .filter(|c| !c.is_whitespace() && *c != '-' && *c != '_')
+        .map(|c| c.to_ascii_uppercase())
+        .collect();
+    match cleaned.len() {
+        10 => {
+            let bytes = cleaned.as_bytes();
+            let prefix_ok = bytes[..9].iter().all(u8::is_ascii_digit);
+            let check_ok = bytes[9].is_ascii_digit() || bytes[9] == b'X';
+            (prefix_ok && check_ok).then_some(cleaned)
+        }
+        13 => cleaned
+            .bytes()
+            .all(|b| b.is_ascii_digit())
+            .then_some(cleaned),
+        _ => None,
+    }
+}
+
 fn book_dedup_key(item: &BookItem) -> String {
     if let Some(ref isbn) = item.isbn {
         let digits: String = isbn.chars().filter(char::is_ascii_alphanumeric).collect();
@@ -1095,5 +1121,19 @@ mod tests {
         assert!(res.items.is_empty());
         assert!(res.warnings.is_empty());
         assert_eq!(res.elapsed_ms, 0);
+    }
+
+    #[test]
+    fn normalize_isbn_validates_isbn10_and_isbn13() {
+        assert_eq!(
+            normalize_isbn("978-1-71850-310-6").as_deref(),
+            Some("9781718503106")
+        );
+        assert_eq!(
+            normalize_isbn("0-306-40615-x").as_deref(),
+            Some("030640615X")
+        );
+        assert_eq!(normalize_isbn("12345"), None);
+        assert_eq!(normalize_isbn("978-1-71850-310-X"), None);
     }
 }

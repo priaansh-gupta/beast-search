@@ -1,6 +1,11 @@
 #![forbid(unsafe_code)]
 //! `BeastClient`: binary resolution, typed command builders, hooks, and execution.
+//!
+//! Note on CLI omission: MCP action `fetch_batch` (`bs_run(action="fetch_batch")`)
+//! intentionally has no standalone CLI subcommand; use [`BeastClient::fetch`] or
+//! [`BeastClient::batch`] when invoking `bs` directly.
 
+use std::cmp::Ordering;
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -10,13 +15,18 @@ use std::time::{Duration, Instant};
 use crate::hooks::SdkHook;
 use crate::types::{
     AcademiaExchangesOptions, AcademiaScholarshipsOptions, AcademiaTestsOptions,
-    AcademiaUniOptions, AcademiaVisaOptions, AuditOptions, BeastSdkError, ColorsOptions,
-    CommandRequest, CommandResponse, CommunitiesOptions, DealsOptions, DocsOptions, ErrorEnvelope,
-    ExtractOptions, FetchOptions, GitOptions, HunterOptions, InvestorsOptions, JobsOptions,
-    LegalOptions, LocalAiStatus, LocalAiTier, LocalOptions, MusicOptions, PapersOptions,
-    PkgOptions, ProspectsOptions, ResearchOptions, SafetyOptions, SearchOptions, ShopOptions,
-    SponsorsOptions, StartupsOptions, VisasOptions, WatchPageOptions, WatchPriceOptions,
-    WatchStatusOptions,
+    AcademiaUniOptions, AcademiaVisaOptions, AnalyticsOptions, ApisOptions, AuditOptions,
+    AuthOptions, BatchOptions, BeastSdkError, BooksOptions, ColorsOptions, CommandRequest,
+    CommandResponse, CommunitiesOptions, CrawlOptions, DatasetOptions, DealsOptions, DesignOptions,
+    DocsOptions, DoomscrollOptions, ErrorEnvelope, ExtractOptions, FacebookOptions, FetchOptions,
+    FontsOptions, FreeOptions, GitOptions, HookOptions, HunterOptions, InstaOptions, IntentOptions,
+    InvestorsOptions, JobsOptions, LegalOptions, LinkedinOptions, LocalOptions, MapOptions,
+    MapsOptions, MarketsOptions, MediaOptions, MusicOptions, NewsOptions, PapersOptions,
+    PatentsOptions, PkgOptions, ProspectsOptions, RedditOptions, ResearchOptions,
+    RuntimeAssetsStatus, SafetyOptions, SearchBatchOptions, SearchOptions, ShopOptions,
+    SiteCheckOptions, SkillSearchOptions, SourcesOptions, SponsorsOptions, StartupsOptions,
+    TiktokOptions, UiOptions, VisasOptions, VulnOptions, WatchPageOptions, WatchPriceOptions,
+    WatchStatusOptions, XOptions, YoutubeOptions,
 };
 
 /// Environment variable overriding the `bs` executable path.
@@ -42,6 +52,7 @@ pub struct StdProcessRunner;
 
 impl CommandRunner for StdProcessRunner {
     fn run(&self, binary: &Path, req: &CommandRequest) -> Result<RawProcessOutput, BeastSdkError> {
+        validate_binary_path(binary)?;
         let start = Instant::now();
         let output = Command::new(binary).args(&req.args).output()?;
         let elapsed_ms = u64::try_from(start.elapsed().as_millis()).unwrap_or(u64::MAX);
@@ -52,6 +63,139 @@ impl CommandRunner for StdProcessRunner {
             elapsed_ms,
         })
     }
+}
+
+/// Returns `true` when `path` targets a Windows `.cmd` or `.bat` batch shim (`CVE-2024-27980`).
+#[must_use]
+pub fn is_unsafe_windows_batch_shim(path: &Path) -> bool {
+    path.extension()
+        .and_then(OsStr::to_str)
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("cmd") || ext.eq_ignore_ascii_case("bat"))
+}
+
+/// Refuses unsafe Windows `.cmd`/`.bat` shims with a non-retryable `UNSAFE_WINDOWS_BATCH_SHIM` error.
+pub fn validate_binary_path(path: &Path) -> Result<(), BeastSdkError> {
+    if is_unsafe_windows_batch_shim(path) {
+        return Err(BeastSdkError::UnsafeWindowsBatchShim {
+            path: path.to_path_buf(),
+            envelope: Box::new(ErrorEnvelope::unsafe_windows_batch_shim(path)),
+        });
+    }
+    Ok(())
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct SemverKey {
+    major: u64,
+    minor: u64,
+    patch: u64,
+    pre: Option<Vec<String>>,
+}
+
+impl SemverKey {
+    fn parse_dir_name(name: &str) -> Option<Self> {
+        let stripped = name.strip_prefix('v').or_else(|| name.strip_prefix('V'))?;
+        let (core, pre_raw) = match stripped.split_once('-') {
+            Some((c, p)) if !p.is_empty() => (c, Some(p)),
+            Some(_) => return None,
+            None => (stripped, None),
+        };
+        let mut parts = core.split('.');
+        let major = parts.next()?.parse::<u64>().ok()?;
+        let minor = parts.next()?.parse::<u64>().ok()?;
+        let patch = parts.next()?.parse::<u64>().ok()?;
+        if parts.next().is_some() {
+            return None;
+        }
+        let pre = match pre_raw {
+            Some(p) => {
+                let ids: Vec<String> = p.split('.').map(ToString::to_string).collect();
+                if ids.iter().any(|id| id.is_empty()) {
+                    return None;
+                }
+                Some(ids)
+            }
+            None => None,
+        };
+        Some(Self {
+            major,
+            minor,
+            patch,
+            pre,
+        })
+    }
+}
+
+fn cmp_prerelease_id(a: &str, b: &str) -> Ordering {
+    match (a.parse::<u64>(), b.parse::<u64>()) {
+        (Ok(na), Ok(nb)) => na.cmp(&nb),
+        (Ok(_), Err(_)) => Ordering::Less,
+        (Err(_), Ok(_)) => Ordering::Greater,
+        (Err(_), Err(_)) => a.cmp(b),
+    }
+}
+
+impl Ord for SemverKey {
+    fn cmp(&self, other: &Self) -> Ordering {
+        self.major
+            .cmp(&other.major)
+            .then_with(|| self.minor.cmp(&other.minor))
+            .then_with(|| self.patch.cmp(&other.patch))
+            .then_with(|| match (&self.pre, &other.pre) {
+                (None, None) => Ordering::Equal,
+                (None, Some(_)) => Ordering::Greater,
+                (Some(_), None) => Ordering::Less,
+                (Some(a), Some(b)) => {
+                    for (ia, ib) in a.iter().zip(b.iter()) {
+                        let ord = cmp_prerelease_id(ia, ib);
+                        if ord != Ordering::Equal {
+                            return ord;
+                        }
+                    }
+                    a.len().cmp(&b.len())
+                }
+            })
+    }
+}
+
+impl PartialOrd for SemverKey {
+    fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
+        Some(self.cmp(other))
+    }
+}
+
+/// Returns candidate binary paths inside a cache directory ordered by descending `v*` semver,
+/// followed by the direct `<dir>/<bin_name>` fallback.
+#[must_use]
+pub fn list_cache_candidates(dir: &Path, bin_name: &str) -> Vec<PathBuf> {
+    let mut versioned: Vec<(SemverKey, PathBuf)> = Vec::new();
+    if let Ok(entries) = std::fs::read_dir(dir) {
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if !path.is_dir() {
+                continue;
+            }
+            if let Some(name) = path.file_name().and_then(OsStr::to_str)
+                && let Some(ver) = SemverKey::parse_dir_name(name)
+            {
+                versioned.push((ver, path.join(bin_name)));
+            }
+        }
+    }
+    versioned.sort_by(|a, b| b.0.cmp(&a.0));
+    let mut candidates: Vec<PathBuf> = versioned.into_iter().map(|(_, p)| p).collect();
+    candidates.push(dir.join(bin_name));
+    candidates
+}
+
+fn find_windows_batch_shim(dir: &Path) -> Option<PathBuf> {
+    for shim in ["bs.cmd", "bs.bat"] {
+        let candidate = dir.join(shim);
+        if candidate.is_file() {
+            return Some(candidate);
+        }
+    }
+    None
 }
 
 /// Returns the platform binary filename (`bs.exe` on Windows, `bs` otherwise).
@@ -66,6 +210,8 @@ pub fn default_cache_dirs() -> Vec<PathBuf> {
     let mut dirs = Vec::new();
     if let Some(home) = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE")) {
         let h = PathBuf::from(home);
+        dirs.push(h.join(".cache").join("beast-search"));
+        dirs.push(h.join(".cache").join("beast-search").join("bin"));
         dirs.push(h.join(".beast-search").join("bin"));
         dirs.push(h.join(".cargo").join("bin"));
         dirs.push(h.join(".local").join("bin"));
@@ -82,6 +228,10 @@ pub fn default_cache_dirs() -> Vec<PathBuf> {
 
 /// Resolves `bs` / `bs.exe` using explicit override, env var, `PATH`, and extra cache dirs.
 ///
+/// Cache directories containing `v*` versioned subdirectories are scanned in descending
+/// semver order (highest version first, stable preferred over prerelease). Unsafe Windows
+/// `.cmd`/`.bat` shims are refused with `UNSAFE_WINDOWS_BATCH_SHIM` (`CVE-2024-27980`).
+///
 /// Pure helper taking all inputs explicitly so unit tests can verify Windows and Unix
 /// resolution conventions deterministically on any host OS.
 pub fn resolve_binary_with(
@@ -93,8 +243,10 @@ pub fn resolve_binary_with(
 ) -> Result<PathBuf, BeastSdkError> {
     let bin_name = binary_name_for_os(is_windows);
     let mut searched = Vec::new();
+    let mut blocked_shim: Option<PathBuf> = None;
 
     if let Some(path) = explicit {
+        validate_binary_path(path)?;
         if path.is_file() {
             return Ok(path.to_path_buf());
         }
@@ -105,6 +257,7 @@ pub fn resolve_binary_with(
         let trimmed = raw.trim();
         if !trimmed.is_empty() {
             let candidate = PathBuf::from(trimmed);
+            validate_binary_path(&candidate)?;
             if candidate.is_file() {
                 return Ok(candidate);
             }
@@ -118,16 +271,37 @@ pub fn resolve_binary_with(
             if candidate.is_file() {
                 return Ok(candidate);
             }
+            if is_windows
+                && blocked_shim.is_none()
+                && let Some(shim) = find_windows_batch_shim(&dir)
+            {
+                blocked_shim = Some(shim);
+            }
             searched.push(candidate);
         }
     }
 
     for dir in extra_dirs {
-        let candidate = dir.join(bin_name);
-        if candidate.is_file() {
-            return Ok(candidate);
+        for candidate in list_cache_candidates(dir, bin_name) {
+            if candidate.is_file() {
+                return Ok(candidate);
+            }
+            if is_windows
+                && blocked_shim.is_none()
+                && let Some(parent) = candidate.parent()
+                && let Some(shim) = find_windows_batch_shim(parent)
+            {
+                blocked_shim = Some(shim);
+            }
+            searched.push(candidate);
         }
-        searched.push(candidate);
+    }
+
+    if let Some(shim) = blocked_shim {
+        return Err(BeastSdkError::UnsafeWindowsBatchShim {
+            path: shim.clone(),
+            envelope: Box::new(ErrorEnvelope::unsafe_windows_batch_shim(&shim)),
+        });
     }
 
     Err(BeastSdkError::BinaryNotFound { searched })
@@ -213,6 +387,13 @@ impl BeastClient {
             && let Some(t) = self.timeout
         {
             req = req.with_timeout(t);
+        }
+
+        if let Err(err) = validate_binary_path(&self.binary) {
+            for hook in &self.hooks {
+                hook.on_error(&req, &err);
+            }
+            return Err(err);
         }
 
         for hook in &self.hooks {
@@ -557,6 +738,296 @@ impl BeastClient {
         ))
     }
 
+    // --- v0.5.0 parity domain wrappers ---
+
+    /// Runs `bs search-batch <queries...> [options]`.
+    pub fn search_batch(
+        &self,
+        queries: &[String],
+        opts: &SearchBatchOptions,
+    ) -> Result<CommandResponse, BeastSdkError> {
+        self.execute(CommandRequest::new(
+            "search-batch",
+            build_search_batch_args(queries, opts),
+        ))
+    }
+
+    /// Runs `bs crawl <url> [options]`.
+    pub fn crawl(&self, url: &str, opts: &CrawlOptions) -> Result<CommandResponse, BeastSdkError> {
+        self.execute(CommandRequest::new("crawl", build_crawl_args(url, opts)))
+    }
+
+    /// Runs `bs map <url> [options]`.
+    pub fn map(&self, url: &str, opts: &MapOptions) -> Result<CommandResponse, BeastSdkError> {
+        self.execute(CommandRequest::new("map", build_map_args(url, opts)))
+    }
+
+    /// Runs `bs batch <spec> [options]`.
+    pub fn batch(&self, spec: &str, opts: &BatchOptions) -> Result<CommandResponse, BeastSdkError> {
+        self.execute(CommandRequest::new("batch", build_batch_args(spec, opts)))
+    }
+
+    /// Runs `bs dataset <query> [options]`.
+    pub fn dataset(
+        &self,
+        query: &str,
+        opts: &DatasetOptions,
+    ) -> Result<CommandResponse, BeastSdkError> {
+        self.execute(CommandRequest::new(
+            "dataset",
+            build_dataset_args(query, opts),
+        ))
+    }
+
+    /// Runs `bs vuln [query] [options]`.
+    pub fn vuln(
+        &self,
+        query: Option<&str>,
+        opts: &VulnOptions,
+    ) -> Result<CommandResponse, BeastSdkError> {
+        self.execute(CommandRequest::new("vuln", build_vuln_args(query, opts)))
+    }
+
+    /// Runs `bs site-check <url> [options]`.
+    pub fn site_check(
+        &self,
+        url: &str,
+        opts: &SiteCheckOptions,
+    ) -> Result<CommandResponse, BeastSdkError> {
+        self.execute(CommandRequest::new(
+            "site-check",
+            build_site_check_args(url, opts),
+        ))
+    }
+
+    /// Runs `bs ui [query] [options]`.
+    pub fn ui(&self, opts: &UiOptions) -> Result<CommandResponse, BeastSdkError> {
+        self.execute(CommandRequest::new("ui", build_ui_args(opts)))
+    }
+
+    /// Runs `bs fonts [query] [options]`.
+    pub fn fonts(&self, opts: &FontsOptions) -> Result<CommandResponse, BeastSdkError> {
+        self.execute(CommandRequest::new("fonts", build_fonts_args(opts)))
+    }
+
+    /// Runs `bs apis [query] [options]`.
+    pub fn apis(&self, opts: &ApisOptions) -> Result<CommandResponse, BeastSdkError> {
+        self.execute(CommandRequest::new("apis", build_apis_args(opts)))
+    }
+
+    /// Runs `bs free [query] [options]`.
+    pub fn free(&self, opts: &FreeOptions) -> Result<CommandResponse, BeastSdkError> {
+        self.execute(CommandRequest::new("free", build_free_args(opts)))
+    }
+
+    /// Runs `bs skill-search <target> [options]`.
+    pub fn skill_search(
+        &self,
+        target: &str,
+        opts: &SkillSearchOptions,
+    ) -> Result<CommandResponse, BeastSdkError> {
+        self.execute(CommandRequest::new(
+            "skill-search",
+            build_skill_search_args(target, opts),
+        ))
+    }
+
+    /// Runs `bs mcp-search <target> [options]`.
+    pub fn mcp_search(
+        &self,
+        target: &str,
+        opts: &SkillSearchOptions,
+    ) -> Result<CommandResponse, BeastSdkError> {
+        self.execute(CommandRequest::new(
+            "mcp-search",
+            build_mcp_search_args(target, opts),
+        ))
+    }
+
+    /// Runs `bs design [url] [options]`.
+    pub fn design(&self, opts: &DesignOptions) -> Result<CommandResponse, BeastSdkError> {
+        self.execute(CommandRequest::new("design", build_design_args(opts)))
+    }
+
+    /// Runs `bs linkedin <query> [options]`.
+    pub fn linkedin(
+        &self,
+        query: &str,
+        opts: &LinkedinOptions,
+    ) -> Result<CommandResponse, BeastSdkError> {
+        self.execute(CommandRequest::new(
+            "linkedin",
+            build_linkedin_args(query, opts),
+        ))
+    }
+
+    /// Runs `bs tiktok <query> [options]`.
+    pub fn tiktok(
+        &self,
+        query: &str,
+        opts: &TiktokOptions,
+    ) -> Result<CommandResponse, BeastSdkError> {
+        self.execute(CommandRequest::new(
+            "tiktok",
+            build_tiktok_args(query, opts),
+        ))
+    }
+
+    /// Runs `bs auth <action> [provider] [options]`.
+    pub fn auth(&self, opts: &AuthOptions) -> Result<CommandResponse, BeastSdkError> {
+        self.execute(CommandRequest::new("auth", build_auth_args(opts)))
+    }
+
+    /// Runs `bs analytics [action] [options]`.
+    pub fn analytics(&self, opts: &AnalyticsOptions) -> Result<CommandResponse, BeastSdkError> {
+        self.execute(CommandRequest::new("analytics", build_analytics_args(opts)))
+    }
+
+    /// Runs `bs config sources <action> [arg] [options]`.
+    pub fn sources(&self, opts: &SourcesOptions) -> Result<CommandResponse, BeastSdkError> {
+        self.execute(CommandRequest::new("config", build_sources_args(opts)))
+    }
+
+    /// Runs `bs hook <action> [target] [options]`.
+    pub fn hook(&self, opts: &HookOptions) -> Result<CommandResponse, BeastSdkError> {
+        self.execute(CommandRequest::new("hook", build_hook_args(opts)))
+    }
+
+    /// Runs `bs markets [query] [options]`.
+    pub fn markets(&self, opts: &MarketsOptions) -> Result<CommandResponse, BeastSdkError> {
+        self.execute(CommandRequest::new("markets", build_markets_args(opts)))
+    }
+
+    // --- Additional v0.5.0 domain wrappers (full 53-action parity) ---
+    // Note: `fetch_batch` is MCP-only (`bs_run(action="fetch_batch")`) and has no standalone CLI subcommand.
+
+    /// Runs `bs media <query> [options]`.
+    pub fn media(
+        &self,
+        query: &str,
+        opts: &MediaOptions,
+    ) -> Result<CommandResponse, BeastSdkError> {
+        self.execute(CommandRequest::new("media", build_media_args(query, opts)))
+    }
+
+    /// Runs `bs news [query] [options]` (forwards `--topic` when set, matching `S5`).
+    pub fn news(
+        &self,
+        query: Option<&str>,
+        opts: &NewsOptions,
+    ) -> Result<CommandResponse, BeastSdkError> {
+        self.execute(CommandRequest::new("news", build_news_args(query, opts)))
+    }
+
+    /// Runs `bs maps [query] [options]`.
+    pub fn maps(
+        &self,
+        query: Option<&str>,
+        opts: &MapsOptions,
+    ) -> Result<CommandResponse, BeastSdkError> {
+        self.execute(CommandRequest::new("maps", build_maps_args(query, opts)))
+    }
+
+    /// Runs `bs intent <topic> [options]`.
+    pub fn intent(
+        &self,
+        topic: &str,
+        opts: &IntentOptions,
+    ) -> Result<CommandResponse, BeastSdkError> {
+        self.execute(CommandRequest::new(
+            "intent",
+            build_intent_args(topic, opts),
+        ))
+    }
+
+    /// Runs `bs patents <query> [options]`.
+    pub fn patents(
+        &self,
+        query: &str,
+        opts: &PatentsOptions,
+    ) -> Result<CommandResponse, BeastSdkError> {
+        self.execute(CommandRequest::new(
+            "patents",
+            build_patents_args(query, opts),
+        ))
+    }
+
+    /// Runs `bs books <query> [options]`.
+    pub fn books(
+        &self,
+        query: &str,
+        opts: &BooksOptions,
+    ) -> Result<CommandResponse, BeastSdkError> {
+        self.execute(CommandRequest::new("books", build_books_args(query, opts)))
+    }
+
+    /// Runs `bs reddit <query> [options]`.
+    pub fn reddit(
+        &self,
+        query: &str,
+        opts: &RedditOptions,
+    ) -> Result<CommandResponse, BeastSdkError> {
+        self.execute(CommandRequest::new(
+            "reddit",
+            build_reddit_args(query, opts),
+        ))
+    }
+
+    /// Runs `bs x <query> [options]`.
+    pub fn x(&self, query: &str, opts: &XOptions) -> Result<CommandResponse, BeastSdkError> {
+        self.execute(CommandRequest::new("x", build_x_args(query, opts)))
+    }
+
+    /// Runs `bs youtube <query> [options]`.
+    pub fn youtube(
+        &self,
+        query: &str,
+        opts: &YoutubeOptions,
+    ) -> Result<CommandResponse, BeastSdkError> {
+        self.execute(CommandRequest::new(
+            "youtube",
+            build_youtube_args(query, opts),
+        ))
+    }
+
+    /// Runs `bs insta <query> [options]`.
+    pub fn insta(
+        &self,
+        query: &str,
+        opts: &InstaOptions,
+    ) -> Result<CommandResponse, BeastSdkError> {
+        self.execute(CommandRequest::new("insta", build_insta_args(query, opts)))
+    }
+
+    /// Runs `bs facebook <query> [options]`.
+    pub fn facebook(
+        &self,
+        query: &str,
+        opts: &FacebookOptions,
+    ) -> Result<CommandResponse, BeastSdkError> {
+        self.execute(CommandRequest::new(
+            "facebook",
+            build_facebook_args(query, opts),
+        ))
+    }
+
+    /// Runs `bs doomscroll <topic> [options]`. Rejects empty/whitespace topics (`S2`).
+    pub fn doomscroll(
+        &self,
+        topic: &str,
+        opts: &DoomscrollOptions,
+    ) -> Result<CommandResponse, BeastSdkError> {
+        if topic.trim().is_empty() {
+            return Err(BeastSdkError::InvalidConfig(
+                "doomscroll topic must not be empty".to_string(),
+            ));
+        }
+        self.execute(CommandRequest::new(
+            "doomscroll",
+            build_doomscroll_args(topic, opts),
+        ))
+    }
+
     // --- Wave D config sources helpers ---
 
     /// Lists configured overlay sources via `bs config sources list`.
@@ -693,51 +1164,24 @@ impl BeastClient {
         ))
     }
 
-    // --- Wave 5 local AI helpers ---
+    // --- v0.5.0 read-only runtime asset status ---
 
-    /// Reads `local_ai.*` settings via `bs config list` and returns a typed [`LocalAiStatus`].
-    pub fn local_ai_status(&self) -> Result<LocalAiStatus, BeastSdkError> {
-        let entries = self.config_list()?;
-        let find = |k: &str| {
-            entries
-                .iter()
-                .find(|(key, _)| key == k)
-                .map(|(_, val)| val.as_str())
+    /// Queries read-only local runtime asset status via `bs status --json`.
+    ///
+    /// Matches `schema/runtime_assets_status_v050.json` (`additionalProperties: false`).
+    pub fn runtime_assets_status(&self) -> Result<RuntimeAssetsStatus, BeastSdkError> {
+        let res = self.execute(CommandRequest::new(
+            "status",
+            vec!["status".into(), "--json".into()],
+        ))?;
+        let parsed = if let Some(val) = res.json {
+            serde_json::from_value::<RuntimeAssetsStatus>(val)
+        } else {
+            serde_json::from_str::<RuntimeAssetsStatus>(res.stdout.trim())
         };
-
-        let tier = match find("local_ai.tier").unwrap_or("off") {
-            "off" | "none" | "disabled" => LocalAiTier::Off,
-            "low" => LocalAiTier::Low,
-            "medium" | "med" => LocalAiTier::Medium,
-            "high" => LocalAiTier::High,
-            other => {
-                return Err(BeastSdkError::InvalidResponse(format!(
-                    "unknown local_ai.tier value '{other}'"
-                )));
-            }
-        };
-
-        let opt_path = |key: &str| match find(key) {
-            Some(v) if !v.is_empty() && v != "none" && v != "null" => Some(v.to_string()),
-            _ => None,
-        };
-
-        let ocr_fallback = matches!(
-            find("local_ai.ocr_fallback"),
-            Some("true" | "1" | "yes" | "on")
-        );
-
-        Ok(LocalAiStatus {
-            tier,
-            extract_model_path: opt_path("local_ai.extract_model_path"),
-            vision_model_path: opt_path("local_ai.vision_model_path"),
-            ocr_fallback,
+        parsed.map_err(|err| {
+            BeastSdkError::InvalidResponse(format!("invalid runtime_assets_status payload: {err}"))
         })
-    }
-
-    /// Sets `local_ai.tier` (`off|low|medium|high`) via `bs config set local_ai.tier <tier>`.
-    pub fn local_ai_set_tier(&self, tier: LocalAiTier) -> Result<CommandResponse, BeastSdkError> {
-        self.config_set("local_ai.tier", tier.as_str())
     }
 }
 
@@ -800,7 +1244,7 @@ pub fn build_fetch_args(url: &str, opts: &FetchOptions) -> Vec<String> {
 pub fn build_extract_args(opts: &ExtractOptions) -> Vec<String> {
     let mut args = vec![
         "extract".to_string(),
-        opts.method.clone(),
+        opts.method.trim().to_ascii_lowercase(),
         opts.url.clone(),
         opts.out.display().to_string(),
     ];
@@ -821,7 +1265,7 @@ pub fn build_extract_args(opts: &ExtractOptions) -> Vec<String> {
         args.push(data.clone());
     }
     if let Some(ref json_body) = opts.json_body {
-        args.push("--json".into());
+        args.push("--json-body".into());
         args.push(json_body.clone());
     }
     if let Some(ref cookies) = opts.cookies {
@@ -1108,6 +1552,13 @@ pub fn build_git_args(opts: &GitOptions) -> Vec<String> {
     }
     if opts.wiki {
         args.push("--wiki".into());
+    }
+    if opts.reverse {
+        args.push("--reverse".into());
+    }
+    if let Some(ref hf) = opts.history_file {
+        args.push("--history".into());
+        args.push(hf.clone());
     }
     if let Some(ref reg) = opts.search_registry {
         args.push("--search".into());
@@ -1589,6 +2040,889 @@ pub fn build_watch_page_args(key: &str, opts: &WatchPageOptions) -> Vec<String> 
     if let Some(ref path) = opts.state_file {
         args.push("--state-file".into());
         args.push(path.display().to_string());
+    }
+    if opts.json {
+        args.push("--json".into());
+    }
+    args
+}
+
+#[must_use]
+pub fn build_search_batch_args(queries: &[String], opts: &SearchBatchOptions) -> Vec<String> {
+    let mut args = vec!["search-batch".to_string()];
+    for q in queries {
+        args.push(q.clone());
+    }
+    if let Some(limit) = opts.limit {
+        args.push("--limit".into());
+        args.push(limit.to_string());
+    }
+    if opts.json {
+        args.push("--json".into());
+    }
+    args
+}
+
+#[must_use]
+pub fn build_crawl_args(url: &str, opts: &CrawlOptions) -> Vec<String> {
+    let mut args = vec!["crawl".to_string(), url.to_string()];
+    if let Some(depth) = opts.depth {
+        args.push("--depth".into());
+        args.push(depth.to_string());
+    }
+    if let Some(max_pages) = opts.max_pages {
+        args.push("--max-pages".into());
+        args.push(max_pages.to_string());
+    }
+    if let Some(concurrency) = opts.concurrency {
+        args.push("--concurrency".into());
+        args.push(concurrency.to_string());
+    }
+    if let Some(ref out) = opts.out {
+        args.push("--out".into());
+        args.push(out.display().to_string());
+    }
+    if let Some(ref fmt) = opts.format {
+        args.push("--format".into());
+        args.push(fmt.clone());
+    }
+    if let Some(ref dir) = opts.crawldir {
+        args.push("--crawldir".into());
+        args.push(dir.display().to_string());
+    }
+    if opts.robots {
+        args.push("--robots".into());
+    }
+    for domain in &opts.allowed_domains {
+        args.push("--allowed-domain".into());
+        args.push(domain.clone());
+    }
+    if let Some(ref css) = opts.css_selector {
+        args.push("--css-selector".into());
+        args.push(css.clone());
+    }
+    if opts.json {
+        args.push("--json".into());
+    }
+    args
+}
+
+#[must_use]
+pub fn build_map_args(url: &str, opts: &MapOptions) -> Vec<String> {
+    let mut args = vec!["map".to_string(), url.to_string()];
+    if let Some(max_urls) = opts.max_urls {
+        args.push("--max-urls".into());
+        args.push(max_urls.to_string());
+    }
+    if opts.no_links {
+        args.push("--no-links".into());
+    }
+    if opts.json {
+        args.push("--json".into());
+    }
+    args
+}
+
+#[must_use]
+pub fn build_batch_args(spec: &str, opts: &BatchOptions) -> Vec<String> {
+    let mut args = vec!["batch".to_string(), spec.to_string()];
+    if opts.compact {
+        args.push("--compact".into());
+    }
+    if opts.no_fallbacks {
+        args.push("--no-fallbacks".into());
+    }
+    if opts.json {
+        args.push("--json".into());
+    }
+    args
+}
+
+#[must_use]
+pub fn build_dataset_args(query: &str, opts: &DatasetOptions) -> Vec<String> {
+    let mut args = vec!["dataset".to_string(), query.to_string()];
+    if !opts.sources.is_empty() {
+        args.push("--source".into());
+        args.push(opts.sources.join(","));
+    }
+    if let Some(limit) = opts.limit {
+        args.push("--limit".into());
+        args.push(limit.to_string());
+    }
+    if opts.preview {
+        args.push("--preview".into());
+    }
+    if opts.json {
+        args.push("--json".into());
+    }
+    args
+}
+
+#[must_use]
+pub fn build_vuln_args(query: Option<&str>, opts: &VulnOptions) -> Vec<String> {
+    let mut args = vec!["vuln".to_string()];
+    if let Some(q) = query {
+        let trimmed = q.trim();
+        if !trimmed.is_empty() {
+            args.push(trimmed.to_string());
+        }
+    }
+    if let Some(ref sbom) = opts.sbom_file {
+        args.push("--sbom-file".into());
+        args.push(sbom.display().to_string());
+    }
+    if let Some(ref fmt) = opts.format {
+        args.push("--format".into());
+        args.push(fmt.clone());
+    }
+    if let Some(limit) = opts.limit {
+        args.push("--limit".into());
+        args.push(limit.to_string());
+    }
+    if opts.json {
+        args.push("--json".into());
+    }
+    args
+}
+
+#[must_use]
+pub fn build_site_check_args(url: &str, opts: &SiteCheckOptions) -> Vec<String> {
+    let mut args = vec!["site-check".to_string(), url.to_string()];
+    if !opts.checks.is_empty() {
+        args.push("--checks".into());
+        args.push(opts.checks.join(","));
+    }
+    if opts.json {
+        args.push("--json".into());
+    }
+    args
+}
+
+#[must_use]
+pub fn build_ui_args(opts: &UiOptions) -> Vec<String> {
+    let mut args = vec!["ui".to_string()];
+    if let Some(ref q) = opts.query {
+        args.push(q.clone());
+    }
+    if let Some(ref fw) = opts.framework {
+        args.push("--framework".into());
+        args.push(fw.clone());
+    }
+    if let Some(ref cat) = opts.category {
+        args.push("--category".into());
+        args.push(cat.clone());
+    }
+    if let Some(ref style) = opts.style {
+        args.push("--style".into());
+        args.push(style.clone());
+    }
+    if let Some(ref theme) = opts.theme {
+        args.push("--theme".into());
+        args.push(theme.clone());
+    }
+    if opts.cro {
+        args.push("--cro".into());
+    }
+    if let Some(limit) = opts.limit {
+        args.push("--limit".into());
+        args.push(limit.to_string());
+    }
+    if opts.json {
+        args.push("--json".into());
+    }
+    args
+}
+
+#[must_use]
+pub fn build_fonts_args(opts: &FontsOptions) -> Vec<String> {
+    let mut args = vec!["fonts".to_string()];
+    if let Some(ref q) = opts.query {
+        args.push(q.clone());
+    }
+    if let Some(ref cat) = opts.category {
+        args.push("--category".into());
+        args.push(cat.clone());
+    }
+    if let Some(ref src) = opts.source {
+        args.push("--source".into());
+        args.push(src.clone());
+    }
+    if let Some(ref pairing) = opts.pairing {
+        args.push("--pairing".into());
+        args.push(pairing.clone());
+    }
+    if opts.fontsource {
+        args.push("--fontsource".into());
+    }
+    if opts.scale {
+        args.push("--scale".into());
+    }
+    if opts.hygiene {
+        args.push("--hygiene".into());
+    }
+    if let Some(base_px) = opts.base_px {
+        args.push("--base-px".into());
+        args.push(base_px.to_string());
+    }
+    if let Some(ref ratio) = opts.ratio {
+        args.push("--ratio".into());
+        args.push(ratio.clone());
+    }
+    if let Some(min_vp) = opts.min_vp {
+        args.push("--min-vp".into());
+        args.push(min_vp.to_string());
+    }
+    if let Some(max_vp) = opts.max_vp {
+        args.push("--max-vp".into());
+        args.push(max_vp.to_string());
+    }
+    if let Some(font_size) = opts.font_size {
+        args.push("--font-size".into());
+        args.push(font_size.to_string());
+    }
+    if let Some(line_height) = opts.line_height {
+        args.push("--line-height".into());
+        args.push(line_height.to_string());
+    }
+    if let Some(measure) = opts.measure {
+        args.push("--measure".into());
+        args.push(measure.to_string());
+    }
+    if let Some(limit) = opts.limit {
+        args.push("--limit".into());
+        args.push(limit.to_string());
+    }
+    if opts.json {
+        args.push("--json".into());
+    }
+    args
+}
+
+#[must_use]
+pub fn build_apis_args(opts: &ApisOptions) -> Vec<String> {
+    let mut args = vec!["apis".to_string()];
+    if let Some(ref q) = opts.query {
+        args.push(q.clone());
+    }
+    if let Some(ref cat) = opts.category {
+        args.push("--category".into());
+        args.push(cat.clone());
+    }
+    if opts.no_auth {
+        args.push("--no-auth".into());
+    }
+    if opts.https {
+        args.push("--https".into());
+    }
+    if let Some(ref cors) = opts.cors {
+        args.push("--cors".into());
+        args.push(cors.clone());
+    }
+    if opts.check {
+        args.push("--check".into());
+    }
+    if let Some(limit) = opts.limit {
+        args.push("--limit".into());
+        args.push(limit.to_string());
+    }
+    if opts.json {
+        args.push("--json".into());
+    }
+    args
+}
+
+#[must_use]
+pub fn build_free_args(opts: &FreeOptions) -> Vec<String> {
+    let mut args = vec!["free".to_string()];
+    if let Some(ref q) = opts.query {
+        args.push(q.clone());
+    }
+    if let Some(ref cat) = opts.category {
+        args.push("--category".into());
+        args.push(cat.clone());
+    }
+    if let Some(ref sub) = opts.subcategory {
+        args.push("--subcategory".into());
+        args.push(sub.clone());
+    }
+    if opts.stack {
+        args.push("--stack".into());
+    }
+    if opts.compare {
+        args.push("--compare".into());
+    }
+    if let Some(limit) = opts.limit {
+        args.push("--limit".into());
+        args.push(limit.to_string());
+    }
+    if opts.json {
+        args.push("--json".into());
+    }
+    args
+}
+
+#[must_use]
+pub fn build_skill_search_args(target: &str, opts: &SkillSearchOptions) -> Vec<String> {
+    let mut args = vec!["skill-search".to_string(), target.to_string()];
+    if let Some(ref kind) = opts.kind {
+        args.push("--kind".into());
+        args.push(kind.clone());
+    }
+    if let Some(ref pin) = opts.pin {
+        args.push("--pin".into());
+        args.push(pin.display().to_string());
+    }
+    if let Some(ref verify_pin) = opts.verify_pin {
+        args.push("--verify-pin".into());
+        args.push(verify_pin.display().to_string());
+    }
+    if let Some(limit) = opts.limit {
+        args.push("--limit".into());
+        args.push(limit.to_string());
+    }
+    if opts.json {
+        args.push("--json".into());
+    }
+    args
+}
+
+#[must_use]
+pub fn build_mcp_search_args(target: &str, opts: &SkillSearchOptions) -> Vec<String> {
+    let mut args = vec!["mcp-search".to_string(), target.to_string()];
+    if let Some(ref kind) = opts.kind {
+        args.push("--kind".into());
+        args.push(kind.clone());
+    }
+    if let Some(ref pin) = opts.pin {
+        args.push("--pin".into());
+        args.push(pin.display().to_string());
+    }
+    if let Some(ref verify_pin) = opts.verify_pin {
+        args.push("--verify-pin".into());
+        args.push(verify_pin.display().to_string());
+    }
+    if let Some(limit) = opts.limit {
+        args.push("--limit".into());
+        args.push(limit.to_string());
+    }
+    if opts.json {
+        args.push("--json".into());
+    }
+    args
+}
+
+#[must_use]
+pub fn build_design_args(opts: &DesignOptions) -> Vec<String> {
+    let mut args = vec!["design".to_string()];
+    if let Some(ref url) = opts.url {
+        args.push(url.clone());
+    }
+    if let Some(ref cdp) = opts.cdp_url {
+        args.push("--cdp-url".into());
+        args.push(cdp.clone());
+    }
+    if let Some(width) = opts.width {
+        args.push("--width".into());
+        args.push(width.to_string());
+    }
+    if let Some(height) = opts.height {
+        args.push("--height".into());
+        args.push(height.to_string());
+    }
+    if let Some(ref lint) = opts.lint {
+        args.push("--lint".into());
+        args.push(lint.display().to_string());
+    }
+    if let Some(ref export) = opts.export {
+        args.push("--export".into());
+        args.push(export.clone());
+    }
+    if let Some(ref patterns) = opts.patterns {
+        args.push("--patterns".into());
+        args.push(patterns.clone());
+    }
+    if opts.breakpoints {
+        args.push("--breakpoints".into());
+    }
+    if opts.json {
+        args.push("--json".into());
+    }
+    args
+}
+
+#[must_use]
+pub fn build_linkedin_args(query: &str, opts: &LinkedinOptions) -> Vec<String> {
+    let mut args = vec!["linkedin".to_string(), query.to_string()];
+    if let Some(limit) = opts.limit {
+        args.push("--limit".into());
+        args.push(limit.to_string());
+    }
+    if let Some(ref cookie) = opts.cookie_file {
+        args.push("--cookie-file".into());
+        args.push(cookie.display().to_string());
+    }
+    if let Some(ref cdp) = opts.cdp_url {
+        args.push("--cdp-url".into());
+        args.push(cdp.clone());
+    }
+    if opts.json {
+        args.push("--json".into());
+    }
+    args
+}
+
+#[must_use]
+pub fn build_tiktok_args(query: &str, opts: &TiktokOptions) -> Vec<String> {
+    let mut args = vec!["tiktok".to_string(), query.to_string()];
+    if let Some(limit) = opts.limit {
+        args.push("--limit".into());
+        args.push(limit.to_string());
+    }
+    if let Some(ref cookie) = opts.cookie_file {
+        args.push("--cookie-file".into());
+        args.push(cookie.display().to_string());
+    }
+    if let Some(ref cdp) = opts.cdp_url {
+        args.push("--cdp-url".into());
+        args.push(cdp.clone());
+    }
+    if opts.json {
+        args.push("--json".into());
+    }
+    args
+}
+
+#[must_use]
+pub fn build_auth_args(opts: &AuthOptions) -> Vec<String> {
+    let mut args = vec!["auth".to_string(), opts.action.clone()];
+    if let Some(ref provider) = opts.provider {
+        args.push(provider.clone());
+    }
+    if opts.json {
+        args.push("--json".into());
+    }
+    args
+}
+
+#[must_use]
+pub fn build_analytics_args(opts: &AnalyticsOptions) -> Vec<String> {
+    let mut args = vec!["analytics".to_string()];
+    if let Some(ref action) = opts.action {
+        args.push(action.clone());
+    }
+    if let Some(limit) = opts.limit {
+        args.push("--limit".into());
+        args.push(limit.to_string());
+    }
+    if opts.json {
+        args.push("--json".into());
+    }
+    args
+}
+
+#[must_use]
+pub fn build_sources_args(opts: &SourcesOptions) -> Vec<String> {
+    let mut args = vec![
+        "config".to_string(),
+        "sources".to_string(),
+        opts.action.clone(),
+    ];
+    if let Some(ref arg) = opts.arg {
+        args.push(arg.clone());
+    }
+    if opts.json {
+        args.push("--json".into());
+    }
+    args
+}
+
+#[must_use]
+pub fn build_hook_args(opts: &HookOptions) -> Vec<String> {
+    let mut args = vec!["hook".to_string(), opts.action.clone()];
+    if let Some(ref target) = opts.target {
+        args.push(target.clone());
+    }
+    if opts.json {
+        args.push("--json".into());
+    }
+    args
+}
+
+#[must_use]
+pub fn build_markets_args(opts: &MarketsOptions) -> Vec<String> {
+    let mut args = vec!["markets".to_string()];
+    if let Some(ref q) = opts.query {
+        let trimmed = q.trim();
+        if !trimmed.is_empty() {
+            args.push(trimmed.to_string());
+        }
+    }
+    if opts.json {
+        args.push("--json".into());
+    }
+    args
+}
+
+#[must_use]
+pub fn build_media_args(query: &str, opts: &MediaOptions) -> Vec<String> {
+    let mut args = vec!["media".to_string(), query.to_string()];
+    if let Some(ref kind) = opts.kind {
+        args.push("--kind".into());
+        args.push(kind.clone());
+    }
+    if !opts.sources.is_empty() {
+        args.push("--source".into());
+        args.push(opts.sources.join(","));
+    }
+    if let Some(ref lic) = opts.license {
+        args.push("--license".into());
+        args.push(lic.clone());
+    }
+    if let Some(ref cat) = opts.category {
+        args.push("--category".into());
+        args.push(cat.clone());
+    }
+    if let Some(limit) = opts.limit {
+        args.push("--limit".into());
+        args.push(limit.to_string());
+    }
+    if opts.json {
+        args.push("--json".into());
+    }
+    args
+}
+
+#[must_use]
+pub fn build_news_args(query: Option<&str>, opts: &NewsOptions) -> Vec<String> {
+    let mut args = vec!["news".to_string()];
+    if let Some(q) = query {
+        let trimmed = q.trim();
+        if !trimmed.is_empty() {
+            args.push(trimmed.to_string());
+        }
+    }
+    if !opts.sources.is_empty() {
+        args.push("--source".into());
+        args.push(opts.sources.join(","));
+    }
+    for feed in &opts.feed_urls {
+        args.push("--feed".into());
+        args.push(feed.clone());
+    }
+    if let Some(ref country) = opts.country {
+        args.push("--country".into());
+        args.push(country.clone());
+    }
+    if let Some(ref topic) = opts.topic {
+        args.push("--topic".into());
+        args.push(topic.clone());
+    }
+    if let Some(ref currency) = opts.currency {
+        args.push("--currency".into());
+        args.push(currency.clone());
+    }
+    if let Some(ref impact) = opts.impact {
+        args.push("--impact".into());
+        args.push(impact.clone());
+    }
+    if opts.local {
+        args.push("--local".into());
+    }
+    if let Some(limit) = opts.limit {
+        args.push("--limit".into());
+        args.push(limit.to_string());
+    }
+    if opts.json {
+        args.push("--json".into());
+    }
+    args
+}
+
+#[must_use]
+pub fn build_maps_args(query: Option<&str>, opts: &MapsOptions) -> Vec<String> {
+    let mut args = vec!["maps".to_string()];
+    if let Some(q) = query {
+        let trimmed = q.trim();
+        if !trimmed.is_empty() {
+            args.push(trimmed.to_string());
+        }
+    }
+    if let Some(ref city) = opts.city {
+        args.push("--city".into());
+        args.push(city.clone());
+    }
+    if let Some(lat) = opts.lat {
+        args.push("--lat".into());
+        args.push(lat.to_string());
+    }
+    if let Some(lon) = opts.lon {
+        args.push("--lon".into());
+        args.push(lon.to_string());
+    }
+    if let Some(osm) = opts.osm {
+        args.push("--osm".into());
+        args.push(osm.to_string());
+    }
+    if opts.google {
+        args.push("--google".into());
+    }
+    if opts.missing_website {
+        args.push("--missing-website".into());
+    }
+    if let Some(ref preset) = opts.preset {
+        args.push("--preset".into());
+        args.push(preset.clone());
+    }
+    if let Some(ref ql) = opts.overpass_ql {
+        args.push("--overpass-ql".into());
+        args.push(ql.clone());
+    }
+    if let Some(limit) = opts.limit {
+        args.push("--limit".into());
+        args.push(limit.to_string());
+    }
+    if let Some(ref cookie) = opts.cookie_file {
+        args.push("--cookie-file".into());
+        args.push(cookie.display().to_string());
+    }
+    if let Some(ref cdp) = opts.cdp_url {
+        args.push("--cdp-url".into());
+        args.push(cdp.clone());
+    }
+    if opts.json {
+        args.push("--json".into());
+    }
+    args
+}
+
+#[must_use]
+pub fn build_intent_args(topic: &str, opts: &IntentOptions) -> Vec<String> {
+    let mut args = vec!["intent".to_string(), topic.to_string()];
+    if let Some(ref kind) = opts.kind {
+        args.push("--kind".into());
+        args.push(kind.clone());
+    }
+    if let Some(days) = opts.days {
+        args.push("--days".into());
+        args.push(days.to_string());
+    }
+    if let Some(limit) = opts.limit {
+        args.push("--limit".into());
+        args.push(limit.to_string());
+    }
+    if opts.json {
+        args.push("--json".into());
+    }
+    args
+}
+
+#[must_use]
+pub fn build_patents_args(query: &str, opts: &PatentsOptions) -> Vec<String> {
+    let mut args = vec!["patents".to_string(), query.to_string()];
+    if let Some(limit) = opts.limit {
+        args.push("--limit".into());
+        args.push(limit.to_string());
+    }
+    if opts.json {
+        args.push("--json".into());
+    }
+    args
+}
+
+#[must_use]
+pub fn build_books_args(query: &str, opts: &BooksOptions) -> Vec<String> {
+    let mut args = vec!["books".to_string(), query.to_string()];
+    if !opts.sources.is_empty() {
+        args.push("--source".into());
+        args.push(opts.sources.join(","));
+    }
+    if let Some(open_access_only) = opts.open_access_only {
+        args.push("--open-access-only".into());
+        args.push(open_access_only.to_string());
+    }
+    if opts.extract {
+        args.push("--extract".into());
+    }
+    if let Some(ref download) = opts.download {
+        args.push("--download".into());
+        args.push(download.display().to_string());
+    }
+    if let Some(limit) = opts.limit {
+        args.push("--limit".into());
+        args.push(limit.to_string());
+    }
+    if opts.json {
+        args.push("--json".into());
+    }
+    args
+}
+
+#[must_use]
+pub fn build_reddit_args(query: &str, opts: &RedditOptions) -> Vec<String> {
+    let mut args = vec!["reddit".to_string(), query.to_string()];
+    if let Some(ref sub) = opts.subreddit {
+        args.push("--subreddit".into());
+        args.push(sub.clone());
+    }
+    if opts.thread {
+        args.push("--thread".into());
+    }
+    if opts.post {
+        args.push("--post".into());
+    }
+    if opts.user_posts {
+        args.push("--user-posts".into());
+    }
+    if opts.user_comments {
+        args.push("--user-comments".into());
+    }
+    if let Some(ref sort) = opts.sort {
+        args.push("--sort".into());
+        args.push(sort.clone());
+    }
+    if let Some(ref time) = opts.time {
+        args.push("--time".into());
+        args.push(time.clone());
+    }
+    if let Some(limit) = opts.limit {
+        args.push("--limit".into());
+        args.push(limit.to_string());
+    }
+    if let Some(ref token) = opts.oauth_token {
+        args.push("--oauth-token".into());
+        args.push(token.clone());
+    }
+    if let Some(ref cookie) = opts.cookie_file {
+        args.push("--cookie-file".into());
+        args.push(cookie.display().to_string());
+    }
+    if let Some(ref cdp) = opts.cdp_url {
+        args.push("--cdp-url".into());
+        args.push(cdp.clone());
+    }
+    if opts.json {
+        args.push("--json".into());
+    }
+    args
+}
+
+#[must_use]
+pub fn build_x_args(query: &str, opts: &XOptions) -> Vec<String> {
+    let mut args = vec!["x".to_string(), query.to_string()];
+    if let Some(limit) = opts.limit {
+        args.push("--limit".into());
+        args.push(limit.to_string());
+    }
+    if let Some(ref cookie) = opts.cookie_file {
+        args.push("--cookie-file".into());
+        args.push(cookie.display().to_string());
+    }
+    if let Some(ref cdp) = opts.cdp_url {
+        args.push("--cdp-url".into());
+        args.push(cdp.clone());
+    }
+    if opts.json {
+        args.push("--json".into());
+    }
+    args
+}
+
+#[must_use]
+pub fn build_youtube_args(query: &str, opts: &YoutubeOptions) -> Vec<String> {
+    let mut args = vec!["youtube".to_string(), query.to_string()];
+    if opts.transcript {
+        args.push("--transcript".into());
+    }
+    if opts.rss {
+        args.push("--rss".into());
+    }
+    if opts.list_tracks {
+        args.push("--list-tracks".into());
+    }
+    if opts.stt_sidecar {
+        args.push("--stt-sidecar".into());
+    }
+    if opts.media_sidecar {
+        args.push("--media-sidecar".into());
+    }
+    if let Some(ref lang) = opts.lang {
+        args.push("--lang".into());
+        args.push(lang.clone());
+    }
+    if let Some(ref quote) = opts.quote {
+        args.push("--quote".into());
+        args.push(quote.clone());
+    }
+    if let Some(limit) = opts.limit {
+        args.push("--limit".into());
+        args.push(limit.to_string());
+    }
+    if opts.json {
+        args.push("--json".into());
+    }
+    args
+}
+
+#[must_use]
+pub fn build_insta_args(query: &str, opts: &InstaOptions) -> Vec<String> {
+    let mut args = vec!["insta".to_string(), query.to_string()];
+    if let Some(limit) = opts.limit {
+        args.push("--limit".into());
+        args.push(limit.to_string());
+    }
+    if let Some(ref cookie) = opts.cookie_file {
+        args.push("--cookie-file".into());
+        args.push(cookie.display().to_string());
+    }
+    if let Some(ref cdp) = opts.cdp_url {
+        args.push("--cdp-url".into());
+        args.push(cdp.clone());
+    }
+    if opts.json {
+        args.push("--json".into());
+    }
+    args
+}
+
+#[must_use]
+pub fn build_facebook_args(query: &str, opts: &FacebookOptions) -> Vec<String> {
+    let mut args = vec!["facebook".to_string(), query.to_string()];
+    if let Some(limit) = opts.limit {
+        args.push("--limit".into());
+        args.push(limit.to_string());
+    }
+    if let Some(ref cookie) = opts.cookie_file {
+        args.push("--cookie-file".into());
+        args.push(cookie.display().to_string());
+    }
+    if let Some(ref cdp) = opts.cdp_url {
+        args.push("--cdp-url".into());
+        args.push(cdp.clone());
+    }
+    if opts.json {
+        args.push("--json".into());
+    }
+    args
+}
+
+#[must_use]
+pub fn build_doomscroll_args(topic: &str, opts: &DoomscrollOptions) -> Vec<String> {
+    let mut args = vec!["doomscroll".to_string(), topic.trim().to_string()];
+    if !opts.platforms.is_empty() {
+        args.push("--platform".into());
+        args.push(opts.platforms.join(","));
+    }
+    if let Some(limit) = opts.limit {
+        args.push("--limit".into());
+        args.push(limit.to_string());
+    }
+    if let Some(ref cookie) = opts.cookie_file {
+        args.push("--cookie-file".into());
+        args.push(cookie.display().to_string());
+    }
+    if let Some(ref cdp) = opts.cdp_url {
+        args.push("--cdp-url".into());
+        args.push(cdp.clone());
     }
     if opts.json {
         args.push("--json".into());

@@ -56,7 +56,7 @@ bs mcp [OPTIONS]
 | `--no-auth` | `false` | السماح بـ `--http` بدون مصادقة على واجهات غير loopback. |
 | `--mode <MODE>` | `lean` | ملف الأدوات: `lean` أو `discover` أو `full` أو `custom`. |
 | `--compact-schemas` | `false` | إزالة النصوص المطولة والتعليقات التوضيحية من `tools/list` ومخططات الاكتشاف الكسول. |
-| `--tools <LIST>` | لا يوجد | قائمة أدوات MCP المفعّلة مفصولة بفواصل (تُستخدم مع `--mode custom`). |
+| `--tools <LIST>` | لا يوجد | قائمة أدوات MCP المفعّلة مفصولة بفواصل (تُستخدم مع `bs_run` (1-tool MCP, `53` actions)). |
 | `--extended-params` | `false` | إظهار `format` و`css_selector` في أداة `fetch` ضمن وضع `lean`. |
 | `--wrap-untrusted` | `false` | تغليف استجابات الأدوات الخارجية غير الموثوقة بوسوم حدود صريحة ضد حقن التعليمات. |
 | `--no-fallbacks` | `false` | تعطيل وكلاء المستخدم البديلين لمعاينة الروابط عند الحظر. |
@@ -71,10 +71,10 @@ bs mcp [OPTIONS]
 bs mcp
 
 # موجّه الاكتشاف التدريجي بأداتين مع مخططات مدمجة
-bs mcp --mode discover --compact-schemas
+bs mcp --compact-schemas
 
 # مجموعة مخصصة عبر stdio
-bs mcp --mode custom --tools search,fetch,docs,pkg,research
+bs mcp
 
 # Streamable HTTP مع مصادقة Bearer وقائمة سماح Host
 BEAST_MCP_AUTH_TOKEN=secret bs mcp --http --host 127.0.0.1 --port 8080 --allowed-host localhost:8080
@@ -137,7 +137,7 @@ BEAST_MCP_AUTH_TOKEN=secret bs mcp --http --host 127.0.0.1 --port 8080 --allowed
 
 ### إعدادات `config.toml`
 
-عند تشغيل `--mode custom` بدون `--tools`، يحمّل `bs mcp` قائمة `enabled_tools` من `config.toml`. كما يقرأ `allow_local_roots` لأداة `local`.
+عند تشغيل `bs_run` (1-tool MCP, `53` actions) بدون `--tools`، يحمّل `bs mcp` قائمة `enabled_tools` من `config.toml`. كما يقرأ `allow_local_roots` لأداة `local`.
 
 ```toml
 mcp_mode = "lean"
@@ -169,7 +169,7 @@ allow_local_roots = []
 روابط loopback (`127.0.0.1`) تعمل للعملاء المحليين. أما للربط غير loopback فعيّن `--auth-token` (أو `BEAST_MCP_AUTH_TOKEN`)؛ إذ يُرفض الربط البعيد غير المصادَق ما لم تمرّر `--no-auth`.
 
 **كيف أقلل استهلاك الرموز من تعريفات الأدوات؟**
-اجمع بين `--mode discover` و`--compact-schemas`، مما يحافظ على `name` و`inputSchema.type` و`required` و`enum` وأنواع الخصائص المتداخلة مع إزالة النصوص المطولة والتعليقات التوضيحية.
+اجمع بين `bs_run` (1-tool MCP, `53` actions) و`--compact-schemas`، مما يحافظ على `name` و`inputSchema.type` و`required` و`enum` وأنواع الخصائص المتداخلة مع إزالة النصوص المطولة والتعليقات التوضيحية.
 
 ## مستويات المخططات الموثقة والإصلاح الذاتي في `v0.2.0`
 
@@ -184,4 +184,4 @@ allow_local_roots = []
 - **`ErrorEnvelope` ذاتي الإصلاح:** تُصدر أخطاء الأدوات تشخيصات منظمة (`blocked_captcha`، `rate_limited`، `upstream_timeout`، `not_found`، `network_error`، `invalid_query`) مع حقول `did_you_mean` و`retry_example` و`hint` حتى يتمكن الوكلاء من تصحيح أنفسهم في دورة واحدة.
 - **تلميح إعداد أولي غير حاجب:** عندما يكون `first_run_seen == false` ويكون `remind_after_sessions` غير معيّن، يعرض `mcp` تلميحًا مدمجًا من 4 خيارات (Lean الافتراضي بدون مفاتيح، تخصيص الوضع/الميزات، ملاحظة BYOK اختيارية للشبكات الاجتماعية فقط، التذكير لاحقًا) دون حجب `stdio` أو طلب مفاتيح/رموز OTP في المحادثة.
 
-[فهرس التوثيق](README.md)
+[فهرس التوثيق](../../../docs/README.md)

@@ -4,7 +4,7 @@
 
 Back to [Docs Index](README.md) · [Design Tokens](design.md) · [Fonts](fonts.md) · [Colors](colors.md)
 
-## Part 1 — Marketing Overview
+## Part 1: Marketing Overview
 
 Starting a frontend project often turns into an hour of searching for the right React, Vue, or Svelte component library, picking a cohesive palette and typography stack, and reviewing landing-page layout principles. Bookmarks go stale and search results get crowded with sponsored listicles.
 
@@ -17,7 +17,7 @@ Starting a frontend project often turns into an hour of searching for the right 
 
 ---
 
-## Part 2 — Technical Reference
+## Part 2: Technical Reference
 
 ### Architecture
 

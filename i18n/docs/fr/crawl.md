@@ -98,4 +98,4 @@ Passez le même dossier `--crawldir <DIR>` lors de l'exécution suivante. Beast 
 **Pourquoi `crawl` n'est-il pas exposé comme outil MCP ?**
 Parcourir des centaines de pages peut prendre plusieurs minutes. Dans les sessions MCP, utilisez `map` pour découvrir les URLs et `fetch_batch` pour lire les pages précises dont vous avez besoin.
 
-Retour à l'[Index de la documentation](README.md).
+Retour à l'[Index de la documentation](../../../docs/README.md).

@@ -542,6 +542,57 @@ pub fn is_non_gaming_hardware_query(query: &str) -> bool {
         .any(|tok| NON_GAMING_HARDWARE_KEYWORDS.contains(&tok))
 }
 
+fn extract_first_usd_price(text: &str) -> Option<f64> {
+    let bytes = text.as_bytes();
+    for (idx, &b) in bytes.iter().enumerate() {
+        if b == b'$' {
+            let tail = &text[idx + 1..];
+            let mut end = 0usize;
+            let mut saw_digit = false;
+            let mut saw_dot = false;
+            for ch in tail.chars() {
+                if ch.is_ascii_digit() {
+                    saw_digit = true;
+                    end += ch.len_utf8();
+                } else if ch == ',' && saw_digit && !saw_dot {
+                    end += ch.len_utf8();
+                } else if ch == '.' && !saw_dot && saw_digit {
+                    saw_dot = true;
+                    end += ch.len_utf8();
+                } else {
+                    break;
+                }
+            }
+            if saw_digit {
+                let raw = tail[..end].replace(',', "");
+                if let Ok(price) = raw.parse::<f64>()
+                    && price.is_finite()
+                    && price >= 0.0
+                {
+                    return Some(price);
+                }
+            }
+        }
+    }
+    None
+}
+
+/// Filters `deals` to those with a parseable USD sale price less than or equal to `max_price`.
+#[must_use]
+pub fn filter_deals_by_max_price(deals: Vec<DealItem>, max_price: f64) -> Vec<DealItem> {
+    if !max_price.is_finite() || max_price < 0.0 {
+        return Vec::new();
+    }
+    deals
+        .into_iter()
+        .filter(|deal| {
+            extract_first_usd_price(&deal.discount_summary)
+                .or_else(|| extract_first_usd_price(&deal.title))
+                .is_some_and(|price| price <= max_price)
+        })
+        .collect()
+}
+
 fn is_zero_discount_noise(deal: &DealItem) -> bool {
     deal.discount_summary.starts_with("-0% ") || deal.discount_summary == "-0%"
 }
@@ -916,5 +967,74 @@ mod tests {
             empty.warnings
         );
         mock.assert_no_fallbacks();
+    }
+
+    #[test]
+    fn filter_deals_by_max_price_filters_parsed_sale_prices() {
+        let mk = |title: &str, discount_summary: &str| DealItem {
+            title: title.to_string(),
+            merchant: "Test".to_string(),
+            code: None,
+            discount_summary: discount_summary.to_string(),
+            category: DealCategory::General,
+            region: None,
+            currency: Some("USD".to_string()),
+            conditions: None,
+            source_url: "https://www.dealnews.com/deal/1.html".to_string(),
+            posted_at: None,
+            expires_at: None,
+            verified_status: VerifiedStatus::CommunityReported,
+            disclaimer: DEAL_DISCLAIMER.to_string(),
+        };
+        let filtered = filter_deals_by_max_price(
+            vec![
+                mk("Game A", "-50% ($7.49 vs $14.99)"),
+                mk("Hub B", "USB-C Hub $14 Free Shipping"),
+                mk("Monitor C", "-20% ($199.99 vs $249.99)"),
+                mk("No Price D", "Free shipping sitewide"),
+            ],
+            20.0,
+        );
+        let titles: Vec<&str> = filtered.iter().map(|d| d.title.as_str()).collect();
+        assert_eq!(titles, vec!["Game A", "Hub B"]);
+        assert!(filter_deals_by_max_price(filtered, f64::NAN).is_empty());
+    }
+
+    #[test]
+    fn coupon_farm_and_max_price_boundary_guards() {
+        for blocked in [
+            "HTTPS://SUB.RETAILMENOT.COM.:443/view/example.com",
+            "www.SIMPLYCODES.com",
+            "promo.dealspotr.com",
+        ] {
+            assert!(
+                is_blocked_coupon_farm(blocked),
+                "expected edge-case coupon farm blocked: {blocked}"
+            );
+        }
+        assert!(!is_blocked_coupon_farm("https://myhoney.example.com/deals"));
+        assert!(!is_blocked_coupon_farm(""));
+
+        let mk = |title: &str, discount_summary: &str| DealItem {
+            title: title.to_string(),
+            merchant: "Test".to_string(),
+            code: None,
+            discount_summary: discount_summary.to_string(),
+            category: DealCategory::General,
+            region: None,
+            currency: Some("USD".to_string()),
+            conditions: None,
+            source_url: "https://www.dealnews.com/deal/2.html".to_string(),
+            posted_at: None,
+            expires_at: None,
+            verified_status: VerifiedStatus::CommunityReported,
+            disclaimer: DEAL_DISCLAIMER.to_string(),
+        };
+        let sample = vec![mk("Cable $0.00 Free", "Clearance"), mk("Dock", "$25.00")];
+        assert!(filter_deals_by_max_price(sample.clone(), -1.0).is_empty());
+        assert!(filter_deals_by_max_price(sample.clone(), f64::INFINITY).is_empty());
+        let zero = filter_deals_by_max_price(sample, 0.0);
+        assert_eq!(zero.len(), 1);
+        assert_eq!(zero[0].title, "Cable $0.00 Free");
     }
 }

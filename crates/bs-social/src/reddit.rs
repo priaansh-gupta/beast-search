@@ -10,8 +10,12 @@ use bs_core::traits::Fetcher;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+pub use crate::reddit_fallback::{
+    MAX_REDDIT_COMMENTS, MAX_REDDIT_DEPTH, REDDIT_MAX_CONCURRENT_PER_HOST, build_comment_tree,
+    parse_archive_comments_option,
+};
 use crate::reddit_fallback::{
-    apply_reddit_session, extract_post_id_from_url, fetch_thread_archive,
+    apply_reddit_session, clamp_thread_limits, extract_post_id_from_url, fetch_thread_archive,
     fetch_user_comments_archive, fetch_user_posts_archive, search_reddit_zero_key, timed_api_get,
 };
 use crate::session::SocialSessionConfig;
@@ -526,6 +530,28 @@ pub fn trim_comment_text_only(mut comment: RedditComment) -> RedditComment {
     comment
 }
 
+/// Parses a Reddit listing JSON comment array, distinguishing an explicit empty
+/// `children: []` (`Some(vec![])`) from a missing/invalid listing (`None`).
+#[must_use]
+pub fn parse_listing_comments_option(
+    listing: &Value,
+    max_depth: usize,
+    max_comments: usize,
+) -> Option<Vec<RedditComment>> {
+    let _children = listing
+        .get("data")
+        .and_then(|d| d.get("children"))
+        .and_then(Value::as_array)?;
+    let (clamped_depth, clamped_comments) = clamp_thread_limits(max_depth, max_comments);
+    let mut remaining = clamped_comments;
+    Some(extract_comments_from_listing(
+        listing,
+        0,
+        clamped_depth,
+        &mut remaining,
+    ))
+}
+
 fn parse_thread_listings(
     listings: &[Value],
     max_depth: usize,
@@ -533,10 +559,10 @@ fn parse_thread_listings(
 ) -> Option<RedditThread> {
     let post_listing = listings.first()?;
     let post = extract_listing_posts(post_listing).into_iter().next()?;
-    let mut remaining = max_comments.max(1);
+    let (clamped_depth, clamped_comments) = clamp_thread_limits(max_depth, max_comments);
     let comments = listings
         .get(1)
-        .map(|v| extract_comments_from_listing(v, 0, max_depth, &mut remaining))
+        .and_then(|v| parse_listing_comments_option(v, clamped_depth, clamped_comments))
         .unwrap_or_default();
     Some(RedditThread {
         post,
@@ -922,5 +948,17 @@ mod tests {
             "expected warning for missing comments: {:?}",
             thread.warnings
         );
+    }
+
+    #[test]
+    fn listing_comments_option_distinguishes_empty_and_missing() {
+        let empty: Value = serde_json::from_str(r#"{"data":{"children":[]}}"#).expect("json");
+        assert_eq!(
+            parse_listing_comments_option(&empty, 4, 20),
+            Some(Vec::new())
+        );
+
+        let missing: Value = serde_json::from_str(r#"{"data":{}}"#).expect("json");
+        assert_eq!(parse_listing_comments_option(&missing, 4, 20), None);
     }
 }

@@ -20,6 +20,43 @@ pub const FIELD_WEIGHT_URL_SLUG: f64 = 1.5;
 /// Field weight for chunk body text in BM25F (applied before TF saturation).
 pub const FIELD_WEIGHT_BODY: f64 = 1.0;
 
+/// Tunable BM25F field weights modeled after entity-graph ranked retrieval (`omnigraph`).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Bm25FieldWeights {
+    /// Weight applied to document title tokens.
+    pub title: f64,
+    /// Weight applied to hierarchical heading breadcrumb tokens.
+    pub heading: f64,
+    /// Weight applied to URL path slug tokens.
+    pub url_slug: f64,
+    /// Weight applied to passage body tokens.
+    pub body: f64,
+}
+
+impl Default for Bm25FieldWeights {
+    fn default() -> Self {
+        Self {
+            title: FIELD_WEIGHT_TITLE,
+            heading: FIELD_WEIGHT_HEADING,
+            url_slug: FIELD_WEIGHT_URL_SLUG,
+            body: FIELD_WEIGHT_BODY,
+        }
+    }
+}
+
+impl Bm25FieldWeights {
+    /// Preset emphasizing entity titles and section headings for entity-graph lookup.
+    #[must_use]
+    pub const fn entity_graph() -> Self {
+        Self {
+            title: 3.5,
+            heading: 2.5,
+            url_slug: 1.5,
+            body: 1.0,
+        }
+    }
+}
+
 /// Hapax legomena ratio threshold above which adaptive mode switches to `q`-log odds IDF.
 pub const HAPAX_QLOG_THRESHOLD: f64 = 0.65;
 
@@ -259,6 +296,7 @@ pub fn compress_passages_bm25(
 
 /// Compresses candidate documents into BM25F-ranked hierarchical heading passages
 /// strictly within `budget_tokens` using an explicit [`IdfMode`].
+#[optimize(speed)]
 #[must_use]
 pub fn compress_passages_bm25_with_mode(
     query: &str,
@@ -413,6 +451,7 @@ fn build_bm25f_fields(
     (weighted_tf, weighted_dl, unique_terms)
 }
 
+#[optimize(speed)]
 fn score_chunk_bm25f(
     query_tokens: &[String],
     chunk: &TextChunk,
@@ -441,6 +480,151 @@ fn score_chunk_bm25f(
     }
 
     score
+}
+
+/// Builds a deterministic `head-middle-tail` (`40/30/30`) excerpt capped at
+/// `max_chars` by reusing [`bs_extract::sample_head_middle_tail`].
+#[must_use]
+pub fn excerpt_head_middle_tail(text: &str, max_chars: usize) -> String {
+    bs_extract::sample_head_middle_tail(text, max_chars)
+}
+
+/// Packs already-scored passages across documents strictly within `budget_tokens`
+/// without splitting or dropping citation attribution.
+///
+/// Uses a two-pass rank-aware strategy:
+/// 1. Select the highest-ranked passage from each distinct `citation_index` that fits.
+/// 2. Fill remaining budget with the highest-ranked remaining passages that fit.
+///
+/// Returns `(packed_passages_in_rank_order, tokens_used)`.
+#[optimize(speed)]
+#[must_use]
+pub fn pack_passages_budget(
+    passages: &[CompressedPassage],
+    budget_tokens: usize,
+) -> (Vec<CompressedPassage>, usize) {
+    if passages.is_empty() || budget_tokens == 0 {
+        return (Vec::new(), 0);
+    }
+
+    let mut ranked: Vec<(usize, usize)> = passages
+        .iter()
+        .enumerate()
+        .map(|(idx, p)| {
+            let est = if p.token_estimate > 0 {
+                p.token_estimate
+            } else {
+                estimate_tokens(&p.text).max(1)
+            };
+            (idx, est)
+        })
+        .collect();
+
+    ranked.sort_by(|&(ia, _), &(ib, _)| {
+        let a = &passages[ia];
+        let b = &passages[ib];
+        b.bm25_score
+            .total_cmp(&a.bm25_score)
+            .then_with(|| a.citation_index.cmp(&b.citation_index))
+            .then_with(|| ia.cmp(&ib))
+    });
+
+    let mut selected_flags = vec![false; passages.len()];
+    let mut seen_citations: HashSet<usize> = HashSet::new();
+    let mut used_tokens = 0usize;
+
+    // Pass 1: maximize cross-document coverage by taking the top passage per citation first.
+    for &(idx, est) in &ranked {
+        if used_tokens >= budget_tokens {
+            break;
+        }
+        let cit = passages[idx].citation_index;
+        if seen_citations.contains(&cit) || used_tokens + est > budget_tokens {
+            continue;
+        }
+        seen_citations.insert(cit);
+        selected_flags[idx] = true;
+        used_tokens += est;
+    }
+
+    // Pass 2: fill remaining budget in rank order.
+    for &(idx, est) in &ranked {
+        if used_tokens >= budget_tokens {
+            break;
+        }
+        if selected_flags[idx] || used_tokens + est > budget_tokens {
+            continue;
+        }
+        selected_flags[idx] = true;
+        used_tokens += est;
+    }
+
+    let packed: Vec<CompressedPassage> = ranked
+        .into_iter()
+        .filter_map(|(idx, est)| {
+            if selected_flags[idx] {
+                let mut p = passages[idx].clone();
+                p.token_estimate = est;
+                Some(p)
+            } else {
+                None
+            }
+        })
+        .collect();
+
+    (packed, used_tokens)
+}
+
+/// Returns sorted, deduplicated 1-based `citation_index` references strictly
+/// scoped to the passages inside a single rendered block (`regulated-rag`).
+#[must_use]
+pub fn block_source_refs(passages: &[CompressedPassage]) -> Vec<usize> {
+    let mut refs: Vec<usize> = passages.iter().map(|p| p.citation_index).collect();
+    refs.sort_unstable();
+    refs.dedup();
+    refs
+}
+
+/// Packs passages within `budget_tokens` via [`pack_passages_budget`]. When no
+/// single passage fits whole inside the budget and `max_excerpt_chars > 0`,
+/// falls back to a `head-middle-tail` (`40/30/30`) excerpt of the top-ranked
+/// passage truncated cleanly to fit `budget_tokens`.
+#[must_use]
+pub fn pack_passages_with_excerpt_fallback(
+    passages: &[CompressedPassage],
+    budget_tokens: usize,
+    max_excerpt_chars: usize,
+) -> (Vec<CompressedPassage>, usize) {
+    let (packed, used) = pack_passages_budget(passages, budget_tokens);
+    if !packed.is_empty() || passages.is_empty() || budget_tokens == 0 || max_excerpt_chars == 0 {
+        return (packed, used);
+    }
+
+    let best = passages
+        .iter()
+        .enumerate()
+        .max_by(|(ia, a), (ib, b)| {
+            a.bm25_score
+                .total_cmp(&b.bm25_score)
+                .then_with(|| b.citation_index.cmp(&a.citation_index))
+                .then_with(|| ib.cmp(ia))
+        })
+        .map(|(_, p)| p);
+
+    let Some(top) = best else {
+        return (Vec::new(), 0);
+    };
+
+    let char_cap = max_excerpt_chars.min(budget_tokens.saturating_mul(4));
+    let excerpt = excerpt_head_middle_tail(&top.text, char_cap);
+    let est = estimate_tokens(&excerpt).max(1);
+    if est > budget_tokens {
+        return (Vec::new(), 0);
+    }
+    let mut p = top.clone();
+    p.text = excerpt;
+    p.token_estimate = est;
+    (vec![p], est)
 }
 
 fn parse_markdown_heading(line: &str) -> Option<(usize, String)> {
@@ -580,5 +764,96 @@ mod tests {
         assert!(used <= budget);
         assert_eq!(passages[0].heading.as_deref(), Some("Benchmarks"));
         assert_eq!(passages[0].citation_index, 1);
+    }
+
+    #[test]
+    fn pack_passages_budget_is_rank_aware_cross_doc_and_preserves_citations() {
+        let mk_passage =
+            |citation_index: usize, score: f64, tokens: usize, text: &str| CompressedPassage {
+                citation_index,
+                source_url: format!("https://example.org/{citation_index}"),
+                domain: "example.org".to_string(),
+                heading: Some("H".to_string()),
+                heading_path: vec!["H".to_string()],
+                breadcrumb: None,
+                text: text.to_string(),
+                bm25_score: score,
+                token_estimate: tokens,
+                source_kind: SourceKind::Web,
+            };
+
+        let input = vec![
+            mk_passage(1, 5.0, 20, "doc 1 top"),
+            mk_passage(1, 4.5, 20, "doc 1 second"),
+            mk_passage(2, 4.0, 20, "doc 2 top"),
+            mk_passage(3, 3.0, 25, "doc 3 too big"),
+        ];
+
+        let (packed, used) = pack_passages_budget(&input, 45);
+        assert_eq!(used, 40);
+        assert_eq!(packed.len(), 2);
+        // Cross-doc pass picks top passage from citation 1 and citation 2 rather than two from citation 1.
+        assert_eq!(packed[0].citation_index, 1);
+        assert_eq!(packed[0].text, "doc 1 top");
+        assert_eq!(packed[1].citation_index, 2);
+        assert_eq!(packed[1].text, "doc 2 top");
+    }
+
+    #[test]
+    fn excerpt_head_middle_tail_reuses_bs_extract_40_30_30() {
+        let mut text = String::new();
+        text.push_str(&"H".repeat(200));
+        text.push_str(&"M".repeat(200));
+        text.push_str(&"T".repeat(200));
+
+        let excerpt = excerpt_head_middle_tail(&text, 110);
+        assert_eq!(excerpt.chars().count(), 110);
+        let parts: Vec<&str> = excerpt.split("\n...\n").collect();
+        assert_eq!(parts.len(), 3);
+        assert_eq!(parts[0].chars().count(), 40);
+        assert_eq!(parts[1].chars().count(), 30);
+        assert_eq!(parts[2].chars().count(), 30);
+    }
+
+    #[test]
+    fn block_source_refs_are_sorted_unique_and_block_scoped() {
+        let mk_p = |cit: usize, text: &str| CompressedPassage {
+            citation_index: cit,
+            source_url: format!("https://example.org/{cit}"),
+            domain: "example.org".to_string(),
+            heading: None,
+            heading_path: Vec::new(),
+            breadcrumb: None,
+            text: text.to_string(),
+            bm25_score: 1.0,
+            token_estimate: 5,
+            source_kind: SourceKind::Web,
+        };
+        let block_a = vec![mk_p(3, "a"), mk_p(1, "b"), mk_p(3, "c")];
+        let block_b = vec![mk_p(2, "d")];
+        assert_eq!(block_source_refs(&block_a), vec![1, 3]);
+        assert_eq!(block_source_refs(&block_b), vec![2]);
+        assert!(block_source_refs(&[]).is_empty());
+    }
+
+    #[test]
+    fn pack_passages_with_excerpt_fallback_shrinks_oversized_top_passage() {
+        let big = CompressedPassage {
+            citation_index: 2,
+            source_url: "https://example.org/2".to_string(),
+            domain: "example.org".to_string(),
+            heading: Some("Big".to_string()),
+            heading_path: vec!["Big".to_string()],
+            breadcrumb: None,
+            text: "A".repeat(400),
+            bm25_score: 9.0,
+            token_estimate: 100,
+            source_kind: SourceKind::Web,
+        };
+        let (packed, used) = pack_passages_with_excerpt_fallback(&[big], 25, 100);
+        assert_eq!(packed.len(), 1);
+        assert!(used <= 25);
+        assert_eq!(packed[0].citation_index, 2);
+        assert!(packed[0].text.contains("..."));
     }
 }

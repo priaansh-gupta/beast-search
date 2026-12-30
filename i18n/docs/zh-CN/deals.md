@@ -2,7 +2,7 @@
 
 **优惠与折扣码**（`bs deals`）聚合 CheapShark、OzBargain RSS、DealNews RSS、官方 `/deals`/`/offers`/`/student-discount`/`/sales` 页面以及精选 Reddit 优惠社区——并内置严格的 **SEO 假券站黑名单** 与显式 **`VerifiedStatus` 来源标注**。
 
-返回 [文档索引](README.md) · [购物与商品查询](shop.md) · [免费额度与积分](free.md) · [社区](communities.md) · [Reddit](reddit.md)
+返回 [文档索引](README.md) · [购物与商品查询](shop.md) · [免费额度与积分](../../../docs/free.md) · [社区](../../../docs/communities.md) · [Reddit](../../../docs/reddit.md)
 
 ## 第 1 部分 — 功能概览
 
@@ -58,4 +58,4 @@ bs deals "github" --category student --json
 - **MCP 工具：** `deals` 已注册在 `full`（`41` 个工具）、`custom` 与 `discover`（`2` 个工具）模式中。
 - **零必需 API 密钥：** 无需账号、Cookie 或付费密钥。
 
-[文档索引](README.md) · [主页](../../README.md)
+[文档索引](README.md) · [主页](../../../README.md)

@@ -1,0 +1,14 @@
+target/
+.git/
+.swarm/
+.tmp/
+RELEASING.md
+*_plan.md
+*_PLAN.md
+EGM_*
+SWARM_*
+needle-spike*
+*.cact
+bench_fresh_ip.json
+docs/
+i18n/

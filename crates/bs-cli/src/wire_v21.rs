@@ -341,6 +341,74 @@ pub async fn run_watch_page(
     Ok(())
 }
 
+/// Executes `bs markets` global zero-key source routing (read-only).
+pub fn run_markets(
+    query: Option<String>,
+    country: Option<String>,
+    category: Option<String>,
+    limit: usize,
+    offline: bool,
+    as_json: bool,
+) -> Result<()> {
+    let parsed_category = match category
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        Some(raw) => Some(
+            bs_social::markets::MarketCategory::parse(raw).ok_or_else(|| {
+                BeastError::Config(format!(
+                    "unknown market category '{raw}'; expected one of: central-banks, equities, filings, crypto, defi, prediction, trade, commodities, sanctions, macro"
+                ))
+            })?,
+        ),
+        None => None,
+    };
+    let mq = bs_social::markets::MarketsQuery {
+        query: query.unwrap_or_default(),
+        country,
+        category: parsed_category,
+        limit: limit.min(100),
+        offline,
+    };
+    let report = if offline {
+        bs_social::markets::execute_markets_offline_or_stub(&mq)
+    } else {
+        bs_social::markets::route_markets(&mq)
+    };
+    let supported_countries_count = bs_social::markets::supported_market_countries().len();
+    let payload = serde_json::json!({
+        "action": "markets",
+        "query": report.query,
+        "country": report.country,
+        "category": report.category,
+        "sources": report.sources,
+        "disclaimer": report.disclaimer,
+        "supported_countries_count": supported_countries_count,
+        "offline": report.offline,
+        "warnings": report.warnings,
+    });
+    let summary = if report.sources.is_empty() {
+        let mut lines = vec![format!(
+            "markets: 0 source(s) across {supported_countries_count} countries"
+        )];
+        for w in &report.warnings {
+            lines.push(format!("note: {w}"));
+        }
+        lines.push("tip: `markets` routes curated zero-key source catalogs by country/category/keyword (e.g. `bs markets --country US --category equities`).".to_string());
+        lines.push(report.disclaimer.clone());
+        lines.join("\n")
+    } else {
+        format!(
+            "markets: {} source(s) across {supported_countries_count} countries\n{}",
+            report.sources.len(),
+            report.disclaimer
+        )
+    };
+    print_json_or_pretty(&payload, as_json, &summary);
+    Ok(())
+}
+
 /// Prints persisted `WatchStateStore` contents.
 pub fn run_watch_status(state_file: Option<PathBuf>, as_json: bool) -> Result<()> {
     let store = WatchStateStore::new(state_file.unwrap_or_else(default_watch_state_path));
@@ -431,5 +499,34 @@ mod tests {
         assert_eq!(val["category"], "auto");
         assert!(md.starts_with("# Safety Report (auto): peanut"));
         assert_eq!(val["items"], serde_json::json!([]));
+    }
+
+    #[test]
+    fn markets_invalid_category_returns_config_error() {
+        let err = run_markets(
+            Some("bnm".to_string()),
+            Some("MY".to_string()),
+            Some("bogus".to_string()),
+            5,
+            true,
+            true,
+        )
+        .unwrap_err();
+        assert!(matches!(err, BeastError::Config(_)));
+        assert!(err.to_string().contains("unknown market category"));
+    }
+
+    #[test]
+    fn markets_filters_limit_zero_and_offline_succeed() {
+        run_markets(
+            Some("bnm".to_string()),
+            Some("MY".to_string()),
+            Some("central-banks".to_string()),
+            5,
+            true,
+            true,
+        )
+        .expect("markets offline filtered should succeed");
+        run_markets(None, None, None, 0, false, true).expect("markets limit 0 should succeed");
     }
 }

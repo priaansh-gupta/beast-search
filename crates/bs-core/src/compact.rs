@@ -116,8 +116,100 @@ pub fn truncate_with_ellipsis(s: &str, max_chars: usize) -> String {
     out
 }
 
+/// Tracks an open CommonMark fenced code block (backtick or tilde) with its
+/// exact delimiter byte and opening run length.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct FenceMarker {
+    /// Fence delimiter byte: `b'`'` or `b'~'`.
+    pub ch: u8,
+    /// Number of consecutive delimiter characters in the opening fence (`>= 3`).
+    pub len: usize,
+}
+
+impl FenceMarker {
+    /// Parses a CommonMark opening code fence from `line` (after optional leading whitespace).
+    #[must_use]
+    pub fn parse_open(line: &str) -> Option<Self> {
+        let trimmed = line.trim_start();
+        let bytes = trimmed.as_bytes();
+        let ch = *bytes.first()?;
+        if !matches!(ch, b'`' | b'~') {
+            return None;
+        }
+        let len = bytes.iter().take_while(|&&b| b == ch).count();
+        if len < 3 {
+            return None;
+        }
+        let info = &trimmed[len..];
+        if ch == b'`' && info.contains('`') {
+            return None;
+        }
+        Some(Self { ch, len })
+    }
+
+    /// Returns `true` if `line` closes this open fence (same delimiter char,
+    /// run length `>= self.len`, followed only by optional whitespace).
+    #[must_use]
+    pub fn is_close(self, line: &str) -> bool {
+        let trimmed = line.trim_start();
+        let bytes = trimmed.as_bytes();
+        let len = bytes.iter().take_while(|&&b| b == self.ch).count();
+        if len < self.len {
+            return false;
+        }
+        trimmed[len..].trim().is_empty()
+    }
+
+    /// Advances `state` for one line. Returns `true` if `line` opens or closes a fence.
+    pub fn step(state: &mut Option<Self>, line: &str) -> bool {
+        if let Some(open) = *state {
+            if open.is_close(line) {
+                *state = None;
+                return true;
+            }
+            false
+        } else if let Some(open) = Self::parse_open(line) {
+            *state = Some(open);
+            true
+        } else {
+            false
+        }
+    }
+}
+
+/// Sanitizes a Markdown code-fence info string to `[a-zA-Z0-9_+#.-]`, max 32 chars.
+#[must_use]
+pub fn sanitize_fence_info(raw: &str) -> String {
+    let token = raw.split_whitespace().next().unwrap_or("");
+    token
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '+' | '#' | '.' | '-'))
+        .take(32)
+        .collect()
+}
+
+/// Returns the minimum backtick fence width (`>= 3`) that safely wraps `code`
+/// without colliding with any backtick run inside `code`.
+#[must_use]
+pub fn min_backtick_fence_width(code: &str) -> usize {
+    let mut max_run = 0usize;
+    let mut cur_run = 0usize;
+    for b in code.bytes() {
+        if b == b'`' {
+            cur_run += 1;
+            if cur_run > max_run {
+                max_run = cur_run;
+            }
+        } else {
+            cur_run = 0;
+        }
+    }
+    max_run.max(2) + 1
+}
+
 /// Truncates `text` to at most `max_chars` Unicode scalar values in `O(n)` time
-/// while ensuring any opened Markdown ```` ``` ```` code fence is cleanly closed.
+/// while ensuring any opened Markdown backtick or tilde code fence is cleanly
+/// closed with a matching fence of at least the opening run length.
 ///
 /// # Examples
 ///
@@ -138,8 +230,9 @@ pub fn truncate_fence_safe(text: &str, max_chars: usize) -> String {
         return text.to_string();
     }
 
-    let mut in_fence = false;
+    let mut fence: Option<FenceMarker> = None;
     let mut last_fence_open_byte = None;
+    let mut last_fence_open_delim_end_byte = 0usize;
     let mut last_fence_open_chars = 0usize;
     let mut byte_pos = 0usize;
     let mut char_pos = 0usize;
@@ -149,11 +242,18 @@ pub fn truncate_fence_safe(text: &str, max_chars: usize) -> String {
         let next_char_pos = char_pos.saturating_add(line_chars).saturating_add(1);
         let next_byte_pos = (byte_pos + line.len() + 1).min(text.len());
 
-        if line.trim_start().starts_with("```") {
-            in_fence = !in_fence;
-            if in_fence {
+        let prev_fence = fence;
+        let was_open = fence.is_some();
+        if FenceMarker::step(&mut fence, line) {
+            if !was_open {
                 last_fence_open_byte = Some(byte_pos);
+                let leading_ws = line.len() - line.trim_start().len();
+                let open_len = fence.map_or(0, |f| f.len);
+                last_fence_open_delim_end_byte = byte_pos + leading_ws + open_len;
                 last_fence_open_chars = char_pos;
+            } else if char_pos.saturating_add(line_chars) > max_chars {
+                // Closing fence line does not fully fit within max_chars.
+                fence = prev_fence;
             }
         }
         if next_char_pos > max_chars {
@@ -163,8 +263,8 @@ pub fn truncate_fence_safe(text: &str, max_chars: usize) -> String {
         char_pos = next_char_pos;
     }
 
-    let closing_reserve = 4usize; // "\n```"
-    if in_fence {
+    if let Some(open) = fence {
+        let closing_reserve = 1usize + open.len; // "\n" + fence chars
         if max_chars <= closing_reserve
             && let Some(_open_b) = last_fence_open_byte
         {
@@ -172,14 +272,20 @@ pub fn truncate_fence_safe(text: &str, max_chars: usize) -> String {
         }
         let budget = max_chars.saturating_sub(closing_reserve);
         let prefix = truncate_chars(text, budget).trim_end();
-        if let Some(open_b) = last_fence_open_byte
-            && prefix.len() <= open_b
+        if let Some(_open_b) = last_fence_open_byte
+            && prefix.len() < last_fence_open_delim_end_byte
         {
-            return prefix.to_string();
+            return truncate_chars(text, last_fence_open_chars.min(max_chars))
+                .trim_end()
+                .to_string();
         }
         let mut out = String::with_capacity(prefix.len() + closing_reserve);
         out.push_str(prefix);
-        out.push_str("\n```");
+        out.push('\n');
+        let close_ch = char::from(open.ch);
+        for _ in 0..open.len {
+            out.push(close_ch);
+        }
         return out;
     }
 
@@ -210,16 +316,15 @@ pub fn strip_markdown_to_text(input: &str, keep_urls: bool) -> String {
         return String::new();
     }
     let mut out = String::with_capacity(input.len());
-    let mut in_fence = false;
+    let mut fence: Option<FenceMarker> = None;
     let mut consecutive_blank = 0usize;
 
     for raw_line in input.lines() {
         let trimmed = raw_line.trim();
-        if trimmed.starts_with("```") {
-            in_fence = !in_fence;
+        if FenceMarker::step(&mut fence, raw_line) {
             continue;
         }
-        if in_fence {
+        if fence.is_some() {
             push_line(&mut out, raw_line.trim_end());
             consecutive_blank = 0;
             continue;
@@ -590,6 +695,112 @@ fn collapse_table_pipes(line: &str) -> String {
         .join(" | ")
 }
 
+/// Suggests the closest candidate to `query` using bounded Damerau-Levenshtein
+/// edit distance, breaking equal-distance ties by higher corpus frequency.
+///
+/// Each element of `candidates` is `(term, corpus_frequency)`. Returns `None`
+/// if `query` is empty or too short (`< 2` chars), if `query` already matches a
+/// candidate (case-insensitive), or if no candidate falls within the length-scaled
+/// edit distance threshold (`1` for 2–4 chars, `2` for 5–8 chars, `3` for 9+ chars).
+///
+/// # Examples
+///
+/// ```
+/// use bs_core::compact::did_you_mean_weighted;
+///
+/// let corpus = [("feth", 10), ("fetch", 500), ("search", 200)];
+/// assert_eq!(did_you_mean_weighted("fetxh", &corpus).as_deref(), Some("fetch"));
+/// assert_eq!(did_you_mean_weighted("fetch", &corpus), None);
+/// ```
+#[must_use]
+pub fn did_you_mean_weighted(query: &str, candidates: &[(&str, usize)]) -> Option<String> {
+    let q_norm: Vec<char> = query.trim().chars().flat_map(char::to_lowercase).collect();
+    if q_norm.len() < 2 || candidates.is_empty() {
+        return None;
+    }
+    let max_dist = match q_norm.len() {
+        2..=4 => 1,
+        5..=8 => 2,
+        _ => 3,
+    };
+
+    let mut best: Option<(usize, usize, &str)> = None;
+    let mut c_buf: Vec<char> = Vec::new();
+
+    for &(cand, freq) in candidates {
+        let trimmed = cand.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        c_buf.clear();
+        c_buf.extend(trimmed.chars().flat_map(char::to_lowercase));
+        if c_buf == q_norm {
+            return None;
+        }
+        let Some(dist) = damerau_levenshtein_bounded(&q_norm, &c_buf, max_dist) else {
+            continue;
+        };
+        let is_better = match best {
+            None => true,
+            Some((best_dist, best_freq, best_cand)) => {
+                dist < best_dist
+                    || (dist == best_dist
+                        && (freq > best_freq
+                            || (freq == best_freq
+                                && (trimmed.len() < best_cand.len()
+                                    || (trimmed.len() == best_cand.len() && trimmed < best_cand)))))
+            }
+        };
+        if is_better {
+            best = Some((dist, freq, trimmed));
+        }
+    }
+
+    best.map(|(_, _, s)| s.to_string())
+}
+
+fn damerau_levenshtein_bounded(a: &[char], b: &[char], max_dist: usize) -> Option<usize> {
+    let n = a.len();
+    let m = b.len();
+    if n.abs_diff(m) > max_dist {
+        return None;
+    }
+    if n == 0 {
+        return (m <= max_dist).then_some(m);
+    }
+    if m == 0 {
+        return (n <= max_dist).then_some(n);
+    }
+
+    let mut prev2 = vec![0usize; m + 1];
+    let mut prev1: Vec<usize> = (0..=m).collect();
+    let mut curr = vec![0usize; m + 1];
+
+    for i in 1..=n {
+        curr[0] = i;
+        let mut row_min = curr[0];
+        for j in 1..=m {
+            let cost = usize::from(a[i - 1] != b[j - 1]);
+            let mut val = (prev1[j] + 1).min(curr[j - 1] + 1).min(prev1[j - 1] + cost);
+            if i > 1 && j > 1 && a[i - 1] == b[j - 2] && a[i - 2] == b[j - 1] {
+                val = val.min(prev2[j - 2] + 1);
+            }
+            curr[j] = val;
+            if val < row_min {
+                row_min = val;
+            }
+        }
+        if row_min > max_dist {
+            return None;
+        }
+        std::mem::swap(&mut prev2, &mut prev1);
+        std::mem::swap(&mut prev1, &mut curr);
+    }
+
+    let dist = prev1[m];
+    (dist <= max_dist).then_some(dist)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -665,5 +876,55 @@ mod tests {
         assert!(out.contains("Alpha | Site (https://a.test)"));
         assert!(!out.contains("---"));
         assert!(out.contains("Quote text"));
+    }
+
+    #[test]
+    fn dynamic_fence_width_nested_and_tilde_and_sanitize() {
+        let nested = "Intro\n\n````markdown\n```rust\nlet x = 1;\n```\nmore code line\n````\n";
+        let out = truncate_fence_safe(nested, 40);
+        assert!(out.chars().count() <= 40);
+        assert!(out.ends_with("\n````"), "got: {out:?}");
+
+        let tilde = "Intro\n\n~~~~python\nprint('a')\nprint('b')\nprint('c')\n~~~~\n";
+        let tout = truncate_fence_safe(tilde, 32);
+        assert!(tout.chars().count() <= 32);
+        assert!(tout.ends_with("\n~~~~"), "got: {tout:?}");
+
+        assert_eq!(sanitize_fence_info("rust!@# title=foo"), "rust#");
+        assert_eq!(sanitize_fence_info("c++"), "c++");
+        assert_eq!(sanitize_fence_info(&"a".repeat(50)).len(), 32);
+        assert_eq!(min_backtick_fence_width("let x = 1;"), 3);
+        assert_eq!(min_backtick_fence_width("```\ninner\n```"), 4);
+    }
+
+    #[test]
+    fn did_you_mean_weighted_breaks_ties_by_corpus_frequency() {
+        let corpus = [
+            ("feth", 10),
+            ("fetch", 500),
+            ("match", 100),
+            ("search", 250),
+            ("rust", 1000),
+            ("dust", 50),
+        ];
+        // Equal edit distance (1): higher frequency wins regardless of order.
+        assert_eq!(
+            did_you_mean_weighted("fetxh", &corpus).as_deref(),
+            Some("fetch")
+        );
+        assert_eq!(
+            did_you_mean_weighted("bust", &corpus).as_deref(),
+            Some("rust")
+        );
+        // Adjacent transposition counts as distance 1.
+        assert_eq!(
+            did_you_mean_weighted("ruts", &corpus).as_deref(),
+            Some("rust")
+        );
+        // Exact match (case-insensitive) returns None.
+        assert_eq!(did_you_mean_weighted("Search", &corpus), None);
+        // Short or distant queries return None.
+        assert_eq!(did_you_mean_weighted("a", &corpus), None);
+        assert_eq!(did_you_mean_weighted("zzzzzzzzz", &corpus), None);
     }
 }

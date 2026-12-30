@@ -112,7 +112,7 @@ Beispiel für eine selbstheilende Fehlerhülle (`--json`):
 
 ### Häufige Fragen (FAQ)
 
-**Benötigt `bs research` einen OpenAI- oder Anthropic-Key?**
+**Benötigt `bs research` einen externen LLM-API-Key?**
 Nein. Es führt LLM-freie Query-Expansion, RRF-Ranking und BM25-Kompression lokal aus.
 
 **Welche wissenschaftlichen Quellen werden standardmäßig abgefragt?**
@@ -121,4 +121,4 @@ arXiv, Europe PMC und OpenAlex. Mit `--no-academic` (oder `"academic": false` in
 **Wie begrenze ich die Anzahl der Treffer von derselben Website?**
 Nutzen Sie `--per-domain 2` (oder `1` für maximale Domain-Diversität).
 
-Zurück zum [Dokumentationsindex](README.md).
+Zurück zum [Dokumentationsindex](../../../docs/README.md).

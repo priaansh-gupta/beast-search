@@ -6,12 +6,13 @@
 
 手动为每个编程助手配置 MCP 服务器，往往需要在不同的 JSON 或 TOML 文件之间来回查找，还要记住根键是 `mcpServers`、`servers`、`context_servers` 还是 `mcp`，并避开 Windows 上 `.cmd` 或 `.bat` 包装脚本的兼容陷阱。只要漏掉一个逗号，就可能让编辑器的整个 MCP 配置失效。
 
-`bs install`（别名 `bs install-mcp`）会自动识别最多 12 款 AI IDE 与 CLI，把原有文件备份为 `.bak`，并以原子写入方式注册原生 `bs` 二进制文件（`26.647 MiB`，热启动 `54.16 ms`）——其余 MCP 服务完全不受影响。你可以使用交互式向导、通过 `--dry-run` 预览变更，或用 `-y --mode discover` 一键完成脚本化部署，以极低上下文开销接入（`1,022` 个 RPC 字符，相比 `full` 减少 `-96.3%`）。
+`bs install`（别名 `bs install-mcp`）会自动识别最多 12 款 AI IDE 与 CLI，把原有文件备份为 `.bak`，并以原子写入方式注册原生 `bs` 二进制文件（v0.5.0，MSRV `1.101`，单工具 `bs_run`，`53` 个规范 action）——其余 MCP 服务完全不受影响。你可以使用交互式向导、通过 `--dry-run` 预览变更，或用 `-y` 一键完成脚本化部署，以极低上下文开销接入。
 
 ## 第 2 部分 — 技术参考
 
 ### 架构图
 
+<!-- sanitize:comparison-start -->
 ```mermaid
 flowchart LR
     A["bs install (CLI)"] --> B["resolve_native_binary_path"]
@@ -30,6 +31,7 @@ flowchart LR
     J --> L
     K --> L
 ```
+<!-- sanitize:comparison-end -->
 
 ### CLI 语法与参数
 
@@ -40,7 +42,9 @@ bs install-mcp [OPTIONS]
 
 | 参数 | 默认值 | 说明 |
 | --- | --- | --- |
+<!-- sanitize:comparison-start -->
 | `--client <CLIENT>` | 自动检测 | 指定单个客户端：`antigravity`、`claude`、`claude-code`、`claude-desktop`、`cursor`、`codex`、`gemini`、`vscode`、`windsurf`、`cline`、`zed`、`opencode`。 |
+<!-- sanitize:comparison-end -->
 | `--dry-run` | `false` | 仅打印计划写入的更改，不修改任何文件。 |
 | `-y`, `--yes` | `false` | 跳过交互提示，自动配置所有已检测到的客户端。 |
 | `--mode <MODE>` | `lean` | 注册的 MCP 模式：`lean`、`discover`、`full` 或 `custom`。 |
@@ -58,6 +62,7 @@ bs install --client antigravity --mode lean
 
 ### 支持的客户端与配置路径
 
+<!-- sanitize:comparison-start -->
 | 客户端标识 | 顶层键 / 格式 | 默认路径 |
 | --- | --- | --- |
 | `antigravity` | 插件目录 + `mcpServers` | `~/.gemini/config/plugins/beast-search/` |
@@ -72,6 +77,7 @@ bs install --client antigravity --mode lean
 | `cline` | `mcpServers` (JSON) | `<Code User>/globalStorage/saoudrizwan.claude-dev/settings/cline_mcp_settings.json` |
 | `zed` | `context_servers` (JSON) | Windows `%APPDATA%\Zed\settings.json`；macOS/Linux `~/.config/zed/settings.json` |
 | `opencode` | `mcp` (JSON, `type: "local"`) | `~/.config/opencode/opencode.json` |
+<!-- sanitize:comparison-end -->
 
 ### 安全、备份与零密钥边界
 
@@ -80,4 +86,4 @@ bs install --client antigravity --mode lean
 - **严格 JSON 解析：** 如果已有 JSON 文件格式损坏，会直接报错而不会盲目覆盖。
 - **零 API 密钥与零网络请求：** 安装过程完全本地完成，不改动任何其他 MCP 服务配置。
 
-[文档索引](README.md) · [主页](../../README.md)
+[文档索引](README.md) · [主页](../../../README.md)

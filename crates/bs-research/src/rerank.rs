@@ -6,7 +6,7 @@ use std::collections::{HashMap, HashSet};
 
 use bs_search::url_norm::{canonicalize_url, normalized_host};
 
-use crate::types::{ResearchDocument, SourceKind};
+use crate::types::{Comment, ResearchDocument, SourceKind};
 
 /// Number of MinHash permutations used for fast near-duplicate similarity estimation.
 pub const MINHASH_PERMUTATIONS: usize = 64;
@@ -196,6 +196,7 @@ pub fn exact_jaccard_5shingle(a: &str, b: &str) -> f64 {
 }
 
 /// Computes a deterministic 64-hash MinHash signature over 5-shingles.
+#[optimize(speed)]
 #[must_use]
 pub fn minhash_signature(text: &str) -> [u64; MINHASH_PERMUTATIONS] {
     let shingles = shingle_hashes_5(text);
@@ -335,6 +336,14 @@ fn fnv1a_64(bytes: &[u8]) -> u64 {
     hash
 }
 
+/// Mixes two 64-bit hash lanes using Rust `1.101.0` checked `funnel_shl`/`funnel_shr`.
+#[inline]
+#[must_use]
+pub const fn funnel_mix_u64(hi: u64, lo: u64, shift: u32) -> u64 {
+    let s = shift % u64::BITS;
+    hi.funnel_shl(lo, s) ^ hi.funnel_shr(lo, s)
+}
+
 fn splitmix64(mut x: u64) -> u64 {
     x = x.wrapping_add(0x9e37_79b9_7f4a_7c15);
     x = (x ^ (x >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
@@ -390,6 +399,184 @@ fn merge_doc_metadata(target: &mut ResearchDocument, candidate: &ResearchDocumen
             target.outbound_links.push(link.clone());
         }
     }
+}
+
+/// Hub and authority scores produced by iterative HITS link analysis.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct HitsScore {
+    /// Score reflecting how strongly this document links to high-authority documents.
+    pub hub: f64,
+    /// Score reflecting how strongly this document is linked by high-hub documents.
+    pub authority: f64,
+}
+
+/// Computes iterative HITS hub/authority scores over the internal link graph
+/// induced by `ResearchDocument::outbound_links`.
+///
+/// Self-loops and links pointing outside `docs` are ignored. Scores are L2-normalized
+/// on every iteration. If the induced graph has zero edges, returns uniform normalized
+/// scores (`1 / sqrt(n)`).
+#[optimize(speed)]
+#[must_use]
+pub fn compute_hits_scores(docs: &[ResearchDocument], iterations: usize) -> Vec<HitsScore> {
+    let n = docs.len();
+    if n == 0 {
+        return Vec::new();
+    }
+
+    let mut url_to_idx: HashMap<String, usize> = HashMap::with_capacity(n);
+    for (idx, doc) in docs.iter().enumerate() {
+        let canonical = normalize_doc_url(&doc.url, doc.source_kind);
+        if !canonical.is_empty() {
+            url_to_idx.entry(canonical).or_insert(idx);
+        }
+    }
+
+    let mut edges: Vec<(usize, usize)> = Vec::new();
+    let mut seen_edges: HashSet<(usize, usize)> = HashSet::new();
+    for (src_idx, doc) in docs.iter().enumerate() {
+        for link in &doc.outbound_links {
+            let norm = normalize_doc_url(link, SourceKind::Web);
+            if let Some(&dst_idx) = url_to_idx.get(&norm)
+                && src_idx != dst_idx
+                && seen_edges.insert((src_idx, dst_idx))
+            {
+                edges.push((src_idx, dst_idx));
+            }
+        }
+    }
+
+    if edges.is_empty() {
+        let uniform = 1.0 / (n as f64).sqrt();
+        return vec![
+            HitsScore {
+                hub: uniform,
+                authority: uniform,
+            };
+            n
+        ];
+    }
+
+    let iters = iterations.clamp(1, 100);
+    let mut hub = vec![1.0_f64; n];
+    let mut auth = vec![1.0_f64; n];
+    let mut next_hub = vec![0.0_f64; n];
+    let mut next_auth = vec![0.0_f64; n];
+
+    for _ in 0..iters {
+        next_auth.fill(0.0);
+        for &(u, v) in &edges {
+            next_auth[v] += hub[u];
+        }
+        l2_normalize_slice(&mut next_auth);
+
+        next_hub.fill(0.0);
+        for &(u, v) in &edges {
+            next_hub[u] += next_auth[v];
+        }
+        l2_normalize_slice(&mut next_hub);
+
+        std::mem::swap(&mut auth, &mut next_auth);
+        std::mem::swap(&mut hub, &mut next_hub);
+    }
+
+    hub.into_iter()
+        .zip(auth)
+        .map(|(h, a)| HitsScore {
+            hub: h,
+            authority: a,
+        })
+        .collect()
+}
+
+fn l2_normalize_slice(values: &mut [f64]) {
+    let norm = values.iter().map(|v| v * v).sum::<f64>().sqrt();
+    if norm > 0.0 && norm.is_finite() {
+        let inv = 1.0 / norm;
+        for v in values.iter_mut() {
+            *v *= inv;
+        }
+    }
+}
+
+/// Deduplicates typed [`Comment`] entries while preserving first-seen order.
+///
+/// Drops empty/whitespace-only comment bodies. Uses trimmed comment `id` as the
+/// dedup key when present; otherwise falls back to case-folded whitespace-collapsed
+/// comment body text.
+#[must_use]
+pub fn dedup_comments(comments: Vec<Comment>) -> Vec<Comment> {
+    let mut seen_ids: HashSet<String> = HashSet::new();
+    let mut seen_bodies: HashSet<String> = HashSet::new();
+    let mut out = Vec::with_capacity(comments.len());
+
+    for comment in comments {
+        let trimmed_body = comment.body.trim();
+        if trimmed_body.is_empty() {
+            continue;
+        }
+        let norm_id = comment
+            .id
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_ascii_lowercase);
+        if let Some(id_key) = norm_id {
+            if !seen_ids.insert(id_key) {
+                continue;
+            }
+        } else {
+            let body_key = collapse_lower(trimmed_body);
+            if !seen_bodies.insert(body_key) {
+                continue;
+            }
+        }
+        out.push(comment);
+    }
+
+    out
+}
+
+/// Computes total character length of `doc.body` plus deduplicated non-empty comments.
+#[must_use]
+pub fn total_body_and_comments_len(doc: &ResearchDocument, comments: &[Comment]) -> usize {
+    let deduped = dedup_comments(comments.to_vec());
+    let comments_chars: usize = deduped.iter().map(|c| c.body.trim().chars().count()).sum();
+    doc.body.trim().chars().count() + comments_chars
+}
+
+/// Selects the primary candidate with the longest combined `body + deduplicated comments`
+/// character length, breaking ties by `rrf_score` descending then earliest index.
+#[must_use]
+pub fn select_longest_body_with_comments(
+    candidates: &[(ResearchDocument, Vec<Comment>)],
+) -> Option<&(ResearchDocument, Vec<Comment>)> {
+    candidates
+        .iter()
+        .enumerate()
+        .max_by(|(ia, (da, ca)), (ib, (db, cb))| {
+            let la = total_body_and_comments_len(da, ca);
+            let lb = total_body_and_comments_len(db, cb);
+            la.cmp(&lb)
+                .then_with(|| da.rrf_score.total_cmp(&db.rrf_score))
+                .then_with(|| ib.cmp(ia))
+        })
+        .map(|(_, item)| item)
+}
+
+fn collapse_lower(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    for word in text.split_whitespace() {
+        if !out.is_empty() {
+            out.push(' ');
+        }
+        for ch in word.chars() {
+            for lower in ch.to_lowercase() {
+                out.push(lower);
+            }
+        }
+    }
+    out
 }
 
 #[cfg(test)]
@@ -520,5 +707,90 @@ mod tests {
         assert_eq!(selected.len(), 2);
         assert_eq!(selected[0].url, "https://primary.example/1");
         assert_eq!(selected[1].url, "https://security.example/audit");
+    }
+
+    #[test]
+    fn compute_hits_scores_separates_hubs_and_authorities() {
+        let mut hub = mk_doc("https://hub.example/", "hub.example", "Hub", "links out");
+        hub.outbound_links = vec![
+            "https://auth1.example/".to_string(),
+            "https://auth2.example/".to_string(),
+        ];
+        let auth1 = mk_doc("https://auth1.example/", "auth1.example", "A1", "target");
+        let auth2 = mk_doc("https://auth2.example/", "auth2.example", "A2", "target");
+
+        let scores = compute_hits_scores(&[hub, auth1, auth2], 15);
+        assert_eq!(scores.len(), 3);
+        assert!(scores[0].hub > 0.99);
+        assert_eq!(scores[0].authority, 0.0);
+        assert_eq!(scores[1].hub, 0.0);
+        assert!(scores[1].authority > 0.5);
+        assert!(scores[2].authority > 0.5);
+        assert!((scores[1].authority - scores[2].authority).abs() < 1e-9);
+
+        // Disconnected graph returns finite uniform scores.
+        let iso = compute_hits_scores(
+            &[
+                mk_doc("https://x.example/", "x.example", "X", ""),
+                mk_doc("https://y.example/", "y.example", "Y", ""),
+            ],
+            5,
+        );
+        assert!((iso[0].hub - iso[1].hub).abs() < 1e-9);
+        assert!(iso[0].authority.is_finite());
+    }
+
+    #[test]
+    fn dedup_comments_and_select_longest_body_with_comments() {
+        let comments = vec![
+            Comment {
+                id: Some("c1".to_string()),
+                author: Some("alice".to_string()),
+                body: "First insight".to_string(),
+            },
+            Comment {
+                id: Some("C1".to_string()),
+                author: Some("alice".to_string()),
+                body: "Duplicate by id".to_string(),
+            },
+            Comment {
+                id: None,
+                author: Some("bob".to_string()),
+                body: "  Shared   body text ".to_string(),
+            },
+            Comment {
+                id: None,
+                author: Some("carol".to_string()),
+                body: "shared body text".to_string(),
+            },
+            Comment {
+                id: None,
+                author: None,
+                body: "   ".to_string(),
+            },
+        ];
+        let deduped = dedup_comments(comments.clone());
+        assert_eq!(deduped.len(), 2);
+        assert_eq!(deduped[0].id.as_deref(), Some("c1"));
+        assert_eq!(deduped[1].author.as_deref(), Some("bob"));
+
+        let mut short_doc = mk_doc("https://short.example/", "short.example", "Short", "x");
+        short_doc.body = "short".to_string();
+        let mut long_doc = mk_doc("https://long.example/", "long.example", "Long", "y");
+        long_doc.body = "longer body content".to_string();
+
+        let candidates = vec![(short_doc, comments), (long_doc, Vec::new())];
+        let best = select_longest_body_with_comments(&candidates).expect("non-empty");
+        // "short" (5) + "First insight" (13) + "Shared   body text" (18) = 36 > "longer body content" (19)
+        assert_eq!(best.0.url, "https://short.example/");
+    }
+
+    #[test]
+    fn funnel_mix_u64_is_deterministic_and_handles_shift_boundaries() {
+        let a = 0x1234_5678_9abc_def0_u64;
+        let b = 0xfedc_ba98_7654_3210_u64;
+        assert_eq!(funnel_mix_u64(a, b, 0), a ^ b);
+        assert_eq!(funnel_mix_u64(a, b, 64), funnel_mix_u64(a, b, 0));
+        assert_ne!(funnel_mix_u64(a, b, 13), funnel_mix_u64(a, b, 17));
     }
 }

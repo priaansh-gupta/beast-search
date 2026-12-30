@@ -114,7 +114,7 @@ Pour les équipes qui choisissent des sidecars locaux d'extraction web par modè
 - **`ocr_mobile`** (OCR dédié)
 - **`vision_model`** (OCR par vision et légendage de scène à `tier = "high"`)
 
-Tous les hooks sont sur **`off`** par défaut avec zéro poids de modèle embarqué, zéro FFI C et zéro téléchargement automatique. Les sidecars absents ou désactivés émettent `LocalAiOutcome::Fallback` et retombent proprement sur `bs-extract` / `BM25F` en Rust pur. Voir [Configuration](config.md).
+Tous les hooks sont sur **`off`** par défaut avec zéro poids de modèle embarqué, zéro FFI C et zéro téléchargement automatique. Les sidecars absents ou désactivés émettent `LocalAiOutcome::Fallback` et retombent proprement sur `bs-extract` / `BM25F` en Rust pur. Voir [Configuration](../../../docs/config.md).
 
 ### Limites honnêtes sans clé
 
@@ -131,4 +131,4 @@ Oui : `bs extract post https://httpbin.org/post out.json -j '{"hello":"world"}'`
 **L'outil MCP `extract` écrit-il des fichiers sur le disque ?**
 Non. L'outil MCP renvoie directement le texte extrait à l'appelant et prend en charge `regex` en plus de `css_selector`.
 
-Retour à l'[Index de la documentation](README.md).
+Retour à l'[Index de la documentation](../../../docs/README.md).

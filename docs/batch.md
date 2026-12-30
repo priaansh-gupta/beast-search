@@ -2,7 +2,7 @@
 
 `bs batch` runs up to 32 heterogeneous Beast Search tool steps concurrently as a topological directed acyclic graph (DAG). It supports `$prev.<id>` output chaining, per-host rate limiting, dot-path JSON field selection, and partial-failure resilience.
 
-## Part 1 — Marketing Overview
+## Part 1: Marketing Overview
 
 Multi-step research usually devolves into a chain of slow, sequential lookups: search for a topic, map a site, read three docs pages, and check a package manifest. Running them one turn at a time adds latency and wastes context inside an AI workflow.
 
@@ -16,7 +16,7 @@ Who it's for:
 
 ---
 
-## Part 2 — Technical Reference
+## Part 2: Technical Reference
 
 ### Architecture Diagram
 

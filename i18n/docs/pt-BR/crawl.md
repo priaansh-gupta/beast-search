@@ -1,5 +1,7 @@
 # Beast Search `crawl`: Rastreador de sites limitado com retomada por checkpoint
 
+> <!-- v0.5.0-sync -->**Nota de sincronização `v0.5.0`:** Atualizado para MSRV `1.101`, `14` crates em Rust seguro, MCP de ferramenta única `bs_run` (`53` ações canônicas, `markets` #53), `1` skill unificada + `7` referências e `5,099` testes Rust / `5,170` no total. Consulte a referência canônica em [docs/README.md](../../../docs/README.md).
+
 `bs crawl` percorre um site a partir de uma URL inicial com memória limitada, workers concorrentes, controle automático de ritmo e checkpoint opcional em `redb` para pausa e retomada. Ele exporta as páginas descobertas em JSONL, CSV ou Markdown.
 
 ## Parte 1 — Visão geral do produto
@@ -98,4 +100,4 @@ Passe o mesmo diretório `--crawldir <DIR>` na próxima execução. O Beast Sear
 **Por que `crawl` não é exposto como ferramenta MCP?**
 Rastrear centenas de páginas pode levar minutos. Em sessões MCP, use `map` para descobrir URLs e `fetch_batch` para ler as páginas específicas que você precisa.
 
-Voltar ao [Índice de Documentação](README.md).
+Voltar ao [Índice de Documentação](../../../docs/README.md).

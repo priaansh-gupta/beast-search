@@ -4,11 +4,11 @@ Beast Search (`bs jobs`) queries public Applicant Tracking System (ATS) APIs, fr
 
 Back to [Docs Index](README.md) · [Hunter](hunter.md) · [Communities](communities.md) · [APIs](apis.md)
 
-## Part 1 — Marketing Overview
+## Part 1: Marketing Overview
 
 Job hunting and recruiting research usually mean jumping between dozens of company career pages, noisy aggregator sites, and login walls. Commercial job APIs often charge monthly subscriptions just to return listings that companies already publish publicly on their own sites.
 
-Beast Search skips the middlemen. Search by role or company to pull fresh openings directly from public hiring systems, free remote feeds, and regional job boards—with direct application links, zero accounts, and zero aggregator repost noise.
+Beast Search skips the middlemen. Search by role or company to pull fresh openings directly from public hiring systems, free remote feeds, and regional job boards, with direct application links, zero accounts, and zero aggregator repost noise.
 
 Who it's for:
 
@@ -18,7 +18,7 @@ Who it's for:
 
 ---
 
-## Part 2 — Technical Reference
+## Part 2: Technical Reference
 
 ### Architecture (`v0.2.0`)
 
@@ -66,7 +66,7 @@ bs jobs "backend" --region europe --ats-only
 
 When `--company` is provided, `bs jobs` accepts either a plain company name (slug lookup across supported ATS platforms) or a full careers URL pointing at a company board.
 
-### Jobs `v2` Capabilities (`v0.4.0`)
+### Jobs `v2` Capabilities (`v0.5.0`)
 
 - **120 Dedicated Pure-Rust ATS Parsers:** Covers major hiring systems directly alongside **399 cataloged zero-key multi-board specs** and a universal `schema.org/JobPosting` JSON-LD extractor.
 - **Zero-LLM JD/Resume Match Scorer:** Deterministic keyword and facet overlap scoring with zero LLM API calls.
@@ -76,7 +76,7 @@ When `--company` is provided, `bs jobs` accepts either a plain company name (slu
 
 ### MCP Tool
 
-Tool name: `jobs` (available in `full` — 39 tools, `custom`, and `discover` — 2 tools modes).
+Action name: `jobs` (via 1-tool `bs_run`, `53` canonical actions).
 
 **Request:**
 

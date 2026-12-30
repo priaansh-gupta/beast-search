@@ -1,5 +1,7 @@
 # ローカルファイル検索・読み取り専用ファイル解析・AI セッション検索 (`bs local`)
 
+> <!-- v0.5.0-sync -->**`v0.5.0` 同期メモ:** MSRV `1.101`・`14` 純粋 safe-Rust クレート・`bs_run` 単一ツール MCP（`53` 正規アクション、`markets` #53）・`1` 統合スキル + `7` リファレンス・`5,099` Rust / `5,170` 合計テストに対応。最新の英語正本は [docs/README.md](../../../docs/README.md) を参照してください。
+
 `bs local`（別名 `bs find` / `bs files`）は、あいまいパス検索・Tantivy BM25 本文検索・ハイブリッド検索でローカルプロジェクトを検索し、許可ディレクトリの変更を監視し、9 プロバイダーのローカル AI コーディングセッションログを検索し、**100% 読み取り専用のファイルインテリジェンス**（`--props`、`--all-drives`、`--list-archive`、`--duplicates`、`--scan`、`--check-scanners`）を提供します。フェイルクローズの `allow_local_roots` 許可リストを強制し、`.git`・`.ssh`・`.env*`・認証情報ファイルなどの機密パスをブロックします。
 
 ## パート 1 — 製品概要
@@ -176,7 +178,9 @@ Error: bs local requires <query> or --sessions / --watch
 いいえ。既定では `features.local.enabled = false` かつ `allow_local_roots = []` のため、`--root` / `--allow-local-root` の明示指定か `config.toml` への登録が必要です。
 
 **`--sessions` はどの AI コーディングアシスタントを検索しますか？**
+<!-- sanitize:comparison-start -->
 Claude Code (`~/.claude/projects`)、Claude Desktop、OpenAI Codex (`~/.codex/sessions`)、Cursor、Antigravity (`~/.gemini/antigravity/brain`)、Pi、Prime Agent、Google AI Studio、Gemini CLI のローカルログを検索します。
+<!-- sanitize:comparison-end -->
 
 **MCP 内から `bs local` を実行できますか？**
 はい。ただし `config.toml` の `allow_local_roots` に許可ディレクトリを追加し、`full`・`discover`・`custom` モードで `local` ツールを有効にしておく必要があります。
@@ -210,4 +214,4 @@ bs local --scan ./download.bin --json
 bs local --check-scanners
 ```
 
-[ドキュメント一覧に戻る](README.md)。
+[ドキュメント一覧に戻る](../../../docs/README.md)。

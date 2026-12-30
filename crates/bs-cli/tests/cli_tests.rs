@@ -289,10 +289,11 @@ fn compiled_bs_binary_serves_mcp_stdio_and_early_eof() {
         msgs.iter()
             .any(|m| m["id"] == 1 && m["result"]["serverInfo"]["name"] == "beast-search")
     );
-    assert!(
-        msgs.iter()
-            .any(|m| m["id"] == 2 && m["result"]["tools"].as_array().unwrap().len() == 2)
-    );
+    assert!(msgs.iter().any(|m| {
+        m["id"] == 2
+            && m["result"]["tools"].as_array().unwrap().len() == 1
+            && m["result"]["tools"][0]["name"] == "bs_run"
+    }));
     assert!(msgs.iter().any(|m| {
         m["id"] == 3
             && m["result"]["isError"] == true

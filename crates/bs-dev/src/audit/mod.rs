@@ -7,6 +7,7 @@ pub mod graph;
 pub mod keywords;
 pub mod robots;
 pub mod rules;
+pub mod sarif;
 pub mod seo_checks;
 
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -48,6 +49,7 @@ pub use robots::{
     probe_geo_endpoints,
 };
 pub use rules::{AuditIssue, RULE_CATALOG, RuleCategory, RuleDef, Severity, evaluate_rules};
+pub use sarif::{build_sarif, format_sarif};
 pub use seo_checks::{
     AnchorCheckReport, HreflangEntry, HreflangIssueKind, HreflangReciprocityIssue, HreflangReport,
     NearDuplicatePair, RedirectChainSummary, RedirectHop, check_fragment_anchors,

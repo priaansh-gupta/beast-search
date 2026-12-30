@@ -14,10 +14,11 @@ description = "Three-tier zero-API-key job search engine (ATS APIs, free feeds, 
 workspace = true
 
 [dependencies]
-bs-core = { version = "0.4.10", path = "../bs-core" }
-bs-search = { version = "0.4.10", path = "../bs-search" }
+bs-core = { version = "0.5.0", path = "../bs-core" }
+bs-search = { version = "0.5.0", path = "../bs-search" }
 futures-util = "0.3"
 percent-encoding = "2.3"
+quick-xml.workspace = true
 regex = "1"
 serde.workspace = true
 serde_json = "1"
@@ -29,3 +30,4 @@ url = "2.5"
 async-trait.workspace = true
 bytes.workspace = true
 tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }
+wiremock.workspace = true

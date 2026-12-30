@@ -1,13 +1,14 @@
 #![forbid(unsafe_code)]
 //! Tier 1 orchestrator for direct public ATS JSON/XML APIs.
 
-pub mod freehire;
+pub mod ats_catalog;
 pub mod parsers_a;
 pub mod parsers_b;
-pub mod parsers_fh_a_e;
-pub mod parsers_fh_f_m;
-pub mod parsers_fh_n_s;
-pub mod parsers_fh_t_z;
+pub mod parsers_cat_a_e;
+pub mod parsers_cat_f_m;
+pub mod parsers_cat_n_s;
+pub mod parsers_cat_t_z;
+pub mod tier1_ext;
 pub mod wave_b2;
 
 use std::sync::Arc;
@@ -28,6 +29,10 @@ const ATS_LEG_TIMEOUT_MS: u64 = 5_000;
 const ATS_TIER_DEADLINE: Duration = Duration::from_secs(7);
 
 /// Selects ATS targets for `query` (explicit `companies` or top matching registry boards).
+///
+/// When `query.country` specifies a country other than `"GLOBAL"`, only boards
+/// matching that country or `"GLOBAL"` are returned; no silent fallback to
+/// unrelated countries is performed if none match.
 #[must_use]
 pub fn select_targets(query: &JobQuery) -> Vec<AtsCompany> {
     if !query.companies.is_empty() {
@@ -38,13 +43,20 @@ pub fn select_targets(query: &JobQuery) -> Vec<AtsCompany> {
             .collect();
     }
 
+    select_targets_from(ats_companies(), query)
+}
+
+fn select_targets_from(companies: &[AtsCompany], query: &JobQuery) -> Vec<AtsCompany> {
+    if query.limit == 0 {
+        return Vec::new();
+    }
     let limit = query.max_ats_boards.max(1);
     let want_country = query
         .country
         .as_deref()
         .map(|c| c.trim().to_ascii_uppercase());
 
-    let mut candidates: Vec<&AtsCompany> = ats_companies()
+    companies
         .iter()
         .filter(|c| match &want_country {
             None => true,
@@ -53,13 +65,9 @@ pub fn select_targets(query: &JobQuery) -> Vec<AtsCompany> {
                 c.country.eq_ignore_ascii_case(wc) || c.country.eq_ignore_ascii_case("GLOBAL")
             }
         })
-        .collect();
-
-    if candidates.is_empty() {
-        candidates = ats_companies().iter().collect();
-    }
-
-    candidates.into_iter().take(limit).cloned().collect()
+        .take(limit)
+        .cloned()
+        .collect()
 }
 
 /// Builds the [`FetchRequest`] for a given [`AtsCompany`] board.
@@ -149,6 +157,23 @@ pub async fn fetch_ats_jobs(
     query: &JobQuery,
 ) -> (Vec<JobRecord>, Vec<SourceDiagnostic>) {
     let targets = select_targets(query);
+    if targets.is_empty()
+        && let Some(country) = query
+            .country
+            .as_deref()
+            .map(str::trim)
+            .filter(|c| !c.is_empty())
+    {
+        return (
+            Vec::new(),
+            vec![SourceDiagnostic {
+                source: "ats".to_string(),
+                tier: JobTier::Ats,
+                count: 0,
+                warning: Some(format!("no ATS boards matched country '{country}'")),
+            }],
+        );
+    }
     let sem = Arc::new(Semaphore::new(MAX_CONCURRENT_ATS));
     let q_text = query.query.clone();
 
@@ -273,20 +298,76 @@ pub async fn fetch_ats_jobs(
     (jobs, diagnostics)
 }
 
-/// Dispatches response parsing across all dedicated Freehire ATS parser shards.
+/// Dispatches response parsing across all dedicated catalog ATS parser shards.
 #[must_use]
-pub fn dispatch_freehire_dedicated(name: &str, body: &str, base: &str) -> Option<Vec<JobRecord>> {
-    parsers_fh_a_e::dispatch_fh_a_e(name, body, base)
-        .or_else(|| parsers_fh_f_m::dispatch_fh_f_m(name, body, base))
-        .or_else(|| parsers_fh_n_s::dispatch_fh_n_s(name, body, base))
-        .or_else(|| parsers_fh_t_z::dispatch_fh_t_z(name, body, base))
+pub fn dispatch_catalog_dedicated(name: &str, body: &str, base: &str) -> Option<Vec<JobRecord>> {
+    parsers_cat_a_e::dispatch_cat_a_e(name, body, base)
+        .or_else(|| parsers_cat_f_m::dispatch_cat_f_m(name, body, base))
+        .or_else(|| parsers_cat_n_s::dispatch_cat_n_s(name, body, base))
+        .or_else(|| parsers_cat_t_z::dispatch_cat_t_z(name, body, base))
 }
 
-/// Returns the total count of dedicated Freehire ATS parsers across all 4 shards.
+/// Returns the total count of dedicated catalog ATS parsers across all 4 shards.
 #[must_use]
-pub fn dedicated_freehire_count() -> usize {
-    parsers_fh_a_e::supported_fh_a_e().len()
-        + parsers_fh_f_m::supported_fh_f_m().len()
-        + parsers_fh_n_s::supported_fh_n_s().len()
-        + parsers_fh_t_z::supported_fh_t_z().len()
+pub fn dedicated_catalog_count() -> usize {
+    parsers_cat_a_e::supported_cat_a_e().len()
+        + parsers_cat_f_m::supported_cat_f_m().len()
+        + parsers_cat_n_s::supported_cat_n_s().len()
+        + parsers_cat_t_z::supported_cat_t_z().len()
+}
+
+#[cfg(test)]
+mod country_filter_tests {
+    use super::*;
+
+    fn sample_company(name: &str, country: &str) -> AtsCompany {
+        AtsCompany {
+            name: name.to_string(),
+            ats: AtsPlatform::Greenhouse,
+            slug: name.to_ascii_lowercase(),
+            board_url: format!("https://boards.greenhouse.io/{}", name.to_ascii_lowercase()),
+            country: country.to_string(),
+        }
+    }
+
+    #[test]
+    fn select_targets_does_not_silently_fallback_on_unmatched_country() {
+        let companies = vec![sample_company("Alpha", "US"), sample_company("Beta", "DE")];
+        let mut q = JobQuery::new("rust");
+        q.country = Some("ZZ".to_string());
+        q.max_ats_boards = 10;
+
+        let selected = select_targets_from(&companies, &q);
+        assert!(
+            selected.is_empty(),
+            "expected no boards for unmatched country ZZ, got {selected:?}"
+        );
+    }
+
+    #[test]
+    fn select_targets_matches_requested_country_and_global() {
+        let companies = vec![
+            sample_company("Alpha", "US"),
+            sample_company("Beta", "DE"),
+            sample_company("Gamma", "Global"),
+        ];
+        let mut q = JobQuery::new("rust");
+        q.country = Some("de".to_string());
+        q.max_ats_boards = 10;
+
+        let selected = select_targets_from(&companies, &q);
+        let names: Vec<&str> = selected.iter().map(|c| c.name.as_str()).collect();
+        assert_eq!(names, vec!["Beta", "Gamma"]);
+    }
+
+    #[test]
+    fn select_targets_returns_empty_when_limit_is_zero() {
+        let companies = vec![sample_company("Alpha", "US")];
+        let mut q = JobQuery::new("rust");
+        q.limit = 0;
+        q.max_ats_boards = 10;
+
+        let selected = select_targets_from(&companies, &q);
+        assert!(selected.is_empty());
+    }
 }

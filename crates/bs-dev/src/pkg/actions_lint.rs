@@ -48,9 +48,7 @@ pub struct WorkflowFinding {
 #[must_use]
 pub fn lint_github_workflow(yaml: &str) -> Vec<WorkflowFinding> {
     let mut findings = Vec::new();
-    let has_pr_target = yaml
-        .lines()
-        .any(|l| l.trim_start().starts_with("pull_request_target"));
+    let has_pr_target = has_pull_request_target_trigger(yaml);
 
     let mut in_run_block = false;
     let mut run_indent = 0usize;
@@ -69,7 +67,10 @@ pub fn lint_github_workflow(yaml: &str) -> Vec<WorkflowFinding> {
         if in_run_block && indent <= run_indent {
             in_run_block = false;
         }
-        if in_checkout_step && indent <= checkout_indent && trimmed.starts_with("- ") {
+        if in_checkout_step
+            && (indent < checkout_indent
+                || (indent == checkout_indent && trimmed.starts_with("- ")))
+        {
             in_checkout_step = false;
         }
 
@@ -92,9 +93,13 @@ pub fn lint_github_workflow(yaml: &str) -> Vec<WorkflowFinding> {
         if let Some(caps) = RE_USES.captures(trimmed)
             && let Some(action_ref) = caps.get(1).map(|m| m.as_str())
         {
-            if has_pr_target && action_ref.starts_with("actions/checkout@") {
-                in_checkout_step = true;
-                checkout_indent = indent;
+            if has_pr_target {
+                if action_ref.starts_with("actions/checkout@") || action_ref == "actions/checkout" {
+                    in_checkout_step = true;
+                    checkout_indent = indent;
+                } else {
+                    in_checkout_step = false;
+                }
             }
             if is_unpinned_remote_action(action_ref) {
                 findings.push(WorkflowFinding {
@@ -147,6 +152,34 @@ pub fn lint_github_workflow(yaml: &str) -> Vec<WorkflowFinding> {
     }
 
     findings
+}
+
+fn has_pull_request_target_trigger(yaml: &str) -> bool {
+    yaml.lines().any(|raw_line| {
+        let trimmed = raw_line.trim();
+        if trimmed.is_empty() || trimmed.starts_with('#') {
+            return false;
+        }
+        let code = trimmed.split('#').next().unwrap_or("").trim();
+        if code == "pull_request_target"
+            || code.starts_with("pull_request_target:")
+            || code.starts_with("- pull_request_target")
+        {
+            return true;
+        }
+        if let Some(after_on) = code.strip_prefix("on:") {
+            let val = after_on.trim();
+            if val == "pull_request_target" {
+                return true;
+            }
+            if let Some(inner) = val.strip_prefix('[').and_then(|s| s.strip_suffix(']')) {
+                return inner
+                    .split(',')
+                    .any(|item| item.trim().trim_matches(['\'', '"']) == "pull_request_target");
+            }
+        }
+        false
+    })
 }
 
 fn check_untrusted_interpolation(
@@ -229,5 +262,71 @@ jobs:
       - run: cargo test
 "#;
         assert!(lint_github_workflow(workflow).is_empty());
+    }
+
+    #[test]
+    fn gha001_detects_inline_trigger_and_avoids_cross_job_false_positive() {
+        let inline_trigger = r#"
+name: PR Target Inline
+on: [push, pull_request_target]
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+"#;
+        let findings = lint_github_workflow(inline_trigger);
+        assert!(
+            findings.iter().any(|f| f.rule_id == "GHA001"),
+            "expected GHA001 for inline pull_request_target trigger, got {findings:?}"
+        );
+
+        let cross_job_safe = r#"
+name: PR Target Safe
+on:
+  pull_request_target:
+permissions:
+  contents: read
+jobs:
+  checkout_base:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout base
+        uses: actions/checkout@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+  other_job:
+    runs-on: ubuntu-latest
+    with:
+      ref: ${{ github.event.pull_request.head.sha }}
+"#;
+        let safe_findings = lint_github_workflow(cross_job_safe);
+        assert!(
+            safe_findings.iter().all(|f| f.rule_id != "GHA001"),
+            "must not leak checkout step state into subsequent job: {safe_findings:?}"
+        );
+
+        let next_step_other_action = r#"
+name: PR Target Separate Step
+on:
+  pull_request_target:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout base
+        uses: actions/checkout@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+      - name: Other action
+        uses: actions/setup-node@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+"#;
+        let step_findings = lint_github_workflow(next_step_other_action);
+        assert!(
+            step_findings.iter().all(|f| f.rule_id != "GHA001"),
+            "must not fire GHA001 on a non-checkout step: {step_findings:?}"
+        );
     }
 }

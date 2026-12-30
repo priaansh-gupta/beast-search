@@ -1,4 +1,5 @@
 #![forbid(unsafe_code)]
+#![allow(deprecated)]
 //! HTTP transport security, full-mode tools, and search fixture parity tests for `bs-mcp`.
 
 use std::sync::Arc;
@@ -269,58 +270,11 @@ async fn full_mode_extract_fetch_batch_and_cdp_validation() {
         .iter()
         .map(|t| t["name"].as_str().unwrap())
         .collect();
-    assert_eq!(
-        names,
-        vec![
-            "academia",
-            "apis",
-            "audit",
-            "batch",
-            "books",
-            "colors",
-            "communities",
-            "dataset",
-            "deals",
-            "design",
-            "docs",
-            "doomscroll",
-            "extract",
-            "fetch",
-            "fetch_batch",
-            "fonts",
-            "free",
-            "git",
-            "intent",
-            "investors",
-            "jobs",
-            "legal",
-            "map",
-            "maps",
-            "media",
-            "music",
-            "news",
-            "osint",
-            "papers",
-            "patents",
-            "pkg",
-            "prospects",
-            "reddit",
-            "research",
-            "safety",
-            "search",
-            "search_batch",
-            "shop",
-            "site_check",
-            "skill_search",
-            "social",
-            "sponsors",
-            "startups",
-            "ui",
-            "visas",
-            "vuln",
-            "youtube"
-        ]
-    );
+    assert_eq!(names, vec!["bs_run"]);
+    let actions = list["result"]["tools"][0]["inputSchema"]["properties"]["action"]["enum"]
+        .as_array()
+        .unwrap();
+    assert!(actions.len() >= 52, "expected 52+ bs_run actions");
 
     let ext = server
         .handle_line(

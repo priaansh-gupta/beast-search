@@ -293,7 +293,7 @@ func resolveInvocation(
 					Code:       "unsafe windows batch shim",
 					Why:        fmt.Sprintf("refusing to spawn %s batch shim %q directly via cmd.exe (injection risk)", label, candidate),
 					Suggestion: "Set BS_BIN or BS_BINARY_PATH to the native bs.exe binary (e.g. ~/.cache/beast-search/v*/bs.exe).",
-					Example:    `set BS_BINARY_PATH=%USERPROFILE%\.cache\beast-search\v0.4.9\bs.exe`,
+					Example:    `set BS_BINARY_PATH=%USERPROFILE%\.cache\beast-search\v0.5.0\bs.exe`,
 				},
 			}
 		}
@@ -403,6 +403,12 @@ func defaultExecRunner(ctx context.Context, binary string, args []string, workDi
 			ExitCode: 0,
 		}, nil
 	}
+	if ctxErr := ctx.Err(); ctxErr != nil {
+		return RunResult{
+			Stdout: stdout.String(),
+			Stderr: stderr.String(),
+		}, ctxErr
+	}
 	var exitErr *exec.ExitError
 	if errors.As(err, &exitErr) {
 		return RunResult{
@@ -417,44 +423,85 @@ func defaultExecRunner(ctx context.Context, binary string, args []string, workDi
 	}, err
 }
 
+// extractTrailingJSON returns raw if it is valid JSON, or recovers a trailing
+// JSON object/array emitted after non-JSON log lines.
+func extractTrailingJSON(raw string) (string, bool) {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return "", false
+	}
+	if json.Valid([]byte(trimmed)) {
+		return trimmed, true
+	}
+	lines := strings.Split(trimmed, "\n")
+	for i := len(lines) - 1; i >= 0; i-- {
+		line := strings.TrimSpace(lines[i])
+		if line == "" {
+			continue
+		}
+		if (strings.HasPrefix(line, "{") || strings.HasPrefix(line, "[")) && json.Valid([]byte(line)) {
+			return line, true
+		}
+		if strings.HasPrefix(line, "{") || strings.HasPrefix(line, "[") {
+			candidate := strings.TrimSpace(strings.Join(lines[i:], "\n"))
+			if json.Valid([]byte(candidate)) {
+				return candidate, true
+			}
+		}
+	}
+	return "", false
+}
+
 // ParseErrorEnvelope decodes a self-healing JSON error envelope from stderr or stdout.
+// It supports both the canonical v0.5.0 nested envelope and the legacy flat fallback,
+// including trailing-JSON recovery when log lines precede the JSON payload.
 func ParseErrorEnvelope(stderr, stdout string, exitCode int) ErrorEnvelope {
 	type nestedBody struct {
-		Code         string   `json:"code"`
-		Message      string   `json:"message"`
-		Retryable    *bool    `json:"retryable"`
-		DidYouMean   []string `json:"did_you_mean"`
-		RetryExample string   `json:"retry_example"`
-		Hint         string   `json:"hint"`
+		Code           string          `json:"code"`
+		Message        string          `json:"message"`
+		Retryable      *bool           `json:"retryable"`
+		DidYouMean     []string        `json:"did_you_mean"`
+		RetryExample   string          `json:"retry_example"`
+		Hint           string          `json:"hint"`
+		ExpectedSchema json.RawMessage `json:"expected_schema"`
+		Field          string          `json:"field"`
 	}
 	type nestedEnvelope struct {
 		Error nestedBody `json:"error"`
 	}
 	for _, raw := range []string{stderr, stdout} {
-		trimmed := strings.TrimSpace(raw)
-		if trimmed == "" {
+		candidate, ok := extractTrailingJSON(raw)
+		if !ok {
 			continue
 		}
 		var nested nestedEnvelope
-		if err := json.Unmarshal([]byte(trimmed), &nested); err == nil && nested.Error.Code != "" {
+		if err := json.Unmarshal([]byte(candidate), &nested); err == nil && nested.Error.Code != "" {
 			b := nested.Error
 			return ErrorEnvelope{
-				Error:        b.Code,
-				Why:          b.Message,
-				Suggestion:   b.Hint,
-				Example:      b.RetryExample,
-				Code:         b.Code,
-				Message:      b.Message,
-				Retryable:    b.Retryable,
-				DidYouMean:   b.DidYouMean,
-				RetryExample: b.RetryExample,
-				Hint:         b.Hint,
+				Error:          b.Code,
+				Why:            b.Message,
+				Suggestion:     b.Hint,
+				Example:        b.RetryExample,
+				Code:           b.Code,
+				Message:        b.Message,
+				Retryable:      b.Retryable,
+				DidYouMean:     b.DidYouMean,
+				RetryExample:   b.RetryExample,
+				Hint:           b.Hint,
+				ExpectedSchema: b.ExpectedSchema,
+				Field:          b.Field,
 			}
 		}
 		var env ErrorEnvelope
-		if err := json.Unmarshal([]byte(trimmed), &env); err == nil && env.Error != "" {
+		if err := json.Unmarshal([]byte(candidate), &env); err == nil && env.Error != "" {
 			if env.Code == "" {
 				env.Code = env.Error
+			}
+			if env.Message == "" && env.Why != "" {
+				env.Message = env.Why
+			}
+			if env.Suggestion == "" && env.Hint != "" {
+				env.Suggestion = env.Hint
 			}
 			return env
 		}
@@ -512,10 +559,21 @@ func (c *Client) RunRaw(ctx context.Context, command string, args []string) (Run
 	result, err := c.runner(runCtx, c.binary, runArgs, c.workDir, c.env)
 	duration := time.Since(start)
 	if err != nil {
+		code := "process execution failed"
+		why := err.Error()
+		if errors.Is(err, context.DeadlineExceeded) {
+			code = "TIMEOUT"
+			why = fmt.Sprintf("command %q timed out: %v", command, err)
+		} else if errors.Is(err, context.Canceled) {
+			code = "CANCELED"
+			why = fmt.Sprintf("command %q canceled: %v", command, err)
+		}
 		sdkErr := &BeastSearchError{
 			Envelope: ErrorEnvelope{
-				Error:      "process execution failed",
-				Why:        err.Error(),
+				Error:      code,
+				Code:       code,
+				Why:        why,
+				Message:    why,
 				Suggestion: "Ensure the `bs` binary exists and is executable, or set BS_BIN.",
 				Example:    "export BS_BIN=/path/to/bs",
 			},
@@ -599,7 +657,8 @@ func (c *Client) RunJSON(ctx context.Context, command string, args []string) (js
 			Args:     finalArgs,
 		}
 	}
-	if !json.Valid([]byte(trimmed)) {
+	recovered, ok := extractTrailingJSON(trimmed)
+	if !ok {
 		return nil, &BeastSearchError{
 			Envelope: ErrorEnvelope{
 				Error: "invalid JSON output",
@@ -610,7 +669,7 @@ func (c *Client) RunJSON(ctx context.Context, command string, args []string) (js
 			Args:     finalArgs,
 		}
 	}
-	return json.RawMessage(trimmed), nil
+	return json.RawMessage(recovered), nil
 }
 
 func (c *Client) Search(ctx context.Context, query string, opts SearchOptions) (json.RawMessage, error) {
@@ -672,7 +731,7 @@ func (c *Client) Fetch(ctx context.Context, url string, opts FetchOptions) (json
 }
 
 func (c *Client) Extract(ctx context.Context, method, url, out string, opts ExtractOptions) (RunResult, error) {
-	args := []string{"extract", method, url, out}
+	args := []string{"extract", strings.ToLower(strings.TrimSpace(method)), url, out}
 	if opts.CSSSelector != "" {
 		args = append(args, "--css-selector", opts.CSSSelector)
 	}
@@ -936,6 +995,12 @@ func (c *Client) Git(ctx context.Context, target string, opts GitOptions) (json.
 	if opts.Wiki {
 		args = append(args, "--wiki")
 	}
+	if opts.Reverse {
+		args = append(args, "--reverse")
+	}
+	if opts.HistoryFile != "" {
+		args = append(args, "--history", opts.HistoryFile)
+	}
 	if opts.Search != "" {
 		args = append(args, "--search", opts.Search)
 	}
@@ -1003,38 +1068,24 @@ func (c *Client) ConfigReset(ctx context.Context) (ConfigResetResult, error) {
 	return ConfigResetResult{Reset: true, Raw: strings.TrimSpace(res.Stdout)}, nil
 }
 
-// Wave 5 local-AI helpers (`local_ai.tier`: off | low | medium | high).
-
-func (c *Client) LocalAIStatus(ctx context.Context) (LocalAIStatus, error) {
-	raw, err := c.ConfigGet(ctx, "local_ai.tier")
+// RuntimeAssetsStatus queries `bs status --json` (read-only, zero disk writes).
+func (c *Client) RuntimeAssetsStatus(ctx context.Context) (RuntimeAssetsStatus, error) {
+	raw, err := c.RunJSON(ctx, "status", []string{"status"})
 	if err != nil {
-		return LocalAIStatus{}, err
+		return RuntimeAssetsStatus{}, err
 	}
-	tier, err := ValidateLocalAITier(raw)
-	if err != nil {
-		return LocalAIStatus{}, err
+	var status RuntimeAssetsStatus
+	if err := json.Unmarshal(raw, &status); err != nil {
+		return RuntimeAssetsStatus{}, &BeastSearchError{
+			Envelope: ErrorEnvelope{
+				Error: "invalid status payload",
+				Why:   fmt.Sprintf("failed to decode RuntimeAssetsStatus: %v", err),
+			},
+			Args:  []string{"status", "--json"},
+			Cause: err,
+		}
 	}
-	return LocalAIStatus{
-		Tier:    tier,
-		Enabled: tier != LocalAITierOff,
-		Raw:     raw,
-	}, nil
-}
-
-func (c *Client) LocalAISetTier(ctx context.Context, tier LocalAITier) (LocalAIStatus, error) {
-	validated, err := ValidateLocalAITier(string(tier))
-	if err != nil {
-		return LocalAIStatus{}, err
-	}
-	raw, err := c.ConfigSet(ctx, "local_ai.tier", string(validated))
-	if err != nil {
-		return LocalAIStatus{}, err
-	}
-	return LocalAIStatus{
-		Tier:    validated,
-		Enabled: validated != LocalAITierOff,
-		Raw:     raw,
-	}, nil
+	return status, nil
 }
 
 // Wave D & Wave E domain wrappers.
@@ -1434,9 +1485,15 @@ func (c *Client) Media(ctx context.Context, query string, opts MediaOptions) (js
 }
 
 func (c *Client) News(ctx context.Context, query string, opts NewsOptions) (json.RawMessage, error) {
-	args := []string{"news", query}
+	args := []string{"news"}
+	if q := strings.TrimSpace(query); q != "" {
+		args = append(args, q)
+	}
 	if opts.Country != "" {
 		args = append(args, "--country", opts.Country)
+	}
+	if opts.Topic != "" {
+		args = append(args, "--topic", opts.Topic)
 	}
 	if opts.Limit > 0 || opts.HasLimit {
 		args = append(args, "--limit", strconv.Itoa(opts.Limit))
@@ -1517,12 +1574,445 @@ func (c *Client) Facebook(ctx context.Context, query string, opts FacebookOption
 }
 
 func (c *Client) Doomscroll(ctx context.Context, query string, opts DoomscrollOptions) (json.RawMessage, error) {
-	args := []string{"doomscroll"}
-	if strings.TrimSpace(query) != "" {
-		args = append(args, strings.TrimSpace(query))
+	trimmed := strings.TrimSpace(query)
+	if trimmed == "" {
+		notRetryable := false
+		return nil, &BeastSearchError{
+			Envelope: ErrorEnvelope{
+				Error:        "INVALID_QUERY",
+				Code:         "INVALID_QUERY",
+				Message:      "doomscroll query must not be empty or whitespace",
+				Why:          "doomscroll query must not be empty or whitespace",
+				Suggestion:   "Provide a non-empty topic or keyword.",
+				Hint:         "Provide a non-empty topic or keyword.",
+				Field:        "query",
+				Retryable:    &notRetryable,
+				RetryExample: `client.Doomscroll(ctx, "rust", beastsearch.DoomscrollOptions{Limit: 10})`,
+				Example:      `client.Doomscroll(ctx, "rust", beastsearch.DoomscrollOptions{Limit: 10})`,
+			},
+			Args: []string{"doomscroll"},
+		}
 	}
+	args := []string{"doomscroll", trimmed}
 	if opts.Limit > 0 || opts.HasLimit {
 		args = append(args, "--limit", strconv.Itoa(opts.Limit))
 	}
 	return c.RunJSON(ctx, "doomscroll", args)
+}
+
+// v0.5.0 command wrapper parity.
+
+func (c *Client) SearchBatch(ctx context.Context, queries []string, opts SearchBatchOptions) (json.RawMessage, error) {
+	args := []string{"search-batch"}
+	args = append(args, queries...)
+	if opts.Limit > 0 || opts.HasLimit {
+		args = append(args, "--limit", strconv.Itoa(opts.Limit))
+	}
+	return c.RunJSON(ctx, "search-batch", args)
+}
+
+func (c *Client) Crawl(ctx context.Context, url string, opts CrawlOptions) (json.RawMessage, error) {
+	args := []string{"crawl", url}
+	if opts.Depth > 0 {
+		args = append(args, "--depth", strconv.Itoa(opts.Depth))
+	}
+	if opts.MaxPages > 0 {
+		args = append(args, "--max-pages", strconv.Itoa(opts.MaxPages))
+	}
+	if opts.Concurrency > 0 {
+		args = append(args, "--concurrency", strconv.Itoa(opts.Concurrency))
+	}
+	if opts.Out != "" {
+		args = append(args, "--out", opts.Out)
+	}
+	if opts.Format != "" {
+		args = append(args, "--format", opts.Format)
+	}
+	if opts.CrawlDir != "" {
+		args = append(args, "--crawldir", opts.CrawlDir)
+	}
+	if opts.Robots {
+		args = append(args, "--robots")
+	}
+	for _, domain := range opts.AllowedDomains {
+		args = append(args, "--allowed-domain", domain)
+	}
+	if opts.CSSSelector != "" {
+		args = append(args, "--css-selector", opts.CSSSelector)
+	}
+	return c.RunJSON(ctx, "crawl", args)
+}
+
+func (c *Client) Map(ctx context.Context, url string, opts MapOptions) (json.RawMessage, error) {
+	args := []string{"map", url}
+	if opts.MaxURLs > 0 {
+		args = append(args, "--max-urls", strconv.Itoa(opts.MaxURLs))
+	}
+	if opts.NoLinks {
+		args = append(args, "--no-links")
+	}
+	return c.RunJSON(ctx, "map", args)
+}
+
+func (c *Client) Batch(ctx context.Context, spec string, opts BatchOptions) (json.RawMessage, error) {
+	args := []string{"batch", spec}
+	if opts.Compact {
+		args = append(args, "--compact")
+	}
+	if opts.NoFallbacks {
+		args = append(args, "--no-fallbacks")
+	}
+	return c.RunJSON(ctx, "batch", args)
+}
+
+func (c *Client) Dataset(ctx context.Context, query string, opts DatasetOptions) (json.RawMessage, error) {
+	args := []string{"dataset", query}
+	if len(opts.Sources) > 0 {
+		args = append(args, "--source", strings.Join(opts.Sources, ","))
+	}
+	if opts.Limit > 0 || opts.HasLimit {
+		args = append(args, "--limit", strconv.Itoa(opts.Limit))
+	}
+	if opts.Preview {
+		args = append(args, "--preview")
+	}
+	return c.RunJSON(ctx, "dataset", args)
+}
+
+func (c *Client) Vuln(ctx context.Context, query string, opts VulnOptions) (json.RawMessage, error) {
+	args := []string{"vuln"}
+	if q := strings.TrimSpace(query); q != "" {
+		args = append(args, q)
+	}
+	if opts.SBOMFile != "" {
+		args = append(args, "--sbom-file", opts.SBOMFile)
+	}
+	if opts.Format != "" {
+		args = append(args, "--format", opts.Format)
+	}
+	if opts.Limit > 0 || opts.HasLimit {
+		args = append(args, "--limit", strconv.Itoa(opts.Limit))
+	}
+	return c.RunJSON(ctx, "vuln", args)
+}
+
+func (c *Client) SiteCheck(ctx context.Context, url string, opts SiteCheckOptions) (json.RawMessage, error) {
+	args := []string{"site-check", url}
+	if len(opts.Checks) > 0 {
+		args = append(args, "--checks", strings.Join(opts.Checks, ","))
+	}
+	return c.RunJSON(ctx, "site-check", args)
+}
+
+func (c *Client) UI(ctx context.Context, query string, opts UIOptions) (json.RawMessage, error) {
+	args := []string{"ui"}
+	if q := strings.TrimSpace(query); q != "" {
+		args = append(args, q)
+	}
+	if opts.Framework != "" {
+		args = append(args, "--framework", opts.Framework)
+	}
+	if opts.Category != "" {
+		args = append(args, "--category", opts.Category)
+	}
+	if opts.Style != "" {
+		args = append(args, "--style", opts.Style)
+	}
+	if opts.Theme != "" {
+		args = append(args, "--theme", opts.Theme)
+	}
+	if opts.CRO {
+		args = append(args, "--cro")
+	}
+	if opts.Limit > 0 || opts.HasLimit {
+		args = append(args, "--limit", strconv.Itoa(opts.Limit))
+	}
+	return c.RunJSON(ctx, "ui", args)
+}
+
+func (c *Client) Fonts(ctx context.Context, query string, opts FontsOptions) (json.RawMessage, error) {
+	args := []string{"fonts"}
+	if q := strings.TrimSpace(query); q != "" {
+		args = append(args, q)
+	}
+	if opts.Category != "" {
+		args = append(args, "--category", opts.Category)
+	}
+	if opts.Source != "" {
+		args = append(args, "--source", opts.Source)
+	}
+	if opts.Pairing != "" {
+		args = append(args, "--pairing", opts.Pairing)
+	}
+	if opts.Fontsource {
+		args = append(args, "--fontsource")
+	}
+	if opts.Scale {
+		args = append(args, "--scale")
+	}
+	if opts.Hygiene {
+		args = append(args, "--hygiene")
+	}
+	if opts.Limit > 0 || opts.HasLimit {
+		args = append(args, "--limit", strconv.Itoa(opts.Limit))
+	}
+	return c.RunJSON(ctx, "fonts", args)
+}
+
+func (c *Client) APIs(ctx context.Context, query string, opts APIsOptions) (json.RawMessage, error) {
+	args := []string{"apis"}
+	if q := strings.TrimSpace(query); q != "" {
+		args = append(args, q)
+	}
+	if opts.Category != "" {
+		args = append(args, "--category", opts.Category)
+	}
+	if opts.NoAuth {
+		args = append(args, "--no-auth")
+	}
+	if opts.HTTPS {
+		args = append(args, "--https")
+	}
+	if opts.CORS != "" {
+		args = append(args, "--cors", opts.CORS)
+	}
+	if opts.Check {
+		args = append(args, "--check")
+	}
+	if opts.Limit > 0 || opts.HasLimit {
+		args = append(args, "--limit", strconv.Itoa(opts.Limit))
+	}
+	return c.RunJSON(ctx, "apis", args)
+}
+
+func (c *Client) Free(ctx context.Context, query string, opts FreeOptions) (json.RawMessage, error) {
+	args := []string{"free"}
+	if q := strings.TrimSpace(query); q != "" {
+		args = append(args, q)
+	}
+	if opts.Category != "" {
+		args = append(args, "--category", opts.Category)
+	}
+	if opts.Subcategory != "" {
+		args = append(args, "--subcategory", opts.Subcategory)
+	}
+	if opts.Stack {
+		args = append(args, "--stack")
+	}
+	if opts.Compare {
+		args = append(args, "--compare")
+	}
+	if opts.Limit > 0 || opts.HasLimit {
+		args = append(args, "--limit", strconv.Itoa(opts.Limit))
+	}
+	return c.RunJSON(ctx, "free", args)
+}
+
+func (c *Client) SkillSearch(ctx context.Context, target string, opts SkillSearchOptions) (json.RawMessage, error) {
+	args := []string{"skill-search", target}
+	if opts.Kind != "" {
+		args = append(args, "--kind", opts.Kind)
+	}
+	if opts.Pin != "" {
+		args = append(args, "--pin", opts.Pin)
+	}
+	if opts.VerifyPin != "" {
+		args = append(args, "--verify-pin", opts.VerifyPin)
+	}
+	if opts.Limit > 0 || opts.HasLimit {
+		args = append(args, "--limit", strconv.Itoa(opts.Limit))
+	}
+	return c.RunJSON(ctx, "skill-search", args)
+}
+
+func (c *Client) Design(ctx context.Context, url string, opts DesignOptions) (json.RawMessage, error) {
+	args := []string{"design"}
+	if u := strings.TrimSpace(url); u != "" {
+		args = append(args, u)
+	}
+	if opts.CDPURL != "" {
+		args = append(args, "--cdp-url", opts.CDPURL)
+	}
+	if opts.Width > 0 {
+		args = append(args, "--width", strconv.Itoa(opts.Width))
+	}
+	if opts.Height > 0 {
+		args = append(args, "--height", strconv.Itoa(opts.Height))
+	}
+	if opts.Lint != "" {
+		args = append(args, "--lint", opts.Lint)
+	}
+	if opts.Export != "" {
+		args = append(args, "--export", opts.Export)
+	}
+	if opts.Patterns != "" || opts.HasPatterns {
+		args = append(args, "--patterns", opts.Patterns)
+	}
+	if opts.Breakpoints {
+		args = append(args, "--breakpoints")
+	}
+	return c.RunJSON(ctx, "design", args)
+}
+
+func (c *Client) LinkedIn(ctx context.Context, query string, opts LinkedInOptions) (json.RawMessage, error) {
+	args := []string{"linkedin", query}
+	if opts.Limit > 0 || opts.HasLimit {
+		args = append(args, "--limit", strconv.Itoa(opts.Limit))
+	}
+	if opts.CookieFile != "" {
+		args = append(args, "--cookie-file", opts.CookieFile)
+	}
+	if opts.CDPURL != "" {
+		args = append(args, "--cdp-url", opts.CDPURL)
+	}
+	return c.RunJSON(ctx, "linkedin", args)
+}
+
+func (c *Client) TikTok(ctx context.Context, query string, opts TikTokOptions) (json.RawMessage, error) {
+	args := []string{"tiktok", query}
+	if opts.Limit > 0 || opts.HasLimit {
+		args = append(args, "--limit", strconv.Itoa(opts.Limit))
+	}
+	if opts.CookieFile != "" {
+		args = append(args, "--cookie-file", opts.CookieFile)
+	}
+	if opts.CDPURL != "" {
+		args = append(args, "--cdp-url", opts.CDPURL)
+	}
+	return c.RunJSON(ctx, "tiktok", args)
+}
+
+func (c *Client) MCPSearch(ctx context.Context, target string, opts MCPSearchOptions) (json.RawMessage, error) {
+	args := []string{"mcp-search", target}
+	if opts.Kind != "" {
+		args = append(args, "--kind", opts.Kind)
+	}
+	if opts.Pin != "" {
+		args = append(args, "--pin", opts.Pin)
+	}
+	if opts.VerifyPin != "" {
+		args = append(args, "--verify-pin", opts.VerifyPin)
+	}
+	if opts.Limit > 0 || opts.HasLimit {
+		args = append(args, "--limit", strconv.Itoa(opts.Limit))
+	}
+	return c.RunJSON(ctx, "mcp-search", args)
+}
+
+func (c *Client) Markets(ctx context.Context, query string, opts MarketsOptions) (json.RawMessage, error) {
+	_ = opts
+	args := []string{"markets"}
+	if q := strings.TrimSpace(query); q != "" {
+		args = append(args, q)
+	}
+	return c.RunJSON(ctx, "markets", args)
+}
+
+// Note: `fetch_batch` is an MCP-only (`bs_run`) action with no dedicated CLI subcommand
+// (`cli_subcommand: null` in `tests/parity_matrix.json`), so no CLI wrapper exists in this SDK.
+
+// Hook invokes `bs hook <event>` (fail-open native IDE hook handler; no `--json` flag).
+func (c *Client) Hook(ctx context.Context, event string, opts HookOptions) (RunResult, error) {
+	args := []string{"hook", event}
+	if opts.IDE != "" {
+		args = append(args, "--ide", opts.IDE)
+	}
+	return c.RunRaw(ctx, "hook", args)
+}
+
+// AuthStatus invokes `bs auth status [platform] --json`.
+func (c *Client) AuthStatus(ctx context.Context, platform string) (json.RawMessage, error) {
+	args := []string{"auth", "status"}
+	if p := strings.TrimSpace(platform); p != "" {
+		args = append(args, p)
+	}
+	return c.RunJSON(ctx, "auth.status", args)
+}
+
+// AuthSet invokes `bs auth set <platform> ... --json`.
+func (c *Client) AuthSet(ctx context.Context, platform string, opts AuthSetOptions) (json.RawMessage, error) {
+	args := []string{"auth", "set", platform}
+	if opts.AcceptTOS {
+		args = append(args, "--accept-tos")
+	}
+	if opts.AllowPlaintextAuthFile {
+		args = append(args, "--allow-plaintext-auth-file")
+	}
+	if opts.Stdin {
+		args = append(args, "--stdin")
+	}
+	if opts.FromEnv != "" {
+		args = append(args, "--from-env", opts.FromEnv)
+	}
+	return c.RunJSON(ctx, "auth.set", args)
+}
+
+// AuthRemove invokes `bs auth remove <platform> --json`.
+func (c *Client) AuthRemove(ctx context.Context, platform string) (json.RawMessage, error) {
+	return c.RunJSON(ctx, "auth.remove", []string{"auth", "remove", platform})
+}
+
+// AuthVerify invokes `bs auth verify <platform> --json`.
+func (c *Client) AuthVerify(ctx context.Context, platform string) (json.RawMessage, error) {
+	return c.RunJSON(ctx, "auth.verify", []string{"auth", "verify", platform})
+}
+
+// AnalyticsRecord invokes `bs analytics record <event> ... --json`.
+func (c *Client) AnalyticsRecord(ctx context.Context, event string, opts AnalyticsRecordOptions) (json.RawMessage, error) {
+	args := []string{"analytics", "record", event}
+	if opts.Domain != "" {
+		args = append(args, "--domain", opts.Domain)
+	}
+	if opts.Detail != "" {
+		args = append(args, "--detail", opts.Detail)
+	}
+	if opts.Spool != "" {
+		args = append(args, "--spool", opts.Spool)
+	}
+	return c.RunJSON(ctx, "analytics.record", args)
+}
+
+// AnalyticsQuery invokes `bs analytics query ... --json`.
+func (c *Client) AnalyticsQuery(ctx context.Context, opts AnalyticsQueryOptions) (json.RawMessage, error) {
+	args := []string{"analytics", "query"}
+	if opts.Event != "" {
+		args = append(args, "--event", opts.Event)
+	}
+	if opts.Domain != "" {
+		args = append(args, "--domain", opts.Domain)
+	}
+	if opts.Since > 0 || opts.HasSince {
+		args = append(args, "--since", strconv.FormatUint(opts.Since, 10))
+	}
+	if opts.Limit > 0 || opts.HasLimit {
+		args = append(args, "--limit", strconv.Itoa(opts.Limit))
+	}
+	if opts.Spool != "" {
+		args = append(args, "--spool", opts.Spool)
+	}
+	return c.RunJSON(ctx, "analytics.query", args)
+}
+
+// AnalyticsSummary invokes `bs analytics summary ... --json`.
+func (c *Client) AnalyticsSummary(ctx context.Context, opts AnalyticsSummaryOptions) (json.RawMessage, error) {
+	args := []string{"analytics", "summary"}
+	if opts.Since > 0 || opts.HasSince {
+		args = append(args, "--since", strconv.FormatUint(opts.Since, 10))
+	}
+	if opts.Spool != "" {
+		args = append(args, "--spool", opts.Spool)
+	}
+	return c.RunJSON(ctx, "analytics.summary", args)
+}
+
+// AnalyticsPrune invokes `bs analytics prune ... --json`.
+func (c *Client) AnalyticsPrune(ctx context.Context, opts AnalyticsPruneOptions) (json.RawMessage, error) {
+	args := []string{"analytics", "prune"}
+	if opts.OlderThanSecs > 0 || opts.HasOlderThanSecs {
+		args = append(args, "--older-than-secs", strconv.FormatUint(opts.OlderThanSecs, 10))
+	}
+	if opts.Spool != "" {
+		args = append(args, "--spool", opts.Spool)
+	}
+	return c.RunJSON(ctx, "analytics.prune", args)
 }

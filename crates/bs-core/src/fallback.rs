@@ -333,7 +333,17 @@ fn contains_ascii_case_insensitive(haystack: &[u8], needle: &[u8]) -> bool {
 }
 
 fn extract_href_attr(tag: &str) -> Option<&str> {
-    let idx = tag.find("href")?;
+    let bytes = tag.as_bytes();
+    let mut offset = 0usize;
+    let idx = loop {
+        let rel = tag[offset..].find("href")?;
+        let candidate = offset + rel;
+        let valid_boundary = candidate == 0 || bytes[candidate - 1].is_ascii_whitespace();
+        if valid_boundary {
+            break candidate;
+        }
+        offset = candidate + 4;
+    };
     let rest = tag[idx + 4..].trim_start();
     let rest = rest.strip_prefix('=')?.trim_start();
     if let Some(after_quote) = rest.strip_prefix('"') {
@@ -353,6 +363,71 @@ mod tests {
     fn counts_links_matching_fixture_semantics() {
         let html = br##"<a href="/a">A</a><a href="#top">Top</a><a href=" ">None</a><a>None</a><a href="mailto:a@site.test">Mail</a>"##;
         assert_eq!(count_valid_links(html), 1);
+    }
+
+    #[test]
+    fn ignores_data_href_and_mixed_case_script_schemes() {
+        let html = br##"<a data-href="/nope">No</a><a href='JavaScript:void(0)'>JS</a><a href=/real>Yes</a><a href='/ok'>Ok</a>"##;
+        assert_eq!(count_valid_links(html), 2);
+    }
+
+    #[test]
+    fn stripped_text_len_skips_scripts_styles_and_collapses_ws() {
+        let html =
+            b"<style>body{color:red}</style><script>var x=1;</script><p>  Hello   world </p>";
+        assert_eq!(stripped_text_len(html), "Hello world".len());
+    }
+
+    #[test]
+    fn build_request_headers_respects_case_insensitive_overrides() {
+        let req = FetchRequest {
+            url: "https://example.com".to_string(),
+            headers: vec![
+                ("Referer".to_string(), "https://custom.test/".to_string()),
+                ("referer".to_string(), "https://override.test/".to_string()),
+            ],
+            stealthy_headers: true,
+            negotiate_markdown: true,
+            ..FetchRequest::default()
+        };
+        let headers = build_request_headers(&req, false);
+        let referers: Vec<_> = headers
+            .iter()
+            .filter(|(k, _)| k.eq_ignore_ascii_case("referer"))
+            .collect();
+        assert_eq!(referers.len(), 1);
+        assert_eq!(referers[0].1, "https://override.test/");
+        assert!(
+            headers
+                .iter()
+                .any(|(k, v)| k.eq_ignore_ascii_case("accept") && v.contains("text/markdown"))
+        );
+    }
+
+    #[test]
+    fn proxy_rotator_validates_and_wraps() {
+        assert!(ProxyRotator::new(vec![]).is_err());
+        assert!(ProxyRotator::new(vec!["not a url".to_string()]).is_err());
+        let rotator = ProxyRotator::new(vec![
+            "http://p1.test:8080".to_string(),
+            "socks5://p2.test:1080".to_string(),
+        ])
+        .unwrap();
+        assert_eq!(rotator.len(), 2);
+        assert!(!rotator.is_empty());
+        assert_eq!(rotator.next_proxy(), Some("http://p1.test:8080"));
+        assert_eq!(rotator.next_proxy(), Some("socks5://p2.test:1080"));
+        assert_eq!(rotator.next_proxy(), Some("http://p1.test:8080"));
+    }
+
+    #[test]
+    fn is_proxy_error_filters_non_transport_errors() {
+        assert!(is_proxy_error(&BeastError::Transport(
+            "SOCKS tunnel connection refused".to_string()
+        )));
+        assert!(!is_proxy_error(&BeastError::Config(
+            "proxy url invalid".to_string()
+        )));
     }
 
     #[test]

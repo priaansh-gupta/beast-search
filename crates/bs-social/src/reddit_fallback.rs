@@ -29,6 +29,24 @@ const PULLPUSH_FALLBACK_TIMEOUT_MS: u64 = 6_500;
 const DORK_TIMEOUT_MS: u64 = 2_200;
 const PULLPUSH_HEDGE_GRACE: Duration = Duration::from_millis(800);
 
+/// Maximum concurrent requests per Reddit/archive host, matching `bs_core::MAX_CONCURRENT_PER_HOST`.
+pub const REDDIT_MAX_CONCURRENT_PER_HOST: usize = bs_core::MAX_CONCURRENT_PER_HOST;
+
+/// Maximum permitted comment-tree nesting depth for Reddit threads.
+pub const MAX_REDDIT_DEPTH: usize = 10;
+
+/// Maximum permitted comments extracted from a Reddit thread.
+pub const MAX_REDDIT_COMMENTS: usize = 500;
+
+/// Clamps `(max_depth, max_comments)` to safe bounded ranges.
+#[must_use]
+pub fn clamp_thread_limits(max_depth: usize, max_comments: usize) -> (usize, usize) {
+    (
+        max_depth.min(MAX_REDDIT_DEPTH),
+        max_comments.clamp(1, MAX_REDDIT_COMMENTS),
+    )
+}
+
 pub(crate) fn timed_api_get(url: impl Into<String>) -> FetchRequest {
     let mut req = api_get(url);
     req.timeout_ms = LEG_TIMEOUT_MS;
@@ -675,32 +693,39 @@ pub async fn fetch_thread_archive(
         }
     };
 
-    let comment_limit = max_comments.max(1);
+    let (clamped_depth, comment_limit) = clamp_thread_limits(max_depth, max_comments);
     let comments_url = build_arctic_comments_url(clean_id, comment_limit);
-    let mut comments = match tokio::time::timeout(
+    let comments_opt: Option<Vec<RedditComment>> = match tokio::time::timeout(
         Duration::from_millis(LEG_TIMEOUT_MS),
         fetch_json::<Value>(fetcher, timed_api_get(comments_url), "reddit"),
     )
     .await
     {
-        Ok(Ok(v)) => build_comment_tree(&v, clean_id, max_depth, comment_limit),
-        _ => Vec::new(),
+        Ok(Ok(v)) => parse_archive_comments_option(&v, clean_id, clamped_depth, comment_limit),
+        _ => None,
     };
 
-    if comments.is_empty() && post.num_comments > 0 {
-        let pp_comments_url = format!(
-            "{PULLPUSH_COMMENTS_BASE}?link_id={}&size={comment_limit}",
-            encode_param(clean_id)
-        );
-        if let Ok(Ok(v)) = tokio::time::timeout(
-            Duration::from_millis(PULLPUSH_FALLBACK_TIMEOUT_MS),
-            fetch_json::<Value>(fetcher, pullpush_api_get(pp_comments_url), "reddit"),
-        )
-        .await
-        {
-            comments = build_comment_tree(&v, clean_id, max_depth, comment_limit);
+    let comments = match comments_opt {
+        Some(c) if !c.is_empty() || post.num_comments == 0 => c,
+        Some(_) | None => {
+            let pp_comments_url = format!(
+                "{PULLPUSH_COMMENTS_BASE}?link_id={}&size={comment_limit}",
+                encode_param(clean_id)
+            );
+            match tokio::time::timeout(
+                Duration::from_millis(PULLPUSH_FALLBACK_TIMEOUT_MS),
+                fetch_json::<Value>(fetcher, pullpush_api_get(pp_comments_url), "reddit"),
+            )
+            .await
+            {
+                Ok(Ok(v)) => {
+                    parse_archive_comments_option(&v, clean_id, clamped_depth, comment_limit)
+                        .unwrap_or_default()
+                }
+                _ => Vec::new(),
+            }
         }
-    }
+    };
 
     Some((post, comments))
 }
@@ -747,17 +772,18 @@ pub fn extract_archive_posts(val: &Value) -> Vec<RedditPost> {
     out
 }
 
-/// Reconstructs a nested [`RedditComment`] tree from a flat Arctic Shift `{"data": [...]}` list.
+/// Reconstructs a nested [`RedditComment`] tree from a flat Arctic Shift / PullPush
+/// `{"data": [...]}` list, explicitly distinguishing an empty array `[]` (`Some(vec![])`)
+/// from a missing or non-array `"data"` field (`None`).
 #[must_use]
-pub fn build_comment_tree(
+pub fn parse_archive_comments_option(
     val: &Value,
     link_id: &str,
     max_depth: usize,
     max_comments: usize,
-) -> Vec<RedditComment> {
-    let Some(rows) = val.get("data").and_then(Value::as_array) else {
-        return Vec::new();
-    };
+) -> Option<Vec<RedditComment>> {
+    let rows = val.get("data").and_then(Value::as_array)?;
+    let (clamped_depth, clamped_comments) = clamp_thread_limits(max_depth, max_comments);
     let clean_id = link_id.strip_prefix("t3_").unwrap_or(link_id);
     let root_parent = format!("t3_{clean_id}");
     let mut children_map: HashMap<String, Vec<&Value>> = HashMap::new();
@@ -778,8 +804,25 @@ pub fn build_comment_tree(
         children_map.entry(parent).or_default().push(row);
     }
 
-    let mut remaining = max_comments;
-    collect_children(&root_parent, &children_map, 0, max_depth, &mut remaining)
+    let mut remaining = clamped_comments;
+    Some(collect_children(
+        &root_parent,
+        &children_map,
+        0,
+        clamped_depth,
+        &mut remaining,
+    ))
+}
+
+/// Reconstructs a nested [`RedditComment`] tree from a flat Arctic Shift `{"data": [...]}` list.
+#[must_use]
+pub fn build_comment_tree(
+    val: &Value,
+    link_id: &str,
+    max_depth: usize,
+    max_comments: usize,
+) -> Vec<RedditComment> {
+    parse_archive_comments_option(val, link_id, max_depth, max_comments).unwrap_or_default()
 }
 
 fn collect_children(
@@ -1050,5 +1093,28 @@ mod tests {
         assert!(posts.is_empty());
         assert!(warnings.is_empty());
         assert!(mock.recorded_requests().is_empty());
+    }
+
+    #[test]
+    fn clamp_thread_limits_and_archive_comments_option_distinction() {
+        assert_eq!(clamp_thread_limits(99, 0), (MAX_REDDIT_DEPTH, 1));
+        assert_eq!(clamp_thread_limits(3, 9_999), (3, MAX_REDDIT_COMMENTS));
+        assert_eq!(
+            REDDIT_MAX_CONCURRENT_PER_HOST,
+            bs_core::MAX_CONCURRENT_PER_HOST
+        );
+
+        let empty_arr: Value = serde_json::from_str(r#"{"data":[]}"#).expect("json");
+        assert_eq!(
+            parse_archive_comments_option(&empty_arr, "abc", 4, 10),
+            Some(Vec::new())
+        );
+
+        let missing_data: Value =
+            serde_json::from_str(r#"{"error":"rate limited"}"#).expect("json");
+        assert_eq!(
+            parse_archive_comments_option(&missing_data, "abc", 4, 10),
+            None
+        );
     }
 }

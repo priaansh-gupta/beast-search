@@ -590,6 +590,22 @@ mod tests {
             evaluate_license("BSD-3-Clause", &strict).decision,
             LicenseDecision::Deny
         );
+
+        assert!(!policy.allow_strong_copyleft);
+        assert_eq!(
+            evaluate_license("GPL-3.0-only", &policy).decision,
+            LicenseDecision::Deny
+        );
+        let mut allow_copyleft = policy;
+        allow_copyleft.allow_strong_copyleft = true;
+        assert_eq!(
+            evaluate_license("GPL-3.0-only", &allow_copyleft).decision,
+            LicenseDecision::Allow
+        );
+        assert_eq!(
+            evaluate_license("AGPL-3.0-only", &allow_copyleft).decision,
+            LicenseDecision::Allow
+        );
     }
 
     #[test]

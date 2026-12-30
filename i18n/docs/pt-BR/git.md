@@ -1,8 +1,10 @@
 # Inteligência Git (`bs git`)
 
+> <!-- v0.5.0-sync -->**Nota de sincronização `v0.5.0`:** Atualizado para MSRV `1.101`, `14` crates em Rust seguro, MCP de ferramenta única `bs_run` (`53` ações canônicas, `markets` #53), `1` skill unificada + `7` referências e `5,099` testes Rust / `5,170` no total. Consulte a referência canônica em [docs/README.md](../../../docs/README.md).
+
 `bs git` é uma CLI de **Inteligência Git** multi-forge sem chaves e **`codebase pagerank architecture map rust cli`**. Ela transforma repositórios públicos ou diretórios locais em resumos prontos para LLM (`--ingest`, `--compress`), diagramas de módulos Mermaid (`--diagram`), wikis de módulos (`--wiki`), mapas de arquitetura Personalized PageRank de 4 camadas (`--arch`) e ADRs de design de sistema em Rust puro com dimensionamento de capacidade (`--advise`).
 
-Voltar ao [Índice de Documentação](README.md) · [Consulta de Docs](docs.md) · [Pacotes](pkg.md)
+Voltar ao [Índice de Documentação](../../../docs/README.md) · [Consulta de Docs](../../../docs/docs.md) · [Pacotes](../../../docs/pkg.md)
 
 ## Parte 1 — Visão geral do produto
 
@@ -144,4 +146,4 @@ Sim. Passe o caminho do diretório local, como `bs git ./private-service --arch 
 **`--compress` altera o comportamento do código ou identificadores?**
 Não. Ele remove comentários e linhas em branco redundantes para reduzir o uso de tokens mantendo a sintaxe estrutural intacta.
 
-[Índice de Documentação](README.md)
+[Índice de Documentação](../../../docs/README.md)

@@ -1,0 +1,247 @@
+# Beast Search v0.5.0 — Declarative Data Pack Manifest
+# License: AGPL-3.0-only
+#
+# Guarded by automated Tier-A SPDX and commit-pin checks.
+#
+# Tier policy:
+#   - Tier-A (A-ruzstd): strictly SPDX in {CC0-1.0, Unlicense, US-Gov-PD},
+#     <= 15 MiB total compressed, decoded via pure-Rust ruzstd (decode-only),
+#     and pinned to owner/repo@<commit-sha>.
+#   - Tier-B (B-runtime): fetched live at runtime into user cache with SHA-256,
+#     byte cap, TTL, SSRF PinnedResolver, and --offline fallback (never bundled).
+#
+# Verified live (2026-12-29) via git ls-remote HEAD + GitHub API + raw LICENSE/README checks:
+#   - 10 active Tier-A entries (9 CC0-1.0, 1 Unlicense; includes 1 relocated: blue-oak-council)
+#   - 10 active Tier-B entries (including 1 demoted from Tier-A: spdx-license-list)
+#   - 1 dropped entry: feodo-tracker (no live GitHub repo; live HTTP feed documented below)
+
+manifest_version = 1
+tier_a_max_compressed_bytes = 15728640 # 15 MiB
+
+# --- Tier-A (ruzstd-bundled, CC0-1.0 / Unlicense / US-Gov-PD only) ---
+
+[[packs]]
+id = "awesome-free-llm-apis"
+tier = "tier-a"
+spdx = "CC0-1.0"
+pin = "mnfst/awesome-free-llm-apis@6e244868c39cc2b2bad6006959caa4f32472a2fc"
+pin_verified = true
+domain = "free"
+bundle_path = "sources/packs_tier_a/awesome-free-llm-apis.zst"
+compressed_bytes = 8044
+refresh_url = "https://raw.githubusercontent.com/mnfst/awesome-free-llm-apis/main/data.json"
+notes = "Free LLM provider catalog including zero-key OpenAI-compatible gateways. Verified root license file is CC0-1.0; data.json HTTP 200 (42,597 bytes)."
+
+[[packs]]
+id = "open-source-alternatives"
+tier = "tier-a"
+spdx = "CC0-1.0"
+pin = "piotrkulpinski/open-source-alternatives@e0fbe43028f4e6e149eb83000956325f2fe03788"
+pin_verified = true
+domain = "intent"
+bundle_path = "sources/packs_tier_a/open-source-alternatives.zst"
+compressed_bytes = 31738
+notes = "1,109 OSS alternatives across 88 subcategories. Verified root LICENSE is CC0-1.0."
+
+[[packs]]
+id = "places-to-post-your-startup"
+tier = "tier-a"
+spdx = "CC0-1.0"
+pin = "mmccaff/PlacesToPostYourStartup@1941a95f344d90ea5ffe2e0b4c25ffa92dfd3d73"
+pin_verified = true
+domain = "startup-directories"
+bundle_path = "sources/packs_tier_a/places-to-post-your-startup.zst"
+compressed_bytes = 2161
+notes = "82 startup launch websites and 19 founder subreddits (live-pruned before bundle). Verified root LICENSE is CC0-1.0."
+
+[[packs]]
+id = "mind-expanding-books"
+tier = "tier-a"
+spdx = "CC0-1.0"
+pin = "hackerkid/Mind-Expanding-Books@2844c5ad5e1f4da8a637c74503763a2cb56f5550"
+pin_verified = true
+domain = "books"
+bundle_path = "sources/packs_tier_a/mind-expanding-books.zst"
+compressed_bytes = 24188
+notes = "409 curated book records (351 ISBNs) crosswalked to open-access catalogs. No root LICENSE file; README.md:707-710 explicitly dedicates the list under CC0-1.0 (companion app/package.json is MIT — bundle README.md data only)."
+
+[[packs]]
+id = "tidings-rss"
+tier = "tier-a"
+spdx = "CC0-1.0"
+pin = "fuxiaoai/tidings-rss@2252065e6b1a65d185d01a412ebc8d5bc71a055e"
+pin_verified = true
+domain = "feeds"
+bundle_path = "sources/packs_tier_a/tidings-rss.zst"
+compressed_bytes = 41864
+notes = "718 OPML RSS feed metadata entries. Verified root LICENSE is CC0-1.0; NOTICE.md excludes assets/tidings/ and assets/tidings-import-news-research.png (excluded from bundle)."
+
+[[packs]]
+id = "blue-oak-council"
+tier = "tier-a"
+spdx = "CC0-1.0"
+pin = "blueoakcouncil/blue-oak-list-npm-package@45d19a24453c84a19941f872a6f799981786a64f"
+pin_verified = true
+domain = "privacy_grades"
+bundle_path = "sources/packs_tier_a/blue-oak-council.zst"
+compressed_bytes = 4471
+notes = "225 permissive license ratings. Relocated from 404 blueoakcouncil/blueoakcouncil.org to official org repo blueoakcouncil/blue-oak-list-npm-package (@blueoak/list v15.0.0). Verified root LICENSE and package.json license are CC0-1.0."
+
+[[packs]]
+id = "mdn-browser-compat-data"
+tier = "tier-a"
+spdx = "CC0-1.0"
+pin = "mdn/browser-compat-data@ce49519efbe89cd13594acc5bef59bec2e48a550"
+pin_verified = true
+domain = "docs"
+bundle_path = "sources/packs_tier_a/mdn-browser-compat-data.zst"
+compressed_bytes = 42353
+notes = "Compact browser compatibility metadata (compact subset extracted to stay under 15 MiB aggregate cap). Verified root LICENSE is CC0-1.0."
+
+[[packs]]
+id = "awesome-cursorrules"
+tier = "tier-a"
+spdx = "CC0-1.0"
+pin = "PatrickJS/awesome-cursorrules@b044f956f021b6e8877f16781bcfc466a6a120e9"
+pin_verified = true
+domain = "skills"
+bundle_path = "sources/packs_tier_a/awesome-cursorrules.zst"
+compressed_bytes = 252953
+notes = "219 rule templates. Verified root LICENSE is CC0-1.0."
+
+[[packs]]
+id = "awesome-job-boards"
+tier = "tier-a"
+spdx = "CC0-1.0"
+pin = "emredurukn/awesome-job-boards@7cd802066185b7225de46cc98509414865b2b2aa"
+pin_verified = true
+domain = "ats"
+bundle_path = "sources/packs_tier_a/awesome-job-boards.zst"
+compressed_bytes = 22673
+notes = "Curated public job board references. Verified root LICENSE is CC0-1.0."
+
+[[packs]]
+id = "ourairports"
+tier = "tier-a"
+spdx = "Unlicense"
+pin = "davidmegginson/ourairports-data@a842d5b3fb0ae15b061d5e20289322974134a499"
+pin_verified = true
+domain = "maps"
+bundle_path = "sources/packs_tier_a/ourairports.zst"
+compressed_bytes = 206195
+notes = "Compact airport reference records (compact CSV subset bundled). Verified root LICENSE is Unlicense."
+
+# --- Tier-B (runtime-fetched into user local cache, never bundled) ---
+
+[[packs]]
+id = "spdx-license-list"
+tier = "tier-b"
+spdx = "NOASSERTION"
+pin = "spdx/license-list-data@67703f3a37fea2bb626dd88c4ac8adb7f8113209"
+pin_verified = true
+domain = "privacy_grades"
+refresh_url = "https://raw.githubusercontent.com/spdx/license-list-data/67703f3a37fea2bb626dd88c4ac8adb7f8113209/json/licenses.json"
+ttl_secs = 604800
+notes = "DEMOTED FROM TIER-A: neither spdx/license-list-data nor upstream spdx/license-list-XML has a root LICENSE file or explicit CC0-1.0 dedication (spdx.org/licenses/ footer states All Rights Reserved). Runtime-cached only until explicit license clearance. 745 SPDX license identifiers (release e8ed352, 2026-12-27)."
+
+[[packs]]
+id = "clearurls"
+tier = "tier-b"
+spdx = "LGPL-3.0"
+pin = "ClearURLs/Rules@0024e1640fb7fe28be7309963685946e37e575dc"
+pin_verified = true
+domain = "privacy_grades"
+refresh_url = "https://rules2.clearurls.xyz/data.min.json"
+ttl_secs = 604800
+notes = "Runtime-only tracking parameter rules (linear-time regex, redirections disabled). Verified root master/LICENSE is LGPL-3.0."
+
+[[packs]]
+id = "storesignalhq-ats-boards"
+tier = "tier-b"
+spdx = "CC-BY-4.0"
+pin = "storesignalhq/ats-job-boards@a20afe04faf38f3535d00067e5aa419fd7e11e2c"
+pin_verified = true
+domain = "ats"
+ttl_secs = 86400
+notes = "31,685+ verified live ATS boards across 12 platforms; fetched at runtime. Verified root main/LICENSE is CC-BY-4.0."
+
+[[packs]]
+id = "kagi-small-web-opml"
+tier = "tier-b"
+spdx = "MIT"
+pin = "kagisearch/smallweb@834f30e93869369b01710664432d56fd695df971"
+pin_verified = true
+domain = "feeds"
+ttl_secs = 604800
+notes = "48k+ OPML feed list streamed lazily with <= 25 live feeds/query. Verified root main/LICENSE is MIT."
+
+[[packs]]
+id = "maigret-sites"
+tier = "tier-b"
+spdx = "MIT"
+pin = "soxoj/maigret@cbd6c20b0b63e5c989f60c9a29fdf8b1253a74ff"
+pin_verified = true
+domain = "osint"
+ttl_secs = 604800
+notes = "30k+ passive username rule catalog; runtime-cached only. Verified root main/LICENSE is MIT."
+
+[[packs]]
+id = "startup-launch-list"
+tier = "tier-b"
+spdx = "MIT"
+pin = "volodstaimi/Startup-Launch-List@baab1a636451433e20eb93a53d324dfa41ffe3d8"
+pin_verified = true
+domain = "startup-directories"
+ttl_secs = 604800
+notes = "Resolved to volodstaimi/Startup-Launch-List (1,751 startup directories; data/directories.json & .csv). Verified root main/LICENSE is MIT."
+
+[[packs]]
+id = "disposable-email-domains"
+tier = "tier-b"
+spdx = "CC0-1.0"
+pin = "disposable-email-domains/disposable-email-domains@5eb01f8b3f0a3b350f0a6100a70e99347e38e656"
+pin_verified = true
+domain = "threat_feeds"
+refresh_url = "https://raw.githubusercontent.com/disposable-email-domains/disposable-email-domains/main/disposable_email_blocklist.conf"
+ttl_secs = 86400
+notes = "Relocated from martenson/disposable-email-domains (master -> main). Volatile CC0-1.0 feed kept runtime-cached so blocklists stay fresh. Verified root main/LICENSE.txt is CC0-1.0; refresh_url HTTP 200 (187,651 bytes)."
+
+# DROPPED (no live GitHub repo; cannot fabricate 40-hex commit SHA or pin_verified = true):
+# id = "feodo-tracker"
+# former_pin = "abuse-ch/feodo-tracker@0000000000000000000000000000000000000000"
+# git_error = "LS_REMOTE_RC=128 remote: Repository not found. fatal: repository 'https://github.com/abuse-ch/feodo-tracker.git/' not found"
+# http_error = "GET https://github.com/abuse-ch/feodo-tracker -> 404 Not Found; github.com/users/abusech/repos has only detonator, MalwareBazaar, misc, ThreatFox, URLhaus, YARAify"
+# live_feed_check = "HEAD https://feodotracker.abuse.ch/downloads/ipblocklist.json -> HTTP 200 (application/json, 1763 bytes); Terms of Use: https://abuse.ch/terms-of-use/"
+# domain = "threat_feeds"
+# ttl_secs = 14400
+# notes = "Volatile C2 blocklist is a live HTTP feed, not a GitHub repository. Re-add if the automated pack license check supports non-git feed-only Tier-B entries."
+
+[[packs]]
+id = "apis-guru"
+tier = "tier-b"
+spdx = "CC0-1.0"
+pin = "APIs-guru/openapi-directory@f04b8d0bcd39c52e1cf3ad7a5fe744709832ae49"
+pin_verified = true
+domain = "apis"
+ttl_secs = 604800
+notes = "OpenAPI directory; verified root main/LICENSE is CC0-1.0 (template previously listed MIT). Kept Tier-B runtime-only because individual upstream API specs carry mixed licenses."
+
+[[packs]]
+id = "tldr-pages"
+tier = "tier-b"
+spdx = "CC-BY-4.0"
+pin = "tldr-pages/tldr@78e4e2b1f0f9183d99afef63a76fc98c964ce903"
+pin_verified = true
+domain = "docs"
+ttl_secs = 604800
+notes = "Token-compact CLI cheatsheets fetched live at runtime. Verified root main/LICENSE.md is CC-BY-4.0 (scripts/ directory is MIT)."
+
+[[packs]]
+id = "passport-index-data"
+tier = "tier-b"
+spdx = "MIT"
+pin = "imorte/passport-index-data@a23a58ec03b93fac8f87688cfad26ea213b43a00"
+pin_verified = true
+domain = "visas"
+ttl_secs = 604800
+notes = "MIT CSV dataset fetched live at runtime. Verified root main/LICENSE is MIT."

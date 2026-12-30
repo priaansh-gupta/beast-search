@@ -9,6 +9,7 @@
 
 use std::sync::LazyLock;
 
+use bs_core::compact::FenceMarker;
 use regex::Regex;
 use serde::{Deserialize, Serialize};
 
@@ -188,23 +189,25 @@ pub fn score_boilerplate(text: &str, link_text_len: usize, tag_hint: Option<&str
 #[must_use]
 pub fn filter_boilerplate_markdown(markdown: &str, min_score: f32) -> String {
     let mut out = String::with_capacity(markdown.len());
-    let mut in_fence = false;
+    let mut fence: Option<FenceMarker> = None;
 
     for block in markdown.split("\n\n") {
         let trimmed = block.trim();
         if trimmed.is_empty() {
             continue;
         }
-        if trimmed.starts_with("```") || trimmed.starts_with("~~~") {
-            let fences = trimmed.matches("```").count() + trimmed.matches("~~~").count();
-            if fences % 2 == 1 {
-                in_fence = !in_fence;
+        let was_in_fence = fence.is_some();
+        let mut saw_fence = false;
+        for line in block.lines() {
+            if FenceMarker::step(&mut fence, line) {
+                saw_fence = true;
             }
+        }
+        if was_in_fence || saw_fence {
             push_block(&mut out, block);
             continue;
         }
-        if in_fence
-            || trimmed.starts_with('#')
+        if trimmed.starts_with('#')
             || trimmed.starts_with('|')
             || trimmed.starts_with("- ")
             || trimmed.starts_with("* ")
@@ -258,19 +261,17 @@ pub fn normalize_markdown_tables(markdown: &str) -> String {
     let lines: Vec<&str> = markdown.lines().collect();
     let mut out = Vec::with_capacity(lines.len());
     let mut i = 0;
-    let mut in_fence = false;
+    let mut fence: Option<FenceMarker> = None;
 
     while i < lines.len() {
         let line = lines[i];
-        let trimmed = line.trim_start();
-        if trimmed.starts_with("```") || trimmed.starts_with("~~~") {
-            in_fence = !in_fence;
+        if FenceMarker::step(&mut fence, line) {
             out.push(line.to_string());
             i += 1;
             continue;
         }
 
-        if !in_fence && looks_like_table_row(line) {
+        if fence.is_none() && looks_like_table_row(line) {
             let start = i;
             while i < lines.len() && looks_like_table_row(lines[i]) {
                 i += 1;
@@ -353,6 +354,16 @@ fn format_table(table_lines: &[&str]) -> Vec<String> {
     formatted
 }
 
+/// Clamps a confidence score into `[0.0, 1.0]`, mapping `NaN` to `0.0`.
+#[must_use]
+pub fn clamp_confidence(score: f32) -> f32 {
+    if score.is_nan() {
+        0.0
+    } else {
+        score.clamp(0.0, 1.0)
+    }
+}
+
 /// Extracts source-grounded structured hints (URLs, emails, ISO dates, currency,
 /// percentages) anchored to exact byte offsets and 1-based line numbers
 /// (for source-grounded hints).
@@ -377,7 +388,7 @@ pub fn extract_grounded_hints(text: &str) -> Vec<GroundedHint> {
                 byte_start,
                 byte_end: m.end(),
                 line,
-                confidence,
+                confidence: clamp_confidence(confidence),
             });
         }
     }
@@ -511,5 +522,30 @@ mod tests {
         assert_eq!(hint.est_pages, Some(2));
         assert!(hint.has_text_layer);
         assert!(!hint.notes.iter().any(|n| n == "encrypted_pdf_detected"));
+    }
+
+    #[test]
+    fn quality_helpers_respect_nested_and_tilde_fences() {
+        let md = "````md\n```rust\nlet a = 1;\n```\n\nAll rights reserved. Privacy policy.\n````\n\n~~~txt\nA | B\n--- | ---\n1 | 2\n~~~";
+        let cleaned = filter_boilerplate_markdown(md, 0.4);
+        assert!(
+            cleaned.contains("All rights reserved"),
+            "boilerplate inside 4-backtick fence must be preserved: {cleaned:?}"
+        );
+        let tables = normalize_markdown_tables(md);
+        assert!(
+            tables.contains("A | B\n--- | ---\n1 | 2"),
+            "table inside tilde fence must not be reformatted: {tables:?}"
+        );
+    }
+
+    #[test]
+    fn clamp_confidence_handles_bounds_and_nan() {
+        assert_eq!(clamp_confidence(0.75), 0.75);
+        assert_eq!(clamp_confidence(-0.5), 0.0);
+        assert_eq!(clamp_confidence(1.5), 1.0);
+        assert_eq!(clamp_confidence(f32::NAN), 0.0);
+        assert_eq!(clamp_confidence(f32::NEG_INFINITY), 0.0);
+        assert_eq!(clamp_confidence(f32::INFINITY), 1.0);
     }
 }
