@@ -167,7 +167,9 @@ fn version_root_exits_0_reports_0_5_0() {
         .assert()
         .success()
         .code(0)
-        .stdout(predicate::str::contains("bs").and(predicate::str::contains("0.5.0")))
+        .stdout(
+            predicate::str::contains("bs").and(predicate::str::contains(env!("CARGO_PKG_VERSION"))),
+        )
         .stderr(predicate::str::is_empty());
 }
 

@@ -197,7 +197,7 @@ fn install_mcp_preserves_existing_entries_across_clients() {
     assert!(claude["mcpServers"]["existing"].is_object());
     assert_eq!(
         claude["mcpServers"]["beast-search"]["args"],
-        serde_json::json!(["mcp", "--mode", "full"])
+        serde_json::json!(["mcp"])
     );
 
     let claude_desktop: Value = serde_json::from_str(
@@ -206,7 +206,7 @@ fn install_mcp_preserves_existing_entries_across_clients() {
     .unwrap();
     assert_eq!(
         claude_desktop["mcpServers"]["beast-search"]["args"],
-        serde_json::json!(["mcp", "--mode", "full"])
+        serde_json::json!(["mcp"])
     );
 
     let vscode: Value =
@@ -924,7 +924,7 @@ fn uninstall_surgically_removes_entries_preserves_siblings_and_is_idempotent() {
     .unwrap();
     let codex_escaped = std::fs::read_to_string(home.join(".codex").join("config.toml")).unwrap();
     assert!(
-        codex_escaped.contains(r#"bs\"quoted"#) && codex_escaped.contains(r#"a\"b"#),
+        codex_escaped.contains(r#"bs\"quoted"#) && codex_escaped.contains(r#"args = ["mcp"]"#),
         "unexpected TOML: {codex_escaped}"
     );
 }
