@@ -3,7 +3,9 @@
 use std::collections::{BTreeMap, HashSet};
 use std::path::Path;
 
-use bs_core::overlay::{CustomSourceAuthMode, CustomSourceFormat, CustomSourceMethod, CustomSourceSpec};
+use bs_core::overlay::{
+    CustomSourceAuthMode, CustomSourceFormat, CustomSourceMethod, CustomSourceSpec,
+};
 use bs_crawl::drill::{
     MAX_DRILL_DEPTH, drill_preflight, drill_sparsity_warnings, merge_drill_fields,
     record_drill_error,
@@ -202,8 +204,16 @@ fn drill_and_multilingual_pagination_edge_cases() {
     let pre = drill_preflight(&rows, "url");
     assert_eq!(pre.linked_rows, 3);
     assert_eq!(pre.total_rows, 4);
-    merge_drill_fields(&mut rows[0], 1, &BTreeMap::from([("sku".to_string(), "A1".to_string())]));
-    merge_drill_fields(&mut rows[0], 2, &BTreeMap::from([("mfg".to_string(), "Acme".to_string())]));
+    merge_drill_fields(
+        &mut rows[0],
+        1,
+        &BTreeMap::from([("sku".to_string(), "A1".to_string())]),
+    );
+    merge_drill_fields(
+        &mut rows[0],
+        2,
+        &BTreeMap::from([("mfg".to_string(), "Acme".to_string())]),
+    );
     record_drill_error(&mut rows[1], 1, "404");
     assert_eq!(rows[0]["detail:sku"], "A1");
     assert_eq!(rows[0]["detail2:mfg"], "Acme");
@@ -246,7 +256,8 @@ fn youtube_and_media_helpers_handle_commas_vtt_rss_and_peaks() {
     assert_eq!(segs.len(), 1);
     assert_eq!(segs[0].text, "Hello, world! 1,000 tests.");
 
-    let vtt = "WEBVTT\n\n00:00:01.000 --> 00:00:02.000\nOne\n\n00:00:02.000 --> 00:00:03.000\nOne two\n";
+    let vtt =
+        "WEBVTT\n\n00:00:01.000 --> 00:00:02.000\nOne\n\n00:00:02.000 --> 00:00:03.000\nOne two\n";
     let vsegs = parse_webvtt(vtt);
     assert_eq!(vsegs.len(), 1);
     assert_eq!(vsegs[0].text, "One two");
