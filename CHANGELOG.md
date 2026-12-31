@@ -4,6 +4,23 @@ All notable changes to Beast Search (`bs`) are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.5.3] - 2027-01-01
+
+### Added
+- **Pure Safe-Rust YouTube & Multi-Media HTTP Pipeline:** Upgraded `YouTubeTranscript` with rich metadata (`title`, `author`, `description`, `duration_seconds`, `view_count`, `keywords`, `chapters`, `heat_markers`, `top_replayed` deep links, `thumbnail_urls`, `storyboard_url`, `gating_flags`), read-only InnerTube `player` fallback, automatic `oEmbed` fallback, and pure-Rust `parse_webvtt`, `parse_srt`, `dedup_rolling_segments`, `parse_podcast_rss`, and `fetch_media_oembed` helpers with zero local media binaries.
+- **5 Zero-Key JSON Search Engines:** Added `marginalia`, `archive_org`, `stackexchange`, `wikidata`, and `openlibrary` adapters with independent `engine_family` IDs in family-aware RRF.
+- **290 Live-Verified Zero-Key Sources:** Expanded `sources/*.toml` from 144 to 290 unique zero-key endpoints across all 12 packs (including OpenTape trading/crypto APIs, CourtListener, UK Find a Tender, USAspending, DBnomics, DEX Screener, GeckoTerminal, Stooq, French Enterprise Register, Nager.Date, HIBP k-anonymity, UK Police, Fraunhofer Energy-Charts, UK Carbon Intensity, CelesTrak, Launch Library 2, and Spaceflight News).
+- **100 API-Key-Only BYO Presets & CLI Imports:** Added `catalog/byo_presets.json` (on-demand, zero binary bloat) and wired `bs source` alias, `bs source catalog` (local + GitHub Raw fallback), `bs source import`, `bs source import-json`, `bs source import-openapi`, `CustomSourceAuthMode::ApiKeyBody`/`ApiKeyPath`, and optional `content_type` for POST requests.
+- **Magic Scraper Pure-Rust Modules & CLI Wiring:** Added `bs-extract::tables` (HTML `<table>`, JSON-LD lists, repeating card grids, CSV formula-injection neutralization, Markdown escaping), wired `bs fetch --preset tables` and `bs extract --mode tables`, and added `bs-crawl::drill` + 80+ language carousel-safe pagination detector (`links.rs`).
+
+### Changed
+- **CLI Ergonomics & Assets:** Bound lowercase `-v` alongside `-V`/`--version`, added `visible_alias = "source"` on `Commands::Sources`, and regenerated `assets/bs-features.png` (`1960x1101`) from `assets/bs-features.svg`.
+- **Self-Healing & Error Envelopes:** Made `load_custom_doc` fail closed with `.bak` recovery hints, mapped HTTP `401/403`/`404`/`400`/`422`/`429` (honoring numeric and HTTP-date `Retry-After`)/`5xx` to structured `ErrorEnvelope` codes, and updated `SOURCES_SUBCOMMANDS`/`KNOWN_SUBCOMMANDS`.
+
+### Fixed
+- **MCP `bs_run` & Domain Handlers:** Removed stray `validate_youtube_url_host` checks from `run_media`, `run_papers`, `run_startups`, `run_social`, and `run_git`, guarded bare 11-letter search terms in `run_youtube` and CLI `bs youtube`, accounted for `wrap_overhead` before `max_chars`/`json_cap` compaction, and stripped duplicate `wrap_untrusted` in `exec_bs_run_batch` `steps:`.
+- **Pagination, Subtitles & Source Packs:** Fixed UTF-8 char-boundary safety and closed sibling `</div>`/`</section>` carousel checks in `links.rs`, stopped `parse_srt` from corrupting dialogue commas, removed duplicate URLs from `sources/*.toml`, and fixed `format`/`kind` metadata on `ecb-eur-usd`, `spamhaus-edrop`, and `schneier-security-rss`.
+
 ## [0.5.2] - 2026-12-31
 
 ### Added

@@ -327,7 +327,7 @@ async fn meta_search_fuses_rrf_trips_breaker_and_coalesces() {
         "A language empowering everyone to build reliable and efficient software."
     );
     let calls_after_first = mock.calls.load(Ordering::SeqCst);
-    assert_eq!(calls_after_first, 8);
+    assert_eq!(calls_after_first, 13);
 
     // Second sequential search skips mojeek due to 60s circuit breaker.
     let _r3 = engine.search("rust", 8).await.unwrap();

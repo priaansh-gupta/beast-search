@@ -290,6 +290,138 @@ pub fn clean_snippet(text: &str) -> String {
     }
 }
 
+fn is_block_tag(raw_name: &str) -> bool {
+    let lower = raw_name.trim_start_matches('/').to_ascii_lowercase();
+    let local = lower
+        .rsplit_once(':')
+        .map_or(lower.as_str(), |(_, name)| name);
+    matches!(
+        local,
+        "p" | "br"
+            | "div"
+            | "section"
+            | "sec"
+            | "abstract"
+            | "h1"
+            | "h2"
+            | "h3"
+            | "h4"
+            | "h5"
+            | "h6"
+            | "title"
+            | "li"
+            | "ul"
+            | "ol"
+            | "tr"
+            | "td"
+            | "th"
+            | "blockquote"
+            | "pre"
+            | "header"
+            | "footer"
+            | "article"
+            | "aside"
+            | "main"
+            | "nav"
+            | "table"
+            | "thead"
+            | "tbody"
+            | "tfoot"
+            | "caption"
+    )
+}
+
+fn decode_named_entity(name: &str) -> Option<&'static str> {
+    match name {
+        "beta" => Some("β"),
+        "alpha" => Some("α"),
+        "gamma" => Some("γ"),
+        "delta" => Some("δ"),
+        "mu" => Some("μ"),
+        "plusmn" => Some("±"),
+        "times" => Some("×"),
+        "ndash" => Some("–"),
+        "mdash" => Some("—"),
+        "ge" => Some("≥"),
+        "le" => Some("≤"),
+        "amp" => Some("&"),
+        "lt" => Some("<"),
+        "gt" => Some(">"),
+        "quot" => Some("\""),
+        "apos" => Some("'"),
+        "nbsp" => Some(" "),
+        _ => None,
+    }
+}
+
+fn decode_numeric_entity(body: &str) -> Option<char> {
+    let digits = body.strip_prefix('#')?;
+    let code = if let Some(hex) = digits
+        .strip_prefix('x')
+        .or_else(|| digits.strip_prefix('X'))
+    {
+        u32::from_str_radix(hex, 16).ok()?
+    } else {
+        digits.parse::<u32>().ok()?
+    };
+    char::from_u32(code)
+}
+
+fn decode_entities_single_pass(input: &str) -> String {
+    let mut out = String::with_capacity(input.len());
+    let bytes = input.as_bytes();
+    let mut i = 0;
+    while i < bytes.len() {
+        // Bracketed entity form such as [&ge;], [&beta;], [&#8217;], [&#x3B2;]
+        if bytes[i] == b'['
+            && i + 3 < bytes.len()
+            && bytes[i + 1] == b'&'
+            && let Some(rel_semi) = input[i + 2..].find(';')
+        {
+            let semi_idx = i + 2 + rel_semi;
+            if rel_semi <= 16 && semi_idx + 1 < bytes.len() && bytes[semi_idx + 1] == b']' {
+                let entity = &input[i + 2..semi_idx];
+                if let Some(decoded) = decode_named_entity(entity) {
+                    out.push_str(decoded);
+                    i = semi_idx + 2;
+                    continue;
+                }
+                if let Some(ch) = decode_numeric_entity(entity) {
+                    out.push(ch);
+                    i = semi_idx + 2;
+                    continue;
+                }
+            }
+        }
+        // Standard entity form such as &beta;, &#8217;, &#x3B2;
+        if bytes[i] == b'&'
+            && let Some(rel_semi) = input[i + 1..].find(';')
+        {
+            let semi_idx = i + 1 + rel_semi;
+            if rel_semi <= 16 {
+                let entity = &input[i + 1..semi_idx];
+                if let Some(decoded) = decode_named_entity(entity) {
+                    out.push_str(decoded);
+                    i = semi_idx + 1;
+                    continue;
+                }
+                if let Some(ch) = decode_numeric_entity(entity) {
+                    out.push(ch);
+                    i = semi_idx + 1;
+                    continue;
+                }
+            }
+        }
+        if let Some(ch) = input[i..].chars().next() {
+            out.push(ch);
+            i += ch.len_utf8();
+        } else {
+            break;
+        }
+    }
+    out
+}
+
 fn strip_jats_and_entities(text: &str) -> String {
     let mut no_tags = String::with_capacity(text.len());
     let bytes = text.as_bytes();
@@ -300,6 +432,14 @@ fn strip_jats_and_entities(text: &str) -> String {
             && (bytes[i + 1].is_ascii_alphabetic() || bytes[i + 1] == b'/')
             && let Some(rel_end) = text[i..].find('>')
         {
+            let inner = &text[i + 1..i + rel_end];
+            let tag_name = inner
+                .split(|c: char| c.is_ascii_whitespace() || c == '/')
+                .find(|s| !s.is_empty())
+                .unwrap_or("");
+            if is_block_tag(tag_name) {
+                no_tags.push(' ');
+            }
             i += rel_end + 1;
             continue;
         }
@@ -311,29 +451,12 @@ fn strip_jats_and_entities(text: &str) -> String {
         }
     }
 
-    no_tags
+    let cleaned_markers = no_tags
         .replace("O_ST_ABS", " ")
         .replace("C_ST_ABS", " ")
         .replace("O_ST_SEC", " ")
-        .replace("C_ST_SEC", " ")
-        .replace("[&ge;]", "≥")
-        .replace("[&le;]", "≤")
-        .replace("[&lt;]", "<")
-        .replace("[&gt;]", ">")
-        .replace("[&amp;]", "&")
-        .replace("[&plusmn;]", "±")
-        .replace("[&times;]", "×")
-        .replace("[&ndash;]", "–")
-        .replace("[&mdash;]", "—")
-        .replace("&ge;", "≥")
-        .replace("&le;", "≤")
-        .replace("&amp;", "&")
-        .replace("&lt;", "<")
-        .replace("&gt;", ">")
-        .replace("&quot;", "\"")
-        .replace("&apos;", "'")
-        .replace("&#39;", "'")
-        .replace("&nbsp;", " ")
+        .replace("C_ST_SEC", " ");
+    decode_entities_single_pass(&cleaned_markers)
 }
 
 /// Formats a [`SearchResult`] into compact plain-text presentation.
@@ -541,5 +664,29 @@ mod tests {
         assert!(!cleaned.contains("[&ge;]"));
         assert!(!cleaned.contains("O_ST_ABS"));
         assert!(!cleaned.contains("C_ST_ABS"));
+    }
+
+    #[test]
+    fn clean_snippet_separates_block_tags_and_decodes_greek_and_numeric_entities() {
+        assert_eq!(
+            clean_snippet("<h4>Abstract</h4><p>Text</p>"),
+            "Abstract Text"
+        );
+        assert_eq!(
+            clean_snippet("<div>Line 1<br/>Line 2</div>"),
+            "Line 1 Line 2"
+        );
+        assert_eq!(clean_snippet("<h3>Title</h3><li>Item</li>"), "Title Item");
+        assert_eq!(clean_snippet("<i>PAX6</i>"), "PAX6");
+        assert_eq!(
+            clean_snippet("TGF-&beta; [&alpha;] &gamma; &delta; &mu;"),
+            "TGF-β α γ δ μ"
+        );
+        assert_eq!(clean_snippet("don&#8217;t stop"), "don\u{2019}t stop");
+        assert_eq!(clean_snippet("TGF-&#x3B2;"), "TGF-β");
+        assert_eq!(
+            clean_snippet("1 &plusmn; 2 &times; 3 &ndash; 4 &mdash; 5"),
+            "1 ± 2 × 3 – 4 — 5"
+        );
     }
 }

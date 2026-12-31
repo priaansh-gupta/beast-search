@@ -22,7 +22,7 @@ from .errors import (
 )
 from .hooks import HookEvent, HookManager, SdkHook
 
-DEFAULT_TIMEOUT: float = 60.0
+DEFAULT_TIMEOUT: float = 30.0
 DEFAULT_MAX_OUTPUT_BYTES: int = 16 * 1024 * 1024
 
 ProcessRunner = Callable[..., subprocess.CompletedProcess[str]]
@@ -222,7 +222,7 @@ def resolve_binary(
                     "Point BS_BIN or BS_BINARY_PATH directly to the native bs.exe binary "
                     "(e.g. ~/.cache/beast-search/v*/bs.exe)."
                 ),
-                example='set BS_BINARY_PATH="%USERPROFILE%\\.cache\\beast-search\\v0.5.0\\bs.exe"',
+                example='set BS_BINARY_PATH="%USERPROFILE%\\.cache\\beast-search\\v0.5.2\\bs.exe"',
             )
         return str(path)
 
@@ -534,9 +534,22 @@ class BeastClient:
         query: str,
         *,
         limit: int = 8,
+        text_only: bool | None = None,
+        max_chars: int | None = None,
+        budget_tokens: int | None = None,
         timeout: float | None = None,
     ) -> Any:
-        args = ["search", query, "--limit", str(limit), "--json"]
+        args = ["search", query, "--limit", str(limit)]
+        eff_text_only = self.text_only if text_only is None else text_only
+        eff_max_chars = self.max_chars if max_chars is None else max_chars
+        eff_budget_tokens = self.budget_tokens if budget_tokens is None else budget_tokens
+        if eff_text_only and not self.text_only:
+            args.append("--text-only")
+        if eff_max_chars is not None and eff_max_chars != self.max_chars:
+            args.extend(["--max-chars", str(eff_max_chars)])
+        if eff_budget_tokens is not None and eff_budget_tokens != self.budget_tokens:
+            args.extend(["--budget-tokens", str(eff_budget_tokens)])
+        args.append("--json")
         return self._run_json("search", args, timeout=timeout)
 
     def fetch(

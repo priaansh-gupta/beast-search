@@ -553,7 +553,18 @@ pub(crate) async fn run_youtube(
             .map_err(|e| e.to_string())?;
         return to_json(&res);
     }
-    if let Some(vid) = bs_social::youtube::extract_video_id(query) {
+    let query_lower = query.to_ascii_lowercase();
+    let looks_like_yt_url = query_lower.starts_with("http://")
+        || query_lower.starts_with("https://")
+        || query_lower.contains("youtube.com/")
+        || query_lower.contains("youtu.be/");
+    if looks_like_yt_url && let Some(vid) = bs_social::youtube::extract_video_id(query) {
+        let lang = opt_str(args, "lang");
+        let quote = opt_str(args, "quote");
+        if let Ok(mut transcript) = svc.youtube_transcript(query, lang, quote).await {
+            strip_cli_flag_warnings(&mut transcript.warnings);
+            return to_json(&transcript);
+        }
         let started = std::time::Instant::now();
         let oembed = bs_social::youtube::fetch_oembed(Arc::clone(&services.fetcher), query)
             .await
@@ -701,7 +712,60 @@ pub(crate) async fn run_media(
     services: &McpServices,
 ) -> Result<String, String> {
     let query = req_str(args, "query")?;
-    validate_youtube_url_host(query)?;
+    let q_lower = query.trim().to_ascii_lowercase();
+    if q_lower.starts_with("https://") || q_lower.starts_with("http://") {
+        let _ = bs_core::ssrf::validate_public_http_url(query).map_err(|e| e.to_string())?;
+        if q_lower.contains("vimeo.com/")
+            || q_lower.contains("dailymotion.com/")
+            || q_lower.contains("dai.ly/")
+        {
+            let oembed =
+                bs_social::youtube::fetch_media_oembed(Arc::clone(&services.fetcher), query)
+                    .await
+                    .map_err(|e| e.to_string())?;
+            return to_json(&oembed);
+        }
+        let path_part = q_lower.split(['?', '#']).next().unwrap_or("");
+        if path_part.ends_with(".vtt") || path_part.ends_with(".srt") {
+            let mut req = bs_core::traits::FetchRequest::get(query);
+            req.allow_fallbacks = false;
+            let resp = services
+                .fetcher
+                .fetch(req)
+                .await
+                .map_err(|e| e.to_string())?;
+            let body = String::from_utf8_lossy(&resp.body);
+            let segments = if path_part.ends_with(".srt") {
+                bs_social::youtube::parse_srt(&body)
+            } else {
+                bs_social::youtube::parse_webvtt(&body)
+            };
+            return to_json(&serde_json::json!({
+                "url": resp.url,
+                "format": if path_part.ends_with(".srt") { "srt" } else { "vtt" },
+                "segments": segments,
+            }));
+        }
+        if path_part.ends_with(".rss") || path_part.ends_with(".xml") || path_part.contains("/feed")
+        {
+            let mut req = bs_core::traits::FetchRequest::get(query);
+            req.allow_fallbacks = false;
+            let resp = services
+                .fetcher
+                .fetch(req)
+                .await
+                .map_err(|e| e.to_string())?;
+            let body = String::from_utf8_lossy(&resp.body);
+            let episodes = bs_social::youtube::parse_podcast_rss(&body);
+            if !episodes.is_empty() {
+                return to_json(&serde_json::json!({
+                    "url": resp.url,
+                    "format": "podcast_rss",
+                    "episodes": episodes,
+                }));
+            }
+        }
+    }
     let mut q = MediaQuery::new(query);
     if let Some(k) = opt_str(args, "kind") {
         q.kind = match k.to_ascii_lowercase().as_str() {
@@ -753,7 +817,6 @@ pub(crate) async fn run_papers(
     services: &McpServices,
 ) -> Result<String, String> {
     let query = req_str(args, "query")?;
-    validate_youtube_url_host(query)?;
     let mut q = PaperQuery::new(query);
     if let Some(arr) = args.get("sources").and_then(Value::as_array) {
         let mut parsed_sources = Vec::with_capacity(arr.len());
@@ -787,9 +850,49 @@ pub(crate) async fn run_papers(
         return to_json(&empty_social_response::<bs_social::PaperItem>(query));
     }
     q.limit = limit;
+    let text_only = args
+        .get("text_only")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
     let svc = SocialService::new(Arc::clone(&services.fetcher));
     let mut res = svc.papers(q).await.map_err(|e| e.to_string())?;
     res.items.truncate(limit);
+    if text_only {
+        if res.items.is_empty() {
+            return Ok(format!("No papers found for '{query}'."));
+        }
+        let mut lines = Vec::with_capacity(res.items.len());
+        for (idx, p) in res.items.iter().enumerate() {
+            let year = p.year.map(|y| format!(" ({y})")).unwrap_or_default();
+            let authors = if p.authors.is_empty() {
+                String::new()
+            } else {
+                format!(
+                    " — {}",
+                    p.authors
+                        .iter()
+                        .take(3)
+                        .cloned()
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                )
+            };
+            let url = if p.url.is_empty() {
+                String::new()
+            } else {
+                format!(" {}", p.url)
+            };
+            lines.push(format!(
+                "{}. {}{}{}{}",
+                idx + 1,
+                p.title,
+                year,
+                authors,
+                url
+            ));
+        }
+        return Ok(lines.join("\n"));
+    }
     to_json(&res)
 }
 
@@ -803,7 +906,6 @@ pub(crate) async fn run_startups(
     };
 
     let query = req_str(args, "query")?;
-    validate_youtube_url_host(query)?;
     let mode = opt_str(args, "mode")
         .unwrap_or("launches")
         .to_ascii_lowercase();
@@ -967,7 +1069,6 @@ pub(crate) async fn run_social(
         }
     };
     let query = req_str(args, "query")?;
-    validate_youtube_url_host(query)?;
     let normalized = if platform == PlatformKind::X {
         if let Some(handle) = query.strip_prefix('@')
             && !handle.is_empty()
@@ -1270,7 +1371,6 @@ pub(crate) async fn run_git(
         }
         "search" => {
             let query = req_str(args, "query")?;
-            validate_youtube_url_host(query)?;
             let ecosystem = match opt_str(args, "ecosystem")
                 .unwrap_or("github")
                 .to_ascii_lowercase()
@@ -1304,7 +1404,6 @@ pub(crate) async fn run_git(
         }
         "awesome" => {
             let query = req_str(args, "query")?;
-            validate_youtube_url_host(query)?;
             let category = opt_str(args, "category");
             let limit = parse_limit_strict(args.get("limit"), DEFAULT_LIMIT, 0, 50)?;
             if limit == 0 {
@@ -1314,10 +1413,13 @@ pub(crate) async fn run_git(
                     "items": [],
                 }));
             }
-            let res = svc
+            let mut res = svc
                 .search_awesome(query, category)
                 .await
                 .map_err(|e| e.to_string())?;
+            if limit > 0 {
+                res.entries.truncate(limit);
+            }
             to_json(&res)
         }
         other => Err(format!(
@@ -2257,5 +2359,41 @@ mod tests {
         .expect_err("negative max_graph_pages must fail");
         assert!(mgp_err.contains("invalid limit"));
         assert!(urls.lock().expect("lock").is_empty());
+    }
+
+    #[tokio::test]
+    async fn git_awesome_truncates_entries_to_limit() {
+        fn awesome_responder(_url: &str) -> (u16, String) {
+            (
+                200,
+                json!({
+                    "items": [
+                        {"full_name": "org/alpha", "html_url": "https://github.com/org/alpha", "description": "alpha", "language": "Rust"},
+                        {"full_name": "org/beta", "html_url": "https://github.com/org/beta", "description": "beta", "language": "Rust"},
+                        {"full_name": "org/gamma", "html_url": "https://github.com/org/gamma", "description": "gamma", "language": "Rust"}
+                    ]
+                })
+                .to_string(),
+            )
+        }
+        let urls = Arc::new(Mutex::new(Vec::new()));
+        let fetcher = Arc::new(RecordingFetcher {
+            urls: Arc::clone(&urls),
+            responder: awesome_responder,
+        });
+        let services = make_services(fetcher);
+
+        let out = run_git(
+            json!({"action": "awesome", "query": "rust", "limit": 2})
+                .as_object()
+                .unwrap(),
+            &services,
+            &[],
+        )
+        .await
+        .expect("awesome search succeeds");
+        let parsed: Value = serde_json::from_str(&out).expect("valid JSON");
+        let entries = parsed["entries"].as_array().expect("entries array");
+        assert_eq!(entries.len(), 2, "expected exactly 2 truncated entries");
     }
 }

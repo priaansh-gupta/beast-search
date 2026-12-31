@@ -17,6 +17,7 @@ use tokio::task::JoinSet;
 use url::Url;
 
 pub use bs_core::MAX_CONCURRENT_PER_HOST;
+use bs_core::compact::delimit_untrusted;
 use bs_core::ssrf::redact_url;
 
 use crate::cache::PageCache;
@@ -24,7 +25,7 @@ use crate::coerce::{
     check_arg_conflicts, coerce_arguments, normalize_tool_name, parse_params_json_lenient,
     sanitize_error_detail,
 };
-use crate::protocol::ActionPolicy;
+use crate::protocol::{ActionPolicy, is_external_untrusted_tool};
 #[allow(deprecated)]
 use crate::tools::{McpServices, execute_leaf_tool};
 
@@ -601,6 +602,10 @@ async fn run_batch_with_policy_and_limits(
             let step_id = step.id.clone();
             let tool = step.tool.clone();
             let select = step.select.clone();
+            let wrap_untrusted = resolved_args
+                .get("wrap_untrusted")
+                .and_then(Value::as_bool)
+                .unwrap_or(false);
             let svc = services.clone();
             let cache_clone = cache.clone();
             let sem = Arc::clone(&global_sem);
@@ -686,11 +691,16 @@ async fn run_batch_with_policy_and_limits(
                             project_json_output(&out, &select)
                         };
                         let scrubbed = scrub_step_output(&projected);
+                        let final_output = if wrap_untrusted && is_external_untrusted_tool(&tool) {
+                            delimit_untrusted(&tool, &scrubbed)
+                        } else {
+                            scrubbed
+                        };
                         BatchStepResult {
                             id: step_id,
                             tool,
                             status: BatchStepStatus::Ok,
-                            output: Some(scrubbed),
+                            output: Some(final_output),
                             error: None,
                             elapsed_ms,
                         }
@@ -1640,10 +1650,10 @@ fn scrub_auth_schemes(input: &str) -> String {
     let mut i = 0;
     let bytes = input.as_bytes();
     while i < bytes.len() {
-        let lower_rest = input[i..].to_ascii_lowercase();
-        let matched = if lower_rest.starts_with("bearer ") {
+        let rest = &bytes[i..];
+        let matched = if rest.len() >= 7 && rest[..7].eq_ignore_ascii_case(b"bearer ") {
             Some("Bearer ")
-        } else if lower_rest.starts_with("basic ") {
+        } else if rest.len() >= 6 && rest[..6].eq_ignore_ascii_case(b"basic ") {
             Some("Basic ")
         } else {
             None
@@ -1680,7 +1690,7 @@ fn scrub_secret_kv_pairs(input: &str) -> String {
     let mut i = 0;
     let bytes = input.as_bytes();
     while i < bytes.len() {
-        let rest_lower = input[i..].to_ascii_lowercase();
+        let rest = &bytes[i..];
         let mut matched_key: Option<(&str, usize)> = None;
         let at_boundary = i == 0
             || (!bytes[i - 1].is_ascii_alphanumeric()
@@ -1688,8 +1698,9 @@ fn scrub_secret_kv_pairs(input: &str) -> String {
                 && bytes[i - 1] != b'-');
         if at_boundary {
             for &key in SECRET_ERROR_KEYS {
-                if let Some(after) = rest_lower.strip_prefix(key) {
-                    let after_bytes = after.as_bytes();
+                let kb = key.as_bytes();
+                if rest.len() >= kb.len() && rest[..kb.len()].eq_ignore_ascii_case(kb) {
+                    let after_bytes = &rest[kb.len()..];
                     let mut sep_off = 0usize;
                     if matches!(after_bytes.first(), Some(b'"') | Some(b'\'')) {
                         sep_off += 1;
@@ -1699,7 +1710,7 @@ fn scrub_secret_kv_pairs(input: &str) -> String {
                     }
                     let sep = after_bytes.get(sep_off).copied();
                     if matches!(sep, Some(b'=') | Some(b':')) {
-                        matched_key = Some((key, key.len() + sep_off + 1));
+                        matched_key = Some((key, kb.len() + sep_off + 1));
                         break;
                     }
                 }
@@ -2446,5 +2457,35 @@ mod tests {
         assert!(!scrubbed_out.contains("eyJhbGciOiJIUzI1NiJ9"));
         assert!(!scrubbed_out.contains("ghp_1234567890"));
         assert!(scrubbed_out.contains("Bearer [REDACTED]"));
+    }
+
+    #[tokio::test]
+    async fn batch_step_wrap_untrusted_wraps_external_tools() {
+        let services = make_services(Arc::new(StubFetcher));
+        let cache = PageCache::new();
+        let req = BatchRequest {
+            steps: vec![BatchStep {
+                id: "s1".into(),
+                tool: "search".into(),
+                args: serde_json::from_value(json!({"query": "rust", "wrap_untrusted": true}))
+                    .unwrap(),
+                depends_on: vec![],
+                select: vec![],
+            }],
+            compact: false,
+            max_concurrency: 1,
+        };
+        let out =
+            run_batch_with_policy(req, &services, &cache, false, &[], &ActionPolicy::default())
+                .await
+                .unwrap();
+        assert_eq!(out.succeeded, 1);
+        let body = out.steps[0].output.as_deref().unwrap();
+        assert!(
+            body.starts_with("<<<UNTRUSTED_EXTERNAL_DATA source=\"search\">>>\n"),
+            "expected wrapped output, got: {body}"
+        );
+        assert!(body.ends_with("<<<END_UNTRUSTED_EXTERNAL_DATA>>>"));
+        assert_eq!(body.matches("<<<END_UNTRUSTED_EXTERNAL_DATA>>>").count(), 1);
     }
 }

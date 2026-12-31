@@ -1,6 +1,6 @@
 {
   "name": "@priaansh-gupta/beast-search-sdk",
-  "version": "0.5.2",
+  "version": "0.5.3",
   "description": "Zero-runtime-dependency TypeScript/ESM SDK wrapping Beast Search (bs) — zero-key Rust search, fetch, research & bs_run MCP.",
   "license": "AGPL-3.0-only",
   "type": "module",

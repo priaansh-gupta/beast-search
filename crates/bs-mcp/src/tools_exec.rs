@@ -10,8 +10,9 @@ use bs_extract::selector::{RegexSearchOptions, Selector};
 use serde_json::{Map, Value};
 use tokio::task::JoinSet;
 
-use crate::batch::{parse_batch_request, run_batch_with_roots};
+use crate::batch::{parse_batch_request, run_batch_with_policy};
 use crate::cache::{PageCache, PageCacheKey, format_page_chunk};
+use crate::protocol::ActionPolicy;
 #[allow(deprecated)]
 use crate::tools::{
     DEFAULT_LIMIT, MAX_BATCH_QUERIES, MAX_BATCH_URLS, MAX_LIMIT, MAX_MAP_TIMEOUT_MS, MAX_MAP_URLS,
@@ -117,13 +118,27 @@ pub(crate) async fn run_fetch(
     };
     let negotiate_markdown = !raw && format == ExtractFormat::Markdown && custom_css.is_none();
 
+    let expected_hash = args
+        .get("snapshot_hash")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty());
     let cache_key = fetch_cache_key(
         address, custom_css, format, outline, prune_mode, no_links, max_chars,
     );
-    if offset > 0
-        && let Some(hit) = cache.get_entry(&cache_key)
-    {
-        return Ok(format_page_chunk(&hit.url, &hit.title, &hit.text, offset));
+    if offset > 0 {
+        match cache.get_entry_checked(&cache_key, expected_hash) {
+            Ok(Some(hit)) => {
+                return Ok(format_page_chunk(&hit.url, &hit.title, &hit.text, offset));
+            }
+            Ok(None) => {}
+            Err(_actual_hash) => {
+                return Err(
+                    "SNAPSHOT_STALE: cached page changed; restart pagination from offset=0"
+                        .to_string(),
+                );
+            }
+        }
     }
     let mut opts = ExtractOptions::markdown(address);
     opts.format = format;
@@ -406,11 +421,19 @@ pub(crate) async fn run_batch_tool(
     cache: &PageCache,
     no_fallbacks: bool,
     allow_local_roots: &[std::path::PathBuf],
+    policy: &ActionPolicy,
 ) -> Result<String, String> {
     let req = parse_batch_request(args)?;
     let compact = req.compact;
-    let outcome =
-        run_batch_with_roots(req, services, cache, no_fallbacks, allow_local_roots).await?;
+    let outcome = run_batch_with_policy(
+        req,
+        services,
+        cache,
+        no_fallbacks,
+        allow_local_roots,
+        policy,
+    )
+    .await?;
     Ok(outcome.format_text(compact))
 }
 
@@ -1137,5 +1160,44 @@ mod tests {
         .unwrap();
         assert!(out.contains("[article]"));
         assert!(!fetcher.last_negotiate_markdown.load(Ordering::SeqCst));
+    }
+
+    #[tokio::test]
+    #[allow(deprecated)]
+    async fn fetch_returns_snapshot_stale_on_mismatched_snapshot_hash() {
+        let cache = PageCache::new();
+        let fetcher = Arc::new(CountingFetcher::new("<p>hello world</p>"));
+        let services = make_services(Arc::new(RecordingSearch::new(vec![])), fetcher);
+
+        let first = run_fetch(
+            &args_of(json!({"url": "https://example.com/snap"})),
+            &services,
+            &cache,
+            McpMode::Full,
+            true,
+            true,
+        )
+        .await
+        .unwrap();
+        assert!(first.contains("hello world"));
+
+        let err = run_fetch(
+            &args_of(json!({
+                "url": "https://example.com/snap",
+                "offset": 1,
+                "snapshot_hash": "deadbeef00000000"
+            })),
+            &services,
+            &cache,
+            McpMode::Full,
+            true,
+            true,
+        )
+        .await
+        .expect_err("mismatched snapshot_hash must return SNAPSHOT_STALE");
+        assert!(
+            err.contains("SNAPSHOT_STALE"),
+            "expected SNAPSHOT_STALE, got: {err}"
+        );
     }
 }

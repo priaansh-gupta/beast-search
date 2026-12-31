@@ -1,6 +1,6 @@
 # Beast Search (`bs`)
 
-> Zero-key, single-binary pure safe-Rust (`v0.5.2`, MSRV `1.101` / Rust `1.101.0`, Edition `2024`, `AGPL-3.0-only`) web search, stealth TLS fetcher, Markdown extractor, bounded crawler, zero-LLM deep research router, and **1-tool MCP server** (`bs_run`, `readOnlyHint: true`, **53** canonical read-only actions, `52` leaf `batch` actions, `markets` #53). Zero API credits, zero mandatory API keys, zero Node/Python/Chromium runtimes. Built across **14** pure-safe-Rust crates (`#![forbid(unsafe_code)]`, `0` `unsafe` blocks; `bs-news` merged into `bs-social::news`), **1** unified skill + **7** lazy `references/`, **10** real `ruzstd` Tier-A data packs (`636,640 B` / `15 MiB` cap), and **`6,414+` Rust tests** (`+ 71` Go/Py/TS = **`6,489`** unique automated tests).
+> Zero-key, single-binary pure safe-Rust (`v0.5`, MSRV `1.101` / Rust `1.101.0`, Edition `2024`, `AGPL-3.0-only`) web search, stealth TLS fetcher, Markdown extractor, bounded crawler, zero-LLM deep research router, and **1-tool MCP server** (`bs_run`, `readOnlyHint: true`, **53** canonical read-only actions, `52` leaf `batch` actions, `markets` #53). Zero API credits, zero mandatory API keys, zero Node/Python/Chromium runtimes. Built across **14** pure-safe-Rust crates (`#![forbid(unsafe_code)]`, `0` `unsafe` blocks; `bs-news` merged into `bs-social::news`), **1** unified skill + **7** lazy `references/`, **10** real `ruzstd` Tier-A data packs (`636,640 B` / `15 MiB` cap), and **`6,414+` Rust tests** (`+ 75` Go/Py/TS = **`6,489`** unique automated tests).
 
 - Repository: https://github.com/priaansh-gupta/beast-search
 - npm package: `@priaansh-gupta/beast-search`
@@ -10,7 +10,7 @@
 - MCP Registry: `io.github.priaansh-gupta/beast-search`
 - License: `AGPL-3.0-only` ([LICENSE](LICENSE)) · [CLA](CLA.md) · [Security](SECURITY.md)
 
-## Verified `v0.5.0` Facts & Engineering Posture
+## Verified `v0.5` Facts & Engineering Posture (benchmarks measured on `v0.5.0`)
 
 - **Toolchain & Workspace:** Rust `1.101.0` (MSRV `1.101`, Edition `2024`, `trim-paths = "object"` in `[profile.release]`), **14** pure-safe-Rust crates (`#![forbid(unsafe_code)]`, `0` `unsafe` blocks, `0` new mandatory C FFI).
 - **Automated Tests:** `6,414` unique Rust tests (`53` doc-tests) + `75` SDK tests (`12` Go, `36` Python, `27` TypeScript) = **`6,489` total** (`0` failing, `0` ignored).
@@ -19,7 +19,8 @@
 - **On-Device Intelligence (`local_runtime`):**
   - `static-embed` (**shipped**): custom-packed local runtime for instant CPU semantic indexing (`~29 MiB` cached on disk, `~3.7 MiB` packed, integrity-verified SHA-256, zero cloud calls, graceful offline fallback).
   - `compact-extract` (**deterministic fallback**): `compact_extract_ready: false`; structured extraction runs pure-Rust deterministic parsers (JSON-LD, hydration blobs, HTML tables, DOM density, PDF/markup extractors) with zero neural extraction download.
-- **Data Packs & Overlays:** **10** real `ruzstd` Tier-A packs (`636,640` B compressed / `15,728,640` B cap = `4.05%`), **14** fail-safe `sources/` overlays, plus **BYO custom sources** with `bs auth` (`source:<id>`) credential scoping.
+- **Data Packs & Overlays:** **10** real `ruzstd` Tier-A packs (`636,640` B compressed / `15,728,640` B cap = `4.05%`), **290** live-verified zero-key entries across **12** `sources/*.toml` packs, **100** API-key-only BYO presets in `catalog/byo_presets.json` (on-demand, zero binary bloat), plus **BYO custom sources** (`bs source` / `bs sources`) with `bs auth` (`source:<id>`) credential scoping.
+- **Pure-HTTP Search, Media & Extraction:** Zero-key JSON search engines (`marginalia`, `archive_org`, `stackexchange`, `wikidata`), pure-HTTP YouTube/media transcripts (watch page, InnerTube `player`, `oEmbed`, chapters, heat-map peaks, WebVTT/SRT, Podcast RSS, zero local binaries), automatic HTML table/JSON-LD/card-grid extraction, `--drill` merge helpers, and 80+ language carousel-safe pagination detection.
 - **Measured `benchmarks/v0.5.0.json` (PGO + fresh-IP live):** `44.74 MiB` (`46,909,440` B) PGO release binary, `53.74 ms` median cold start (`--version`), `55.86 ms` median `status --json`, `0.18 ms` `p50` / `0.31 ms` `p95` across `200` offline `bs_run` MCP calls, `11.71 MiB` RSS (`0.10%` 1k-req soak drift, `0` errors). Fresh-IP live suites: **`30/30` search** post-oracle-sync (`29/30` pre-sync; `docs.nginx.com` was #1), **`43/61` bots (`70.49%`)**, med `1.33 s` / p95 `3.84 s`, Peak RSS `37.27 MiB` (`Akamai` 8/8, `PerimeterX` 6/6, `Anubis` 3/3, `AWS WAF` 3/3).
 - **Security Posture:** Zero mandatory API keys; fail-closed `allow_local_roots = []` across every local-path MCP action; fail-closed OS keyring (`bs auth`, AEAD `auth.enc` fallback only with explicit opt-in); pinned DNS SSRF guard (`MAX_REDIRECTS = 5`); offline sandboxed JS challenge solver (`16 MiB` heap / `256 KiB` stack / `5 s` interrupt).
 
@@ -30,19 +31,19 @@
 - [Benchmarks](BENCHMARKS.md): Cold-start, MCP latency, RSS, and HTML parse tables
 - [Installation Guide](INSTALLATION.md): `npx`, `npm`, `cargo`, static binaries, SHA-256 verification, Docker, HTTP MCP
 - [FAQ](FAQ.md): Answer-first Q&As across all domains and factual comparisons
-- [Upgrading Guide](UPGRADING.md): Migration notes for `v0.5.2` (`bs_run`, `14` crates, MSRV `1.101`)
+- [Upgrading Guide](UPGRADING.md): Migration notes for `v0.5` (`bs_run`, `14` crates, MSRV `1.101`)
 - [Governance](GOVERNANCE.md): Project governance and contribution model
 - [Maintainers](MAINTAINERS.md): Active maintainers and triage roles
 - [Security Policy](SECURITY.md): Vulnerability reporting, SSRF guard, sandbox, remote asset URLs & SHA-256 digests
 - [CLA](CLA.md): Contributor License Agreement and commercial dual-licensing inquiry path
 - [LICENSE](LICENSE): `AGPL-3.0-only` license text
-- [Changelog](CHANGELOG.md): Release history through `0.5.2`
+- [Changelog](CHANGELOG.md): Release history through `0.5.3`
 - [Config Schema](schema/beast-v1.json): JSON Schema for `config.toml`
 - [MCP Tool Schema](schema/bs_run_v050.json): JSON Schema for the 1-tool `bs_run` MCP interface (`53` actions)
 - [Full LLM Reference](llms-full.txt): Self-contained plain-Markdown mirror
 - [Docs Index](docs/README.md)
 
-## `v0.5.2` Platform & Operations Guides (`docs/`)
+## `v0.5` Platform & Operations Guides (`docs/`)
 
 - [auth.md](docs/auth.md): `bs auth` fail-closed OS keyring, **`source:<id>`** BYO custom-source credential scoping, redacted `Debug` output, and explicit AEAD plaintext fallback
 - [analytics.md](docs/analytics.md): `bs analytics` local usage store and optional read-only `GET`-only stats queries

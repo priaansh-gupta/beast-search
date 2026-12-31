@@ -24,7 +24,7 @@ use crate::decompose::extract_outbound_links;
 use crate::rerank::{RankedBatch, derive_domain, normalize_doc_url};
 use crate::router::{ResearchIntent, RouteDecision};
 use crate::types::{AngleQuery, ResearchAngle, ResearchDocument, ResearchResult, SourceKind};
-use crate::window::{CivilDate, DurationSpec};
+use crate::window::{CivilDate, DateMatch, DateRange, DurationSpec};
 
 const ACADEMIC_WEIGHT: f64 = 1.25;
 const LOCAL_WEIGHT: f64 = 1.10;
@@ -107,21 +107,38 @@ pub async fn fan_out_web(
     (batches, warnings, count)
 }
 
-/// Fetches academic papers from arXiv, Europe PMC, and OpenAlex via `bs-social`.
-pub async fn fetch_academic_batch(
-    fetcher: Arc<dyn Fetcher>,
-    query: &str,
-    limit: usize,
-) -> ResearchResult<(RankedBatch, Vec<String>)> {
-    let pq = PaperQuery {
+/// Builds the [`PaperQuery`] for [`fetch_academic_batch`] across all 4 zero-key paper sources.
+#[must_use]
+pub fn academic_paper_query(query: &str, limit: usize) -> PaperQuery {
+    PaperQuery {
         query: query.to_string(),
         sources: vec![
             PaperSource::Arxiv,
             PaperSource::EuropePmc,
             PaperSource::OpenAlex,
+            PaperSource::SemanticScholar,
         ],
         limit: limit.clamp(1, 15),
-    };
+    }
+}
+
+/// Retains documents whose publication date/year falls inside `range` (or is undated).
+pub fn filter_docs_by_date_range(docs: &mut Vec<ResearchDocument>, range: &DateRange) {
+    docs.retain(|doc| {
+        matches!(
+            range.matches_doc(doc.published_date.as_deref(), doc.published_year),
+            DateMatch::InRange | DateMatch::Undated
+        )
+    });
+}
+
+/// Fetches academic papers from arXiv, Europe PMC, OpenAlex, and Semantic Scholar via `bs-social`.
+pub async fn fetch_academic_batch(
+    fetcher: Arc<dyn Fetcher>,
+    query: &str,
+    limit: usize,
+) -> ResearchResult<(RankedBatch, Vec<String>)> {
+    let pq = academic_paper_query(query, limit);
     let resp = search_papers(fetcher, pq).await?;
     let warnings: Vec<String> = resp
         .warnings
@@ -219,6 +236,16 @@ pub async fn fetch_hn_batch(
     query: &str,
     limit: usize,
 ) -> ResearchResult<(RankedBatch, Vec<String>)> {
+    fetch_hn_batch_with_range(fetcher, query, limit, None).await
+}
+
+/// Fetches Hacker News stories via `bs-social` Algolia adapter and applies an optional [`DateRange`] filter.
+pub async fn fetch_hn_batch_with_range(
+    fetcher: Arc<dyn Fetcher>,
+    query: &str,
+    limit: usize,
+    date_range: Option<&DateRange>,
+) -> ResearchResult<(RankedBatch, Vec<String>)> {
     let nq = NewsQuery {
         query: query.to_string(),
         sources: vec![NewsSource::HackerNews],
@@ -235,7 +262,7 @@ pub async fn fetch_hn_batch(
         .into_iter()
         .map(|w| format!("hn: {w:?}"))
         .collect();
-    let docs = resp
+    let mut docs: Vec<ResearchDocument> = resp
         .items
         .into_iter()
         .map(|item| {
@@ -266,6 +293,9 @@ pub async fn fetch_hn_batch(
             }
         })
         .collect();
+    if let Some(range) = date_range {
+        filter_docs_by_date_range(&mut docs, range);
+    }
     Ok((
         RankedBatch {
             weight: COMMUNITY_WEIGHT,
@@ -280,6 +310,16 @@ pub async fn fetch_news_batch(
     fetcher: Arc<dyn Fetcher>,
     query: &str,
     limit: usize,
+) -> ResearchResult<(RankedBatch, Vec<String>)> {
+    fetch_news_batch_with_range(fetcher, query, limit, None).await
+}
+
+/// Fetches news items from Google News RSS, Lobsters, and Dev.to via `bs-social` and applies an optional [`DateRange`] filter.
+pub async fn fetch_news_batch_with_range(
+    fetcher: Arc<dyn Fetcher>,
+    query: &str,
+    limit: usize,
+    date_range: Option<&DateRange>,
 ) -> ResearchResult<(RankedBatch, Vec<String>)> {
     let nq = NewsQuery {
         query: query.to_string(),
@@ -301,7 +341,7 @@ pub async fn fetch_news_batch(
         .into_iter()
         .map(|w| format!("news: {w:?}"))
         .collect();
-    let docs = resp
+    let mut docs: Vec<ResearchDocument> = resp
         .items
         .into_iter()
         .map(|item| {
@@ -332,6 +372,9 @@ pub async fn fetch_news_batch(
             }
         })
         .collect();
+    if let Some(range) = date_range {
+        filter_docs_by_date_range(&mut docs, range);
+    }
     Ok((
         RankedBatch {
             weight: NEWS_WEIGHT,
@@ -1830,5 +1873,97 @@ mod tests {
         assert!(!papers[0].abstract_text.contains("[&ge;]"));
         assert!(!papers[0].abstract_text.contains("O_ST_ABS"));
         assert!(!papers[0].abstract_text.contains("C_ST_ABS"));
+    }
+
+    #[test]
+    fn academic_batch_config_includes_semantic_scholar() {
+        let pq = academic_paper_query("sparse retrieval", 25);
+        assert_eq!(pq.limit, 15);
+        assert!(pq.sources.contains(&PaperSource::Arxiv));
+        assert!(pq.sources.contains(&PaperSource::EuropePmc));
+        assert!(pq.sources.contains(&PaperSource::OpenAlex));
+        assert!(pq.sources.contains(&PaperSource::SemanticScholar));
+    }
+
+    #[tokio::test]
+    async fn hn_and_news_batches_filter_by_date_range() {
+        struct MockFeedFetcher;
+
+        #[async_trait::async_trait]
+        impl Fetcher for MockFeedFetcher {
+            async fn fetch(
+                &self,
+                req: FetchRequest,
+            ) -> bs_core::Result<bs_core::traits::FetchResponse> {
+                let body = if req.url.contains("hn.algolia.com") {
+                    r#"{
+                        "hits": [
+                            {
+                                "objectID": "1",
+                                "title": "Old Rust Release",
+                                "url": "https://example.org/old-hn",
+                                "created_at": "2024-01-10T00:00:00Z"
+                            },
+                            {
+                                "objectID": "2",
+                                "title": "Fresh Rust Release",
+                                "url": "https://example.org/fresh-hn",
+                                "created_at": "2026-06-15T00:00:00Z"
+                            }
+                        ]
+                    }"#
+                } else if req.url.contains("dev.to") {
+                    r#"[
+                        {
+                            "title": "Old DevTo Article",
+                            "url": "https://dev.to/old-post",
+                            "description": "old",
+                            "published_at": "2023-05-01T00:00:00Z"
+                        },
+                        {
+                            "title": "Recent DevTo Article",
+                            "url": "https://dev.to/recent-post",
+                            "description": "fresh",
+                            "published_at": "2026-06-20T00:00:00Z"
+                        }
+                    ]"#
+                } else if req.url.contains("news.google.com") {
+                    "<rss><channel></channel></rss>"
+                } else {
+                    "[]"
+                };
+                Ok(bs_core::traits::FetchResponse {
+                    url: req.url,
+                    status: 200,
+                    content_type: "application/json".to_string(),
+                    charset: Some("utf-8".to_string()),
+                    headers: Vec::new(),
+                    body: bytes::Bytes::from(body),
+                    title: None,
+                    text: None,
+                    elapsed_ms: 1,
+                })
+            }
+        }
+
+        let range = DateRange {
+            from: CivilDate::new(2026, 1, 1),
+            to: CivilDate::new(2026, 12, 31),
+            label: "range:2026-01-01..2026-12-31".to_string(),
+        };
+        let fetcher: Arc<dyn Fetcher> = Arc::new(MockFeedFetcher);
+
+        let (hn_batch, _) =
+            fetch_hn_batch_with_range(Arc::clone(&fetcher), "rust", 10, Some(&range))
+                .await
+                .expect("hn batch");
+        assert_eq!(hn_batch.docs.len(), 1);
+        assert_eq!(hn_batch.docs[0].title, "Fresh Rust Release");
+
+        let (news_batch, _) = fetch_news_batch_with_range(fetcher, "rust", 10, Some(&range))
+            .await
+            .expect("news batch");
+        assert_eq!(news_batch.docs.len(), 1);
+        assert_eq!(news_batch.docs[0].title, "Recent DevTo Article");
     }
 }

@@ -11,6 +11,46 @@ use bs_core::traits::SearchHit;
 
 use crate::url_norm::canonicalize_url;
 
+/// Weight multiplier applied to additional hits coming from the **same** upstream
+/// index family as a prior vote for the same canonical URL.
+///
+/// Prevents syndicated aliases (e.g., Bing + DDG + Yahoo) from inflating scores 3x
+/// relative to genuinely independent index consensus.
+pub const SAME_FAMILY_VOTE_WEIGHT: f64 = 0.25;
+
+/// Maps an engine identifier to its underlying independent search-index family.
+#[must_use]
+pub fn engine_family(engine: &str) -> &'static str {
+    match engine.trim().to_ascii_lowercase().as_str() {
+        "bing" | "duckduckgo" | "ddg" | "duckduckgo_lite" | "yahoo" | "ecosia" | "qwant" => {
+            "bing-family"
+        }
+        "startpage" | "google" => "google-family",
+        "mojeek" => "mojeek",
+        "brave" => "brave",
+        "wiby" => "wiby",
+        "marginalia" => "marginalia",
+        "archive_org" => "archive_org",
+        "stackexchange" => "stackexchange",
+        "wikidata" => "wikidata",
+        "openlibrary" => "openlibrary",
+        "wikipedia" | "ddg_instant" => "knowledge",
+        "searxng" => "searxng",
+        _ => "other",
+    }
+}
+
+/// Fused search hit annotated with independent index-family consensus count.
+#[derive(Debug, Clone, PartialEq)]
+pub struct FusedHit {
+    /// Fused [`SearchHit`].
+    pub hit: SearchHit,
+    /// Number of distinct independent index families that returned this URL.
+    pub found_by_families: u8,
+    /// Distinct index family identifiers that contributed to this hit.
+    pub families: Vec<&'static str>,
+}
+
 /// A single engine's ranked search results together with its fusion weight.
 #[derive(Debug, Clone)]
 pub struct EngineBatch {
@@ -31,21 +71,34 @@ struct FusedEntry {
     engine_weight: f64,
     score: f64,
     first_seen: usize,
+    families: Vec<&'static str>,
 }
 
-/// Fuses multiple ranked engine hit lists using Reciprocal Rank Fusion (`k = 60`).
+/// Fuses multiple ranked engine hit lists using family-aware Reciprocal Rank Fusion (`k = 60`).
 ///
-/// Deduplicates results by canonicalized URL, sums `weight / (k + rank)` across
-/// contributing engines (1-based rank), and merges the cleanest title and longest
-/// informative snippet for each canonical URL.
+/// Deduplicates results by canonicalized URL, gives full `weight / (k + rank)` to the
+/// first engine in each independent index family ([`engine_family`]), applies
+/// [`SAME_FAMILY_VOTE_WEIGHT`] to additional aliases from the same family, and merges
+/// the cleanest title and longest informative snippet for each canonical URL.
 #[optimize(speed)]
 #[must_use]
 pub fn fuse_rrf(batches: &[EngineBatch], k: f64) -> Vec<SearchHit> {
+    fuse_rrf_with_families(batches, k)
+        .into_iter()
+        .map(|f| f.hit)
+        .collect()
+}
+
+/// Family-aware RRF fusion returning [`FusedHit`] items with `found_by_families` metadata.
+#[optimize(speed)]
+#[must_use]
+pub fn fuse_rrf_with_families(batches: &[EngineBatch], k: f64) -> Vec<FusedHit> {
     let k = if k.is_finite() && k > 0.0 { k } else { 60.0 };
     let mut by_url: HashMap<String, usize> = HashMap::new();
     let mut entries: Vec<FusedEntry> = Vec::new();
 
     for batch in batches {
+        let family = engine_family(batch.engine);
         let mut seen_in_engine = HashMap::<String, ()>::new();
         for (idx, hit) in batch.hits.iter().enumerate() {
             let Some(canonical) = canonicalize_url(&hit.url) else {
@@ -56,10 +109,19 @@ pub fn fuse_rrf(batches: &[EngineBatch], k: f64) -> Vec<SearchHit> {
                 continue;
             }
             let rank = (idx + 1) as f64;
-            let contrib = batch.weight / (k + rank);
+            let base_contrib = batch.weight / (k + rank);
 
             if let Some(&slot) = by_url.get(&canonical) {
                 let existing = &mut entries[slot];
+                let same_family = family != "other" && existing.families.contains(&family);
+                let contrib = if same_family {
+                    base_contrib * SAME_FAMILY_VOTE_WEIGHT
+                } else {
+                    if !existing.families.contains(&family) {
+                        existing.families.push(family);
+                    }
+                    base_contrib
+                };
                 existing.score += contrib;
                 if is_better_title(&existing.title, &hit.title, &canonical) {
                     existing.title = hit.title.trim().to_string();
@@ -80,8 +142,9 @@ pub fn fuse_rrf(batches: &[EngineBatch], k: f64) -> Vec<SearchHit> {
                     snippet: hit.snippet.trim().to_string(),
                     engine: batch.engine.to_string(),
                     engine_weight: batch.weight,
-                    score: contrib,
+                    score: base_contrib,
                     first_seen: slot,
+                    families: vec![family],
                 });
             }
         }
@@ -95,12 +158,19 @@ pub fn fuse_rrf(batches: &[EngineBatch], k: f64) -> Vec<SearchHit> {
 
     entries
         .into_iter()
-        .map(|e| SearchHit {
-            title: e.title,
-            url: e.canonical_url,
-            snippet: e.snippet,
-            engine: e.engine,
-            score: e.score,
+        .map(|e| {
+            let found_by_families = u8::try_from(e.families.len()).unwrap_or(u8::MAX);
+            FusedHit {
+                hit: SearchHit {
+                    title: e.title,
+                    url: e.canonical_url,
+                    snippet: e.snippet,
+                    engine: e.engine,
+                    score: e.score,
+                },
+                found_by_families,
+                families: e.families,
+            }
         })
         .collect()
 }
@@ -389,15 +459,15 @@ mod tests {
     fn rrf_promotes_consensus_and_dedups_utm() {
         let batches = vec![
             EngineBatch {
-                engine: "duckduckgo",
+                engine: "mojeek",
                 weight: 1.0,
                 hits: vec![
-                    hit("A", "https://a.example/", "short", "duckduckgo"),
+                    hit("A", "https://a.example/", "short", "mojeek"),
                     hit(
                         "Rust",
-                        "https://www.rust-lang.org/?utm_source=ddg",
+                        "https://www.rust-lang.org/?utm_source=mj",
                         "Systems lang",
-                        "duckduckgo",
+                        "mojeek",
                     ),
                 ],
             },
@@ -416,12 +486,59 @@ mod tests {
             },
         ];
 
-        let fused = fuse_rrf(&batches, 60.0);
+        let fused = fuse_rrf_with_families(&batches, 60.0);
         assert_eq!(fused.len(), 3);
-        assert_eq!(fused[0].url, "https://www.rust-lang.org/");
-        assert!((fused[0].score - (2.0 / 62.0)).abs() < 1e-12);
-        assert_eq!(fused[0].snippet, "A language empowering everyone.");
+        assert_eq!(fused[0].hit.url, "https://www.rust-lang.org/");
+        assert!((fused[0].hit.score - (2.0 / 62.0)).abs() < 1e-12);
+        assert_eq!(fused[0].found_by_families, 2);
+        assert_eq!(fused[0].hit.snippet, "A language empowering everyone.");
         assert!(rrf_overlap_warning(&batches).is_none());
+    }
+
+    #[test]
+    fn rrf_collapses_same_family_aliases_below_independent_consensus() {
+        let batches = vec![
+            EngineBatch {
+                engine: "bing",
+                weight: 1.0,
+                hits: vec![
+                    hit("AliasOnly", "https://alias.example/", "bing", "bing"),
+                    hit("Indep", "https://indep.example/", "bing", "bing"),
+                ],
+            },
+            EngineBatch {
+                engine: "duckduckgo",
+                weight: 1.0,
+                hits: vec![hit(
+                    "AliasOnly",
+                    "https://alias.example/",
+                    "ddg",
+                    "duckduckgo",
+                )],
+            },
+            EngineBatch {
+                engine: "yahoo",
+                weight: 1.0,
+                hits: vec![hit("AliasOnly", "https://alias.example/", "yahoo", "yahoo")],
+            },
+            EngineBatch {
+                engine: "mojeek",
+                weight: 1.0,
+                hits: vec![hit("Indep", "https://indep.example/", "mojeek", "mojeek")],
+            },
+        ];
+
+        let fused = fuse_rrf_with_families(&batches, 60.0);
+        assert_eq!(fused.len(), 2);
+        // 2 independent families (bing + mojeek) MUST strictly outrank 3 bing-family aliases.
+        assert_eq!(fused[0].hit.url, "https://indep.example/");
+        assert_eq!(fused[0].found_by_families, 2);
+        assert_eq!(fused[1].hit.url, "https://alias.example/");
+        assert_eq!(fused[1].found_by_families, 1);
+        assert_eq!(fused[1].families, vec!["bing-family"]);
+        assert!(fused[0].hit.score > fused[1].hit.score);
+        let expected_alias = (1.0 + SAME_FAMILY_VOTE_WEIGHT * 2.0) / 61.0;
+        assert!((fused[1].hit.score - expected_alias).abs() < 1e-12);
     }
 
     #[test]

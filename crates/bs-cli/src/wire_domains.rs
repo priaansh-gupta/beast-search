@@ -495,9 +495,41 @@ pub async fn run_news_with_options(
     limit: usize,
     as_json: bool,
 ) -> Result<()> {
+    run_news_with_recency(
+        query, sources, feed_urls, country, topic, currency, impact, local, None, None, None, None,
+        limit, as_json,
+    )
+    .await
+}
+
+/// Executes `bs news` with optional post-hoc recency filters (`--window`, `--days`, `--since`, `--until`).
+#[allow(clippy::too_many_arguments)]
+pub async fn run_news_with_recency(
+    query: Option<String>,
+    sources: Vec<String>,
+    feed_urls: Vec<String>,
+    country: Option<String>,
+    topic: Option<String>,
+    currency: Option<String>,
+    impact: Option<String>,
+    local: bool,
+    window: Option<String>,
+    days: Option<u64>,
+    since: Option<String>,
+    until: Option<String>,
+    limit: usize,
+    as_json: bool,
+) -> Result<()> {
     let parsed_sources = parse_news_sources_checked(&sources)?;
     validate_news_feed_urls(&feed_urls)?;
     let validated_topic = topic.as_deref().map(validate_news_topic).transpose()?;
+    let (cutoff_from, cutoff_to) = resolve_news_recency_bounds(
+        window.as_deref(),
+        days,
+        since.as_deref(),
+        until.as_deref(),
+        bs_research::CivilDate::today_utc(),
+    )?;
     let svc = build_services(false)?;
     let social = SocialService::new(svc.fetcher.clone());
     let effective_country = if let Some(cc) = country {
@@ -520,8 +552,22 @@ pub async fn run_news_with_options(
             "bs news requires <query> unless --source forexfactory, --topic, --feed, --country, or --local is set".to_string(),
         ));
     }
-    let res = social
-        .news(NewsQuery {
+    let recency_spec = if let Some(w) = window.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+        Some(w.to_string())
+    } else if let Some(d) = days {
+        Some(format!("{d}d"))
+    } else if since.is_some() || until.is_some() {
+        Some(format!(
+            "{}..{}",
+            since.as_deref().unwrap_or(""),
+            until.as_deref().unwrap_or("")
+        ))
+    } else {
+        None
+    };
+    let mut res = bs_social::news::search_news_with_recency(
+        svc.fetcher.clone(),
+        NewsQuery {
             query: query_text,
             sources: parsed_sources,
             feed_urls,
@@ -530,9 +576,15 @@ pub async fn run_news_with_options(
             currency: currency.map(|c| c.trim().to_ascii_uppercase()),
             impact: impact.map(|i| i.trim().to_string()),
             limit,
-        })
-        .await
-        .map_err(social_err)?;
+        },
+        recency_spec.as_deref(),
+    )
+    .await
+    .map_err(social_err)?;
+    let _ = social;
+    if cutoff_from.is_some() || cutoff_to.is_some() {
+        filter_news_items_by_bounds(&mut res.items, cutoff_from, cutoff_to);
+    }
     let mut lines = Vec::with_capacity(res.items.len());
     for (idx, item) in res.items.iter().enumerate() {
         lines.push(format!(
@@ -545,6 +597,128 @@ pub async fn run_news_with_options(
     }
     print_social_response(&res, as_json, &lines, &res.warnings);
     Ok(())
+}
+
+fn resolve_news_recency_bounds(
+    window: Option<&str>,
+    days: Option<u64>,
+    since: Option<&str>,
+    until: Option<&str>,
+    today: bs_research::CivilDate,
+) -> Result<(
+    Option<bs_research::CivilDate>,
+    Option<bs_research::CivilDate>,
+)> {
+    let mut from_date = match since.map(str::trim).filter(|s| !s.is_empty()) {
+        Some(raw) => Some(bs_research::CivilDate::parse_ymd(raw).ok_or_else(|| {
+            BeastError::Config(format!(
+                "invalid --since date '{raw}' (expected YYYY-MM-DD)"
+            ))
+        })?),
+        None => None,
+    };
+    let mut to_date = match until.map(str::trim).filter(|s| !s.is_empty()) {
+        Some(raw) => Some(bs_research::CivilDate::parse_ymd(raw).ok_or_else(|| {
+            BeastError::Config(format!(
+                "invalid --until date '{raw}' (expected YYYY-MM-DD)"
+            ))
+        })?),
+        None => None,
+    };
+
+    if let Some(raw_win) = window.map(str::trim).filter(|s| !s.is_empty()) {
+        let tf = bs_research::TimeFilter::window(raw_win);
+        if let Some(range) = tf
+            .resolve(today)
+            .map_err(|e| BeastError::Config(e.to_string()))?
+        {
+            if let Some(rf) = range.from {
+                from_date = Some(from_date.map_or(rf, |cur| cur.max(rf)));
+            }
+            if let Some(rt) = range.to {
+                to_date = Some(to_date.map_or(rt, |cur| cur.min(rt)));
+            }
+        }
+    }
+
+    if let Some(d) = days {
+        let dur = bs_research::DurationSpec::parse(&format!("{d}d"))
+            .map_err(|e| BeastError::Config(e.to_string()))?;
+        if let Some(spec) = dur {
+            let start = today.subtract(spec);
+            from_date = Some(from_date.map_or(start, |cur| cur.max(start)));
+            to_date = Some(to_date.map_or(today, |cur| cur.min(today)));
+        }
+    }
+
+    if let (Some(f), Some(t)) = (from_date, to_date)
+        && f > t
+    {
+        return Err(BeastError::Config(format!(
+            "invalid news date range: start ({}) is after end ({})",
+            f.format_ymd(),
+            t.format_ymd()
+        )));
+    }
+    Ok((from_date, to_date))
+}
+
+/// Parses an ISO-8601 (`YYYY-MM-DD...`) or RFC-2822 (`Mon, 01 Jan 2026 ...`) timestamp into a civil date.
+fn parse_news_date_ymd(raw: &str) -> Option<bs_research::CivilDate> {
+    let s = raw.trim();
+    if let Some(d) = bs_research::CivilDate::parse_ymd(s) {
+        return Some(d);
+    }
+    // RFC-2822: optional "Day, " prefix followed by "DD Mon YYYY"
+    let after_comma = s.split_once(',').map_or(s, |(_, rest)| rest.trim());
+    let mut parts = after_comma.split_whitespace();
+    let day = parts.next()?.parse::<u8>().ok()?;
+    let mon_str = parts.next()?;
+    let month = match mon_str.to_ascii_lowercase().as_str() {
+        "jan" | "january" => 1,
+        "feb" | "february" => 2,
+        "mar" | "march" => 3,
+        "apr" | "april" => 4,
+        "may" => 5,
+        "jun" | "june" => 6,
+        "jul" | "july" => 7,
+        "aug" | "august" => 8,
+        "sep" | "sept" | "september" => 9,
+        "oct" | "october" => 10,
+        "nov" | "november" => 11,
+        "dec" | "december" => 12,
+        _ => return None,
+    };
+    let year = parts.next()?.parse::<i32>().ok()?;
+    bs_research::CivilDate::new(year, month, day)
+}
+
+/// Drops items whose parseable `published_at` falls outside `[from_date, to_date]`.
+/// Items without a parseable timestamp are retained so undated feeds are not silently emptied.
+fn filter_news_items_by_bounds(
+    items: &mut Vec<bs_social::news::NewsItem>,
+    from_date: Option<bs_research::CivilDate>,
+    to_date: Option<bs_research::CivilDate>,
+) {
+    items.retain(|item| {
+        let Some(raw) = item.published_at.as_deref() else {
+            return true;
+        };
+        let Some(dt) = parse_news_date_ymd(raw) else {
+            return true;
+        };
+        if let Some(f) = from_date
+            && dt < f
+        {
+            return false;
+        }
+        if let Some(t) = to_date
+            && dt > t
+        {
+            return false;
+        }
+        true
+    });
 }
 
 /// Executes `bs reddit`.
@@ -849,7 +1023,27 @@ pub async fn run_youtube(
         print_social_response(&res, as_json, &lines, &res.warnings);
         return Ok(());
     }
-    if let Some(vid) = bs_social::youtube::extract_video_id(&query) {
+    let query_lower = query.to_ascii_lowercase();
+    let looks_like_yt_url = query_lower.starts_with("http://")
+        || query_lower.starts_with("https://")
+        || query_lower.contains("youtube.com/")
+        || query_lower.contains("youtu.be/");
+    if looks_like_yt_url && let Some(vid) = bs_social::youtube::extract_video_id(&query) {
+        if let Ok(tr) = social.youtube_transcript(&query, None, None).await {
+            let title = tr.title.clone().unwrap_or_else(|| vid.clone());
+            let author = tr.author.clone().unwrap_or_default();
+            let watch_url = format!("https://www.youtube.com/watch?v={vid}");
+            let lines = vec![if author.is_empty() {
+                format!("1. {title} ({watch_url}) [{} segments]", tr.segments.len())
+            } else {
+                format!(
+                    "1. {title} - {author} ({watch_url}) [{} segments]",
+                    tr.segments.len()
+                )
+            }];
+            print_social_response(&tr, as_json, &lines, &[]);
+            return Ok(());
+        }
         let started = std::time::Instant::now();
         let oembed = bs_social::youtube::fetch_oembed(social.fetcher().clone(), &query)
             .await
@@ -871,7 +1065,7 @@ pub async fn run_youtube(
         let lines = vec![if author.is_empty() {
             format!("1. {title} ({watch_url})")
         } else {
-            format!("1. {title} — {author} ({watch_url})")
+            format!("1. {title} - {author} ({watch_url})")
         }];
         print_social_response(&payload, as_json, &lines, &[]);
         return Ok(());
@@ -2576,5 +2770,65 @@ mod tests {
         }
         assert!(validate_audit_target("example.com").is_ok());
         assert!(validate_audit_target("https://example.com/path").is_ok());
+    }
+
+    #[test]
+    fn news_recency_bounds_and_post_hoc_filter() {
+        let today = bs_research::CivilDate::new(2026, 6, 15).unwrap();
+        let (from_d, to_d) =
+            resolve_news_recency_bounds(Some("7d"), None, None, None, today).unwrap();
+        assert_eq!(from_d.unwrap().format_ymd(), "2026-06-08");
+        assert_eq!(to_d.unwrap().format_ymd(), "2026-06-15");
+
+        let (from_days, to_days) =
+            resolve_news_recency_bounds(None, Some(3), None, None, today).unwrap();
+        assert_eq!(from_days.unwrap().format_ymd(), "2026-06-12");
+        assert_eq!(to_days.unwrap().format_ymd(), "2026-06-15");
+
+        let (from_rng, to_rng) =
+            resolve_news_recency_bounds(None, None, Some("2026-06-01"), Some("2026-06-10"), today)
+                .unwrap();
+        assert_eq!(from_rng.unwrap().format_ymd(), "2026-06-01");
+        assert_eq!(to_rng.unwrap().format_ymd(), "2026-06-10");
+
+        assert!(
+            resolve_news_recency_bounds(None, None, Some("2026-06-20"), Some("2026-06-10"), today)
+                .is_err()
+        );
+        assert!(resolve_news_recency_bounds(None, None, Some("bad-date"), None, today).is_err());
+
+        assert_eq!(
+            parse_news_date_ymd("2026-06-14T12:30:00Z")
+                .unwrap()
+                .format_ymd(),
+            "2026-06-14"
+        );
+        assert_eq!(
+            parse_news_date_ymd("Sun, 14 Jun 2026 09:00:00 GMT")
+                .unwrap()
+                .format_ymd(),
+            "2026-06-14"
+        );
+
+        let make_item = |title: &str, published_at: Option<&str>| bs_social::news::NewsItem {
+            title: title.to_string(),
+            url: "https://example.com/a".to_string(),
+            source: "hn".to_string(),
+            author: None,
+            points: None,
+            comments: None,
+            snippet: String::new(),
+            published_at: published_at.map(ToString::to_string),
+            score: 1.0,
+        };
+        let mut items = vec![
+            make_item("recent-iso", Some("2026-06-14T08:00:00Z")),
+            make_item("recent-rfc", Some("Fri, 12 Jun 2026 08:00:00 GMT")),
+            make_item("old-iso", Some("2026-05-01T08:00:00Z")),
+            make_item("undated", None),
+        ];
+        filter_news_items_by_bounds(&mut items, from_d, to_d);
+        let titles: Vec<&str> = items.iter().map(|i| i.title.as_str()).collect();
+        assert_eq!(titles, vec!["recent-iso", "recent-rfc", "undated"]);
     }
 }

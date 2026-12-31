@@ -105,6 +105,30 @@ pub fn parse_mojeek_html(html: &str, base_url: &str) -> Vec<SearchHit> {
     hits
 }
 
+/// Diagnoses an empty Startpage/Mojeek HTTP 200 HTML response, distinguishing true
+/// zero-result pages from possible DOM/selector drift or soft interstitials.
+#[must_use]
+pub fn diagnose_empty_html(engine: &str, html: &str) -> String {
+    let lower = html.to_ascii_lowercase();
+    let true_empty = lower.contains("no results found")
+        || lower.contains("did not match any documents")
+        || lower.contains("0 results")
+        || lower.contains("we couldn't find any")
+        || lower.contains("try different keywords");
+    if true_empty {
+        return "no results".to_string();
+    }
+    let body_len = html.len();
+    if body_len < 1200 {
+        return format!(
+            "no results (possible soft interstitial or empty shell from {engine}: {body_len}B HTTP 200)"
+        );
+    }
+    format!(
+        "no results (possible selector drift from {engine}: {body_len}B HTTP 200 without block signature)"
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -142,5 +166,21 @@ mod tests {
         assert_eq!(sp_hits.len(), 1);
         assert_eq!(sp_hits[0].title, "Tokio Runtime");
         assert_eq!(sp_hits[0].snippet, "Async runtime for Rust.");
+    }
+
+    #[test]
+    fn diagnoses_empty_html_drift_vs_true_zero_results() {
+        assert_eq!(
+            diagnose_empty_html(
+                "mojeek",
+                "<html><body>No results found for xyzzy</body></html>"
+            ),
+            "no results"
+        );
+        let shell = diagnose_empty_html("startpage", "<html><body></body></html>");
+        assert!(shell.contains("soft interstitial") && shell.contains("startpage"));
+        let large = format!("<html><body>{}</body></html>", "x".repeat(1500));
+        let drift = diagnose_empty_html("mojeek", &large);
+        assert!(drift.contains("selector drift") && drift.contains("mojeek"));
     }
 }

@@ -37,14 +37,20 @@ pub const MAX_COOKIES_PER_JAR: usize = 256;
 /// Maximum byte length of a single cookie name or value in [`CookieJar`].
 pub const MAX_COOKIE_VALUE_BYTES: usize = 4096;
 
+#[derive(Debug, Clone)]
+struct CookieEntry {
+    value: String,
+    secure: bool,
+}
+
 /// Per-fetch cookie jar keyed by `(domain, cookie_name)` to prevent cross-fetch leakage.
 #[derive(Debug, Default, Clone)]
 pub struct CookieJar {
-    entries: BTreeMap<(String, String), String>,
+    entries: BTreeMap<(String, String), CookieEntry>,
 }
 
 impl CookieJar {
-    fn insert_bounded(&mut self, domain: String, name: String, value: String) {
+    fn insert_bounded(&mut self, domain: String, name: String, value: String, secure: bool) {
         if name.is_empty()
             || name.len() > MAX_COOKIE_VALUE_BYTES
             || value.len() > MAX_COOKIE_VALUE_BYTES
@@ -55,14 +61,14 @@ impl CookieJar {
         if !self.entries.contains_key(&key) && self.entries.len() >= MAX_COOKIES_PER_JAR {
             return;
         }
-        self.entries.insert(key, value);
+        self.entries.insert(key, CookieEntry { value, secure });
     }
 
     /// Seeds initial `(name, value)` cookies for `host`.
     pub fn seed(&mut self, host: &str, cookies: &[(String, String)]) {
         let domain = host.to_ascii_lowercase();
         for (name, value) in cookies {
-            self.insert_bounded(domain.clone(), name.clone(), value.clone());
+            self.insert_bounded(domain.clone(), name.clone(), value.clone(), false);
         }
     }
 
@@ -85,8 +91,12 @@ impl CookieJar {
             }
             let default_lower = default_host.to_ascii_lowercase();
             let mut domain = default_lower.clone();
+            let mut secure = false;
             for attr in parts {
-                if let Some((k, v)) = attr.split_once('=')
+                let attr_trimmed = attr.trim();
+                if attr_trimmed.eq_ignore_ascii_case("secure") {
+                    secure = true;
+                } else if let Some((k, v)) = attr_trimmed.split_once('=')
                     && k.trim().eq_ignore_ascii_case("domain")
                 {
                     let d = v.trim().trim_start_matches('.').to_ascii_lowercase();
@@ -101,7 +111,7 @@ impl CookieJar {
                     }
                 }
             }
-            self.insert_bounded(domain, name.to_string(), val.trim().to_string());
+            self.insert_bounded(domain, name.to_string(), val.trim().to_string(), secure);
         }
     }
 
@@ -113,23 +123,37 @@ impl CookieJar {
             if let Some((name, val)) = trimmed.split_once('=') {
                 let name = name.trim();
                 if !name.is_empty() {
-                    self.insert_bounded(domain.clone(), name.to_string(), val.trim().to_string());
+                    self.insert_bounded(
+                        domain.clone(),
+                        name.to_string(),
+                        val.trim().to_string(),
+                        false,
+                    );
                 }
             }
         }
     }
 
-    /// Formats matching cookies as an HTTP `Cookie` header value for `host`.
+    /// Formats matching cookies as an HTTP `Cookie` header value for `host` (assumes HTTPS).
     #[must_use]
     pub fn header_value_for(&self, host: &str) -> Option<String> {
+        self.header_value_for_scheme(host, true)
+    }
+
+    /// Formats matching cookies as an HTTP `Cookie` header value for `host` and transport scheme.
+    ///
+    /// Cookies marked `Secure` are omitted when `is_https` is `false`.
+    #[must_use]
+    pub fn header_value_for_scheme(&self, host: &str, is_https: bool) -> Option<String> {
         let host_lower = host.to_ascii_lowercase();
         let pairs: Vec<String> = self
             .entries
             .iter()
-            .filter(|((domain, _), _)| {
-                host_lower == *domain || host_lower.ends_with(&format!(".{domain}"))
+            .filter(|((domain, _), entry)| {
+                (!entry.secure || is_https)
+                    && (host_lower == *domain || host_lower.ends_with(&format!(".{domain}")))
             })
-            .map(|((_, name), val)| format!("{name}={val}"))
+            .map(|((_, name), entry)| format!("{name}={}", entry.value))
             .collect();
         if pairs.is_empty() {
             None
@@ -1137,6 +1161,31 @@ mod tests {
         assert!(sub_hdr.contains("sub=1"));
         assert!(!sub_hdr.contains("evil=1"));
         assert!(!sub_hdr.contains("tld=1"));
+    }
+
+    #[test]
+    fn cookie_jar_restricts_secure_cookies_to_https() {
+        let mut jar = CookieJar::default();
+        let mut headers = HeaderMap::new();
+        headers.append(
+            http::header::SET_COOKIE,
+            "sid=secret; Secure; HttpOnly".parse().unwrap(),
+        );
+        headers.append(http::header::SET_COOKIE, "theme=dark".parse().unwrap());
+        jar.ingest_set_cookie_headers("app.example", &headers);
+
+        assert_eq!(
+            jar.header_value_for_scheme("app.example", false).as_deref(),
+            Some("theme=dark")
+        );
+        assert_eq!(
+            jar.header_value_for_scheme("app.example", true).as_deref(),
+            Some("sid=secret; theme=dark")
+        );
+        assert_eq!(
+            jar.header_value_for("app.example").as_deref(),
+            Some("sid=secret; theme=dark")
+        );
     }
 
     #[test]

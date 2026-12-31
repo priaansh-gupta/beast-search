@@ -173,3 +173,399 @@ xml_url = "https://www.w3.org/blog/news/feed/"
 html_url = "https://www.w3.org/news/"
 attribution_url = "https://www.w3.org/"
 notes = "Official World Wide Web Consortium standards news and publications."
+
+[[sources]]
+id = "arstechnica-rss"
+name = "Ars Technica Technology RSS"
+region = "global"
+country = "GLOBAL"
+kind = "rss-feed"
+category = "technology"
+format = "rss"
+parser_kind = "rss"
+auth = "none"
+tier = "C-live-api"
+enabled = true
+ttl_secs = 3600
+etag_enabled = true
+url = "https://feeds.arstechnica.com/arstechnica/index"
+attribution_url = "https://arstechnica.com/"
+notes = "Live-verified zero-key public endpoint added in v0.5.3."
+
+[[sources]]
+id = "theverge-rss"
+name = "The Verge RSS"
+region = "global"
+country = "GLOBAL"
+kind = "rss-feed"
+category = "technology"
+format = "atom"
+parser_kind = "atom"
+auth = "none"
+tier = "C-live-api"
+enabled = true
+ttl_secs = 3600
+etag_enabled = true
+url = "https://www.theverge.com/rss/index.xml"
+attribution_url = "https://www.theverge.com/"
+notes = "Live-verified zero-key public endpoint added in v0.5.3."
+
+[[sources]]
+id = "techcrunch-rss"
+name = "TechCrunch RSS"
+region = "global"
+country = "GLOBAL"
+kind = "rss-feed"
+category = "technology"
+format = "rss"
+parser_kind = "rss"
+auth = "none"
+tier = "C-live-api"
+enabled = true
+ttl_secs = 3600
+etag_enabled = true
+url = "https://techcrunch.com/feed/"
+attribution_url = "https://techcrunch.com/"
+notes = "Live-verified zero-key public endpoint added in v0.5.3."
+
+[[sources]]
+id = "wired-rss"
+name = "Wired Magazine RSS"
+region = "global"
+country = "GLOBAL"
+kind = "rss-feed"
+category = "technology"
+format = "rss"
+parser_kind = "rss"
+auth = "none"
+tier = "C-live-api"
+enabled = true
+ttl_secs = 3600
+etag_enabled = true
+url = "https://www.wired.com/feed/rss"
+attribution_url = "https://www.wired.com/"
+notes = "Live-verified zero-key public endpoint added in v0.5.3."
+
+[[sources]]
+id = "krebsonsecurity-rss"
+name = "Krebs on Security RSS"
+region = "global"
+country = "GLOBAL"
+kind = "rss-feed"
+category = "security"
+format = "rss"
+parser_kind = "rss"
+auth = "none"
+tier = "C-live-api"
+enabled = true
+ttl_secs = 3600
+etag_enabled = true
+url = "https://krebsonsecurity.com/feed/"
+attribution_url = "https://krebsonsecurity.com/"
+notes = "Live-verified zero-key public endpoint added in v0.5.3."
+
+[[sources]]
+id = "bleepingcomputer-rss"
+name = "BleepingComputer RSS"
+region = "global"
+country = "GLOBAL"
+kind = "rss-feed"
+category = "security"
+format = "rss"
+parser_kind = "rss"
+auth = "none"
+tier = "C-live-api"
+enabled = true
+ttl_secs = 3600
+etag_enabled = true
+url = "https://www.bleepingcomputer.com/feed/"
+attribution_url = "https://www.bleepingcomputer.com/"
+notes = "Live-verified zero-key public endpoint added in v0.5.3."
+
+[[sources]]
+id = "theregister-rss"
+name = "The Register Headlines Atom"
+region = "global"
+country = "GLOBAL"
+kind = "rss-feed"
+category = "technology"
+format = "atom"
+parser_kind = "atom"
+auth = "none"
+tier = "C-live-api"
+enabled = true
+ttl_secs = 3600
+etag_enabled = true
+url = "https://www.theregister.com/headlines.atom"
+attribution_url = "https://www.theregister.com/"
+notes = "Live-verified zero-key public endpoint added in v0.5.3."
+
+[[sources]]
+id = "smashingmag-rss"
+name = "Smashing Magazine RSS"
+region = "global"
+country = "GLOBAL"
+kind = "rss-feed"
+category = "engineering"
+format = "rss"
+parser_kind = "rss"
+auth = "none"
+tier = "C-live-api"
+enabled = true
+ttl_secs = 3600
+etag_enabled = true
+url = "https://www.smashingmagazine.com/feed/"
+attribution_url = "https://www.smashingmagazine.com/"
+notes = "Live-verified zero-key public endpoint added in v0.5.3."
+
+[[sources]]
+id = "go-blog-atom"
+name = "Go Official Blog Atom"
+region = "global"
+country = "GLOBAL"
+kind = "rss-feed"
+category = "engineering"
+format = "atom"
+parser_kind = "atom"
+auth = "none"
+tier = "C-live-api"
+enabled = true
+ttl_secs = 3600
+etag_enabled = true
+url = "https://go.dev/blog/feed.atom"
+attribution_url = "https://go.dev/blog/"
+notes = "Live-verified zero-key public endpoint added in v0.5.3."
+
+[[sources]]
+id = "python-insider-rss"
+name = "Python Insider Blog RSS"
+region = "global"
+country = "GLOBAL"
+kind = "rss-feed"
+category = "engineering"
+format = "rss"
+parser_kind = "rss"
+auth = "none"
+tier = "C-live-api"
+enabled = true
+ttl_secs = 3600
+etag_enabled = true
+url = "https://blog.python.org/feeds/posts/default?alt=rss"
+attribution_url = "https://blog.python.org/"
+notes = "Live-verified zero-key public endpoint added in v0.5.3."
+
+[[sources]]
+id = "nodejs-blog-rss"
+name = "Node.js Official Blog RSS"
+region = "global"
+country = "GLOBAL"
+kind = "rss-feed"
+category = "engineering"
+format = "rss"
+parser_kind = "rss"
+auth = "none"
+tier = "C-live-api"
+enabled = true
+ttl_secs = 3600
+etag_enabled = true
+url = "https://nodejs.org/en/feed/blog.xml"
+attribution_url = "https://nodejs.org/en/blog"
+notes = "Live-verified zero-key public endpoint added in v0.5.3."
+
+[[sources]]
+id = "cloudflare-blog-rss"
+name = "Cloudflare Blog RSS"
+region = "global"
+country = "GLOBAL"
+kind = "rss-feed"
+category = "engineering"
+format = "rss"
+parser_kind = "rss"
+auth = "none"
+tier = "C-live-api"
+enabled = true
+ttl_secs = 3600
+etag_enabled = true
+url = "https://blog.cloudflare.com/rss/"
+attribution_url = "https://blog.cloudflare.com/"
+notes = "Live-verified zero-key public endpoint added in v0.5.3."
+
+[[sources]]
+id = "github-changelog-rss"
+name = "GitHub Changelog RSS"
+region = "global"
+country = "GLOBAL"
+kind = "rss-feed"
+category = "engineering"
+format = "rss"
+parser_kind = "rss"
+auth = "none"
+tier = "C-live-api"
+enabled = true
+ttl_secs = 3600
+etag_enabled = true
+url = "https://github.blog/changelog/feed/"
+attribution_url = "https://github.blog/changelog/"
+notes = "Live-verified zero-key public endpoint added in v0.5.3."
+
+[[sources]]
+id = "nist-news-rss"
+name = "NIST News RSS"
+region = "americas"
+country = "US"
+kind = "rss-feed"
+category = "standards"
+format = "rss"
+parser_kind = "rss"
+auth = "none"
+tier = "C-live-api"
+enabled = true
+ttl_secs = 3600
+etag_enabled = true
+url = "https://www.nist.gov/news-events/news/rss.xml"
+attribution_url = "https://www.nist.gov/"
+notes = "Live-verified zero-key public endpoint added in v0.5.3."
+
+[[sources]]
+id = "kubernetes-blog-rss"
+name = "Kubernetes Blog RSS"
+region = "global"
+country = "GLOBAL"
+kind = "rss-feed"
+category = "engineering"
+format = "rss"
+parser_kind = "rss"
+auth = "none"
+tier = "C-live-api"
+enabled = true
+ttl_secs = 3600
+etag_enabled = true
+url = "https://kubernetes.io/feed.xml"
+attribution_url = "https://kubernetes.io/blog/"
+notes = "Live-verified zero-key public endpoint added in v0.5.3."
+
+[[sources]]
+id = "infoq-rss"
+name = "InfoQ Technology News RSS"
+region = "global"
+country = "GLOBAL"
+kind = "rss-feed"
+category = "engineering"
+format = "rss"
+parser_kind = "rss"
+auth = "none"
+tier = "C-live-api"
+enabled = true
+ttl_secs = 3600
+etag_enabled = true
+url = "https://feed.infoq.com/"
+attribution_url = "https://www.infoq.com/"
+notes = "Live-verified zero-key public endpoint added in v0.5.3."
+
+[[sources]]
+id = "phoronix-rss"
+name = "Phoronix Linux Hardware RSS"
+region = "global"
+country = "GLOBAL"
+kind = "rss-feed"
+category = "technology"
+format = "rss"
+parser_kind = "rss"
+auth = "none"
+tier = "C-live-api"
+enabled = true
+ttl_secs = 3600
+etag_enabled = true
+url = "https://www.phoronix.com/rss.php"
+attribution_url = "https://www.phoronix.com/"
+notes = "Live-verified zero-key public endpoint added in v0.5.3."
+
+[[sources]]
+id = "mozilla-hacks-rss"
+name = "Mozilla Hacks RSS"
+region = "global"
+country = "GLOBAL"
+kind = "rss-feed"
+category = "engineering"
+format = "rss"
+parser_kind = "rss"
+auth = "none"
+tier = "C-live-api"
+enabled = true
+ttl_secs = 3600
+etag_enabled = true
+url = "https://hacks.mozilla.org/feed/"
+attribution_url = "https://hacks.mozilla.org/"
+notes = "Live-verified zero-key public endpoint added in v0.5.3."
+
+[[sources]]
+id = "tailscale-blog-rss"
+name = "Tailscale Engineering Blog RSS"
+region = "global"
+country = "GLOBAL"
+kind = "rss-feed"
+category = "engineering"
+format = "rss"
+parser_kind = "rss"
+auth = "none"
+tier = "C-live-api"
+enabled = true
+ttl_secs = 3600
+etag_enabled = true
+url = "https://tailscale.com/blog/index.xml"
+attribution_url = "https://tailscale.com/blog/"
+notes = "Live-verified zero-key public endpoint added in v0.5.3."
+
+[[sources]]
+id = "schneier-security-rss"
+name = "Schneier on Security RSS"
+region = "global"
+country = "GLOBAL"
+kind = "rss-feed"
+category = "security"
+format = "atom"
+parser_kind = "atom"
+auth = "none"
+tier = "C-live-api"
+enabled = true
+ttl_secs = 3600
+etag_enabled = true
+url = "https://www.schneier.com/feed/atom/"
+attribution_url = "https://www.schneier.com/"
+notes = "Live-verified zero-key public endpoint added in v0.5.3."
+
+[[sources]]
+id = "launch-library-2-upcoming"
+name = "TheSpaceDevs Launch Library 2 API"
+region = "global"
+country = "GLOBAL"
+kind = "space"
+category = "launches"
+format = "json"
+parser_kind = "json"
+auth = "none"
+tier = "C-live-api"
+enabled = true
+ttl_secs = 1800
+etag_enabled = true
+url = "https://ll.thespacedevs.com/2.2.0/launch/upcoming/?limit=10"
+attribution_url = "https://thespacedevs.com/"
+notes = "Live-verified zero-key upcoming global rocket launch manifests and status."
+
+[[sources]]
+id = "spaceflight-news-v4"
+name = "Spaceflight News API v4"
+region = "global"
+country = "GLOBAL"
+kind = "news-api"
+category = "space"
+format = "json"
+parser_kind = "json"
+auth = "none"
+tier = "C-live-api"
+enabled = true
+ttl_secs = 1800
+etag_enabled = true
+url = "https://api.spaceflightnewsapi.net/v4/articles/?limit=10"
+attribution_url = "https://spaceflightnewsapi.net/"
+notes = "Live-verified zero-key structured spaceflight news articles feed."

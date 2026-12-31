@@ -184,6 +184,20 @@ pub fn apply_custom_source_auth(
             headers.retain(|(k, _)| !k.eq_ignore_ascii_case("cookie"));
             headers.push(("Cookie".to_string(), raw.to_string()));
         }
+        CustomSourceAuthMode::ApiKeyPath => {
+            let encoded = url_encode_component(raw);
+            if url.contains("{api_key}") {
+                *url = url.replace("{api_key}", &encoded);
+            } else {
+                return Err(BeastError::Config(format!(
+                    "source '{}': auth='api_key_path' requires '{{api_key}}' placeholder in url/query_url",
+                    spec.id
+                )));
+            }
+        }
+        CustomSourceAuthMode::ApiKeyBody => {
+            // Applied directly to the POST JSON body in `execute_custom_source`.
+        }
         CustomSourceAuthMode::QueryParam => {
             let param = spec
                 .param_name
@@ -561,14 +575,133 @@ pub async fn execute_custom_source(
             .body_template
             .as_deref()
             .unwrap_or(r#"{"query":"{query}","limit":{limit}}"#);
-        let rendered = render_json_body_template(raw_body, query, cap);
+        let mut rendered = render_json_body_template(raw_body, query, cap);
+        if spec.auth == CustomSourceAuthMode::ApiKeyBody
+            && let Some(ref sec) = secret
+            && let Ok(raw_sec) = sec.expose_secret()
+            && let Ok(mut json_val) = serde_json::from_str::<serde_json::Value>(&rendered)
+            && let Some(obj) = json_val.as_object_mut()
+        {
+            let key_field = spec
+                .param_name
+                .as_deref()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .unwrap_or("api_key");
+            obj.insert(
+                key_field.to_string(),
+                serde_json::Value::String(raw_sec.to_string()),
+            );
+            if let Ok(serialized) = serde_json::to_string(&json_val) {
+                rendered = serialized;
+            }
+        }
         req.body = Some(rendered.into_bytes());
-        req.content_type = Some("application/json".to_string());
+        req.content_type = Some(
+            spec.content_type
+                .as_deref()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .unwrap_or("application/json")
+                .to_string(),
+        );
     }
 
     let resp = fetcher.fetch(req).await?;
     let secret_params = spec.sensitive_param_names();
-    let redacted_url = redact_url_with_params(&resp.url, &secret_params);
+    let mut redacted_url = redact_url_with_params(&resp.url, &secret_params);
+    if spec.auth == CustomSourceAuthMode::ApiKeyPath
+        && let Some(ref sec) = secret
+        && let Ok(raw_sec) = sec.expose_secret()
+        && !raw_sec.is_empty()
+    {
+        let enc = url_encode_component(raw_sec);
+        redacted_url = redacted_url
+            .replace(&enc, "[REDACTED]")
+            .replace(raw_sec, "[REDACTED]");
+    }
+
+    if matches!(resp.status, 401 | 403) {
+        let env = bs_core::error_envelope::ErrorEnvelope::new(
+            "AUTH_FAILED",
+            format!(
+                "custom source '{}' returned HTTP {} ({})",
+                spec.id, resp.status, redacted_url
+            ),
+            false,
+            format!(
+                "Verify or update the credential with `bs auth set source:{}` and retry `bs source test {}`.",
+                spec.id, spec.id
+            ),
+        )
+        .with_exit_code(2);
+        return Err(BeastError::Config(env.to_json_string()));
+    }
+    if resp.status == 429 {
+        let retry_after = resp
+            .headers
+            .iter()
+            .find(|(k, _)| k.eq_ignore_ascii_case("retry-after"))
+            .map(|(_, v)| v.trim().to_string());
+        let hint = match retry_after {
+            Some(ra) if !ra.is_empty() && ra.chars().all(|c| c.is_ascii_digit()) => {
+                format!("Wait {ra}s (Retry-After) before retrying.")
+            }
+            Some(ra) if !ra.is_empty() => format!("Retry after {ra} (Retry-After header)."),
+            _ => "Rate limited by upstream API; wait and retry.".to_string(),
+        };
+        let env = bs_core::error_envelope::ErrorEnvelope::new(
+            "RATE_LIMITED",
+            format!(
+                "custom source '{}' returned HTTP 429 ({})",
+                spec.id, redacted_url
+            ),
+            true,
+            hint,
+        )
+        .with_exit_code(3);
+        return Err(BeastError::Config(env.to_json_string()));
+    }
+    if resp.status >= 500 {
+        let env = bs_core::error_envelope::ErrorEnvelope::new(
+            "UPSTREAM_ERROR",
+            format!(
+                "custom source '{}' returned HTTP {} ({})",
+                spec.id, resp.status, redacted_url
+            ),
+            true,
+            "Upstream API returned a server error; retry shortly.".to_string(),
+        )
+        .with_exit_code(4);
+        return Err(BeastError::Config(env.to_json_string()));
+    }
+    if (400..500).contains(&resp.status) {
+        let (code, hint) = match resp.status {
+            404 => (
+                "NOT_FOUND",
+                "Check the endpoint URL, path parameters, and resource ID.",
+            ),
+            400 | 422 => (
+                "BAD_REQUEST",
+                "Check query parameters, HTTP method, and request body template.",
+            ),
+            _ => (
+                "HTTP_ERROR",
+                "Verify the endpoint URL, headers, and request parameters.",
+            ),
+        };
+        let env = bs_core::error_envelope::ErrorEnvelope::new(
+            code,
+            format!(
+                "custom source '{}' returned HTTP {} ({})",
+                spec.id, resp.status, redacted_url
+            ),
+            false,
+            hint.to_string(),
+        )
+        .with_exit_code(2);
+        return Err(BeastError::Config(env.to_json_string()));
+    }
 
     let (detected, items, text) =
         parse_custom_source_response(&resp.body, &resp.content_type, &redacted_url, spec, cap)?;
@@ -738,6 +871,118 @@ mod tests {
                 "expected MISSING_CREDENTIAL envelope, got: {msg}"
             );
             assert!(msg.contains("BS_TEST_DEFINITELY_UNSET_TOKEN_12345"));
+        });
+    }
+
+    #[test]
+    fn execute_custom_source_maps_http_error_statuses() {
+        struct StatusFetcher {
+            status: u16,
+            retry_after: Option<&'static str>,
+        }
+        #[async_trait::async_trait]
+        impl Fetcher for StatusFetcher {
+            async fn fetch(&self, req: FetchRequest) -> Result<bs_core::traits::FetchResponse> {
+                let mut headers = Vec::new();
+                if let Some(ra) = self.retry_after {
+                    headers.push(("Retry-After".to_string(), ra.to_string()));
+                }
+                Ok(bs_core::traits::FetchResponse {
+                    url: req.url,
+                    status: self.status,
+                    content_type: "application/json".to_string(),
+                    charset: Some("utf-8".to_string()),
+                    headers,
+                    body: br#"{"error":"boom"}"#.as_slice().into(),
+                    title: None,
+                    text: None,
+                    elapsed_ms: 1,
+                })
+            }
+        }
+        struct NoopKeyring;
+        impl bs_core::auth::KeyringBackend for NoopKeyring {
+            fn is_available(&self) -> bool {
+                false
+            }
+            fn store_secret(
+                &self,
+                _service: &str,
+                _account: &str,
+                _secret: &SecretString,
+            ) -> std::result::Result<(), bs_core::auth::AuthError> {
+                Ok(())
+            }
+            fn load_secret(
+                &self,
+                _service: &str,
+                _account: &str,
+            ) -> std::result::Result<Option<SecretString>, bs_core::auth::AuthError> {
+                Ok(None)
+            }
+            fn delete_secret(
+                &self,
+                _service: &str,
+                _account: &str,
+            ) -> std::result::Result<bool, bs_core::auth::AuthError> {
+                Ok(false)
+            }
+        }
+
+        let spec = CustomSourceSpec {
+            id: "qa-status".to_string(),
+            query_url: Some("https://example.com/api?q={query}".to_string()),
+            auth: CustomSourceAuthMode::None,
+            format: CustomSourceFormat::Json,
+            ..CustomSourceSpec::default()
+        };
+        let auth_dir =
+            std::env::temp_dir().join(format!("bs_custom_src_status_{}", std::process::id()));
+        let rt = tokio::runtime::Runtime::new().expect("tokio runtime");
+        rt.block_on(async {
+            for (status, ra, expected_code) in [
+                (401, None, "AUTH_FAILED"),
+                (403, None, "AUTH_FAILED"),
+                (404, None, "NOT_FOUND"),
+                (422, None, "BAD_REQUEST"),
+                (429, Some("30"), "RATE_LIMITED"),
+                (500, None, "UPSTREAM_ERROR"),
+            ] {
+                let err = execute_custom_source(
+                    &spec,
+                    "rust",
+                    5,
+                    &StatusFetcher {
+                        status,
+                        retry_after: ra,
+                    },
+                    &auth_dir,
+                    &NoopKeyring,
+                )
+                .await
+                .expect_err("non-2xx must fail");
+                assert!(
+                    err.to_string().contains(expected_code),
+                    "status {status}: expected {expected_code}, got {err}"
+                );
+            }
+            let ra_date_err = execute_custom_source(
+                &spec,
+                "rust",
+                5,
+                &StatusFetcher {
+                    status: 429,
+                    retry_after: Some("Wed, 21 Oct 2026 07:28:00 GMT"),
+                },
+                &auth_dir,
+                &NoopKeyring,
+            )
+            .await
+            .expect_err("429 must fail");
+            assert!(
+                !ra_date_err.to_string().contains("GMTs"),
+                "HTTP-date Retry-After must not append trailing s"
+            );
         });
     }
 }

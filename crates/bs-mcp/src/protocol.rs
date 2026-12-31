@@ -1067,6 +1067,7 @@ impl McpServer {
 
     async fn exec_bs_run_batch(&self, args: &Map<String, Value>) -> Result<String, String> {
         let mut batch_args = args.clone();
+        let outer_wrap = self.resolve_wrap_untrusted(&batch_args, "batch");
         if !batch_args.contains_key("steps")
             && let Some(Value::Array(items)) = batch_args.remove("batch")
         {
@@ -1092,6 +1093,9 @@ impl McpServer {
                     ));
                 }
                 let mut step_args = unwrapped_step.args;
+                if outer_wrap {
+                    step_args.remove("wrap_untrusted");
+                }
                 let step_id = step_args
                     .remove("id")
                     .and_then(|v| v.as_str().map(str::to_string))
@@ -1117,8 +1121,14 @@ impl McpServer {
                 translated.push(Value::Object(step));
             }
             batch_args.insert("steps".to_string(), Value::Array(translated));
-        } else if let Some(Value::Array(steps)) = batch_args.get("steps") {
-            for (idx, step) in steps.iter().enumerate() {
+        } else if let Some(Value::Array(steps)) = batch_args.get_mut("steps") {
+            for (idx, step) in steps.iter_mut().enumerate() {
+                if outer_wrap
+                    && let Some(step_obj) = step.as_object_mut()
+                    && let Some(step_args) = step_obj.get_mut("args").and_then(Value::as_object_mut)
+                {
+                    step_args.remove("wrap_untrusted");
+                }
                 let Some(tool) = step
                     .get("tool")
                     .or_else(|| step.get("action"))
@@ -1146,6 +1156,7 @@ impl McpServer {
             &self.inner.cache,
             self.inner.config.no_fallbacks,
             &self.inner.config.allow_local_roots,
+            &self.inner.policy,
         )
         .await
     }
@@ -1933,7 +1944,15 @@ fn format_body_within_cap(
         (None, None) => DEFAULT_MCP_MAX_CHARS,
     });
 
-    if compact_opts.is_noop() && char_cap.is_some_and(|limit| raw.chars().count() <= limit) {
+    let wrap_overhead = if wrap_untrusted {
+        delimit_untrusted(tool_name, "").chars().count()
+    } else {
+        0
+    };
+
+    if compact_opts.is_noop()
+        && char_cap.is_some_and(|limit| raw.chars().count().saturating_add(wrap_overhead) <= limit)
+    {
         return if wrap_untrusted {
             delimit_untrusted(tool_name, raw)
         } else {
@@ -1943,8 +1962,15 @@ fn format_body_within_cap(
 
     // For JSON object responses without text_only conversion, preserve the JSON object
     // shape directly (no `{ "preview": ... }` wrapper) and record truncation in `_meta.truncation`.
+    let json_cap = char_cap.map(|limit| {
+        if wrap_untrusted && limit > wrap_overhead.saturating_add(32) {
+            limit - wrap_overhead
+        } else {
+            limit
+        }
+    });
     if !compact_opts.text_only
-        && let Some(limit) = char_cap
+        && let Some(limit) = json_cap
         && raw.trim_start().starts_with('{')
         && raw.chars().count() > limit
         && serde_json::from_str::<Value>(raw).is_ok()
@@ -2053,25 +2079,16 @@ fn compact_json_object_in_place(
             Value::String(p.display().to_string()),
         );
     }
-    // Shrink largest array/string fields until serialized JSON fits (no `{ "preview": ... }` wrap).
-    for _ in 0..8 {
+    // Shrink largest array/string fields recursively until serialized JSON fits (no `{ "preview": ... }` wrap).
+    for pass in 0..16 {
+        let aggressive = pass >= 6;
         let mut shrunk = false;
         if let Some(obj) = val.as_object_mut() {
             for k in &keys {
-                if let Some(entry) = obj.get_mut(k) {
-                    match entry {
-                        Value::Array(arr) if arr.len() > 1 => {
-                            let keep = (arr.len() / 2).max(1);
-                            arr.truncate(keep);
-                            shrunk = true;
-                        }
-                        Value::String(s) if s.chars().count() > 64 => {
-                            let keep = (s.chars().count() / 2).max(32);
-                            *s = bs_core::compact::truncate_with_ellipsis(s, keep);
-                            shrunk = true;
-                        }
-                        _ => {}
-                    }
+                if let Some(entry) = obj.get_mut(k)
+                    && shrink_json_value(entry, aggressive)
+                {
+                    shrunk = true;
                 }
             }
             let meta = obj
@@ -2086,14 +2103,56 @@ fn compact_json_object_in_place(
         {
             return encoded;
         }
-        if !shrunk {
+        if !shrunk && aggressive {
             break;
         }
     }
     serde_json::to_string(&val).unwrap_or_else(|_| raw.to_string())
 }
 
-fn is_external_untrusted_tool(name: &str) -> bool {
+fn shrink_json_value(val: &mut Value, aggressive: bool) -> bool {
+    let mut shrunk = false;
+    match val {
+        Value::Array(arr) => {
+            if arr.len() > 1 {
+                let keep = (arr.len() / 2).max(1);
+                arr.truncate(keep);
+                shrunk = true;
+            } else if aggressive && !arr.is_empty() {
+                arr.clear();
+                shrunk = true;
+            }
+            for item in arr.iter_mut() {
+                if shrink_json_value(item, aggressive) {
+                    shrunk = true;
+                }
+            }
+        }
+        Value::Object(map) => {
+            for (k, v) in map.iter_mut() {
+                if k == "_meta" {
+                    continue;
+                }
+                if shrink_json_value(v, aggressive) {
+                    shrunk = true;
+                }
+            }
+        }
+        Value::String(s) => {
+            let min_len = if aggressive { 16 } else { 64 };
+            let cur_len = s.chars().count();
+            if cur_len > min_len {
+                let keep = (cur_len / 2).max(min_len / 2);
+                *s = bs_core::compact::truncate_with_ellipsis(s, keep);
+                shrunk = true;
+            }
+        }
+        _ => {}
+    }
+    shrunk
+}
+
+pub(crate) fn is_external_untrusted_tool(name: &str) -> bool {
     let norm = normalize_tool_name(name);
     !matches!(
         norm.as_str(),
@@ -3059,5 +3118,73 @@ mod tests {
             .await
             .expect("response");
         assert_eq!(resp.payload["result"]["isError"], json!(true));
+    }
+
+    #[tokio::test]
+    async fn exec_bs_run_batch_propagates_explicit_policy_and_avoids_double_wrap() {
+        let deny_policy = ActionPolicy::from_spec(None, None, Some("search"));
+        let server = make_server_with_policy(deny_policy);
+        let denied = server
+            .handle_line(
+                r#"{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"bs_run","arguments":{"action":"batch","batch":[{"id":"s1","action":"search","query":"rust","url":null,"urls":null,"limit":1,"format":null,"text_only":null,"budget_tokens":null,"max_chars":null,"wrap_untrusted":null,"params_json":null,"depends_on":null,"select":null}]}}}"#,
+            )
+            .await
+            .expect("response");
+        assert_eq!(denied.payload["result"]["isError"], json!(true));
+        assert_eq!(
+            denied.payload["result"]["structuredContent"]["error"]["code"],
+            json!("ACTION_DENIED_BY_POLICY")
+        );
+
+        let allow_server = make_server_with_policy(ActionPolicy::default());
+        let wrapped = allow_server
+            .handle_line(
+                r#"{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"bs_run","arguments":{"action":"batch","wrap_untrusted":true,"batch":[{"id":"s1","action":"search","query":"rust","url":null,"urls":null,"limit":1,"format":null,"text_only":null,"budget_tokens":null,"max_chars":null,"wrap_untrusted":true,"params_json":null,"depends_on":null,"select":null}]}}}"#,
+            )
+            .await
+            .expect("response");
+        let text = wrapped.payload["result"]["content"][0]["text"]
+            .as_str()
+            .expect("text");
+        assert_eq!(
+            text.matches("<<<UNTRUSTED_EXTERNAL_DATA source=").count(),
+            1,
+            "outer + inner wrap_untrusted must not double-wrap: {text}"
+        );
+        assert_eq!(text.matches("<<<END_UNTRUSTED_EXTERNAL_DATA>>>").count(), 1);
+    }
+
+    #[test]
+    fn compact_json_object_in_place_recurses_and_empties_arrays() {
+        let items: Vec<Value> = (0..12)
+            .map(|i| {
+                json!({
+                    "title": format!("Item {i} with a reasonably long description payload"),
+                    "nested": {
+                        "tags": ["alpha", "beta", "gamma", "delta"],
+                        "body": "x".repeat(180)
+                    }
+                })
+            })
+            .collect();
+        let raw = serde_json::to_string(&json!({ "results": items })).unwrap();
+        let compacted = compact_json_object_in_place(&raw, 300, None);
+        let parsed: Value = serde_json::from_str(&compacted).expect("valid JSON");
+        assert!(
+            compacted.chars().count() <= 300,
+            "expected compacted len <= 300, got {} ({compacted})",
+            compacted.chars().count()
+        );
+        assert_eq!(parsed["_meta"]["truncation"]["truncated"], json!(true));
+        let first_nested = &parsed["results"][0]["nested"];
+        assert!(first_nested["tags"].as_array().unwrap().len() <= 1);
+        assert!(first_nested["body"].as_str().unwrap().chars().count() < 180);
+
+        let tight = compact_json_object_in_place(&raw, 120, None);
+        let tight_parsed: Value = serde_json::from_str(&tight).expect("valid JSON");
+        assert!(
+            tight_parsed["results"].as_array().unwrap().is_empty(),
+            "expected arrays shrunk to 0 under tight cap: {tight}"
+        );
     }
 }

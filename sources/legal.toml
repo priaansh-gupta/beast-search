@@ -298,3 +298,147 @@ url = "https://laws.e-gov.go.jp/api/2/laws"
 query_url = "https://laws.e-gov.go.jp/api/2/laws?keyword={query}&limit={limit}"
 attribution_url = "https://laws.e-gov.go.jp/"
 notes = "Official Japanese Digital Agency e-Gov Law API v2 (public, zero-key JSON)."
+
+[[sources]]
+id = "us-federal-register-agencies"
+name = "Federal Register Agencies JSON"
+region = "americas"
+country = "US"
+kind = "regulation"
+category = "agencies"
+format = "json"
+parser_kind = "json"
+auth = "none"
+tier = "C-live-api"
+enabled = true
+ttl_secs = 3600
+etag_enabled = true
+url = "https://www.federalregister.gov/api/v1/agencies.json"
+attribution_url = "https://www.federalregister.gov/"
+notes = "Live-verified zero-key public endpoint added in v0.5.3."
+
+[[sources]]
+id = "us-govinfo-cfr-rss"
+name = "GovInfo CFR Updates RSS"
+region = "americas"
+country = "US"
+kind = "regulation"
+category = "statutes"
+format = "rss"
+parser_kind = "rss"
+auth = "none"
+tier = "C-live-api"
+enabled = true
+ttl_secs = 3600
+etag_enabled = true
+url = "https://www.govinfo.gov/rss/cfr.xml"
+attribution_url = "https://www.govinfo.gov/"
+notes = "Live-verified zero-key public endpoint added in v0.5.3."
+
+[[sources]]
+id = "us-govinfo-plaw-rss"
+name = "GovInfo Public Laws RSS"
+region = "americas"
+country = "US"
+kind = "regulation"
+category = "statutes"
+format = "rss"
+parser_kind = "rss"
+auth = "none"
+tier = "C-live-api"
+enabled = true
+ttl_secs = 3600
+etag_enabled = true
+url = "https://www.govinfo.gov/rss/plaw.xml"
+attribution_url = "https://www.govinfo.gov/"
+notes = "Live-verified zero-key public endpoint added in v0.5.3."
+
+[[sources]]
+id = "us-congress-gov-rss"
+name = "US Congress House Legislation RSS"
+region = "americas"
+country = "US"
+kind = "legislation"
+category = "bills"
+format = "rss"
+parser_kind = "rss"
+auth = "none"
+tier = "C-live-api"
+enabled = true
+ttl_secs = 3600
+etag_enabled = true
+url = "https://www.congress.gov/rss/house-floor-today.xml"
+attribution_url = "https://www.congress.gov/"
+notes = "Live-verified zero-key public endpoint added in v0.5.3."
+
+[[sources]]
+id = "uk-parliament-bills-api"
+name = "UK Parliament Bills Public API"
+region = "europe"
+country = "GB"
+kind = "legislation"
+category = "bills"
+format = "json"
+parser_kind = "json"
+auth = "none"
+tier = "C-live-api"
+enabled = true
+ttl_secs = 3600
+etag_enabled = true
+url = "https://bills-api.parliament.uk/api/v1/Bills?Take=5"
+attribution_url = "https://bills.parliament.uk/"
+notes = "Live-verified zero-key public endpoint added in v0.5.3."
+
+[[sources]]
+id = "ca-gazette-part1-rss"
+name = "Canada Gazette Part I RSS"
+region = "americas"
+country = "CA"
+kind = "regulation"
+category = "gazette"
+format = "rss"
+parser_kind = "rss"
+auth = "none"
+tier = "C-live-api"
+enabled = true
+ttl_secs = 3600
+etag_enabled = true
+url = "https://www.gazette.gc.ca/rss/p1-eng.xml"
+attribution_url = "https://www.gazette.gc.ca/"
+notes = "Live-verified zero-key public endpoint added in v0.5.3."
+
+[[sources]]
+id = "ca-gazette-part2-rss"
+name = "Canada Gazette Part II RSS"
+region = "americas"
+country = "CA"
+kind = "regulation"
+category = "gazette"
+format = "rss"
+parser_kind = "rss"
+auth = "none"
+tier = "C-live-api"
+enabled = true
+ttl_secs = 3600
+etag_enabled = true
+url = "https://www.gazette.gc.ca/rss/p2-eng.xml"
+attribution_url = "https://www.gazette.gc.ca/"
+notes = "Live-verified zero-key public endpoint added in v0.5.3."
+
+[[sources]]
+id = "courtlistener-courts"
+name = "CourtListener Public Courts Directory API"
+region = "americas"
+country = "US"
+kind = "case-law"
+category = "courts"
+format = "json"
+parser_kind = "json"
+auth = "none"
+tier = "C-live-api"
+enabled = true
+ttl_secs = 86400
+etag_enabled = true
+url = "https://www.courtlistener.com/api/rest/v4/courts/?format=json"
+attribution_url = "https://www.courtlistener.com/"
+notes = "Live-verified zero-key Free Law Project US federal and state courts metadata."

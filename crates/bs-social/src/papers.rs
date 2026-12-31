@@ -4,7 +4,7 @@
 use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 use bs_core::overlay::{LoadedOverlay, OverlayEntry, load_overlay_dir, resolve_sources_dir};
 use bs_core::ssrf::validate_public_http_url;
@@ -18,8 +18,9 @@ use tokio::task::JoinSet;
 
 use crate::types::{PlatformDiagnostic, SocialError, SocialResult, SocialSearchResponse};
 use crate::util::{
-    api_get, decode_xml_entities, elapsed_ms, encode_param, error_to_diagnostic, extract_attr,
-    extract_blocks, extract_tag_text, fetch_json, fetch_text, truncate_chars,
+    API_MAX_RETRIES, api_get, decode_xml_entities, elapsed_ms, encode_param, error_to_diagnostic,
+    extract_attr, extract_blocks, extract_tag_text, fetch_json, fetch_json_with_retry, fetch_text,
+    truncate_chars,
 };
 
 /// Maximum open-access document download size (32 MiB).
@@ -543,6 +544,125 @@ pub fn format_bibtex(
     bib
 }
 
+fn is_block_tag(tag_raw: &str) -> bool {
+    let trimmed = tag_raw.trim().trim_start_matches('/');
+    let name: String = trimmed
+        .chars()
+        .take_while(|c| c.is_ascii_alphanumeric() || *c == ':' || *c == '-')
+        .collect::<String>()
+        .to_ascii_lowercase();
+    matches!(
+        name.as_str(),
+        "p" | "br"
+            | "div"
+            | "h1"
+            | "h2"
+            | "h3"
+            | "h4"
+            | "h5"
+            | "h6"
+            | "li"
+            | "ul"
+            | "ol"
+            | "tr"
+            | "td"
+            | "th"
+            | "title"
+            | "sec"
+            | "section"
+            | "abstract"
+            | "blockquote"
+    )
+}
+
+fn decode_paper_entities(s: &str) -> String {
+    if !s.contains('&') {
+        return s.to_string();
+    }
+    let mut out = String::with_capacity(s.len());
+    let mut rest = s;
+    while let Some(amp_idx) = rest.find('&') {
+        out.push_str(&rest[..amp_idx]);
+        let after_amp = &rest[amp_idx + 1..];
+        let Some(semi_idx) = after_amp.find(';').filter(|&i| i > 0 && i <= 16) else {
+            out.push('&');
+            rest = after_amp;
+            continue;
+        };
+        let entity = &after_amp[..semi_idx];
+        let decoded = match entity {
+            "amp" => Some('&'),
+            "lt" => Some('<'),
+            "gt" => Some('>'),
+            "quot" => Some('"'),
+            "apos" => Some('\''),
+            "nbsp" => Some(' '),
+            "alpha" => Some('\u{03B1}'),
+            "beta" => Some('\u{03B2}'),
+            "gamma" => Some('\u{03B3}'),
+            "delta" => Some('\u{03B4}'),
+            "mu" => Some('\u{03BC}'),
+            "plusmn" => Some('\u{00B1}'),
+            "times" => Some('\u{00D7}'),
+            "ndash" => Some('\u{2013}'),
+            "mdash" => Some('\u{2014}'),
+            "ge" => Some('\u{2265}'),
+            "le" => Some('\u{2264}'),
+            "hellip" => Some('\u{2026}'),
+            "lsquo" => Some('\u{2018}'),
+            "rsquo" => Some('\u{2019}'),
+            "ldquo" => Some('\u{201C}'),
+            "rdquo" => Some('\u{201D}'),
+            "copy" => Some('\u{00A9}'),
+            "reg" => Some('\u{00AE}'),
+            "trade" => Some('\u{2122}'),
+            num if num.starts_with("#x") || num.starts_with("#X") => {
+                u32::from_str_radix(&num[2..], 16)
+                    .ok()
+                    .and_then(char::from_u32)
+            }
+            num if num.starts_with('#') => num[1..].parse::<u32>().ok().and_then(char::from_u32),
+            _ => None,
+        };
+        if let Some(ch) = decoded {
+            out.push(ch);
+            rest = &after_amp[semi_idx + 1..];
+        } else {
+            out.push('&');
+            rest = after_amp;
+        }
+    }
+    out.push_str(rest);
+    out
+}
+
+/// Strips HTML/JATS markup (inserting spaces on block/break tags), decodes named
+/// and numeric HTML entities, and collapses whitespace.
+fn sanitize_paper_text(input: &str) -> String {
+    let mut out = String::with_capacity(input.len());
+    let mut rest = input;
+    while let Some(lt) = rest.find('<') {
+        out.push_str(&rest[..lt]);
+        let after_lt = &rest[lt + 1..];
+        let Some(gt) = after_lt.find('>') else {
+            out.push('<');
+            out.push_str(after_lt);
+            rest = "";
+            break;
+        };
+        let tag_inner = &after_lt[..gt];
+        if is_block_tag(tag_inner) {
+            out.push(' ');
+        }
+        rest = &after_lt[gt + 1..];
+    }
+    out.push_str(rest);
+    decode_paper_entities(&out)
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
 async fn fetch_arxiv(fetcher: &dyn Fetcher, q: &str, limit: usize) -> SocialResult<Vec<PaperItem>> {
     let url = format!(
         "https://export.arxiv.org/api/query?search_query=all:{}&start=0&max_results={limit}",
@@ -551,21 +671,13 @@ async fn fetch_arxiv(fetcher: &dyn Fetcher, q: &str, limit: usize) -> SocialResu
     let xml = fetch_text(fetcher, api_get(url), "arxiv").await?;
     let mut out = Vec::new();
     for entry in extract_blocks(&xml, "entry") {
-        let title = extract_tag_text(entry, "title")
-            .unwrap_or_default()
-            .split_whitespace()
-            .collect::<Vec<_>>()
-            .join(" ");
+        let title = sanitize_paper_text(&extract_tag_text(entry, "title").unwrap_or_default());
         let id_url = extract_tag_text(entry, "id").unwrap_or_default();
         if title.is_empty() || id_url.is_empty() {
             continue;
         }
         let abstract_text = truncate_chars(
-            &extract_tag_text(entry, "summary")
-                .unwrap_or_default()
-                .split_whitespace()
-                .collect::<Vec<_>>()
-                .join(" "),
+            &sanitize_paper_text(&extract_tag_text(entry, "summary").unwrap_or_default()),
             1000,
         );
         let authors: Vec<String> = extract_blocks(entry, "author")
@@ -630,7 +742,7 @@ async fn fetch_openalex(
     Ok(results
         .into_iter()
         .filter_map(|w| {
-            let title = w.get("title")?.as_str()?.to_string();
+            let title = sanitize_paper_text(w.get("title")?.as_str()?);
             let url = w
                 .get("id")
                 .and_then(Value::as_str)
@@ -662,10 +774,11 @@ async fn fetch_openalex(
                         .collect()
                 })
                 .unwrap_or_default();
-            let abstract_text = w
-                .get("abstract_inverted_index")
-                .map(reconstruct_inverted_abstract)
-                .unwrap_or_default();
+            let abstract_text = sanitize_paper_text(
+                &w.get("abstract_inverted_index")
+                    .map(reconstruct_inverted_abstract)
+                    .unwrap_or_default(),
+            );
             let bibtex = format_bibtex("openalex", &title, &authors, year, doi.as_deref(), &url);
             Some(PaperItem {
                 source: "openalex".to_string(),
@@ -744,16 +857,8 @@ async fn fetch_semantic_scholar(
         "https://api.semanticscholar.org/graph/v1/paper/search?query={}&limit={limit}&fields=title,authors,year,abstract,url,openAccessPdf,citationCount,externalIds",
         encode_param(q)
     );
-    let resp: S2Response = match fetch_json(fetcher, api_get(&url), "semantic_scholar").await {
-        Ok(r) => r,
-        Err(SocialError::Fetch(bs_core::BeastError::Blocked {
-            status: Some(429), ..
-        })) => {
-            tokio::time::sleep(Duration::from_millis(400)).await;
-            fetch_json(fetcher, api_get(&url), "semantic_scholar").await?
-        }
-        Err(err) => return Err(err),
-    };
+    let resp: S2Response =
+        fetch_json_with_retry(fetcher, api_get(&url), "semantic_scholar", API_MAX_RETRIES).await?;
     Ok(resp
         .data
         .into_iter()
@@ -767,9 +872,14 @@ async fn fetch_semantic_scholar(
             let doi = p.external_ids.and_then(|e| e.doi);
             let url = p.url.unwrap_or_default();
             let pdf_url = p.open_access_pdf.and_then(|o| o.url);
+            let title = sanitize_paper_text(&p.title);
+            let abstract_text = truncate_chars(
+                &sanitize_paper_text(p.abstract_text.as_deref().unwrap_or("")),
+                1000,
+            );
             let bibtex = format_bibtex(
                 "semantic_scholar",
-                &p.title,
+                &title,
                 &authors,
                 p.year,
                 doi.as_deref(),
@@ -777,10 +887,10 @@ async fn fetch_semantic_scholar(
             );
             PaperItem {
                 source: "semantic_scholar".to_string(),
-                title: p.title,
+                title,
                 authors,
                 year: p.year,
-                abstract_text: truncate_chars(p.abstract_text.as_deref().unwrap_or(""), 1000),
+                abstract_text,
                 url,
                 pdf_url,
                 doi,
@@ -800,7 +910,8 @@ async fn fetch_europe_pmc(
         "https://www.ebi.ac.uk/europepmc/webservices/rest/search?query={}&format=json&pageSize={limit}&resultType=core",
         encode_param(q)
     );
-    let data: Value = fetch_json(fetcher, api_get(url), "europe_pmc").await?;
+    let data: Value =
+        fetch_json_with_retry(fetcher, api_get(url), "europe_pmc", API_MAX_RETRIES).await?;
     let list = data
         .pointer("/resultList/result")
         .and_then(Value::as_array)
@@ -809,7 +920,7 @@ async fn fetch_europe_pmc(
     Ok(list
         .into_iter()
         .filter_map(|r| {
-            let title = r.get("title")?.as_str()?.to_string();
+            let title = sanitize_paper_text(r.get("title")?.as_str()?);
             let pmid = r.get("id").and_then(Value::as_str).unwrap_or("");
             let src = r.get("source").and_then(Value::as_str).unwrap_or("MED");
             let url = format!("https://europepmc.org/article/{src}/{pmid}");
@@ -824,7 +935,7 @@ async fn fetch_europe_pmc(
                 .map(|s| s.split(',').map(|a| a.trim().to_string()).collect())
                 .unwrap_or_default();
             let abstract_text = truncate_chars(
-                r.get("abstractText").and_then(Value::as_str).unwrap_or(""),
+                &sanitize_paper_text(r.get("abstractText").and_then(Value::as_str).unwrap_or("")),
                 1000,
             );
             let pdf_url = r
@@ -1020,5 +1131,23 @@ mod tests {
         );
         assert_eq!(normalize_doi("not-a-doi"), None);
         assert_eq!(normalize_doi("10.1000"), None);
+    }
+
+    #[test]
+    fn sanitize_paper_text_strips_html_jats_and_decodes_entities() {
+        assert_eq!(
+            sanitize_paper_text("<h4>Background</h4><p>Text</p>"),
+            "Background Text"
+        );
+        assert_eq!(
+            sanitize_paper_text("<title>Abstract</title>  <p>Human papillomavirus</p>"),
+            "Abstract Human papillomavirus"
+        );
+        assert_eq!(sanitize_paper_text("<i>PAX6</i>"), "PAX6");
+        assert_eq!(
+            sanitize_paper_text("TGF-&beta;1 &alpha; &ge; 5 &plusmn; 0.1 &#x2264; 10 &#947;"),
+            "TGF-\u{03B2}1 \u{03B1} \u{2265} 5 \u{00B1} 0.1 \u{2264} 10 \u{03B3}"
+        );
+        assert_eq!(sanitize_paper_text("&amp;beta;"), "&beta;");
     }
 }

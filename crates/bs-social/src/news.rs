@@ -2,7 +2,7 @@
 //! Tech news aggregator: Hacker News Algolia, Lobsters, Product Hunt, Dev.to, Hashnode, and RSS/Atom feeds.
 
 use std::sync::Arc;
-use std::time::Instant;
+use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
 use bs_core::traits::{Fetcher, ImpersonateProfile};
 use serde::{Deserialize, Serialize};
@@ -135,11 +135,229 @@ impl RrfItem for NewsItem {
     }
 }
 
+/// Parses a recency specification into an optional `(from_unix, to_unix)` timestamp range.
+///
+/// Supported presets: `"latest"`, `"1d"`, `"3d"`, `"7d"`, `"1w"`, `"30d"`, `"1m"`,
+/// or ISO date ranges `"YYYY-MM-DD..YYYY-MM-DD"` (either endpoint may be omitted).
+#[must_use]
+pub fn parse_recency_cutoff(spec: &str) -> Option<(Option<i64>, Option<i64>)> {
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .ok()
+        .and_then(|d| i64::try_from(d.as_secs()).ok())?;
+    parse_recency_cutoff_at(spec, now)
+}
+
+/// Deterministic variant of [`parse_recency_cutoff`] relative to `now_secs` (Unix epoch).
+#[must_use]
+pub fn parse_recency_cutoff_at(spec: &str, now_secs: i64) -> Option<(Option<i64>, Option<i64>)> {
+    let trimmed = spec.trim().to_ascii_lowercase();
+    if trimmed.is_empty() {
+        return None;
+    }
+    const DAY: i64 = 86_400;
+    match trimmed.as_str() {
+        "latest" | "1d" => return Some((Some(now_secs.saturating_sub(DAY)), None)),
+        "3d" => return Some((Some(now_secs.saturating_sub(3 * DAY)), None)),
+        "7d" | "1w" => return Some((Some(now_secs.saturating_sub(7 * DAY)), None)),
+        "30d" | "1m" => return Some((Some(now_secs.saturating_sub(30 * DAY)), None)),
+        _ => {}
+    }
+    if let Some((from_s, to_s)) = trimmed.split_once("..") {
+        let from_s = from_s.trim();
+        let to_s = to_s.trim();
+        let from = if from_s.is_empty() {
+            None
+        } else {
+            Some(parse_iso_date_start_unix(from_s)?)
+        };
+        let to = if to_s.is_empty() {
+            None
+        } else {
+            Some(parse_iso_date_start_unix(to_s)?.saturating_add(DAY - 1))
+        };
+        if from.is_none() && to.is_none() {
+            return None;
+        }
+        return Some((from, to));
+    }
+    None
+}
+
+fn days_from_civil(year: i64, month: i64, day: i64) -> i64 {
+    let y = year - i64::from(month <= 2);
+    let era = y.div_euclid(400);
+    let yoe = y - era * 400;
+    let m = month + if month > 2 { -3 } else { 9 };
+    let doy = (153 * m + 2) / 5 + day - 1;
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    era * 146_097 + doe - 719_468
+}
+
+fn civil_from_days(z: i64) -> (i64, u32, u32) {
+    let z = z + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z - era * 146_097;
+    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146_096) / 365;
+    let y = yoe + era * 400;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = mp + if mp < 10 { 3 } else { -9 };
+    (y + i64::from(m <= 2), m as u32, d as u32)
+}
+
+fn format_unix_date_utc(unix_secs: i64) -> String {
+    let (y, m, d) = civil_from_days(unix_secs.div_euclid(86_400));
+    format!("{y:04}-{m:02}-{d:02}")
+}
+
+fn parse_iso_date_start_unix(s: &str) -> Option<i64> {
+    let bytes = s.as_bytes();
+    if bytes.len() < 10 || bytes[4] != b'-' || bytes[7] != b'-' {
+        return None;
+    }
+    let y: i64 = s.get(0..4)?.parse().ok()?;
+    let m: i64 = s.get(5..7)?.parse().ok()?;
+    let d: i64 = s.get(8..10)?.parse().ok()?;
+    if !(1..=12).contains(&m) || !(1..=31).contains(&d) {
+        return None;
+    }
+    Some(days_from_civil(y, m, d) * 86_400)
+}
+
+/// Parses an ISO-8601 or RFC-2822 timestamp string into Unix epoch seconds.
+fn parse_item_timestamp_unix(raw: &str) -> Option<i64> {
+    let s = raw.trim();
+    if s.is_empty() {
+        return None;
+    }
+    if s.len() >= 10 && s.as_bytes()[4] == b'-' && s.as_bytes()[7] == b'-' {
+        let base = parse_iso_date_start_unix(s)?;
+        if s.len() >= 19 && matches!(s.as_bytes()[10], b'T' | b't' | b' ') {
+            let hh: i64 = s.get(11..13)?.parse().ok()?;
+            let mm: i64 = s.get(14..16)?.parse().ok()?;
+            let ss: i64 = s.get(17..19)?.parse().ok()?;
+            if hh < 24 && mm < 60 && ss < 60 {
+                return Some(base + hh * 3600 + mm * 60 + ss);
+            }
+        }
+        return Some(base);
+    }
+    let parts: Vec<&str> = s.split_whitespace().collect();
+    let offset = usize::from(parts.first().is_some_and(|p| p.ends_with(',')));
+    if parts.len() >= offset + 4 {
+        let day: i64 = parts[offset].parse().ok()?;
+        let month: i64 = match parts[offset + 1].to_ascii_lowercase().as_str() {
+            "jan" => 1,
+            "feb" => 2,
+            "mar" => 3,
+            "apr" => 4,
+            "may" => 5,
+            "jun" => 6,
+            "jul" => 7,
+            "aug" => 8,
+            "sep" => 9,
+            "oct" => 10,
+            "nov" => 11,
+            "dec" => 12,
+            _ => return None,
+        };
+        let year: i64 = parts[offset + 2].parse().ok()?;
+        let base = days_from_civil(year, month, day) * 86_400;
+        let mut hms = parts[offset + 3].split(':');
+        let hh: i64 = hms.next()?.parse().ok()?;
+        let mm: i64 = hms.next()?.parse().ok()?;
+        let ss: i64 = hms.next().and_then(|v| v.parse().ok()).unwrap_or(0);
+        if hh < 24 && mm < 60 && ss < 60 {
+            return Some(base + hh * 3600 + mm * 60 + ss);
+        }
+        return Some(base);
+    }
+    None
+}
+
+fn google_news_recency_clause(
+    recency: Option<&str>,
+    cutoff: Option<(Option<i64>, Option<i64>)>,
+) -> Option<String> {
+    if let Some(spec) = recency.map(|s| s.trim().to_ascii_lowercase()) {
+        match spec.as_str() {
+            "latest" | "1d" => return Some("when:1d".to_string()),
+            "3d" | "7d" | "1w" => return Some("when:7d".to_string()),
+            "30d" | "1m" => return Some("when:30d".to_string()),
+            _ => {}
+        }
+    }
+    let (from, to) = cutoff?;
+    let mut parts = Vec::new();
+    if let Some(f) = from {
+        parts.push(format!("after:{}", format_unix_date_utc(f)));
+    }
+    if let Some(t) = to {
+        parts.push(format!("before:{}", format_unix_date_utc(t)));
+    }
+    (!parts.is_empty()).then(|| parts.join(" "))
+}
+
+fn devto_top_days(recency: Option<&str>) -> Option<u16> {
+    match recency.map(|s| s.trim().to_ascii_lowercase()).as_deref() {
+        Some("latest" | "1d") => Some(1),
+        Some("3d" | "7d" | "1w") => Some(7),
+        Some("30d" | "1m") => Some(30),
+        _ => None,
+    }
+}
+
+fn item_within_cutoff(item: &NewsItem, cutoff: Option<(Option<i64>, Option<i64>)>) -> bool {
+    let Some((from, to)) = cutoff else {
+        return true;
+    };
+    let Some(raw) = item.published_at.as_deref() else {
+        return true;
+    };
+    let Some(ts) = parse_item_timestamp_unix(raw) else {
+        return true;
+    };
+    if let Some(min_ts) = from
+        && ts < min_ts
+    {
+        return false;
+    }
+    if let Some(max_ts) = to
+        && ts > max_ts
+    {
+        return false;
+    }
+    true
+}
+
 /// Executes a concurrent `bs news` search with URL deduplication and RRF fusion.
 pub async fn search_news(
     fetcher: Arc<dyn Fetcher>,
     query: NewsQuery,
 ) -> SocialResult<SocialSearchResponse<NewsItem>> {
+    search_news_with_recency(fetcher, query, None).await
+}
+
+/// Executes a concurrent `bs news` search with optional recency pushdown and post-filtering.
+///
+/// Kept as a separate entry point so [`NewsQuery`] remains struct-literal compatible
+/// with sibling crates.
+pub async fn search_news_with_recency(
+    fetcher: Arc<dyn Fetcher>,
+    query: NewsQuery,
+    recency: Option<&str>,
+) -> SocialResult<SocialSearchResponse<NewsItem>> {
+    let recency_clean = recency.map(str::trim).filter(|s| !s.is_empty());
+    let recency_cutoff = recency_clean.and_then(parse_recency_cutoff);
+    if recency_clean.is_some() && recency_cutoff.is_none() {
+        return Err(SocialError::InvalidInput(format!(
+            "unknown recency filter '{}'; expected one of: latest, 1d, 3d, 7d, 1w, 30d, 1m, or YYYY-MM-DD..YYYY-MM-DD",
+            recency_clean.unwrap_or_default()
+        )));
+    }
+    let recency_owned = recency_clean.map(str::to_string);
     let trimmed = query.query.trim();
     let country = normalize_country_code(query.country.as_deref());
     let topic = match query
@@ -204,15 +422,27 @@ pub async fn search_news(
     if is_headline_mode {
         if country.is_some() || topic.as_deref().is_some_and(|t| t != "FINANCE") {
             let f = Arc::clone(&fetcher);
-            let q = trimmed.to_string();
             let cc = country.clone();
             let tp = topic.clone().filter(|t| t != "FINANCE");
             let tp_task = tp.clone();
+            let gnews_q = match google_news_recency_clause(recency_owned.as_deref(), recency_cutoff)
+            {
+                Some(clause)
+                    if !trimmed.is_empty()
+                        && !trimmed.eq_ignore_ascii_case("top")
+                        && !trimmed.eq_ignore_ascii_case("headlines") =>
+                {
+                    format!("{trimmed} {clause}")
+                }
+                Some(clause) => clause,
+                None => trimmed.to_string(),
+            };
             set.spawn(async move {
                 (
                     "google_news",
                     1.2,
-                    fetch_google_news(&*f, &q, cc.as_deref(), tp_task.as_deref(), per_source).await,
+                    fetch_google_news(&*f, &gnews_q, cc.as_deref(), tp_task.as_deref(), per_source)
+                        .await,
                 )
             });
             // Also fan out to curated direct country/global RSS channels.
@@ -265,9 +495,14 @@ pub async fn search_news(
             let q = trimmed.to_string();
             match src {
                 NewsSource::HackerNews => {
-                    set.spawn(
-                        async move { ("hackernews", 1.2, fetch_hn(&*f, &q, per_source).await) },
-                    );
+                    let cutoff = recency_cutoff;
+                    set.spawn(async move {
+                        (
+                            "hackernews",
+                            1.2,
+                            fetch_hn_with_cutoff(&*f, &q, per_source, cutoff).await,
+                        )
+                    });
                 }
                 NewsSource::Lobsters => {
                     set.spawn(async move {
@@ -284,25 +519,48 @@ pub async fn search_news(
                     });
                 }
                 NewsSource::DevTo => {
-                    set.spawn(
-                        async move { ("devto", 0.95, fetch_devto(&*f, &q, per_source).await) },
-                    );
+                    let top_days = devto_top_days(recency_owned.as_deref());
+                    set.spawn(async move {
+                        (
+                            "devto",
+                            0.95,
+                            fetch_devto_with_top(&*f, &q, per_source, top_days).await,
+                        )
+                    });
                 }
                 NewsSource::Hashnode => {
+                    let prefer_new = recency_owned.is_some();
                     set.spawn(async move {
-                        ("hashnode", 0.9, fetch_hashnode(&*f, &q, per_source).await)
+                        (
+                            "hashnode",
+                            0.9,
+                            fetch_hashnode_with_recency(&*f, &q, per_source, prefer_new).await,
+                        )
                     });
                 }
                 NewsSource::GoogleNews => {
                     included_gnews = true;
                     let cc = country.clone();
                     let tp = topic.clone().filter(|t| t != "FINANCE");
+                    let gnews_q = match google_news_recency_clause(
+                        recency_owned.as_deref(),
+                        recency_cutoff,
+                    ) {
+                        Some(clause) => format!("{q} {clause}"),
+                        None => q,
+                    };
                     set.spawn(async move {
                         (
                             "google_news",
                             1.1,
-                            fetch_google_news(&*f, &q, cc.as_deref(), tp.as_deref(), per_source)
-                                .await,
+                            fetch_google_news(
+                                &*f,
+                                &gnews_q,
+                                cc.as_deref(),
+                                tp.as_deref(),
+                                per_source,
+                            )
+                            .await,
                         )
                     });
                 }
@@ -358,11 +616,17 @@ pub async fn search_news(
             let cc = country.clone();
             let tp = topic.clone().filter(|t| t != "FINANCE");
             let tp_task = tp.clone();
+            let gnews_q = match google_news_recency_clause(recency_owned.as_deref(), recency_cutoff)
+            {
+                Some(clause) => format!("{q} {clause}"),
+                None => q,
+            };
             set.spawn(async move {
                 (
                     "google_news",
                     1.1,
-                    fetch_google_news(&*f, &q, cc.as_deref(), tp_task.as_deref(), per_source).await,
+                    fetch_google_news(&*f, &gnews_q, cc.as_deref(), tp_task.as_deref(), per_source)
+                        .await,
                 )
             });
             for feed in crate::news_feeds::select_news_feeds(country.as_deref(), tp.as_deref(), 4) {
@@ -387,7 +651,12 @@ pub async fn search_news(
     let mut warnings: Vec<PlatformDiagnostic> = Vec::new();
     while let Some(joined) = set.join_next().await {
         match joined {
-            Ok((_name, weight, Ok(items))) => batches.push((weight, items)),
+            Ok((_name, weight, Ok(mut items))) => {
+                if recency_cutoff.is_some() {
+                    items.retain(|item| item_within_cutoff(item, recency_cutoff));
+                }
+                batches.push((weight, items));
+            }
             Ok((name, _weight, Err(err))) => warnings.push(error_to_diagnostic(name, err)),
             Err(err) => warnings.push(PlatformDiagnostic::SourceError {
                 platform: "news".to_string(),
@@ -720,11 +989,45 @@ struct HnHit {
     story_text: Option<String>,
 }
 
-async fn fetch_hn(fetcher: &dyn Fetcher, q: &str, limit: usize) -> SocialResult<Vec<NewsItem>> {
-    let url = format!(
-        "https://hn.algolia.com/api/v1/search?query={}&tags=story&hitsPerPage={limit}",
+#[cfg(test)]
+fn hn_search_url(q: &str, limit: usize) -> String {
+    hn_search_url_with_cutoff(q, limit, None)
+}
+
+fn hn_search_url_with_cutoff(
+    q: &str,
+    limit: usize,
+    cutoff: Option<(Option<i64>, Option<i64>)>,
+) -> String {
+    let mut url = format!(
+        "https://hn.algolia.com/api/v1/search_by_date?query={}&tags=story&hitsPerPage={limit}",
         encode_param(q)
     );
+    if let Some((from, to)) = cutoff {
+        let mut filters = Vec::new();
+        if let Some(f) = from {
+            filters.push(format!("created_at_i>={f}"));
+        }
+        if let Some(t) = to {
+            filters.push(format!("created_at_i<={t}"));
+        }
+        if !filters.is_empty() {
+            url.push_str(&format!(
+                "&numericFilters={}",
+                encode_param(&filters.join(","))
+            ));
+        }
+    }
+    url
+}
+
+async fn fetch_hn_with_cutoff(
+    fetcher: &dyn Fetcher,
+    q: &str,
+    limit: usize,
+    cutoff: Option<(Option<i64>, Option<i64>)>,
+) -> SocialResult<Vec<NewsItem>> {
+    let url = hn_search_url_with_cutoff(q, limit, cutoff);
     let data: HnResponse = fetch_json(fetcher, api_get(url), "hackernews").await?;
     Ok(data
         .hits
@@ -857,16 +1160,24 @@ struct DevToUser {
     username: Option<String>,
 }
 
-async fn fetch_devto(fetcher: &dyn Fetcher, q: &str, limit: usize) -> SocialResult<Vec<NewsItem>> {
+async fn fetch_devto_with_top(
+    fetcher: &dyn Fetcher,
+    q: &str,
+    limit: usize,
+    top_days: Option<u16>,
+) -> SocialResult<Vec<NewsItem>> {
     let tag = q
         .split_whitespace()
         .next()
         .unwrap_or(q)
         .to_ascii_lowercase();
-    let url = format!(
+    let mut url = format!(
         "https://dev.to/api/articles?tag={}&per_page={limit}",
         encode_param(&tag)
     );
+    if let Some(days) = top_days {
+        url.push_str(&format!("&top={days}"));
+    }
     let articles: Vec<DevToArticle> = fetch_json(fetcher, api_get(url), "devto").await?;
     Ok(articles
         .into_iter()
@@ -925,13 +1236,15 @@ struct HashnodeAuthor {
     username: Option<String>,
 }
 
-async fn fetch_hashnode(
+async fn fetch_hashnode_with_recency(
     fetcher: &dyn Fetcher,
     q: &str,
     limit: usize,
+    prefer_new: bool,
 ) -> SocialResult<Vec<NewsItem>> {
+    let feed_type = if prefer_new { "NEW" } else { "RELEVANT" };
     let gql = json!({
-        "query": "query($first:Int!){ feed(first:$first, filter:{type:RELEVANT}){ edges{ node{ title url brief reactionCount responseCount publishedAt author{ username } } } } }",
+        "query": format!("query($first:Int!){{ feed(first:$first, filter:{{type:{feed_type}}}){{ edges{{ node{{ title url brief reactionCount responseCount publishedAt author{{ username }} }} }} }} }}"),
         "variables": { "first": limit.min(20) }
     });
     let body = serde_json::to_vec(&gql).unwrap_or_default();
@@ -1104,6 +1417,96 @@ mod tests {
         // Rust 2026 appeared in both HN & Lobsters -> deduplicated and ranked #1
         assert_eq!(res.items[0].title, "Rust 2026");
         assert!(res.items.iter().any(|i| i.title == "Rust Atom"));
+    }
+
+    #[test]
+    fn hn_search_url_uses_search_by_date() {
+        let url = hn_search_url("rust async", 15);
+        assert!(url.starts_with("https://hn.algolia.com/api/v1/search_by_date?"));
+        assert!(url.contains("query=rust%20async"));
+        assert!(url.contains("tags=story"));
+        assert!(url.contains("hitsPerPage=15"));
+    }
+
+    #[test]
+    fn parse_recency_cutoff_handles_presets_and_date_ranges() {
+        let now = 1_767_225_600_i64; // 2026-01-01T00:00:00Z
+        assert_eq!(
+            parse_recency_cutoff_at("latest", now),
+            Some((Some(now - 86_400), None))
+        );
+        assert_eq!(
+            parse_recency_cutoff_at("1d", now),
+            Some((Some(now - 86_400), None))
+        );
+        assert_eq!(
+            parse_recency_cutoff_at("3d", now),
+            Some((Some(now - 3 * 86_400), None))
+        );
+        assert_eq!(
+            parse_recency_cutoff_at("7d", now),
+            Some((Some(now - 7 * 86_400), None))
+        );
+        assert_eq!(
+            parse_recency_cutoff_at("1w", now),
+            Some((Some(now - 7 * 86_400), None))
+        );
+        assert_eq!(
+            parse_recency_cutoff_at("30d", now),
+            Some((Some(now - 30 * 86_400), None))
+        );
+        assert_eq!(
+            parse_recency_cutoff_at("1m", now),
+            Some((Some(now - 30 * 86_400), None))
+        );
+        assert_eq!(parse_recency_cutoff_at("bogus", now), None);
+
+        let range = parse_recency_cutoff_at("2026-01-01..2026-01-02", now).expect("date range");
+        assert_eq!(range.0, Some(1_767_225_600));
+        assert_eq!(range.1, Some(1_767_225_600 + 2 * 86_400 - 1));
+
+        let hn_url = hn_search_url_with_cutoff("rust", 10, Some(range));
+        assert!(hn_url.contains("numericFilters="));
+        assert!(hn_url.contains("1767225600"));
+
+        assert_eq!(
+            google_news_recency_clause(Some("7d"), Some((Some(now - 7 * 86_400), None))).as_deref(),
+            Some("when:7d")
+        );
+        assert_eq!(
+            google_news_recency_clause(Some("2026-01-01..2026-01-02"), Some(range)).as_deref(),
+            Some("after:2026-01-01 before:2026-01-02")
+        );
+        assert_eq!(devto_top_days(Some("1d")), Some(1));
+        assert_eq!(devto_top_days(Some("1w")), Some(7));
+        assert_eq!(devto_top_days(Some("30d")), Some(30));
+        assert_eq!(devto_top_days(Some("2026-01-01..2026-01-02")), None);
+    }
+
+    #[tokio::test]
+    async fn search_news_with_recency_filters_old_items_and_pushes_hashnode_new() {
+        let mock = Arc::new(
+            MockFetcher::new()
+                .with_json(
+                    "hn.algolia.com",
+                    r#"{"hits":[
+                        {"objectID":"1","title":"Fresh Rust","url":"https://example.org/fresh","created_at":"2026-01-02T10:00:00Z"},
+                        {"objectID":"2","title":"Old Rust","url":"https://example.org/old","created_at":"2025-12-01T10:00:00Z"}
+                    ]}"#,
+                )
+                .with_json(
+                    "gql.hashnode.com",
+                    r#"{"data":{"feed":{"edges":[{"node":{"title":"Rust New","url":"https://example.org/hn","publishedAt":"2026-01-02T12:00:00Z"}}]}}}"#,
+                ),
+        );
+        let mut q = NewsQuery::new("rust");
+        q.sources = vec![NewsSource::HackerNews, NewsSource::Hashnode];
+        let res = search_news_with_recency(mock, q, Some("2026-01-01..2026-01-03"))
+            .await
+            .expect("recency search");
+        assert!(res.items.iter().any(|i| i.title == "Fresh Rust"));
+        assert!(!res.items.iter().any(|i| i.title == "Old Rust"));
+        assert!(res.items.iter().any(|i| i.title == "Rust New"));
     }
 
     #[tokio::test]

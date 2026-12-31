@@ -144,3 +144,57 @@ etag_enabled = true
 url = "https://www.eff.org/rss/updates.xml"
 attribution_url = "https://www.eff.org/"
 notes = "Electronic Frontier Foundation privacy analysis and guidance feed."
+
+[[sources]]
+id = "tosdr-all-v4"
+name = "ToS;DR Services Search API"
+region = "global"
+country = "GLOBAL"
+kind = "privacy"
+category = "terms"
+format = "json"
+parser_kind = "json"
+auth = "none"
+tier = "C-live-api"
+enabled = true
+ttl_secs = 3600
+etag_enabled = true
+url = "https://api.tosdr.org/search/v4/?query=duckduckgo"
+attribution_url = "https://tosdr.org/"
+notes = "Live-verified zero-key public endpoint added in v0.5.3."
+
+[[sources]]
+id = "disconnect-services-json"
+name = "Disconnect Tracking Protection JSON"
+region = "global"
+country = "GLOBAL"
+kind = "privacy"
+category = "trackers"
+format = "json"
+parser_kind = "json"
+auth = "none"
+tier = "C-live-api"
+enabled = true
+ttl_secs = 3600
+etag_enabled = true
+url = "https://raw.githubusercontent.com/disconnectme/disconnect-tracking-protection/master/services.json"
+attribution_url = "https://github.com/disconnectme/disconnect-tracking-protection"
+notes = "Live-verified zero-key public endpoint added in v0.5.3."
+
+[[sources]]
+id = "easylist-header"
+name = "EasyList Filter List"
+region = "global"
+country = "GLOBAL"
+kind = "privacy"
+category = "trackers"
+format = "text"
+parser_kind = "text"
+auth = "none"
+tier = "C-live-api"
+enabled = true
+ttl_secs = 3600
+etag_enabled = true
+url = "https://easylist.to/easylist/easylist.txt"
+attribution_url = "https://easylist.to/"
+notes = "Live-verified zero-key public endpoint added in v0.5.3."

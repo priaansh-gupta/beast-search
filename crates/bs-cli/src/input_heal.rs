@@ -312,12 +312,17 @@ pub fn subcommand_extra_flags(subcommand: &str) -> &'static [&'static str] {
         "news" => &[
             "--source",
             "--feed",
-            "--topic",
             "--country",
             "--lang",
+            "--topic",
+            "--currency",
+            "--impact",
+            "--local",
+            "--window",
+            "--days",
             "--since",
             "--until",
-            "--window",
+            "--limit",
         ],
         "media" => &["--kind", "--source", "--license"],
         "papers" => &["--source", "--extract", "--download"],
@@ -1803,9 +1808,19 @@ pub fn error_envelope_from_clap_error_for_args(
             env
         }
         ErrorKind::MissingRequiredArgument | ErrorKind::MissingSubcommand => {
+            let missing = extract_missing_required_arg(&raw);
+            let message = if why.ends_with(':') {
+                if let Some(ref arg) = missing {
+                    format!("{why} {arg}")
+                } else {
+                    why.trim_end_matches(':').to_string()
+                }
+            } else {
+                why
+            };
             let mut env = ErrorEnvelope::new(
                 "MISSING_REQUIRED_ARG",
-                why,
+                message,
                 false,
                 hint.unwrap_or_else(|| {
                     "Provide all required arguments (see '--help').".to_string()
@@ -1813,7 +1828,7 @@ pub fn error_envelope_from_clap_error_for_args(
             )
             .with_retry_example("bs --help")
             .with_exit_code(exit_code);
-            if let Some(arg) = extract_missing_required_arg(&raw) {
+            if let Some(arg) = missing {
                 env = env.with_field(arg);
             }
             env
@@ -2281,5 +2296,27 @@ mod tests {
             typo_env.error.did_you_mean.as_deref(),
             Some(&["bs watch price".to_string()][..])
         );
+    }
+
+    #[test]
+    fn missing_required_arg_message_has_no_dangling_colon() {
+        let err_with_arg = clap::Error::raw(
+            ErrorKind::MissingRequiredArgument,
+            "error: the following required arguments were not provided:\n  <QUERY>\n\nUsage: bs search <QUERY>\n",
+        );
+        let env =
+            error_envelope_from_clap_error_for_args(&err_with_arg, &["bs".into(), "search".into()]);
+        assert_eq!(env.error.code, "MISSING_REQUIRED_ARG");
+        assert!(!env.error.message.ends_with(':'));
+        assert!(env.error.message.contains("<QUERY>"));
+        assert_eq!(env.error.field.as_deref(), Some("<QUERY>"));
+
+        let err_without_arg = clap::Error::raw(
+            ErrorKind::MissingSubcommand,
+            "error: 'bs' requires a subcommand but one was not provided:\n\nUsage: bs <COMMAND>\n",
+        );
+        let env2 = error_envelope_from_clap_error_for_args(&err_without_arg, &["bs".into()]);
+        assert_eq!(env2.error.code, "MISSING_REQUIRED_ARG");
+        assert!(!env2.error.message.ends_with(':'));
     }
 }

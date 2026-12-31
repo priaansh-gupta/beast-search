@@ -79,6 +79,313 @@ pub(crate) fn filter_links(
     (out, offsite)
 }
 
+/// Normalized lowercase "next page" / "load more" tokens across 80+ languages.
+const PAGINATION_TOKENS: &[&str] = &[
+    // English & variants
+    "next",
+    "next page",
+    "load more",
+    "show more",
+    "view more",
+    "more results",
+    // Spanish / Portuguese / French / Italian / Romanian / Catalan / Galician
+    "siguiente",
+    "cargar más",
+    "ver más",
+    "próxima",
+    "proxima",
+    "próximo",
+    "proximo",
+    "carregar mais",
+    "suivant",
+    "voir plus",
+    "charger plus",
+    "successiva",
+    "avanti",
+    "carica altro",
+    "următoarea",
+    "urmatoarea",
+    "següent",
+    "seguent",
+    "seguinte",
+    // German / Dutch / Afrikaans / Nordic
+    "nächste",
+    "nachste",
+    "weiter",
+    "mehr laden",
+    "mehr anzeigen",
+    "volgende",
+    "meer laden",
+    "volgende bladsy",
+    "nästa",
+    "nasta",
+    "neste",
+    "næste",
+    "naeste",
+    "seuraava",
+    "næsta síða",
+    "lataa lisää",
+    // Slavic / Baltic
+    "następna",
+    "nastepna",
+    "dalej",
+    "więcej",
+    "следующая",
+    "далее",
+    "показать ещё",
+    "показать еще",
+    "загрузить ещё",
+    "наступна",
+    "далі",
+    "další",
+    "dalsi",
+    "ďalšia",
+    "следваща",
+    "sljedeća",
+    "sljedeca",
+    "naslednja",
+    "следећа",
+    "kitas",
+    "nākamā",
+    "järgmine",
+    "наступная",
+    "sljedeći",
+    // Greek / Turkish / Hungarian / Albanian / Basque
+    "επόμενη",
+    "επόμενο",
+    "sonraki",
+    "daha fazla",
+    "következő",
+    "kovetkezo",
+    "további",
+    "tjetër",
+    "hurrengoa",
+    "li jmiss",
+    // Semitic / Middle East / Central Asia
+    "التالي",
+    "المزيد",
+    "تحميل المزيد",
+    "הבא",
+    "טען עוד",
+    "بعدی",
+    "بیشتر",
+    "اگلا",
+    "مزید",
+    "келесі",
+    "keyingi",
+    "кийинки",
+    "հաջորդ",
+    "შემდეგი",
+    "növbəti",
+    // South Asian
+    "अगला",
+    "और लोड करें",
+    "अधिक दिखाएं",
+    "পরবর্তী",
+    "আরও দেখুন",
+    "அடுத்தது",
+    "తదుపరి",
+    "ಮುಂದಿನ",
+    "അടുത്തത്",
+    "पुढील",
+    "આગળ",
+    "ਅਗਲਾ",
+    "ପରବର୍ତ୍ତୀ",
+    "अर्को",
+    "ඊළඟ",
+    "အောက်တစ်မျက်နှာ",
+    "បន្ទាប់",
+    "ຕໍ່ໄປ",
+    // East & Southeast Asian
+    "次へ",
+    "もっと見る",
+    "さらに表示",
+    "下一页",
+    "下一頁",
+    "加载更多",
+    "載入更多",
+    "다음",
+    "더 보기",
+    "tiếp",
+    "tiếp theo",
+    "xem thêm",
+    "ถัดไป",
+    "โหลดเพิ่ม",
+    "berikutnya",
+    "selanjutnya",
+    "muat lebih",
+    "seterusnya",
+    "susunod",
+    // African
+    "inayofuata",
+    "gaba",
+    "òsí",
+    "esu",
+    "zò",
+    "katika",
+    "kurikira",
+    "ቀጣይ",
+    "ka xigta",
+    "manaraka",
+    "okulako",
+    // Celtic / Constructed / Others
+    "ar aghaidh",
+    "nesaf",
+    "an ath",
+    "sekva",
+    "daļa",
+    "më shumë",
+];
+
+/// Ancestor class/role/attribute tokens indicating a carousel/gallery/slider (NOT pagination).
+const CAROUSEL_EXCLUSIONS: &[&str] = &[
+    "carousel",
+    "slider",
+    "swiper",
+    "slick",
+    "lightbox",
+    "gallery",
+    "hero-banner",
+    "role=\"tablist\"",
+    "data-slide",
+];
+
+/// Returns `true` when the raw link/button text matches a known pagination token
+/// and is NOT inside a carousel, slider, lightbox, or gallery container.
+#[must_use]
+pub fn is_pagination_control(label: &str, ancestor_context: &str) -> bool {
+    let ctx_lower = ancestor_context.to_ascii_lowercase();
+    if CAROUSEL_EXCLUSIONS.iter().any(|ex| ctx_lower.contains(ex)) {
+        return false;
+    }
+    let norm = label.trim().to_lowercase();
+    if norm.is_empty() {
+        return false;
+    }
+    PAGINATION_TOKENS.iter().any(|tok| norm == *tok)
+}
+
+/// Extracts candidate next-page URLs from HTML while ignoring carousels and visited URLs.
+#[must_use]
+pub fn detect_pagination_links(
+    html: &str,
+    base_url: &str,
+    visited: &HashSet<String>,
+) -> Vec<String> {
+    let lower = html.to_ascii_lowercase();
+    let Ok(base) = Url::parse(base_url) else {
+        return Vec::new();
+    };
+    let mut found = Vec::new();
+    let mut search_from = 0usize;
+    while let Some(rel_idx) = lower[search_from..].find("<a") {
+        let start = search_from + rel_idx;
+        let next_byte = lower.as_bytes().get(start + 2).copied();
+        if !matches!(next_byte, Some(b' ' | b'\t' | b'\n' | b'\r')) {
+            search_from = start + 2;
+            continue;
+        }
+        let Some(end_rel) = lower[start..].find("</a>") else {
+            break;
+        };
+        let end = start + end_rel + 4;
+        search_from = end;
+        let snippet = &html[start..end];
+        let mut ctx_start = start.saturating_sub(180);
+        while ctx_start > 0 && !html.is_char_boundary(ctx_start) {
+            ctx_start -= 1;
+        }
+        let raw_ctx = &html[ctx_start..start];
+        let raw_lower = raw_ctx.to_ascii_lowercase();
+        let after_closed_div = raw_lower
+            .rfind("</div>")
+            .map_or(0, |idx| idx + "</div>".len());
+        let after_closed_section = raw_lower
+            .rfind("</section>")
+            .map_or(0, |idx| idx + "</section>".len());
+        let trim_from = after_closed_div.max(after_closed_section);
+        let ancestor_ctx = &raw_ctx[trim_from..];
+        let ctx_lower = ancestor_ctx.to_ascii_lowercase();
+        if CAROUSEL_EXCLUSIONS.iter().any(|ex| ctx_lower.contains(ex)) {
+            continue;
+        }
+        let snippet_lower = snippet.to_ascii_lowercase();
+        let is_rel_next =
+            snippet_lower.contains("rel=\"next\"") || snippet_lower.contains("rel='next'");
+        let text = strip_tags_simple(snippet);
+        if !is_rel_next && !is_pagination_control(&text, ancestor_ctx) {
+            continue;
+        }
+        if let Some(href) = extract_href_simple(snippet)
+            && let Ok(resolved) = base.join(&href)
+            && matches!(resolved.scheme(), "http" | "https")
+        {
+            let s = resolved.to_string();
+            if !visited.contains(&s) && !found.contains(&s) {
+                found.push(s);
+            }
+        }
+    }
+    found
+}
+
+fn strip_tags_simple(input: &str) -> String {
+    let mut out = String::with_capacity(input.len());
+    let mut in_tag = false;
+    for ch in input.chars() {
+        match ch {
+            '<' => in_tag = true,
+            '>' => in_tag = false,
+            _ if !in_tag => out.push(ch),
+            _ => {}
+        }
+    }
+    out
+}
+
+fn extract_href_simple(tag: &str) -> Option<String> {
+    let lower = tag.to_ascii_lowercase();
+    let idx = lower.find("href=")?;
+    let rest = &tag[idx + 5..];
+    let quote = rest.as_bytes().first().copied()?;
+    if quote == b'"' || quote == b'\'' {
+        let inner = &rest[1..];
+        let end = inner.find(quote as char)?;
+        Some(inner[..end].to_string())
+    } else {
+        None
+    }
+}
+
+#[cfg(test)]
+mod pagination_tests {
+    use super::*;
+
+    #[test]
+    fn detects_multilingual_pagination_and_excludes_carousels() {
+        let html = r#"
+        <div class="carousel"><a href="/slide-2">Next</a></div>
+        <nav class="pagination">
+          <a href="/page/2">Siguiente</a>
+          <a href="/page/3" rel="next">3</a>
+          <a href="/page/1">Next</a>
+        </nav>"#;
+        let mut visited = HashSet::new();
+        visited.insert("https://example.com/page/1".to_string());
+        let links = detect_pagination_links(html, "https://example.com/page/1", &visited);
+        assert!(links.contains(&"https://example.com/page/2".to_string()));
+        assert!(links.contains(&"https://example.com/page/3".to_string()));
+        assert!(!links.contains(&"https://example.com/slide-2".to_string()));
+        assert!(!links.contains(&"https://example.com/page/1".to_string()));
+        assert!(is_pagination_control("次へ", "nav.pager"));
+        assert!(is_pagination_control("अगला", "nav.pager"));
+        assert!(!is_pagination_control(
+            "Next",
+            "div class=\"swiper-wrapper\""
+        ));
+    }
+}
+
 pub(crate) fn has_ignored_extension(path: &str) -> bool {
     let last_seg = path.rsplit('/').next().unwrap_or("");
     let Some((_, ext)) = last_seg.rsplit_once('.') else {

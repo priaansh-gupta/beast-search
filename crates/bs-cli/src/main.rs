@@ -87,7 +87,7 @@ fn reorder_misplaced_args(args: &[String]) -> Option<Vec<String>> {
         if tok == "--" {
             return None;
         }
-        if matches!(tok.as_str(), "-h" | "--help" | "-V" | "--version") {
+        if matches!(tok.as_str(), "-h" | "--help" | "-v" | "-V" | "--version") {
             return None;
         }
     }

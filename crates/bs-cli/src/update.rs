@@ -340,21 +340,90 @@ fn normalize_and_validate_tag(raw: &str) -> Result<String> {
     Ok(tag)
 }
 
+fn is_transient_http_status(status: u16) -> bool {
+    matches!(status, 409 | 429 | 500..=599)
+}
+
+async fn retry_transient_async<T, F, Fut>(
+    max_attempts: usize,
+    base_backoff: std::time::Duration,
+    mut op: F,
+    mut is_transient_value: impl FnMut(&T) -> bool,
+    mut on_exhausted: impl FnMut(T) -> Result<T>,
+) -> Result<T>
+where
+    F: FnMut(usize) -> Fut,
+    Fut: std::future::Future<Output = Result<T>>,
+{
+    let attempts = max_attempts.max(1);
+    for attempt in 1..=attempts {
+        match op(attempt).await {
+            Ok(val) if is_transient_value(&val) && attempt < attempts => {
+                if !base_backoff.is_zero() {
+                    tokio::time::sleep(base_backoff * attempt as u32).await;
+                }
+            }
+            Ok(val) if is_transient_value(&val) => return on_exhausted(val),
+            Ok(val) => return Ok(val),
+            Err(err)
+                if attempt < attempts
+                    && matches!(
+                        err,
+                        BeastError::Transport(_)
+                            | BeastError::Timeout
+                            | BeastError::DnsResolutionFailed { .. }
+                    ) =>
+            {
+                if !base_backoff.is_zero() {
+                    tokio::time::sleep(base_backoff * attempt as u32).await;
+                }
+            }
+            Err(err) => return Err(err),
+        }
+    }
+    unreachable!("max_attempts is clamped to >= 1")
+}
+
+async fn fetch_with_retry(
+    fetcher: &BeastFetcher,
+    build_req: impl Fn() -> FetchRequest,
+    context: &str,
+) -> Result<bs_core::traits::FetchResponse> {
+    retry_transient_async(
+        3,
+        std::time::Duration::from_millis(250),
+        |_attempt| fetcher.fetch(build_req()),
+        |resp| is_transient_http_status(resp.status),
+        |resp| {
+            Err(BeastError::Config(format!(
+                "{context} failed with HTTP {}",
+                resp.status
+            )))
+        },
+    )
+    .await
+}
+
 async fn fetch_latest_tag(fetcher: &BeastFetcher) -> Result<String> {
-    let mut req = FetchRequest::get(LATEST_RELEASE_API);
-    req.impersonate = ImpersonateProfile::None;
-    req.stealthy_headers = false;
-    req.solve_challenges = false;
-    req.allow_fallbacks = false;
-    req.headers.push((
-        "Accept".to_string(),
-        "application/vnd.github+json".to_string(),
-    ));
-    req.headers.push((
-        "User-Agent".to_string(),
-        format!("beast-search/{}", env!("CARGO_PKG_VERSION")),
-    ));
-    let resp = fetcher.fetch(req).await?;
+    let ua = format!("beast-search/{}", env!("CARGO_PKG_VERSION"));
+    let resp = fetch_with_retry(
+        fetcher,
+        || {
+            let mut req = FetchRequest::get(LATEST_RELEASE_API);
+            req.impersonate = ImpersonateProfile::None;
+            req.stealthy_headers = false;
+            req.solve_challenges = false;
+            req.allow_fallbacks = false;
+            req.headers.push((
+                "Accept".to_string(),
+                "application/vnd.github+json".to_string(),
+            ));
+            req.headers.push(("User-Agent".to_string(), ua.clone()));
+            req
+        },
+        "GitHub release check",
+    )
+    .await?;
     if resp.status >= 400 {
         return Err(BeastError::Config(format!(
             "GitHub release check failed with HTTP {}",
@@ -367,15 +436,24 @@ async fn fetch_latest_tag(fetcher: &BeastFetcher) -> Result<String> {
 }
 
 async fn download_bytes(fetcher: &BeastFetcher, url: &str, max_bytes: usize) -> Result<Vec<u8>> {
-    let mut req = FetchRequest::get(url);
-    req.impersonate = ImpersonateProfile::None;
-    req.stealthy_headers = false;
-    req.solve_challenges = false;
-    req.allow_fallbacks = false;
-    req.allow_binary = true;
-    req.max_bytes = max_bytes;
-    req.timeout_ms = 60_000;
-    let resp = fetcher.fetch(req).await?;
+    let ua = format!("beast-search/{}", env!("CARGO_PKG_VERSION"));
+    let resp = fetch_with_retry(
+        fetcher,
+        || {
+            let mut req = FetchRequest::get(url);
+            req.impersonate = ImpersonateProfile::None;
+            req.stealthy_headers = false;
+            req.solve_challenges = false;
+            req.allow_fallbacks = false;
+            req.allow_binary = true;
+            req.max_bytes = max_bytes;
+            req.timeout_ms = 60_000;
+            req.headers.push(("User-Agent".to_string(), ua.clone()));
+            req
+        },
+        &format!("download failed ({url})"),
+    )
+    .await?;
     if resp.status >= 400 {
         return Err(BeastError::Config(format!(
             "download failed ({url}): HTTP {}",
@@ -485,13 +563,14 @@ fn unique_backup_path(exe_path: &Path, pid: u32, seq: u64) -> std::path::PathBuf
 #[cfg(any(windows, test))]
 fn sweep_stale_backups(parent: &Path, exe_file_name: &str) {
     let prefix = format!("{exe_file_name}.old");
+    let dot_prefix = format!("{prefix}.");
     let Ok(entries) = std::fs::read_dir(parent) else {
         return;
     };
     for entry in entries.flatten() {
         let name = entry.file_name();
         if let Some(s) = name.to_str()
-            && s.starts_with(&prefix)
+            && (s == prefix || s.starts_with(&dot_prefix))
         {
             let _ = std::fs::remove_file(entry.path());
         }
@@ -629,16 +708,65 @@ mod tests {
 
         let stale = dir.join("bs.exe.old");
         let keep = dir.join("other.txt");
+        let keep_older = dir.join("bs.exe.older");
         std::fs::write(&stale, b"old").unwrap();
         std::fs::write(&b1, b"old1").unwrap();
         std::fs::write(&keep, b"keep").unwrap();
+        std::fs::write(&keep_older, b"keep-older").unwrap();
 
         sweep_stale_backups(&dir, "bs.exe");
         assert!(!stale.exists());
         assert!(!b1.exists());
         assert!(keep.exists());
+        assert!(keep_older.exists(), "must not delete bs.exe.older");
 
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn retry_transient_async_retries_http_and_errors_up_to_limit() {
+        assert!(is_transient_http_status(409));
+        assert!(is_transient_http_status(429));
+        assert!(is_transient_http_status(503));
+        assert!(!is_transient_http_status(404));
+
+        let mut calls = 0usize;
+        let result = retry_transient_async(
+            3,
+            std::time::Duration::from_millis(0),
+            |attempt| {
+                calls += 1;
+                async move {
+                    match attempt {
+                        1 => Ok(503u16),
+                        2 => Err(BeastError::Transport("transient reset".into())),
+                        _ => Ok(200u16),
+                    }
+                }
+            },
+            |status| is_transient_http_status(*status),
+            |status| Err(BeastError::Config(format!("HTTP {status}"))),
+        )
+        .await
+        .unwrap();
+        assert_eq!(result, 200);
+        assert_eq!(calls, 3);
+
+        let mut exhausted_calls = 0usize;
+        let err = retry_transient_async(
+            3,
+            std::time::Duration::from_millis(0),
+            |_| {
+                exhausted_calls += 1;
+                async move { Ok(429u16) }
+            },
+            |status| is_transient_http_status(*status),
+            |status| Err(BeastError::Config(format!("exhausted HTTP {status}"))),
+        )
+        .await
+        .unwrap_err();
+        assert_eq!(exhausted_calls, 3);
+        assert!(err.to_string().contains("429"));
     }
 
     #[test]

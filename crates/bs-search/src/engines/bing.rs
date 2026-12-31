@@ -52,9 +52,143 @@ pub fn looks_like_poisoned_serp(query: &str, hits: &[SearchHit]) -> bool {
         "official",
         "site",
     ];
-    let tokens: Vec<String> = query
+    const ADULT_SPAM_HOSTS: &[&str] = &[
+        "xvideos.",
+        "xhamster",
+        "xnxx.",
+        "sexvid.",
+        "pornhub.",
+        "redtube.",
+        "youporn.",
+        "tube8.",
+        "spankbang.",
+        "brazzers.",
+    ];
+    const ADULT_INTENT_TOKENS: &[&str] = &[
+        "porn",
+        "porno",
+        "sex",
+        "sexy",
+        "nsfw",
+        "xxx",
+        "nude",
+        "nudes",
+        "erotic",
+        "adult",
+        "hentai",
+        "xvideos",
+        "xhamster",
+        "xnxx",
+        "pornhub",
+        "redtube",
+        "youporn",
+        "tube8",
+        "spankbang",
+        "brazzers",
+    ];
+    const GENERIC_FILLER_DOMAINS: &[&str] = &[
+        "bestbuy.com",
+        "merriam-webster.com",
+        "dictionary.com",
+        "cambridge.org",
+        "thesaurus.com",
+        "collinsdictionary.com",
+        "vocabulary.com",
+        "amazon.com",
+        "walmart.com",
+        "target.com",
+        "ebay.com",
+    ];
+    const NON_FILLER_INTENT_TOKENS: &[&str] = &[
+        "define",
+        "definition",
+        "meaning",
+        "synonym",
+        "dictionary",
+        "word",
+        "thesaurus",
+        "buy",
+        "price",
+        "shop",
+        "store",
+        "bestbuy",
+        "amazon",
+        "walmart",
+        "target",
+        "ebay",
+        "review",
+        "laptop",
+        "sale",
+        "deal",
+    ];
+    const TOOL_QUERY_TOKENS: &[&str] = &[
+        "search",
+        "cli",
+        "api",
+        "sdk",
+        "mcp",
+        "rust",
+        "python",
+        "library",
+        "framework",
+        "tool",
+        "engine",
+        "plugin",
+        "package",
+        "crate",
+    ];
+    let query_tokens: Vec<String> = query
         .split(|c: char| !c.is_ascii_alphanumeric())
         .map(str::to_ascii_lowercase)
+        .filter(|t| !t.is_empty())
+        .collect();
+    if !hits.is_empty() {
+        let host_of = |url: &str| -> String {
+            let no_scheme = url
+                .strip_prefix("https://")
+                .or_else(|| url.strip_prefix("http://"))
+                .unwrap_or(url);
+            no_scheme
+                .split(['/', '?', '#'])
+                .next()
+                .unwrap_or("")
+                .to_ascii_lowercase()
+        };
+        let has_adult_intent = query_tokens
+            .iter()
+            .any(|t| ADULT_INTENT_TOKENS.contains(&t.as_str()));
+        if !has_adult_intent
+            && hits.iter().take(5).any(|hit| {
+                let host = host_of(&hit.url);
+                ADULT_SPAM_HOSTS.iter().any(|bad| host.contains(bad))
+            })
+        {
+            return true;
+        }
+        let is_tool_query = query_tokens
+            .iter()
+            .any(|t| TOOL_QUERY_TOKENS.contains(&t.as_str()));
+        let has_filler_intent = query_tokens
+            .iter()
+            .any(|t| NON_FILLER_INTENT_TOKENS.contains(&t.as_str()));
+        if is_tool_query && !has_filler_intent {
+            let filler_count = hits
+                .iter()
+                .take(5)
+                .filter(|hit| {
+                    let host = host_of(&hit.url);
+                    GENERIC_FILLER_DOMAINS
+                        .iter()
+                        .any(|d| host == *d || host.ends_with(&format!(".{d}")))
+                })
+                .count();
+            if filler_count >= 3 {
+                return true;
+            }
+        }
+    }
+    let tokens: Vec<String> = query_tokens
+        .into_iter()
         .filter(|t| t.len() >= 3 && !STOPWORDS.contains(&t.as_str()))
         .collect();
     if tokens.is_empty() || (tokens.len() == 1 && tokens[0].len() < 4) || hits.is_empty() {
@@ -216,6 +350,70 @@ mod tests {
             score: 0.0,
         }];
         assert!(!looks_like_poisoned_serp("ietf json rfc 8259", &joined_rfc));
+    }
+
+    #[test]
+    fn detects_adult_spam_and_generic_filler_poisoning_without_false_positives() {
+        let adult_spam = vec![
+            SearchHit {
+                title: "Beast Search Videos".to_string(),
+                url: "https://www.xvideos.com/tags/beast-search".to_string(),
+                snippet: "Spam result.".to_string(),
+                engine: "bing".to_string(),
+                score: 0.0,
+            },
+            SearchHit {
+                title: "Beast".to_string(),
+                url: "https://www.merriam-webster.com/dictionary/beast".to_string(),
+                snippet: "Dictionary definition.".to_string(),
+                engine: "bing".to_string(),
+                score: 0.0,
+            },
+        ];
+        assert!(looks_like_poisoned_serp("beast search", &adult_spam));
+
+        let generic_filler = vec![
+            SearchHit {
+                title: "Beast at Best Buy".to_string(),
+                url: "https://www.bestbuy.com/site/searchpage.jsp?st=beast".to_string(),
+                snippet: "Shop Beast.".to_string(),
+                engine: "bing".to_string(),
+                score: 0.0,
+            },
+            SearchHit {
+                title: "Beast Definition".to_string(),
+                url: "https://www.merriam-webster.com/dictionary/beast".to_string(),
+                snippet: "Meaning of beast.".to_string(),
+                engine: "bing".to_string(),
+                score: 0.0,
+            },
+            SearchHit {
+                title: "Beast | Definition".to_string(),
+                url: "https://www.dictionary.com/browse/beast".to_string(),
+                snippet: "Search dictionary.".to_string(),
+                engine: "bing".to_string(),
+                score: 0.0,
+            },
+        ];
+        assert!(looks_like_poisoned_serp("beast search", &generic_filler));
+
+        let normal_rust_tokio = vec![
+            SearchHit {
+                title: "Tokio - An asynchronous Rust runtime".to_string(),
+                url: "https://tokio.rs/".to_string(),
+                snippet: "Build reliable network applications with Rust and Tokio.".to_string(),
+                engine: "bing".to_string(),
+                score: 0.0,
+            },
+            SearchHit {
+                title: "tokio - Rust - Docs.rs".to_string(),
+                url: "https://docs.rs/tokio/latest/tokio/".to_string(),
+                snippet: "API documentation for the Rust tokio crate.".to_string(),
+                engine: "bing".to_string(),
+                score: 0.0,
+            },
+        ];
+        assert!(!looks_like_poisoned_serp("rust tokio", &normal_rust_tokio));
     }
 
     #[test]

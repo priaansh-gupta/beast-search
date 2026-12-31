@@ -361,3 +361,201 @@ etag_enabled = true
 url = "https://github.com/remoteintech/remote-jobs"
 attribution_url = "https://github.com/remoteintech/remote-jobs"
 notes = "Open-source directory of 876+ remote-friendly tech employers (ISC with MIT/SIL components)."
+
+[[sources]]
+id = "remoteok-api"
+name = "RemoteOK Public Jobs API"
+region = "global"
+country = "GLOBAL"
+kind = "job-feed"
+category = "remote"
+format = "json"
+parser_kind = "json"
+auth = "none"
+tier = "C-live-api"
+enabled = true
+ttl_secs = 3600
+etag_enabled = true
+url = "https://remoteok.com/api"
+attribution_url = "https://remoteok.com/"
+notes = "Live-verified zero-key public endpoint added in v0.5.3."
+
+[[sources]]
+id = "arbeitnow-api"
+name = "Arbeitnow Public Jobs API"
+region = "europe"
+country = "EU"
+kind = "job-feed"
+category = "remote"
+format = "json"
+parser_kind = "json"
+auth = "none"
+tier = "C-live-api"
+enabled = true
+ttl_secs = 3600
+etag_enabled = true
+url = "https://www.arbeitnow.com/api/job-board-api"
+attribution_url = "https://www.arbeitnow.com/"
+notes = "Live-verified zero-key public endpoint added in v0.5.3."
+
+[[sources]]
+id = "jobicy-api"
+name = "Jobicy Remote Jobs API"
+region = "global"
+country = "GLOBAL"
+kind = "job-feed"
+category = "remote"
+format = "json"
+parser_kind = "json"
+auth = "none"
+tier = "C-live-api"
+enabled = true
+ttl_secs = 3600
+etag_enabled = true
+url = "https://jobicy.com/api/v2/remote-jobs?count=20"
+attribution_url = "https://jobicy.com/"
+notes = "Live-verified zero-key public endpoint added in v0.5.3."
+
+[[sources]]
+id = "remotive-api"
+name = "Remotive Public Jobs API"
+region = "global"
+country = "GLOBAL"
+kind = "job-feed"
+category = "remote"
+format = "json"
+parser_kind = "json"
+auth = "none"
+tier = "C-live-api"
+enabled = true
+ttl_secs = 3600
+etag_enabled = true
+url = "https://remotive.com/api/remote-jobs?limit=20"
+attribution_url = "https://remotive.com/"
+notes = "Live-verified zero-key public endpoint added in v0.5.3."
+
+[[sources]]
+id = "himalayas-api"
+name = "Himalayas Remote Jobs API"
+region = "global"
+country = "GLOBAL"
+kind = "job-feed"
+category = "remote"
+format = "json"
+parser_kind = "json"
+auth = "none"
+tier = "C-live-api"
+enabled = true
+ttl_secs = 3600
+etag_enabled = true
+url = "https://himalayas.app/jobs/api?limit=20"
+attribution_url = "https://himalayas.app/"
+notes = "Live-verified zero-key public endpoint added in v0.5.3."
+
+[[sources]]
+id = "python-jobs-rss"
+name = "Python.org Jobs RSS"
+region = "global"
+country = "GLOBAL"
+kind = "job-feed"
+category = "engineering"
+format = "rss"
+parser_kind = "rss"
+auth = "none"
+tier = "C-live-api"
+enabled = true
+ttl_secs = 3600
+etag_enabled = true
+url = "https://www.python.org/jobs/feed/rss/"
+attribution_url = "https://www.python.org/jobs/"
+notes = "Live-verified zero-key public endpoint added in v0.5.3."
+
+[[sources]]
+id = "weworkremotely-prog-rss"
+name = "WeWorkRemotely Programming RSS"
+region = "global"
+country = "GLOBAL"
+kind = "job-feed"
+category = "remote"
+format = "rss"
+parser_kind = "rss"
+auth = "none"
+tier = "C-live-api"
+enabled = true
+ttl_secs = 3600
+etag_enabled = true
+url = "https://weworkremotely.com/categories/remote-programming-jobs.rss"
+attribution_url = "https://weworkremotely.com/"
+notes = "Live-verified zero-key public endpoint added in v0.5.3."
+
+[[sources]]
+id = "weworkremotely-devops-rss"
+name = "WeWorkRemotely DevOps RSS"
+region = "global"
+country = "GLOBAL"
+kind = "job-feed"
+category = "remote"
+format = "rss"
+parser_kind = "rss"
+auth = "none"
+tier = "C-live-api"
+enabled = true
+ttl_secs = 3600
+etag_enabled = true
+url = "https://weworkremotely.com/categories/remote-devops-sysadmin-jobs.rss"
+attribution_url = "https://weworkremotely.com/"
+notes = "Live-verified zero-key public endpoint added in v0.5.3."
+
+[[sources]]
+id = "weworkremotely-design-rss"
+name = "WeWorkRemotely Design RSS"
+region = "global"
+country = "GLOBAL"
+kind = "job-feed"
+category = "remote"
+format = "rss"
+parser_kind = "rss"
+auth = "none"
+tier = "C-live-api"
+enabled = true
+ttl_secs = 3600
+etag_enabled = true
+url = "https://weworkremotely.com/categories/remote-design-jobs.rss"
+attribution_url = "https://weworkremotely.com/"
+notes = "Live-verified zero-key public endpoint added in v0.5.3."
+
+[[sources]]
+id = "weworkremotely-product-rss"
+name = "WeWorkRemotely Product RSS"
+region = "global"
+country = "GLOBAL"
+kind = "job-feed"
+category = "remote"
+format = "rss"
+parser_kind = "rss"
+auth = "none"
+tier = "C-live-api"
+enabled = true
+ttl_secs = 3600
+etag_enabled = true
+url = "https://weworkremotely.com/categories/remote-product-jobs.rss"
+attribution_url = "https://weworkremotely.com/"
+notes = "Live-verified zero-key public endpoint added in v0.5.3."
+
+[[sources]]
+id = "usajobs-rss"
+name = "USAJobs Federal Careers RSS"
+region = "americas"
+country = "US"
+kind = "job-feed"
+category = "public-sector"
+format = "rss"
+parser_kind = "rss"
+auth = "none"
+tier = "C-live-api"
+enabled = true
+ttl_secs = 3600
+etag_enabled = true
+url = "https://www.usajobs.gov/Search/Results?format=rss"
+attribution_url = "https://www.usajobs.gov/"
+notes = "Live-verified zero-key public endpoint added in v0.5.3."

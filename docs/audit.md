@@ -68,7 +68,7 @@ bs audit https://example.com --max-graph-pages 15 --graph-db ./pagerank.redb
 
 ### MCP Tool
 
-Tool name: `audit` (available in `full`, `custom`, and `discover` modes; part of the **39-tool** `full` catalog).
+MCP action: `audit` inside the unified 1-tool `bs_run` MCP server (`53` canonical read-only actions).
 
 **Request:**
 

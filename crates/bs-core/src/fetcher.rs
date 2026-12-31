@@ -416,7 +416,11 @@ impl BeastFetcher {
             for (name, value) in build_request_headers(hop_req, has_emulation) {
                 builder = builder.header(name, value);
             }
-            if let Some(cookie_hdr) = jar.header_value_for(host) {
+            let is_https = hop_req
+                .url
+                .get(..8)
+                .is_some_and(|p| p.eq_ignore_ascii_case("https://"));
+            if let Some(cookie_hdr) = jar.header_value_for_scheme(host, is_https) {
                 builder = builder.header(http::header::COOKIE, cookie_hdr);
             }
             if let Some(bytes) = &hop_req.body {

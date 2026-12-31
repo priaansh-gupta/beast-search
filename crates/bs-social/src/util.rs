@@ -2,7 +2,7 @@
 //! Shared HTTP helpers, URL canonicalization, RRF fusion, and RSS/Atom parsing.
 
 use std::collections::HashMap;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use bs_core::traits::{FetchRequest, FetchResponse, Fetcher, HttpMethod, ImpersonateProfile};
 use percent_encoding::{NON_ALPHANUMERIC, utf8_percent_encode};
@@ -74,6 +74,117 @@ fn map_fetch_error(err: bs_core::BeastError, platform: &str) -> SocialError {
             reason: format!("{platform} rate limited (HTTP 429)"),
         }),
         other => SocialError::Fetch(other),
+    }
+}
+
+/// Maximum number of bounded retries on HTTP `429` or `500..=599`.
+pub const API_MAX_RETRIES: usize = 2;
+
+/// Base exponential backoff delay for retryable API failures.
+pub const API_RETRY_BASE_DELAY: Duration = Duration::from_millis(250);
+
+/// Maximum delay honored for interactive API retries (including `Retry-After`).
+pub const API_RETRY_MAX_DELAY: Duration = Duration::from_secs(5);
+
+/// Returns `true` for HTTP statuses eligible for bounded exponential retry.
+#[must_use]
+pub const fn is_retryable_status(status: u16) -> bool {
+    matches!(status, 429 | 500..=599)
+}
+
+/// Returns `true` when a transport error represents a retryable HTTP `429`/`5xx` failure.
+#[must_use]
+pub const fn is_retryable_fetch_error(err: &bs_core::BeastError) -> bool {
+    match err {
+        bs_core::BeastError::HttpStatus(status) => is_retryable_status(*status),
+        bs_core::BeastError::Blocked {
+            status: Some(status),
+            ..
+        } => is_retryable_status(*status),
+        _ => false,
+    }
+}
+
+/// Computes the capped retry delay for `attempt` (0-indexed), honoring a `Retry-After`
+/// header value via [`bs_core::http_util::parse_retry_after`] when present.
+#[must_use]
+pub fn retry_delay_for(
+    attempt: usize,
+    retry_after_header: Option<&str>,
+    base_delay: Duration,
+    max_delay: Duration,
+) -> Duration {
+    if let Some(raw) = retry_after_header
+        && let Some(parsed) = bs_core::http_util::parse_retry_after(raw)
+    {
+        return parsed.min(max_delay);
+    }
+    let multiplier = 1u32.checked_shl(attempt.min(16) as u32).unwrap_or(u32::MAX);
+    base_delay.saturating_mul(multiplier).min(max_delay)
+}
+
+/// Fetches a URL and parses JSON with bounded exponential retry on HTTP `429 | 500..=599`.
+///
+/// Honors `Retry-After` headers via [`bs_core::http_util::parse_retry_after`], capped at
+/// [`API_RETRY_MAX_DELAY`] (5s) for interactive responsiveness.
+pub async fn fetch_json_with_retry<T: serde::de::DeserializeOwned>(
+    fetcher: &dyn Fetcher,
+    req: FetchRequest,
+    source_name: &str,
+    max_retries: usize,
+) -> SocialResult<T> {
+    fetch_json_with_retry_delays(
+        fetcher,
+        req,
+        source_name,
+        max_retries,
+        API_RETRY_BASE_DELAY,
+        API_RETRY_MAX_DELAY,
+    )
+    .await
+}
+
+/// Internal retry loop with configurable backoff bounds for deterministic unit tests.
+pub(crate) async fn fetch_json_with_retry_delays<T: serde::de::DeserializeOwned>(
+    fetcher: &dyn Fetcher,
+    req: FetchRequest,
+    source_name: &str,
+    max_retries: usize,
+    base_delay: Duration,
+    max_delay: Duration,
+) -> SocialResult<T> {
+    let mut attempt = 0usize;
+    loop {
+        let resp = match fetcher.fetch(req.clone()).await {
+            Ok(resp) => resp,
+            Err(err) => {
+                if attempt < max_retries && is_retryable_fetch_error(&err) {
+                    let delay = retry_delay_for(attempt, None, base_delay, max_delay);
+                    tokio::time::sleep(delay).await;
+                    attempt += 1;
+                    continue;
+                }
+                return Err(map_fetch_error(err, source_name));
+            }
+        };
+
+        if attempt < max_retries && is_retryable_status(resp.status) {
+            let retry_after = resp
+                .headers
+                .iter()
+                .find(|(k, _)| k.eq_ignore_ascii_case("retry-after"))
+                .map(|(_, v)| v.as_str());
+            let delay = retry_delay_for(attempt, retry_after, base_delay, max_delay);
+            tokio::time::sleep(delay).await;
+            attempt += 1;
+            continue;
+        }
+
+        check_status(&resp, source_name)?;
+        return serde_json::from_slice(&resp.body).map_err(|e| SocialError::Parse {
+            source_name: source_name.to_string(),
+            detail: e.to_string(),
+        });
     }
 }
 
@@ -521,5 +632,111 @@ mod tests {
                 ..
             })
         ));
+    }
+
+    #[test]
+    fn retry_delay_honors_retry_after_and_caps_at_max() {
+        let base = Duration::from_millis(250);
+        let cap = Duration::from_secs(5);
+        assert_eq!(
+            retry_delay_for(0, None, base, cap),
+            Duration::from_millis(250)
+        );
+        assert_eq!(
+            retry_delay_for(1, None, base, cap),
+            Duration::from_millis(500)
+        );
+        assert_eq!(
+            retry_delay_for(2, None, base, cap),
+            Duration::from_millis(1000)
+        );
+        assert_eq!(
+            retry_delay_for(0, Some("2"), base, cap),
+            Duration::from_secs(2)
+        );
+        assert_eq!(
+            retry_delay_for(0, Some("120"), base, cap),
+            Duration::from_secs(5)
+        );
+        assert_eq!(
+            retry_delay_for(0, Some("invalid"), base, cap),
+            Duration::from_millis(250)
+        );
+    }
+
+    #[tokio::test]
+    async fn fetch_json_with_retry_recovers_from_429_and_5xx() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+
+        struct SequenceFetcher {
+            calls: AtomicUsize,
+            statuses: Vec<u16>,
+        }
+
+        #[async_trait::async_trait]
+        impl Fetcher for SequenceFetcher {
+            async fn fetch(&self, req: FetchRequest) -> bs_core::Result<FetchResponse> {
+                let idx = self.calls.fetch_add(1, Ordering::SeqCst);
+                let status = self.statuses.get(idx).copied().unwrap_or(200);
+                let body = if status == 200 {
+                    r#"{"ok":true}"#
+                } else {
+                    "temporary error"
+                };
+                Ok(FetchResponse {
+                    url: req.url,
+                    status,
+                    content_type: "application/json".to_string(),
+                    charset: Some("utf-8".to_string()),
+                    headers: if status == 429 {
+                        vec![("Retry-After".to_string(), "0".to_string())]
+                    } else {
+                        Vec::new()
+                    },
+                    body: bytes::Bytes::from(body),
+                    title: None,
+                    text: None,
+                    elapsed_ms: 1,
+                })
+            }
+        }
+
+        let fetcher = SequenceFetcher {
+            calls: AtomicUsize::new(0),
+            statuses: vec![429, 503, 200],
+        };
+        let val: serde_json::Value = fetch_json_with_retry_delays(
+            &fetcher,
+            api_get("https://example.org/data"),
+            "demo",
+            2,
+            Duration::from_millis(1),
+            Duration::from_millis(10),
+        )
+        .await
+        .expect("should recover on 3rd attempt");
+        assert_eq!(val["ok"], true);
+        assert_eq!(fetcher.calls.load(Ordering::SeqCst), 3);
+
+        // Exhausted retries should surface the error.
+        let always_500 = SequenceFetcher {
+            calls: AtomicUsize::new(0),
+            statuses: vec![500, 500, 500],
+        };
+        let err = fetch_json_with_retry_delays::<serde_json::Value>(
+            &always_500,
+            api_get("https://example.org/data"),
+            "demo",
+            2,
+            Duration::from_millis(1),
+            Duration::from_millis(10),
+        )
+        .await
+        .expect_err("should fail after 2 retries");
+        assert!(matches!(
+            err,
+            SocialError::Fetch(bs_core::BeastError::HttpStatus(500))
+        ));
+        assert_eq!(always_500.calls.load(Ordering::SeqCst), 3);
     }
 }

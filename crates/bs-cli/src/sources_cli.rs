@@ -1351,7 +1351,56 @@ refresh_url = "https://example.com/list.json"
 }
 
 /// Canonical subcommands supported under `bs sources`.
-pub const SOURCES_SUBCOMMANDS: &[&str] = &["add", "list", "test", "remove", "verify", "sync"];
+pub const SOURCES_SUBCOMMANDS: &[&str] = &[
+    "add",
+    "list",
+    "test",
+    "remove",
+    "verify",
+    "sync",
+    "catalog",
+    "import",
+    "import-json",
+    "import-openapi",
+];
+
+/// GitHub Raw fallback URL for on-demand BYO preset catalog loading (0 bytes in `bs.exe`).
+pub const BYO_PRESETS_RAW_URL: &str =
+    "https://raw.githubusercontent.com/priaansh-gupta/beast-search/main/catalog/byo_presets.json";
+
+/// Loads `catalog/byo_presets.json` from local repo checkout, else falls back to GitHub Raw.
+pub async fn load_byo_catalog_json() -> Result<String> {
+    let path = Path::new("catalog").join("byo_presets.json");
+    if path.is_file() {
+        return std::fs::read_to_string(&path)
+            .map_err(|e| BeastError::Config(format!("failed to read '{}': {e}", path.display())));
+    }
+    if let Ok(exe) = std::env::current_exe()
+        && let Some(root) = exe.parent().and_then(Path::parent).and_then(Path::parent)
+    {
+        let sibling = root.join("catalog").join("byo_presets.json");
+        if sibling.is_file() {
+            return std::fs::read_to_string(&sibling).map_err(|e| {
+                BeastError::Config(format!("failed to read '{}': {e}", sibling.display()))
+            });
+        }
+    }
+    let _ = bs_core::ssrf::validate_public_http_url(BYO_PRESETS_RAW_URL)?;
+    let fetcher = bs_core::fetcher::BeastFetcher::new()
+        .map_err(|e| BeastError::Config(format!("failed to initialize HTTP fetcher: {e}")))?;
+    let mut req = bs_core::traits::FetchRequest::get(BYO_PRESETS_RAW_URL);
+    req.timeout_ms = 10_000;
+    req.max_bytes = 2 * 1024 * 1024;
+    req.allow_fallbacks = false;
+    let resp = bs_core::traits::Fetcher::fetch(&fetcher, req).await?;
+    if resp.status != 200 {
+        return Err(BeastError::Config(format!(
+            "remote BYO catalog returned HTTP {} ({BYO_PRESETS_RAW_URL})",
+            resp.status
+        )));
+    }
+    Ok(String::from_utf8_lossy(&resp.body).into_owned())
+}
 
 /// Formats a structured [`bs_core::error_envelope::ErrorEnvelope`] for an unknown `bs sources`
 /// subcommand with fuzzy `did_you_mean` suggestions.
@@ -1411,12 +1460,98 @@ struct CustomSourcesDoc {
     sources: Vec<bs_core::overlay::CustomSourceSpec>,
 }
 
-fn load_custom_doc(path: &Path) -> CustomSourcesDoc {
+fn load_custom_doc(path: &Path) -> Result<CustomSourcesDoc> {
     if !path.is_file() {
-        return CustomSourcesDoc::default();
+        return Ok(CustomSourcesDoc::default());
     }
-    let raw = std::fs::read_to_string(path).unwrap_or_default();
-    toml::from_str::<CustomSourcesDoc>(&raw).unwrap_or_default()
+    let raw = std::fs::read_to_string(path).map_err(|e| {
+        BeastError::Config(format!(
+            "failed to read '{}': {e} (check permissions or restore from '{}.bak')",
+            path.display(),
+            path.display()
+        ))
+    })?;
+    toml::from_str::<CustomSourcesDoc>(&raw).map_err(|e| {
+        let env = bs_core::error_envelope::ErrorEnvelope::new(
+            "CONFIG_PARSE_ERROR",
+            format!("failed to parse '{}': {e}", path.display()),
+            false,
+            format!(
+                "Fix the TOML syntax error in '{}' or restore '{}.bak' before adding/removing sources.",
+                path.display(),
+                path.display()
+            ),
+        )
+        .with_exit_code(2);
+        BeastError::Config(env.to_json_string())
+    })
+}
+
+/// Validates a `catalog/byo_presets.json` manifest.
+///
+/// Strictly rejects any zero-key entry (`auth == "none"`), missing `auth_ref`,
+/// duplicate IDs, or non-HTTPS URLs. Returns the verified preset count.
+///
+/// # Errors
+///
+/// Returns [`BeastError::Config`] when any preset violates the API-key-only invariant.
+pub fn validate_byo_preset_catalog(raw_json: &str) -> Result<usize> {
+    let val: serde_json::Value = serde_json::from_str(raw_json)
+        .map_err(|e| BeastError::Config(format!("invalid BYO preset catalog JSON: {e}")))?;
+    let presets = val
+        .get("presets")
+        .and_then(serde_json::Value::as_array)
+        .ok_or_else(|| {
+            BeastError::Config("BYO preset catalog must contain a 'presets' array".to_string())
+        })?;
+    let mut seen = std::collections::HashSet::new();
+    for (idx, entry) in presets.iter().enumerate() {
+        let id = entry
+            .get("id")
+            .and_then(serde_json::Value::as_str)
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .ok_or_else(|| {
+                BeastError::Config(format!("presets[{idx}] is missing a non-empty 'id'"))
+            })?;
+        if !seen.insert(id.to_ascii_lowercase()) {
+            return Err(BeastError::Config(format!(
+                "duplicate preset id '{id}' in BYO preset catalog"
+            )));
+        }
+        let auth = entry
+            .get("auth")
+            .and_then(serde_json::Value::as_str)
+            .unwrap_or("none")
+            .trim();
+        if auth.eq_ignore_ascii_case("none") || auth.is_empty() {
+            return Err(BeastError::Config(format!(
+                "preset '{id}' has auth='none'; zero-key sources belong in sources/*.toml, not byo_presets.json"
+            )));
+        }
+        let auth_ref = entry
+            .get("auth_ref")
+            .and_then(serde_json::Value::as_str)
+            .map(str::trim)
+            .unwrap_or("");
+        if auth_ref.is_empty() {
+            return Err(BeastError::Config(format!(
+                "preset '{id}' is missing required 'auth_ref'"
+            )));
+        }
+        for url_field in ["url", "docs_url"] {
+            let u = entry
+                .get(url_field)
+                .and_then(serde_json::Value::as_str)
+                .unwrap_or("");
+            if !u.starts_with("https://") {
+                return Err(BeastError::Config(format!(
+                    "preset '{id}' field '{url_field}' must be HTTPS (got '{u}')"
+                )));
+            }
+        }
+    }
+    Ok(presets.len())
 }
 
 fn save_custom_doc(path: &Path, doc: &CustomSourcesDoc) -> Result<()> {
@@ -1457,7 +1592,7 @@ pub fn handle_sources_add(
         "{}.toml",
         bs_core::overlay::CUSTOM_SOURCES_OVERLAY_NAME
     ));
-    let mut doc = load_custom_doc(&path);
+    let mut doc = load_custom_doc(&path)?;
     doc.disable.retain(|d| !d.eq_ignore_ascii_case(&spec.id));
     if let Some(existing) = doc
         .sources
@@ -1542,7 +1677,7 @@ pub fn handle_sources_remove(sources_dir: &Path, id: &str, as_json: bool) -> Res
         "{}.toml",
         bs_core::overlay::CUSTOM_SOURCES_OVERLAY_NAME
     ));
-    let mut doc = load_custom_doc(&path);
+    let mut doc = load_custom_doc(&path)?;
     let known: Vec<String> = doc.sources.iter().map(|s| s.id.clone()).collect();
     let before = doc.sources.len();
     doc.sources
@@ -1623,6 +1758,473 @@ pub async fn handle_sources_test(
             res.url
         ))
     }
+}
+
+/// CLI entrypoint for `bs sources catalog [query] [--category <cat>] [--json]`.
+///
+/// Reads `catalog/byo_presets.json` from disk (zero bytes embedded in `bs.exe`),
+/// validates the API-key-only invariant, and filters matching presets.
+pub fn run_sources_catalog(
+    query: Option<&str>,
+    category: Option<&str>,
+    as_json: bool,
+) -> Result<()> {
+    let path = Path::new("catalog").join("byo_presets.json");
+    let raw = std::fs::read_to_string(&path).map_err(|e| {
+        let env = bs_core::error_envelope::ErrorEnvelope::new(
+            "CATALOG_NOT_FOUND",
+            format!("failed to read '{}': {e}", path.display()),
+            false,
+            "Run from the beast-search repository root or place byo_presets.json under ./catalog/."
+                .to_string(),
+        )
+        .with_exit_code(2);
+        BeastError::Config(env.to_json_string())
+    })?;
+    let _count = validate_byo_preset_catalog(&raw)?;
+    let val: serde_json::Value = serde_json::from_str(&raw)
+        .map_err(|e| BeastError::Config(format!("invalid catalog JSON: {e}")))?;
+    let q_lower = query
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_ascii_lowercase);
+    let cat_lower = category
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_ascii_lowercase);
+    let empty = Vec::new();
+    let matches: Vec<&serde_json::Value> = val
+        .get("presets")
+        .and_then(serde_json::Value::as_array)
+        .unwrap_or(&empty)
+        .iter()
+        .filter(|entry| {
+            if let Some(ref cat) = cat_lower {
+                let ec = entry
+                    .get("category")
+                    .and_then(serde_json::Value::as_str)
+                    .unwrap_or("")
+                    .to_ascii_lowercase();
+                if ec != *cat {
+                    return false;
+                }
+            }
+            if let Some(ref q) = q_lower {
+                let hay = format!(
+                    "{} {} {} {}",
+                    entry
+                        .get("id")
+                        .and_then(serde_json::Value::as_str)
+                        .unwrap_or(""),
+                    entry
+                        .get("name")
+                        .and_then(serde_json::Value::as_str)
+                        .unwrap_or(""),
+                    entry
+                        .get("category")
+                        .and_then(serde_json::Value::as_str)
+                        .unwrap_or(""),
+                    entry
+                        .get("notes")
+                        .and_then(serde_json::Value::as_str)
+                        .unwrap_or("")
+                )
+                .to_ascii_lowercase();
+                return hay.contains(q);
+            }
+            true
+        })
+        .collect();
+    if as_json {
+        let payload = serde_json::json!({
+            "count": matches.len(),
+            "presets": matches,
+        });
+        println!(
+            "{}",
+            serde_json::to_string_pretty(&payload).unwrap_or_else(|_| "{}".to_string())
+        );
+    } else if matches.is_empty() {
+        println!("No matching API-key BYO presets found.");
+    } else {
+        println!("{} API-key BYO preset(s):", matches.len());
+        for m in matches {
+            let id = m
+                .get("id")
+                .and_then(serde_json::Value::as_str)
+                .unwrap_or("");
+            let cat = m
+                .get("category")
+                .and_then(serde_json::Value::as_str)
+                .unwrap_or("");
+            let auth = m
+                .get("auth")
+                .and_then(serde_json::Value::as_str)
+                .unwrap_or("");
+            let docs = m
+                .get("docs_url")
+                .and_then(serde_json::Value::as_str)
+                .unwrap_or("");
+            println!("- {id} [{cat} auth={auth}] {docs}");
+        }
+    }
+    Ok(())
+}
+
+fn preset_to_custom_spec(
+    entry: &serde_json::Value,
+    id_override: Option<&str>,
+) -> Result<bs_core::overlay::CustomSourceSpec> {
+    use bs_core::overlay::{
+        CustomSourceAuthMode, CustomSourceFormat, CustomSourceMethod, CustomSourceSpec,
+    };
+    let raw_id = entry
+        .get("id")
+        .and_then(serde_json::Value::as_str)
+        .ok_or_else(|| BeastError::Config("preset is missing 'id'".to_string()))?;
+    let id = id_override
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .unwrap_or(raw_id)
+        .to_string();
+    let auth_str = entry
+        .get("auth")
+        .and_then(serde_json::Value::as_str)
+        .unwrap_or("none");
+    let auth = match auth_str {
+        "bearer" => CustomSourceAuthMode::Bearer,
+        "header" => CustomSourceAuthMode::Header,
+        "basic" => CustomSourceAuthMode::Basic,
+        "query_param" => CustomSourceAuthMode::QueryParam,
+        "cookie" => CustomSourceAuthMode::Cookie,
+        "api_key_body" => CustomSourceAuthMode::ApiKeyBody,
+        "api_key_path" => CustomSourceAuthMode::ApiKeyPath,
+        other => {
+            return Err(BeastError::Config(format!(
+                "preset '{raw_id}' uses unsupported auth='{other}'"
+            )));
+        }
+    };
+    let auth_field = entry
+        .get("auth_field")
+        .and_then(serde_json::Value::as_str)
+        .map(str::to_string);
+    let url = entry
+        .get("url")
+        .and_then(serde_json::Value::as_str)
+        .map(str::to_string);
+    let method = match entry
+        .get("method")
+        .and_then(serde_json::Value::as_str)
+        .unwrap_or("GET")
+        .to_ascii_uppercase()
+        .as_str()
+    {
+        "POST" => CustomSourceMethod::Post,
+        _ => CustomSourceMethod::Get,
+    };
+    let query_url = if url.as_deref().is_some_and(|u| u.contains("{query}")) {
+        url.clone()
+    } else {
+        None
+    };
+    let static_url = if query_url.is_none() { url } else { None };
+    Ok(CustomSourceSpec {
+        id: id.clone(),
+        name: entry
+            .get("name")
+            .and_then(serde_json::Value::as_str)
+            .map(str::to_string),
+        domain: entry
+            .get("category")
+            .and_then(serde_json::Value::as_str)
+            .map(str::to_string),
+        url: static_url,
+        query_url,
+        method,
+        auth,
+        header_name: if auth == CustomSourceAuthMode::Header {
+            auth_field.clone()
+        } else {
+            None
+        },
+        param_name: if matches!(
+            auth,
+            CustomSourceAuthMode::QueryParam | CustomSourceAuthMode::ApiKeyBody
+        ) {
+            auth_field
+        } else {
+            None
+        },
+        auth_ref: Some(format!("source:{id}")),
+        format: CustomSourceFormat::Json,
+        ..CustomSourceSpec::default()
+    })
+}
+
+/// CLI entrypoint for `bs sources import <id> [--id <override>] [--replace] [--json]`.
+pub fn run_sources_import(
+    preset_id: &str,
+    id_override: Option<&str>,
+    replace: bool,
+    as_json: bool,
+) -> Result<()> {
+    let path = Path::new("catalog").join("byo_presets.json");
+    let raw = std::fs::read_to_string(&path).map_err(|e| {
+        BeastError::Config(format!(
+            "failed to read '{}': {e} (run from the beast-search repo root)",
+            path.display()
+        ))
+    })?;
+    let _count = validate_byo_preset_catalog(&raw)?;
+    let val: serde_json::Value = serde_json::from_str(&raw)
+        .map_err(|e| BeastError::Config(format!("invalid catalog JSON: {e}")))?;
+    let needle = preset_id.trim();
+    let presets = val
+        .get("presets")
+        .and_then(serde_json::Value::as_array)
+        .ok_or_else(|| BeastError::Config("missing 'presets' array".to_string()))?;
+    let Some(entry) = presets.iter().find(|p| {
+        p.get("id")
+            .and_then(serde_json::Value::as_str)
+            .is_some_and(|id| id.eq_ignore_ascii_case(needle))
+    }) else {
+        let known: Vec<&str> = presets
+            .iter()
+            .filter_map(|p| p.get("id").and_then(serde_json::Value::as_str))
+            .collect();
+        let sugg = bs_core::error_envelope::did_you_mean(needle, &known, 3, 3);
+        let hint = if sugg.is_empty() {
+            "Browse valid IDs with `bs source catalog`.".to_string()
+        } else {
+            format!("Did you mean: {}?", sugg.join(", "))
+        };
+        let env = bs_core::error_envelope::ErrorEnvelope::new(
+            "PRESET_NOT_FOUND",
+            format!("unknown BYO preset '{needle}'"),
+            false,
+            hint,
+        )
+        .with_exit_code(2);
+        return Err(BeastError::Config(env.to_json_string()));
+    };
+    let spec = preset_to_custom_spec(entry, id_override)?;
+    let dir = effective_sources_dir()?;
+    let custom_path = dir.join(format!(
+        "{}.toml",
+        bs_core::overlay::CUSTOM_SOURCES_OVERLAY_NAME
+    ));
+    let existing_doc = load_custom_doc(&custom_path)?;
+    if !replace
+        && existing_doc
+            .sources
+            .iter()
+            .any(|s| s.id.eq_ignore_ascii_case(&spec.id))
+    {
+        return Err(BeastError::Config(format!(
+            "custom source '{}' already exists; pass --replace or --id <new-id>",
+            spec.id
+        )));
+    }
+    let out = handle_sources_add(&dir, spec.clone(), as_json)?;
+    if as_json {
+        println!("{out}");
+    } else {
+        println!("{out}");
+        println!("next: bs auth set source:{}", spec.id);
+        println!("test: bs source test {}", spec.id);
+    }
+    Ok(())
+}
+
+/// CLI entrypoint for `bs sources import-json <file|-> [--id <override>] [--replace] [--json]`.
+pub fn run_sources_import_json(
+    input: &str,
+    id_override: Option<&str>,
+    replace: bool,
+    as_json: bool,
+) -> Result<()> {
+    let raw = if input.trim() == "-" {
+        use std::io::Read;
+        let mut buf = String::new();
+        std::io::stdin()
+            .take(2 * 1024 * 1024)
+            .read_to_string(&mut buf)
+            .map_err(|e| BeastError::Config(format!("failed to read stdin JSON: {e}")))?;
+        buf
+    } else {
+        let meta = std::fs::metadata(input.trim())
+            .map_err(|e| BeastError::Config(format!("failed to stat '{input}': {e}")))?;
+        if meta.len() > 2 * 1024 * 1024 {
+            return Err(BeastError::Config(
+                "JSON input exceeds 2 MiB cap".to_string(),
+            ));
+        }
+        std::fs::read_to_string(input.trim())
+            .map_err(|e| BeastError::Config(format!("failed to read '{input}': {e}")))?
+    };
+    if raw.len() > 2 * 1024 * 1024 {
+        return Err(BeastError::Config(
+            "JSON input exceeds 2 MiB cap".to_string(),
+        ));
+    }
+    let spec: bs_core::overlay::CustomSourceSpec =
+        if let Ok(mut s) = serde_json::from_str::<bs_core::overlay::CustomSourceSpec>(&raw) {
+            if let Some(ov) = id_override.map(str::trim).filter(|s| !s.is_empty()) {
+                s.id = ov.to_string();
+            }
+            s
+        } else {
+            let val: serde_json::Value = serde_json::from_str(&raw)
+                .map_err(|e| BeastError::Config(format!("invalid JSON source spec: {e}")))?;
+            preset_to_custom_spec(&val, id_override)?
+        };
+    let dir = effective_sources_dir()?;
+    let custom_path = dir.join(format!(
+        "{}.toml",
+        bs_core::overlay::CUSTOM_SOURCES_OVERLAY_NAME
+    ));
+    let existing_doc = load_custom_doc(&custom_path)?;
+    if !replace
+        && existing_doc
+            .sources
+            .iter()
+            .any(|s| s.id.eq_ignore_ascii_case(&spec.id))
+    {
+        return Err(BeastError::Config(format!(
+            "custom source '{}' already exists; pass --replace or --id <new-id>",
+            spec.id
+        )));
+    }
+    let out = handle_sources_add(&dir, spec, as_json)?;
+    println!("{out}");
+    Ok(())
+}
+
+/// CLI entrypoint for `bs sources import-openapi <file> --operation <op-id> [--id <id>] [--replace] [--json]`.
+pub fn run_sources_import_openapi(
+    input: &str,
+    operation_id: &str,
+    id_override: Option<&str>,
+    replace: bool,
+    as_json: bool,
+) -> Result<()> {
+    use bs_core::overlay::{
+        CustomSourceAuthMode, CustomSourceFormat, CustomSourceMethod, CustomSourceSpec,
+    };
+    let meta = std::fs::metadata(input.trim())
+        .map_err(|e| BeastError::Config(format!("failed to stat OpenAPI file '{input}': {e}")))?;
+    if meta.len() > 2 * 1024 * 1024 {
+        return Err(BeastError::Config(
+            "OpenAPI spec exceeds 2 MiB safety cap".to_string(),
+        ));
+    }
+    let raw = std::fs::read_to_string(input.trim())
+        .map_err(|e| BeastError::Config(format!("failed to read OpenAPI file '{input}': {e}")))?;
+    if raw.len() > 2 * 1024 * 1024 {
+        return Err(BeastError::Config(
+            "OpenAPI spec exceeds 2 MiB safety cap".to_string(),
+        ));
+    }
+    let doc: serde_json::Value = serde_json::from_str(&raw)
+        .map_err(|e| BeastError::Config(format!("invalid OpenAPI JSON: {e}")))?;
+    let server = doc
+        .pointer("/servers/0/url")
+        .and_then(serde_json::Value::as_str)
+        .map(|s| s.trim_end_matches('/'))
+        .ok_or_else(|| BeastError::Config("OpenAPI spec missing servers[0].url".to_string()))?;
+    let paths = doc
+        .get("paths")
+        .and_then(serde_json::Value::as_object)
+        .ok_or_else(|| BeastError::Config("OpenAPI spec missing 'paths' object".to_string()))?;
+    let needle = operation_id.trim();
+    let mut found: Option<(String, String)> = None;
+    let mut available = Vec::new();
+    for (p, item) in paths {
+        let Some(methods) = item.as_object() else {
+            continue;
+        };
+        for (m, op) in methods {
+            let Some(op_id) = op.get("operationId").and_then(serde_json::Value::as_str) else {
+                continue;
+            };
+            available.push(op_id.to_string());
+            if op_id.eq_ignore_ascii_case(needle) {
+                found = Some((m.to_ascii_uppercase(), format!("{server}{p}")));
+            }
+        }
+    }
+    let Some((method_str, full_url)) = found else {
+        let avail_refs: Vec<&str> = available.iter().map(String::as_str).collect();
+        let sugg = bs_core::error_envelope::did_you_mean(needle, &avail_refs, 3, 3);
+        let hint = if sugg.is_empty() {
+            "Check operationId values inside the OpenAPI paths object.".to_string()
+        } else {
+            format!("Did you mean: {}?", sugg.join(", "))
+        };
+        let env = bs_core::error_envelope::ErrorEnvelope::new(
+            "OPERATION_NOT_FOUND",
+            format!("operationId '{needle}' not found in '{input}'"),
+            false,
+            hint,
+        )
+        .with_exit_code(2);
+        return Err(BeastError::Config(env.to_json_string()));
+    };
+    let _ = bs_core::ssrf::validate_public_http_url(&full_url)?;
+    let id = id_override
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .unwrap_or(needle)
+        .to_ascii_lowercase()
+        .replace(
+            |c: char| !c.is_ascii_alphanumeric() && c != '-' && c != '_',
+            "-",
+        );
+    let method = if method_str == "POST" {
+        CustomSourceMethod::Post
+    } else {
+        CustomSourceMethod::Get
+    };
+    let spec = CustomSourceSpec {
+        id: id.clone(),
+        name: Some(format!("OpenAPI {needle}")),
+        domain: Some("custom".to_string()),
+        url: if full_url.contains("{query}") {
+            None
+        } else {
+            Some(full_url.clone())
+        },
+        query_url: if full_url.contains("{query}") {
+            Some(full_url)
+        } else {
+            None
+        },
+        method,
+        auth: CustomSourceAuthMode::None,
+        format: CustomSourceFormat::Json,
+        ..CustomSourceSpec::default()
+    };
+    let dir = effective_sources_dir()?;
+    let custom_path = dir.join(format!(
+        "{}.toml",
+        bs_core::overlay::CUSTOM_SOURCES_OVERLAY_NAME
+    ));
+    let existing_doc = load_custom_doc(&custom_path)?;
+    if !replace
+        && existing_doc
+            .sources
+            .iter()
+            .any(|s| s.id.eq_ignore_ascii_case(&spec.id))
+    {
+        return Err(BeastError::Config(format!(
+            "custom source '{}' already exists; pass --replace or --id <new-id>",
+            spec.id
+        )));
+    }
+    let out = handle_sources_add(&dir, spec, as_json)?;
+    println!("{out}");
+    Ok(())
 }
 
 /// CLI entrypoint for `bs sources add`.
@@ -1719,5 +2321,37 @@ mod custom_sources_cli_tests {
         assert!(removed.contains("\"removed\": true"));
 
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn load_custom_doc_fails_closed_on_malformed_toml() {
+        let dir = std::env::temp_dir().join(format!("bs_custom_bad_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("custom.toml");
+        std::fs::write(&path, "[[sources]\nid = \"broken\"").unwrap();
+
+        let err = load_custom_doc(&path).expect_err("malformed TOML must fail closed");
+        let msg = err.to_string();
+        assert!(msg.contains("CONFIG_PARSE_ERROR"));
+        assert!(msg.contains(".bak"));
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn byo_preset_catalog_validates_strictly_100_api_key_entries() {
+        let repo_root = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .parent()
+            .and_then(Path::parent)
+            .expect("repo root");
+        let raw = std::fs::read_to_string(repo_root.join("catalog/byo_presets.json"))
+            .expect("catalog/byo_presets.json exists");
+        let count = validate_byo_preset_catalog(&raw).expect("catalog must be valid");
+        assert_eq!(count, 100);
+
+        let bad_zero_key = r#"{"presets":[{"id":"free-one","auth":"none","auth_ref":"none","url":"https://example.com","docs_url":"https://example.com/docs"}]}"#;
+        let err = validate_byo_preset_catalog(bad_zero_key).expect_err("zero-key must fail");
+        assert!(err.to_string().contains("auth='none'"));
     }
 }

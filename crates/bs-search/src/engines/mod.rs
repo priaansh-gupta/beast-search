@@ -1,12 +1,17 @@
 #![forbid(unsafe_code)]
 //! Search engine adapter registry, CAPTCHA/429 detection, and SERP fetching.
 
+pub mod archive_org;
 pub mod bing;
 pub mod ddg;
+pub mod marginalia;
 pub mod meta;
 pub mod mojeek_startpage;
+pub mod openlibrary;
 pub mod searxng;
+pub mod stackexchange;
 pub mod wiby;
+pub mod wikidata;
 pub mod wikipedia;
 pub mod yahoo;
 
@@ -134,6 +139,51 @@ pub(super) const ENGINE_SPECS: &[EngineSpec] = &[
             parse_fn: wikipedia::parse_wikipedia_json,
         },
     },
+    EngineSpec {
+        name: "marginalia",
+        kind: EngineKind::Web,
+        weight: 0.75,
+        mode: EngineMode::Json {
+            url_fn: marginalia::marginalia_search_url,
+            parse_fn: marginalia::parse_marginalia_json,
+        },
+    },
+    EngineSpec {
+        name: "archive_org",
+        kind: EngineKind::Knowledge,
+        weight: 0.65,
+        mode: EngineMode::Json {
+            url_fn: archive_org::archive_org_search_url,
+            parse_fn: archive_org::parse_archive_org_json,
+        },
+    },
+    EngineSpec {
+        name: "stackexchange",
+        kind: EngineKind::Knowledge,
+        weight: 0.8,
+        mode: EngineMode::Json {
+            url_fn: stackexchange::stackexchange_search_url,
+            parse_fn: stackexchange::parse_stackexchange_json,
+        },
+    },
+    EngineSpec {
+        name: "wikidata",
+        kind: EngineKind::Knowledge,
+        weight: 0.7,
+        mode: EngineMode::Json {
+            url_fn: wikidata::wikidata_search_url,
+            parse_fn: wikidata::parse_wikidata_json,
+        },
+    },
+    EngineSpec {
+        name: "openlibrary",
+        kind: EngineKind::Knowledge,
+        weight: 0.65,
+        mode: EngineMode::Json {
+            url_fn: openlibrary::openlibrary_search_url,
+            parse_fn: openlibrary::parse_openlibrary_json,
+        },
+    },
 ];
 
 /// Detects CAPTCHA, HTTP 429/403/202, or bot-interstitial markers in a SERP response.
@@ -200,15 +250,29 @@ async fn execute_serp_request(
     req.timeout_ms = remaining_ms;
     req.headers
         .push(("Accept-Language".to_string(), "en-US,en;q=0.9".to_string()));
-    if engine == "wikipedia" {
+    if matches!(
+        engine,
+        "wikipedia" | "wikidata" | "archive_org" | "stackexchange" | "marginalia" | "openlibrary"
+    ) {
         req.headers
             .push(("User-Agent".to_string(), bs_core::USER_AGENT.to_string()));
+    }
+    if engine == "marginalia" {
+        req.headers
+            .push(("API-Key".to_string(), marginalia::marginalia_api_key()));
     }
 
     match fetcher.fetch(req).await {
         Ok(resp) => {
             if let Some(reason) = detect_engine_block(&resp) {
-                health.trip_breaker(engine, reason).await;
+                let retry_after = resp
+                    .headers
+                    .iter()
+                    .find(|(k, _)| k.eq_ignore_ascii_case("retry-after"))
+                    .map(|(_, v)| v.as_str());
+                health
+                    .trip_breaker_with_retry_after(engine, reason, retry_after)
+                    .await;
                 return Err(reason.to_string());
             }
             if resp.status >= 400 {
@@ -274,11 +338,69 @@ pub(super) async fn run_html_engine(
     let html = String::from_utf8_lossy(&resp.body);
     let hits = parser(&html, &resp.url);
     if hits.is_empty() {
-        Err("no results".to_string())
+        let diag = match engine {
+            "mojeek" | "startpage" => mojeek_startpage::diagnose_empty_html(engine, &html),
+            "yahoo" => yahoo::diagnose_empty_yahoo_html(&html),
+            _ => "no results".to_string(),
+        };
+        Err(diag)
     } else {
         Ok(EngineOutput {
             hits,
             ..EngineOutput::default()
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::Duration;
+
+    use async_trait::async_trait;
+    use bs_core::Result;
+
+    use super::*;
+
+    struct RetryAfterFetcher;
+
+    #[async_trait]
+    impl Fetcher for RetryAfterFetcher {
+        async fn fetch(&self, req: FetchRequest) -> Result<FetchResponse> {
+            Ok(FetchResponse {
+                url: req.url,
+                status: 429,
+                content_type: "text/html".to_string(),
+                charset: Some("utf-8".to_string()),
+                headers: vec![("Retry-After".to_string(), "180".to_string())],
+                body: bytes::Bytes::new(),
+                title: None,
+                text: None,
+                elapsed_ms: 1,
+            })
+        }
+    }
+
+    #[tokio::test]
+    async fn execute_serp_request_passes_retry_after_header_to_breaker() {
+        let health = EngineHealth::new(Duration::from_secs(60));
+        let deadline = Instant::now() + Duration::from_secs(2);
+        let err = execute_serp_request(
+            &RetryAfterFetcher,
+            &health,
+            "bing",
+            FetchRequest::get("https://www.bing.com/search?q=rust"),
+            ImpersonateProfile::Firefox,
+            deadline,
+        )
+        .await
+        .expect_err("429 should return Err");
+        assert_eq!(err, "HTTP 429");
+        let snap = health.snapshot().await;
+        let now_ms = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_millis() as u64;
+        // 180s Retry-After must extend beyond the default 60s cooldown.
+        assert!(snap["bing"].until_epoch_ms > now_ms + 120_000);
     }
 }

@@ -1415,6 +1415,10 @@ pub enum CustomSourceAuthMode {
     QueryParam,
     /// `Cookie: <secret>`.
     Cookie,
+    /// JSON body field `<param_name>: <secret>` for POST requests.
+    ApiKeyBody,
+    /// URL path segment replacing `{api_key}` placeholder.
+    ApiKeyPath,
 }
 
 impl CustomSourceAuthMode {
@@ -1428,6 +1432,8 @@ impl CustomSourceAuthMode {
             Self::Basic => "basic",
             Self::QueryParam => "query_param",
             Self::Cookie => "cookie",
+            Self::ApiKeyBody => "api_key_body",
+            Self::ApiKeyPath => "api_key_path",
         }
     }
 }
@@ -1459,6 +1465,9 @@ pub struct CustomSourceSpec {
     /// Optional JSON body template for read-only `POST` requests (`{query}` JSON-escaped, `{limit}`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub body_template: Option<String>,
+    /// Optional `Content-Type` header for `POST` requests (defaults to `application/json`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub content_type: Option<String>,
     /// Optional non-secret static HTTP headers (sensitive auth headers are rejected by validation).
     #[serde(default, skip_serializing_if = "HashMap::is_empty")]
     pub headers: HashMap<String, String>,

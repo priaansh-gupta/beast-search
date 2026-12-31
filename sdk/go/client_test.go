@@ -508,15 +508,15 @@ func TestB16AndB44Parity(t *testing.T) {
 }
 
 func TestV050ContractsAndParity(t *testing.T) {
-	// S1: Unsafe Windows batch shim error references v0.5.0 (not stale v0.4.10/v0.4.9).
+	// S1: Unsafe Windows batch shim error references v0.5.2 (not stale v0.5.0/v0.4.10/v0.4.9).
 	_, _, shimErr := resolveInvocation(
 		`C:\tools\bs.cmd`, "", "", "windows", "", nil,
 		func(path string) bool { return path == `C:\tools\bs.cmd` },
 		func(dir string) []string { return nil },
 	)
 	var bsShimErr *BeastSearchError
-	if !errors.As(shimErr, &bsShimErr) || !strings.Contains(bsShimErr.Envelope.Example, "v0.5.0") || strings.Contains(bsShimErr.Envelope.Example, "v0.4.10") || strings.Contains(bsShimErr.Envelope.Example, "v0.4.9") {
-		t.Fatalf("expected v0.5.0 example in shim error, got: %+v", bsShimErr)
+	if !errors.As(shimErr, &bsShimErr) || !strings.Contains(bsShimErr.Envelope.Example, "v0.5.2") || strings.Contains(bsShimErr.Envelope.Example, "v0.5.0") || strings.Contains(bsShimErr.Envelope.Example, "v0.4.10") || strings.Contains(bsShimErr.Envelope.Example, "v0.4.9") {
+		t.Fatalf("expected v0.5.2 example in shim error, got: %+v", bsShimErr)
 	}
 
 	// S4: Nested envelope with expected_schema, field, hint propagation, and retryability.
@@ -706,5 +706,26 @@ func TestContextTimeoutAndCancelErrors(t *testing.T) {
 	_, err = defaultExecRunner(ctx, "powershell", []string{"-NoProfile", "-Command", "Start-Sleep -Seconds 5"}, "", nil)
 	if !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatalf("expected defaultExecRunner to return context.DeadlineExceeded on timeout kill, got %v", err)
+	}
+}
+
+func TestDefaultTimeoutAndMaxOutputBuffer(t *testing.T) {
+	if defaultTimeout != 30*time.Second {
+		t.Fatalf("expected defaultTimeout=30s, got %v", defaultTimeout)
+	}
+	if defaultMaxOutputBytes != 16*1024*1024 {
+		t.Fatalf("expected defaultMaxOutputBytes=16MiB, got %d", defaultMaxOutputBytes)
+	}
+	lb := &limitedBuffer{maxBytes: 8}
+	n, err := lb.Write([]byte("12345"))
+	if err != nil || n != 5 || lb.overflow {
+		t.Fatalf("expected small write to succeed, got n=%d err=%v overflow=%v", n, err, lb.overflow)
+	}
+	_, err = lb.Write([]byte("67890"))
+	if err == nil || !lb.overflow {
+		t.Fatalf("expected overflow error when exceeding maxBytes, got err=%v overflow=%v", err, lb.overflow)
+	}
+	if lb.String() != "12345678" {
+		t.Fatalf("expected capped buffer content '12345678', got %q", lb.String())
 	}
 }

@@ -37,6 +37,7 @@
 
 pub mod clearurls;
 pub mod discover;
+pub mod drill;
 pub mod export;
 pub mod frontier;
 mod frontier_store;
@@ -52,6 +53,7 @@ mod worker;
 pub use clearurls::{ClearUrlsRuleset, ClearUrlsStats, MAX_RULESET_BYTES};
 pub use discover::{FormEndpoint, is_spa_shell, mine_form_endpoints, mine_js_endpoints};
 pub use frontier::FrontierPeekStats;
+pub use links::{detect_pagination_links, is_pagination_control};
 pub use map::{MapConfig, MapResult, SiteDiscovery, discover_site, map_site, probe_agents_md};
 pub use simhash::{
     DEFAULT_SIMHASH_HAMMING_THRESHOLD, SimHashFilter, hamming_distance, is_near_duplicate,

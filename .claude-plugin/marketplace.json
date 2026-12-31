@@ -10,7 +10,7 @@
     {
       "name": "beast-search",
       "description": "Single-tool bs_run MCP server (53 read-only actions) bundled with cross-IDE SKILL.md workflows and Rust CLI tools.",
-      "version": "0.5.2",
+      "version": "0.5.3",
       "license": "AGPL-3.0-only",
       "source": "./"
     }

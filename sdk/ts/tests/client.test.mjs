@@ -5,6 +5,8 @@ import {
   BeastClient,
   BeastSearchError,
   CLI_TIMEOUT_GRACE_MS,
+  DEFAULT_MAX_BUFFER_BYTES,
+  DEFAULT_TIMEOUT_MS,
   RETRYABLE_ERROR_CODES,
   binaryNameForPlatform,
   isRetryable,
@@ -1012,5 +1014,12 @@ describe("BeastClient", () => {
       ["news", "--country", "US", "--topic", "technology", "--json"],
       ["news", "rust", "--limit", "3", "--json"],
     ]);
+  });
+
+  it("uses unified 30s default timeout and 16 MiB default maxBuffer", () => {
+    assert.equal(DEFAULT_TIMEOUT_MS, 30_000);
+    assert.equal(DEFAULT_MAX_BUFFER_BYTES, 16 * 1024 * 1024);
+    const client = new BeastClient({ binary: "/mock/bs" });
+    assert.equal(client.timeoutMs, 30_000);
   });
 });

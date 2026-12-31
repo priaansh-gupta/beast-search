@@ -138,7 +138,7 @@ pub(crate) fn ext_domain_tool_definitions() -> Vec<Value> {
                     "limit": {"type": "number", "description": "Maximum results (default 15, max 50)"}
                 }
             },
-            "annotations": {"readOnlyHint": true, "openWorldHint": true}
+            "annotations": {"readOnlyHint": true, "destructiveHint": false, "idempotentHint": true, "openWorldHint": true}
         }),
         json!({
             "name": "research",
@@ -160,7 +160,7 @@ pub(crate) fn ext_domain_tool_definitions() -> Vec<Value> {
                 },
                 "required": ["query"]
             },
-            "annotations": {"readOnlyHint": true, "openWorldHint": true}
+            "annotations": {"readOnlyHint": true, "destructiveHint": false, "idempotentHint": true, "openWorldHint": true}
         }),
         json!({
             "name": "docs",
@@ -178,7 +178,7 @@ pub(crate) fn ext_domain_tool_definitions() -> Vec<Value> {
                 },
                 "required": ["target"]
             },
-            "annotations": {"readOnlyHint": true, "openWorldHint": true}
+            "annotations": {"readOnlyHint": true, "destructiveHint": false, "idempotentHint": true, "openWorldHint": true}
         }),
         json!({
             "name": "dataset",
@@ -193,7 +193,7 @@ pub(crate) fn ext_domain_tool_definitions() -> Vec<Value> {
                 },
                 "required": ["query"]
             },
-            "annotations": {"readOnlyHint": true, "openWorldHint": true}
+            "annotations": {"readOnlyHint": true, "destructiveHint": false, "idempotentHint": true, "openWorldHint": true}
         }),
         json!({
             "name": "pkg",
@@ -207,7 +207,7 @@ pub(crate) fn ext_domain_tool_definitions() -> Vec<Value> {
                     "advisories": {"type": "boolean", "description": "Query OSV vulnerability advisories (default true)"}
                 }
             },
-            "annotations": {"readOnlyHint": true, "openWorldHint": true}
+            "annotations": {"readOnlyHint": true, "destructiveHint": false, "idempotentHint": true, "openWorldHint": true}
         }),
         json!({
             "name": "osint",
@@ -222,7 +222,7 @@ pub(crate) fn ext_domain_tool_definitions() -> Vec<Value> {
                     "limit": {"type": "number", "description": "Max sites to probe for handle checks or rows for ioc"}
                 }
             },
-            "annotations": {"readOnlyHint": true, "openWorldHint": true}
+            "annotations": {"readOnlyHint": true, "destructiveHint": false, "idempotentHint": true, "openWorldHint": true}
         }),
         json!({
             "name": "books",
@@ -236,7 +236,7 @@ pub(crate) fn ext_domain_tool_definitions() -> Vec<Value> {
                 },
                 "required": ["query"]
             },
-            "annotations": {"readOnlyHint": true, "openWorldHint": true}
+            "annotations": {"readOnlyHint": true, "destructiveHint": false, "idempotentHint": true, "openWorldHint": true}
         }),
         json!({
             "name": "ui",
@@ -252,7 +252,7 @@ pub(crate) fn ext_domain_tool_definitions() -> Vec<Value> {
                     "limit": {"type": "number", "description": "Max entries (default 25)"}
                 }
             },
-            "annotations": {"readOnlyHint": true, "openWorldHint": false}
+            "annotations": {"readOnlyHint": true, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false}
         }),
         json!({
             "name": "fonts",
@@ -267,7 +267,7 @@ pub(crate) fn ext_domain_tool_definitions() -> Vec<Value> {
                     "limit": {"type": "number", "description": "Max results (default 25)"}
                 }
             },
-            "annotations": {"readOnlyHint": true, "openWorldHint": false}
+            "annotations": {"readOnlyHint": true, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false}
         }),
         json!({
             "name": "colors",
@@ -283,7 +283,7 @@ pub(crate) fn ext_domain_tool_definitions() -> Vec<Value> {
                 },
                 "required": ["action"]
             },
-            "annotations": {"readOnlyHint": true, "openWorldHint": false}
+            "annotations": {"readOnlyHint": true, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false}
         }),
         json!({
             "name": "apis",
@@ -299,7 +299,7 @@ pub(crate) fn ext_domain_tool_definitions() -> Vec<Value> {
                     "limit": {"type": "number", "description": "Max results (default 25)"}
                 }
             },
-            "annotations": {"readOnlyHint": true, "openWorldHint": false}
+            "annotations": {"readOnlyHint": true, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false}
         }),
         json!({
             "name": "free",
@@ -313,7 +313,7 @@ pub(crate) fn ext_domain_tool_definitions() -> Vec<Value> {
                     "limit": {"type": "number", "description": "Max results (default 25)"}
                 }
             },
-            "annotations": {"readOnlyHint": true, "openWorldHint": false}
+            "annotations": {"readOnlyHint": true, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false}
         }),
         json!({
             "name": "skill_search",
@@ -327,7 +327,7 @@ pub(crate) fn ext_domain_tool_definitions() -> Vec<Value> {
                 },
                 "required": ["target"]
             },
-            "annotations": {"readOnlyHint": true, "openWorldHint": true}
+            "annotations": {"readOnlyHint": true, "destructiveHint": false, "idempotentHint": true, "openWorldHint": true}
         }),
         json!({
             "name": "academia",
@@ -345,7 +345,7 @@ pub(crate) fn ext_domain_tool_definitions() -> Vec<Value> {
                     "limit": {"type": "number", "description": "Max results (default 12)"}
                 }
             },
-            "annotations": {"readOnlyHint": true, "openWorldHint": true}
+            "annotations": {"readOnlyHint": true, "destructiveHint": false, "idempotentHint": true, "openWorldHint": true}
         }),
         json!({
             "name": "communities",
@@ -360,7 +360,7 @@ pub(crate) fn ext_domain_tool_definitions() -> Vec<Value> {
                 },
                 "required": ["query"]
             },
-            "annotations": {"readOnlyHint": true, "openWorldHint": true}
+            "annotations": {"readOnlyHint": true, "destructiveHint": false, "idempotentHint": true, "openWorldHint": true}
         }),
         json!({
             "name": "music",
@@ -378,7 +378,7 @@ pub(crate) fn ext_domain_tool_definitions() -> Vec<Value> {
                 },
                 "required": ["query"]
             },
-            "annotations": {"readOnlyHint": true, "openWorldHint": true}
+            "annotations": {"readOnlyHint": true, "destructiveHint": false, "idempotentHint": true, "openWorldHint": true}
         }),
         json!({
             "name": "sponsors",
@@ -393,7 +393,7 @@ pub(crate) fn ext_domain_tool_definitions() -> Vec<Value> {
                 },
                 "required": ["query"]
             },
-            "annotations": {"readOnlyHint": true, "openWorldHint": true}
+            "annotations": {"readOnlyHint": true, "destructiveHint": false, "idempotentHint": true, "openWorldHint": true}
         }),
         json!({
             "name": "investors",
@@ -409,7 +409,7 @@ pub(crate) fn ext_domain_tool_definitions() -> Vec<Value> {
                 },
                 "required": ["query"]
             },
-            "annotations": {"readOnlyHint": true, "openWorldHint": true}
+            "annotations": {"readOnlyHint": true, "destructiveHint": false, "idempotentHint": true, "openWorldHint": true}
         }),
         json!({
             "name": "visas",
@@ -424,7 +424,7 @@ pub(crate) fn ext_domain_tool_definitions() -> Vec<Value> {
                 },
                 "required": ["country"]
             },
-            "annotations": {"readOnlyHint": true, "openWorldHint": true}
+            "annotations": {"readOnlyHint": true, "destructiveHint": false, "idempotentHint": true, "openWorldHint": true}
         }),
         json!({
             "name": "shop",
@@ -440,7 +440,7 @@ pub(crate) fn ext_domain_tool_definitions() -> Vec<Value> {
                 },
                 "required": ["query"]
             },
-            "annotations": {"readOnlyHint": true, "openWorldHint": true}
+            "annotations": {"readOnlyHint": true, "destructiveHint": false, "idempotentHint": true, "openWorldHint": true}
         }),
         json!({
             "name": "deals",
@@ -454,7 +454,7 @@ pub(crate) fn ext_domain_tool_definitions() -> Vec<Value> {
                     "limit": {"type": "number", "description": "Max deal items (default 15, max 50)"}
                 }
             },
-            "annotations": {"readOnlyHint": true, "openWorldHint": true}
+            "annotations": {"readOnlyHint": true, "destructiveHint": false, "idempotentHint": true, "openWorldHint": true}
         }),
         json!({
             "name": "prospects",
@@ -472,7 +472,7 @@ pub(crate) fn ext_domain_tool_definitions() -> Vec<Value> {
                 },
                 "required": ["query"]
             },
-            "annotations": {"readOnlyHint": true, "openWorldHint": true}
+            "annotations": {"readOnlyHint": true, "destructiveHint": false, "idempotentHint": true, "openWorldHint": true}
         }),
         json!({
             "name": "safety",
@@ -488,7 +488,7 @@ pub(crate) fn ext_domain_tool_definitions() -> Vec<Value> {
                 },
                 "required": ["query"]
             },
-            "annotations": {"readOnlyHint": true, "openWorldHint": true}
+            "annotations": {"readOnlyHint": true, "destructiveHint": false, "idempotentHint": true, "openWorldHint": true}
         }),
         json!({
             "name": "vuln",
@@ -503,7 +503,7 @@ pub(crate) fn ext_domain_tool_definitions() -> Vec<Value> {
                 },
                 "required": ["query"]
             },
-            "annotations": {"readOnlyHint": true, "openWorldHint": true}
+            "annotations": {"readOnlyHint": true, "destructiveHint": false, "idempotentHint": true, "openWorldHint": true}
         }),
         json!({
             "name": "site_check",
@@ -516,7 +516,7 @@ pub(crate) fn ext_domain_tool_definitions() -> Vec<Value> {
                 },
                 "required": ["url"]
             },
-            "annotations": {"readOnlyHint": true, "openWorldHint": true}
+            "annotations": {"readOnlyHint": true, "destructiveHint": false, "idempotentHint": true, "openWorldHint": true}
         }),
         json!({
             "name": "patents",
@@ -529,7 +529,7 @@ pub(crate) fn ext_domain_tool_definitions() -> Vec<Value> {
                 },
                 "required": ["query"]
             },
-            "annotations": {"readOnlyHint": true, "openWorldHint": true}
+            "annotations": {"readOnlyHint": true, "destructiveHint": false, "idempotentHint": true, "openWorldHint": true}
         }),
         json!({
             "name": "legal",
@@ -544,7 +544,7 @@ pub(crate) fn ext_domain_tool_definitions() -> Vec<Value> {
                     "limit": {"type": "number", "description": "Max documents (default 15, max 50)"}
                 }
             },
-            "annotations": {"readOnlyHint": true, "openWorldHint": true}
+            "annotations": {"readOnlyHint": true, "destructiveHint": false, "idempotentHint": true, "openWorldHint": true}
         }),
     ]
 }
@@ -685,7 +685,17 @@ pub(crate) async fn run_research(
         Arc::clone(&services.search),
         config,
     );
+    let text_only = args
+        .get("text_only")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
     let dossier = engine.research(query).await.map_err(|e| e.to_string())?;
+    if text_only {
+        if !dossier.summary_markdown.trim().is_empty() {
+            return Ok(dossier.summary_markdown);
+        }
+        return Ok(format!("Research completed for '{}'.", dossier.query));
+    }
     to_json(&dossier)
 }
 
@@ -754,10 +764,35 @@ pub(crate) async fn run_docs(
             return Err("max_tokens must be a positive number".to_string());
         }
         req.max_tokens = Some(parsed);
+    } else if let Some(bt) = args.get("budget_tokens")
+        && !bt.is_null()
+    {
+        let parsed = parse_number(Some(bt), 0);
+        if parsed > 0 {
+            req.max_tokens = Some(parsed);
+        }
     }
+    let text_only = args
+        .get("text_only")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
     let res = lookup_docs(services.fetcher.as_ref(), &req)
         .await
         .map_err(|e| e.to_string())?;
+    if text_only {
+        if res.chunks.is_empty() {
+            return Ok(format!("No docs chunks found for {}.", res.target));
+        }
+        let mut sections = Vec::with_capacity(res.chunks.len());
+        for chunk in &res.chunks {
+            if chunk.heading.is_empty() {
+                sections.push(chunk.content.clone());
+            } else {
+                sections.push(format!("## {}\n{}", chunk.heading, chunk.content));
+            }
+        }
+        return Ok(sections.join("\n\n"));
+    }
     to_json(&res)
 }
 

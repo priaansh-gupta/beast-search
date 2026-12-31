@@ -33,7 +33,7 @@ pub fn discover_tool_definitions() -> Vec<Value> {
                 },
                 "required": ["name"]
             },
-            "annotations": {"readOnlyHint": true, "openWorldHint": true}
+            "annotations": {"readOnlyHint": true, "destructiveHint": false, "idempotentHint": true, "openWorldHint": true}
         }),
         json!({
             "name": "search_tools",
@@ -47,7 +47,7 @@ pub fn discover_tool_definitions() -> Vec<Value> {
                     "limit": {"type": "number", "description": "Max matches (default 10, max 50)"}
                 }
             },
-            "annotations": {"readOnlyHint": true, "openWorldHint": false}
+            "annotations": {"readOnlyHint": true, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false}
         }),
     ];
     crate::tools::sort_tools_alphabetically(&mut tools);
@@ -1046,12 +1046,14 @@ pub async fn run_call_tool(
         return run_search_tools(&forwarded_args, allow_local_roots, compact_schemas);
     }
     if norm == "batch" {
+        let policy = crate::protocol::ActionPolicy::from_env();
         return run_batch_tool(
             &forwarded_args,
             services,
             cache,
             no_fallbacks,
             allow_local_roots,
+            &policy,
         )
         .await;
     }

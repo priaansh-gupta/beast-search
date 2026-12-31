@@ -204,8 +204,25 @@ pub async fn run_research(
     no_academic: bool,
     category: Option<String>,
     country: Option<String>,
+    window: Option<String>,
+    from: Option<String>,
+    to: Option<String>,
+    ago: Option<String>,
+    span: Option<String>,
     as_json: bool,
 ) -> Result<()> {
+    let time_filter = bs_research::TimeFilter {
+        window,
+        from,
+        to,
+        ago,
+        span,
+    };
+    if time_filter.is_active() {
+        time_filter
+            .resolve(bs_research::CivilDate::today_utc())
+            .map_err(|e| BeastError::Config(e.to_string()))?;
+    }
     let category_override = match category.as_deref() {
         Some(raw) => Some(bs_research::parse_research_category(raw).map_err(BeastError::Config)?),
         None => None,
@@ -220,6 +237,7 @@ pub async fn run_research(
         per_domain: per_domain.clamp(1, 10),
         include_academic: !no_academic,
         fetch_pages: clamped_depth >= 2,
+        time_filter,
         sources: (!route.sources.is_empty()).then_some(route.sources.clone()),
         ..ResearchConfig::default()
     };

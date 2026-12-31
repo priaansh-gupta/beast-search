@@ -582,14 +582,23 @@ fn normalize_thread_json_url(input: &str, use_oauth_host: bool) -> SocialResult<
         "https://www.reddit.com"
     };
     let base = if trimmed.starts_with("http://") || trimmed.starts_with("https://") {
-        if use_oauth_host {
-            trimmed
-                .replace("https://www.reddit.com", host)
-                .replace("https://old.reddit.com", host)
-                .replace("http://www.reddit.com", host)
-        } else {
-            trimmed.to_string()
+        let parsed = url::Url::parse(trimmed)
+            .map_err(|e| SocialError::InvalidInput(format!("invalid Reddit thread URL: {e}")))?;
+        if !parsed.username().is_empty() || parsed.password().is_some() {
+            return Err(SocialError::InvalidInput(
+                "Reddit thread URL must not contain userinfo".to_string(),
+            ));
         }
+        let parsed_host = parsed
+            .host_str()
+            .map(str::to_ascii_lowercase)
+            .unwrap_or_default();
+        if parsed_host != "reddit.com" && !parsed_host.ends_with(".reddit.com") {
+            return Err(SocialError::InvalidInput(format!(
+                "unsupported Reddit host: {parsed_host}"
+            )));
+        }
+        format!("{host}{}", parsed.path())
     } else if trimmed.starts_with('/') {
         format!("{host}{trimmed}")
     } else {
@@ -649,7 +658,10 @@ pub(crate) fn parse_post_data(d: &Value) -> Option<RedditPost> {
     let permalink = if raw_permalink.starts_with("http") {
         raw_permalink.to_string()
     } else if !raw_permalink.is_empty() {
-        format!("https://www.reddit.com{raw_permalink}")
+        format!(
+            "https://www.reddit.com/{}",
+            raw_permalink.trim_start_matches('/')
+        )
     } else if !subreddit.is_empty() && !id.is_empty() {
         format!("https://www.reddit.com/r/{subreddit}/comments/{id}/")
     } else if !id.is_empty() {
@@ -960,5 +972,57 @@ mod tests {
 
         let missing: Value = serde_json::from_str(r#"{"data":{}}"#).expect("json");
         assert_eq!(parse_listing_comments_option(&missing, 4, 20), None);
+    }
+
+    #[test]
+    fn normalize_thread_json_url_rejects_attacker_and_userinfo_hosts() {
+        assert!(normalize_thread_json_url("https://attacker.example/foo", true).is_err());
+        assert!(
+            normalize_thread_json_url(
+                "https://www.reddit.com.attacker.example/r/rust/comments/abc",
+                true
+            )
+            .is_err()
+        );
+        assert!(
+            normalize_thread_json_url("https://user:pass@www.reddit.com/r/rust/comments/abc", true)
+                .is_err()
+        );
+        assert!(normalize_thread_json_url("https://attacker.example/foo", false).is_err());
+    }
+
+    #[test]
+    fn normalize_thread_json_url_accepts_valid_reddit_hosts() {
+        assert_eq!(
+            normalize_thread_json_url("https://reddit.com/r/rust/comments/abc/", true).unwrap(),
+            "https://oauth.reddit.com/r/rust/comments/abc.json?raw_json=1"
+        );
+        assert_eq!(
+            normalize_thread_json_url("https://old.reddit.com/r/rust/comments/abc?sort=top", true)
+                .unwrap(),
+            "https://oauth.reddit.com/r/rust/comments/abc.json?raw_json=1"
+        );
+        assert_eq!(
+            normalize_thread_json_url("https://www.reddit.com/r/rust/comments/abc.json", false)
+                .unwrap(),
+            "https://www.reddit.com/r/rust/comments/abc.json?raw_json=1"
+        );
+        assert_eq!(
+            normalize_thread_json_url("https://OLD.REDDIT.COM/r/rust/comments/abc", false).unwrap(),
+            "https://www.reddit.com/r/rust/comments/abc.json?raw_json=1"
+        );
+    }
+
+    #[test]
+    fn parse_post_data_adds_leading_slash_for_relative_permalink() {
+        let data: Value = serde_json::from_str(
+            r#"{"title":"Rel","id":"abc","subreddit":"rust","permalink":"r/rust/comments/abc/rel/"}"#,
+        )
+        .expect("json");
+        let post = parse_post_data(&data).expect("post");
+        assert_eq!(
+            post.permalink,
+            "https://www.reddit.com/r/rust/comments/abc/rel/"
+        );
     }
 }

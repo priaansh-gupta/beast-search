@@ -164,3 +164,165 @@ etag_enabled = true
 url = "https://www.wto.org/library/rss/latest_news_e.xml"
 attribution_url = "https://www.wto.org/"
 notes = "Official WTO news, disputes, and trade policy updates RSS feed."
+
+[[sources]]
+id = "ofac-sdn-csv"
+name = "US Treasury OFAC SDN CSV"
+region = "americas"
+country = "US"
+kind = "sanctions"
+category = "compliance"
+format = "csv"
+parser_kind = "csv"
+auth = "none"
+tier = "C-live-api"
+enabled = true
+ttl_secs = 3600
+etag_enabled = true
+url = "https://www.treasury.gov/ofac/downloads/sdn.csv"
+attribution_url = "https://ofac.treasury.gov/"
+notes = "Live-verified zero-key public endpoint added in v0.5.3."
+
+[[sources]]
+id = "uk-trade-tariff-sections"
+name = "UK Trade Tariff Sections API"
+region = "europe"
+country = "GB"
+kind = "trade"
+category = "customs"
+format = "json"
+parser_kind = "json"
+auth = "none"
+tier = "C-live-api"
+enabled = true
+ttl_secs = 3600
+etag_enabled = true
+url = "https://www.trade-tariff.service.gov.uk/api/v2/sections"
+attribution_url = "https://www.trade-tariff.service.gov.uk/"
+notes = "Live-verified zero-key public endpoint added in v0.5.3."
+
+[[sources]]
+id = "uk-trade-tariff-commodities"
+name = "UK Trade Tariff Chapters API"
+region = "europe"
+country = "GB"
+kind = "trade"
+category = "customs"
+format = "json"
+parser_kind = "json"
+auth = "none"
+tier = "C-live-api"
+enabled = true
+ttl_secs = 3600
+etag_enabled = true
+url = "https://www.trade-tariff.service.gov.uk/api/v2/chapters"
+attribution_url = "https://www.trade-tariff.service.gov.uk/"
+notes = "Live-verified zero-key public endpoint added in v0.5.3."
+
+[[sources]]
+id = "uk-sanctions-list"
+name = "UK FCDO Sanctions List XML"
+region = "europe"
+country = "GB"
+kind = "sanctions"
+category = "compliance"
+format = "xml"
+parser_kind = "xml"
+auth = "none"
+tier = "C-live-api"
+enabled = true
+ttl_secs = 3600
+etag_enabled = true
+url = "https://sanctionslist.fcdo.gov.uk/docs/UK-Sanctions-List.xml"
+attribution_url = "https://www.gov.uk/government/publications/the-uk-sanctions-list"
+notes = "Live-verified zero-key public endpoint added in v0.5.3."
+
+[[sources]]
+id = "gleif-lei-search-sample"
+name = "GLEIF LEI Records API"
+region = "global"
+country = "GLOBAL"
+kind = "entity"
+category = "registry"
+format = "json"
+parser_kind = "json"
+auth = "none"
+tier = "C-live-api"
+enabled = true
+ttl_secs = 3600
+etag_enabled = true
+url = "https://api.gleif.org/api/v1/lei-records?page[size]=5"
+attribution_url = "https://www.gleif.org/"
+notes = "Live-verified zero-key public endpoint added in v0.5.3."
+
+[[sources]]
+id = "worldbank-countries-api"
+name = "World Bank Countries Metadata API"
+region = "global"
+country = "GLOBAL"
+kind = "trade"
+category = "reference"
+format = "json"
+parser_kind = "json"
+auth = "none"
+tier = "C-live-api"
+enabled = true
+ttl_secs = 3600
+etag_enabled = true
+url = "https://api.worldbank.org/v2/country?format=json&per_page=10"
+attribution_url = "https://data.worldbank.org/"
+notes = "Live-verified zero-key public endpoint added in v0.5.3."
+
+[[sources]]
+id = "restcountries-all"
+name = "REST Countries Reference API"
+region = "global"
+country = "GLOBAL"
+kind = "trade"
+category = "reference"
+format = "json"
+parser_kind = "json"
+auth = "none"
+tier = "C-live-api"
+enabled = true
+ttl_secs = 3600
+etag_enabled = true
+url = "https://restcountries.com/v3.1/name/india?fields=name,cca2,currencies"
+attribution_url = "https://restcountries.com/"
+notes = "Live-verified zero-key public endpoint added in v0.5.3."
+
+[[sources]]
+id = "iso-currencies-frankfurter"
+name = "Frankfurter Supported Currencies API"
+region = "global"
+country = "GLOBAL"
+kind = "fx"
+category = "reference"
+format = "json"
+parser_kind = "json"
+auth = "none"
+tier = "C-live-api"
+enabled = true
+ttl_secs = 3600
+etag_enabled = true
+url = "https://api.frankfurter.dev/v1/currencies"
+attribution_url = "https://frankfurter.dev/"
+notes = "Live-verified zero-key public endpoint added in v0.5.3."
+
+[[sources]]
+id = "uk-find-a-tender-ocds"
+name = "UK Find a Tender OCDS API"
+region = "europe"
+country = "GB"
+kind = "procurement"
+category = "tenders"
+format = "json"
+parser_kind = "json"
+auth = "none"
+tier = "C-live-api"
+enabled = true
+ttl_secs = 3600
+etag_enabled = true
+url = "https://www.find-tender.service.gov.uk/api/1.0/ocdsReleasePackages?limit=10"
+attribution_url = "https://www.find-tender.service.gov.uk/"
+notes = "Live-verified zero-key UK public procurement tenders and contract awards (OCDS)."

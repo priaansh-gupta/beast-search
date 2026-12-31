@@ -258,6 +258,17 @@ pub async fn run_search(
     as_json: bool,
     wrap_untrusted: bool,
 ) -> Result<()> {
+    run_search_with_engines(query, limit, &[], as_json, wrap_untrusted).await
+}
+
+/// Executes `bs search` with an optional engine allowlist filter (`--engines`).
+pub async fn run_search_with_engines(
+    query: &str,
+    limit: usize,
+    engines: &[String],
+    as_json: bool,
+    wrap_untrusted: bool,
+) -> Result<()> {
     if limit == 0 {
         let result = bs_core::SearchResult {
             query: query.trim().to_string(),
@@ -282,7 +293,13 @@ pub async fn run_search(
     }
     let svc = build_services(false)?;
     let clamped = limit.min(MAX_LIMIT);
-    let result = svc.search.search(query, clamped).await?;
+    let mut result = svc.search.search(query, clamped).await?;
+    if !engines.is_empty() {
+        result.hits.retain(|h| {
+            let eng = h.engine.trim().to_ascii_lowercase();
+            engines.iter().any(|allowed| allowed == &eng)
+        });
+    }
     let pretty = format_search_result(&result, clamped);
     if wrap_untrusted {
         let raw = if as_json {
@@ -407,8 +424,14 @@ pub async fn run_fetch(
 
     let resp = svc.fetcher.fetch(req).await?;
     if let Some(ep) = parsed_preset {
-        let doc = bs_extract::Document::parse(&resp.body, &resp.url, resp.charset.as_deref());
-        let val = bs_extract::presets::extract_preset(&doc, ep);
+        let val = if ep == bs_extract::presets::ExtractionPreset::Tables {
+            let html = String::from_utf8_lossy(&resp.body);
+            let rich = bs_extract::tables::extract_tables(&html, Some(&resp.url));
+            serde_json::to_value(rich).unwrap_or_else(|_| json!([]))
+        } else {
+            let doc = bs_extract::Document::parse(&resp.body, &resp.url, resp.charset.as_deref());
+            bs_extract::presets::extract_preset(&doc, ep)
+        };
         let out = json!({
             "url": resp.url,
             "status": resp.status,
@@ -645,9 +668,9 @@ pub async fn run_extract(
                 "invalid --mode '{m}' for bs extract (expected auto, structured, markdown, json_ld, or tables)"
             )));
         }
-        if !matches!(lower.as_str(), "auto" | "markdown") {
+        if !matches!(lower.as_str(), "auto" | "markdown" | "tables") {
             return Err(BeastError::Config(format!(
-                "unsupported --mode '{lower}' for bs extract (supported: auto, markdown)"
+                "unsupported --mode '{lower}' for bs extract (supported: auto, markdown, tables)"
             )));
         }
     }
@@ -722,6 +745,45 @@ pub async fn run_extract(
             .unwrap_or("md")
             .to_ascii_lowercase()
     };
+    if mode
+        .as_deref()
+        .is_some_and(|m| m.trim().eq_ignore_ascii_case("tables"))
+    {
+        let html = String::from_utf8_lossy(&resp.body);
+        let tables = bs_extract::tables::extract_tables(&html, Some(&resp.url));
+        let serialized = if ext == "csv" {
+            tables
+                .first()
+                .map(bs_extract::tables::table_to_csv)
+                .unwrap_or_default()
+        } else if ext == "md" {
+            tables
+                .iter()
+                .map(bs_extract::tables::table_to_markdown)
+                .collect::<Vec<_>>()
+                .join("\n\n")
+        } else {
+            let payload = json!({
+                "url": resp.url,
+                "status": resp.status,
+                "count": tables.len(),
+                "tables": tables,
+            });
+            serde_json::to_string_pretty(&payload).unwrap_or_else(|_| "{}".to_string())
+        };
+        if to_stdout {
+            print_cli_text(&serialized);
+            return Ok(());
+        }
+        let path = out_path.expect("checked !to_stdout");
+        if let Some(parent) = path.parent().filter(|p| !p.as_os_str().is_empty()) {
+            tokio::fs::create_dir_all(parent).await?;
+        }
+        tokio::fs::write(path, serialized.as_bytes()).await?;
+        eprintln!("Saved extracted tables to {}", path.display());
+        return Ok(());
+    }
+
     let format = match ext.as_str() {
         "html" | "htm" => ExtractFormat::Html,
         "txt" => ExtractFormat::Text,

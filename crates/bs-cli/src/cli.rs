@@ -7,7 +7,7 @@ use std::path::PathBuf;
 use bs_core::compact::CompactOptions;
 use bs_core::error::{BeastError, Result};
 use clap::builder::styling::{AnsiColor, Color, RgbColor, Style, Styles};
-use clap::{Parser, Subcommand, ValueEnum};
+use clap::{CommandFactory, Parser, Subcommand, ValueEnum};
 
 use crate::academia_cli::{
     run_academia_exchanges, run_academia_scholarships, run_academia_tests, run_academia_uni,
@@ -25,9 +25,11 @@ use crate::interactive::{
     run_install_mcp_interactive, run_repl, run_uninstall_interactive, status_line,
 };
 use crate::sources_cli::{
-    run_sources_add, run_sources_custom_list, run_sources_export_opml, run_sources_import_opml,
-    run_sources_init, run_sources_list, run_sources_remove, run_sources_sync, run_sources_test,
-    run_sources_validate, run_sources_verify, unknown_sources_subcommand_envelope,
+    run_sources_add, run_sources_catalog, run_sources_custom_list, run_sources_export_opml,
+    run_sources_import, run_sources_import_json, run_sources_import_openapi,
+    run_sources_import_opml, run_sources_init, run_sources_list, run_sources_remove,
+    run_sources_sync, run_sources_test, run_sources_validate, run_sources_verify,
+    unknown_sources_subcommand_envelope,
 };
 use crate::uninstall::{
     InstalledState, binary_uninstall_instructions, inspect_installed_beast_clients,
@@ -36,11 +38,11 @@ use crate::uninstall::{
 use crate::update::run_update;
 use crate::wire::{
     CLI_COMPACT, run_crawl, run_extract, run_fetch, run_map, run_mcp, run_search, run_search_batch,
-    run_status,
+    run_search_with_engines, run_status,
 };
 use crate::wire_domains::{
     build_auth_fallback, run_audit, run_batch_cli, run_design, run_doomscroll_with_auth, run_git,
-    run_intent, run_local, run_maps_with_auth, run_media, run_news_with_options,
+    run_intent, run_local, run_maps_with_auth, run_media, run_news_with_recency,
     run_papers_with_opts, run_patents, run_platform_with_auth, run_reddit_with_auth,
     run_startups_with_opts, run_youtube,
 };
@@ -76,8 +78,17 @@ fn rusty_clap_styles() -> Styles {
 
 /// Standalone zero-dependency Rust stealth web search, fetch, extract, crawl, and MCP server.
 #[derive(Debug, Parser)]
-#[command(name = "bs", version, about, styles = rusty_clap_styles())]
+#[command(
+    name = "bs",
+    version,
+    disable_version_flag = true,
+    about,
+    styles = rusty_clap_styles()
+)]
 pub struct Cli {
+    /// Print version information.
+    #[arg(short = 'v', short_alias = 'V', long = "version", action = clap::ArgAction::Version)]
+    pub version: Option<bool>,
     /// Strip Markdown formatting/redundant fields to save tokens on text output.
     #[arg(long, global = true)]
     pub text_only: bool,
@@ -108,6 +119,9 @@ pub enum Commands {
         /// Maximum number of results (0..=20; 0 returns empty immediately).
         #[arg(long, default_value_t = 8)]
         limit: usize,
+        /// Optional comma-separated engine allowlist (e.g. `marginalia,stackexchange,wikidata,openlibrary`).
+        #[arg(long)]
+        engines: Option<String>,
         /// Wrap output in untrusted-content delimiter fences.
         #[arg(long)]
         wrap_untrusted: bool,
@@ -248,6 +262,7 @@ pub enum Commands {
         command: AnalyticsCommands,
     },
     /// Verify local overlays/pack manifest integrity or sync Tier-B runtime data packs.
+    #[command(visible_alias = "source")]
     Sources {
         #[command(subcommand)]
         command: Box<SourcesCommands>,
@@ -889,6 +904,62 @@ pub enum SourcesCommands {
     Remove {
         /// Source identifier to remove.
         id: String,
+        /// Emit structured JSON.
+        #[arg(long)]
+        json: bool,
+    },
+    /// Browse or search the 100 API-key BYO presets catalog (`catalog/byo_presets.json`).
+    Catalog {
+        /// Optional substring query matching id, name, category, or notes.
+        query: Option<String>,
+        /// Optional category filter (e.g. `search-scraping`, `finance-markets`).
+        #[arg(long)]
+        category: Option<String>,
+        /// Emit structured JSON.
+        #[arg(long)]
+        json: bool,
+    },
+    /// Import an API-key preset from `catalog/byo_presets.json` into `custom.toml`.
+    Import {
+        /// Preset identifier from `bs source catalog`.
+        preset_id: String,
+        /// Optional override for the saved custom source ID.
+        #[arg(long = "id")]
+        id_override: Option<String>,
+        /// Replace an existing custom source with the same ID.
+        #[arg(long)]
+        replace: bool,
+        /// Emit structured JSON.
+        #[arg(long)]
+        json: bool,
+    },
+    /// Import a single JSON custom source spec from a file path or `-` (stdin).
+    ImportJson {
+        /// Local JSON file path or `-` for stdin.
+        input: String,
+        /// Optional override for the saved custom source ID.
+        #[arg(long = "id")]
+        id_override: Option<String>,
+        /// Replace an existing custom source with the same ID.
+        #[arg(long)]
+        replace: bool,
+        /// Emit structured JSON.
+        #[arg(long)]
+        json: bool,
+    },
+    /// Import an OpenAPI 3.x operation into `custom.toml` (SSRF-guarded, 2 MiB cap).
+    ImportOpenapi {
+        /// Local OpenAPI 3.x JSON file path.
+        input: String,
+        /// Exact `operationId` to import.
+        #[arg(long)]
+        operation: String,
+        /// Optional override for the saved custom source ID.
+        #[arg(long = "id")]
+        id_override: Option<String>,
+        /// Replace an existing custom source with the same ID.
+        #[arg(long)]
+        replace: bool,
         /// Emit structured JSON.
         #[arg(long)]
         json: bool,
@@ -1587,6 +1658,18 @@ pub struct NewsArgs {
     /// Auto-detect country for local Google News RSS headlines.
     #[arg(long)]
     pub local: bool,
+    /// Optional relative recency window (e.g. `24h`, `7d`, `week`, `month`, `year`, `all`).
+    #[arg(long)]
+    pub window: Option<String>,
+    /// Keep only items published within the last `N` days.
+    #[arg(long)]
+    pub days: Option<u64>,
+    /// Inclusive start date (`YYYY-MM-DD`) for post-hoc filtering.
+    #[arg(long)]
+    pub since: Option<String>,
+    /// Inclusive end date (`YYYY-MM-DD`) for post-hoc filtering.
+    #[arg(long)]
+    pub until: Option<String>,
     /// Maximum items to return.
     #[arg(long, default_value_t = 10)]
     pub limit: usize,
@@ -1824,6 +1907,21 @@ pub struct ResearchArgs {
     /// Optional country name or ISO code for regional routing (e.g., `US`, `uk`, `india`, `germany`).
     #[arg(long)]
     pub country: Option<String>,
+    /// Optional relative time window (e.g. `24h`, `7d`, `2w`, `month`, `1y`, `all`).
+    #[arg(long)]
+    pub window: Option<String>,
+    /// Inclusive start date (`YYYY-MM-DD`).
+    #[arg(long)]
+    pub from: Option<String>,
+    /// Inclusive end date (`YYYY-MM-DD`).
+    #[arg(long)]
+    pub to: Option<String>,
+    /// Historical slice end offset before today (requires `--span`, e.g. `2y`).
+    #[arg(long)]
+    pub ago: Option<String>,
+    /// Historical slice duration (requires `--ago`, e.g. `3m`).
+    #[arg(long)]
+    pub span: Option<String>,
     /// Emit structured JSON.
     #[arg(long)]
     pub json: bool,
@@ -2357,7 +2455,11 @@ fn command_uses_json(command: &Commands) -> bool {
             | SourcesCommands::Sync { json, .. }
             | SourcesCommands::List { json }
             | SourcesCommands::Test { json, .. }
-            | SourcesCommands::Remove { json, .. } => *json,
+            | SourcesCommands::Remove { json, .. }
+            | SourcesCommands::Catalog { json, .. }
+            | SourcesCommands::Import { json, .. }
+            | SourcesCommands::ImportJson { json, .. }
+            | SourcesCommands::ImportOpenapi { json, .. } => *json,
             SourcesCommands::Add(args) => args.json,
             SourcesCommands::Other(args) => args.iter().any(|a| a == "--json"),
         },
@@ -2425,11 +2527,24 @@ async fn dispatch_inner(
         Commands::Search {
             query,
             limit,
+            engines,
             wrap_untrusted,
             json,
         } => {
             let norm = crate::normalize::normalize_query(&query);
-            Box::pin(run_search(&norm.normalized, limit, json, wrap_untrusted)).await
+            if let Some(ref eng) = engines {
+                let parsed = crate::bench::parse_engines_csv(eng);
+                Box::pin(run_search_with_engines(
+                    &norm.normalized,
+                    limit,
+                    &parsed,
+                    json,
+                    wrap_untrusted,
+                ))
+                .await
+            } else {
+                Box::pin(run_search(&norm.normalized, limit, json, wrap_untrusted)).await
+            }
         }
         Commands::SearchBatch {
             queries,
@@ -2835,12 +2950,23 @@ async fn dispatch_inner(
                         bs_core::overlay::CustomSourceAuthMode::QueryParam
                     }
                     "cookie" => bs_core::overlay::CustomSourceAuthMode::Cookie,
+                    "api_key_body" => bs_core::overlay::CustomSourceAuthMode::ApiKeyBody,
+                    "api_key_path" => bs_core::overlay::CustomSourceAuthMode::ApiKeyPath,
                     other => {
                         return Err(BeastError::Config(
                             crate::input_heal::format_invalid_value_hint(
                                 "--auth",
                                 other,
-                                &["none", "bearer", "header", "basic", "query_param", "cookie"],
+                                &[
+                                    "none",
+                                    "bearer",
+                                    "header",
+                                    "basic",
+                                    "query_param",
+                                    "cookie",
+                                    "api_key_body",
+                                    "api_key_path",
+                                ],
                                 &[],
                                 "bs sources add",
                                 "bs sources add my-api --url https://example.com/api --auth bearer --api-key-env MY_API_KEY",
@@ -2876,6 +3002,7 @@ async fn dispatch_inner(
                     query_url,
                     method: parsed_method,
                     body_template,
+                    content_type: None,
                     headers: std::collections::HashMap::new(),
                     auth: parsed_auth,
                     header_name,
@@ -2897,6 +3024,36 @@ async fn dispatch_inner(
                 json,
             } => run_sources_test(&id, query.as_deref(), limit, json).await,
             SourcesCommands::Remove { id, json } => run_sources_remove(&id, json),
+            SourcesCommands::Catalog {
+                query,
+                category,
+                json,
+            } => run_sources_catalog(query.as_deref(), category.as_deref(), json),
+            SourcesCommands::Import {
+                preset_id,
+                id_override,
+                replace,
+                json,
+            } => run_sources_import(&preset_id, id_override.as_deref(), replace, json),
+            SourcesCommands::ImportJson {
+                input,
+                id_override,
+                replace,
+                json,
+            } => run_sources_import_json(&input, id_override.as_deref(), replace, json),
+            SourcesCommands::ImportOpenapi {
+                input,
+                operation,
+                id_override,
+                replace,
+                json,
+            } => run_sources_import_openapi(
+                &input,
+                &operation,
+                id_override.as_deref(),
+                replace,
+                json,
+            ),
             SourcesCommands::Other(args) => {
                 let bad = args.first().map(String::as_str).unwrap_or("");
                 let env = unknown_sources_subcommand_envelope(bad);
@@ -3056,7 +3213,7 @@ async fn dispatch_inner(
             Ok(())
         }
         Commands::News(args) => {
-            Box::pin(run_news_with_options(
+            Box::pin(run_news_with_recency(
                 args.query,
                 args.sources,
                 args.feed_urls,
@@ -3065,6 +3222,10 @@ async fn dispatch_inner(
                 args.currency,
                 args.impact,
                 args.local,
+                args.window,
+                args.days,
+                args.since,
+                args.until,
                 args.limit,
                 args.json,
             ))
@@ -3396,6 +3557,14 @@ async fn dispatch_inner(
                 limit,
                 json,
             } = *args;
+            if target.eq_ignore_ascii_case("help") && target_arg.is_none() {
+                let mut cmd = Cli::command();
+                if let Some(sub) = cmd.find_subcommand_mut("git") {
+                    let _ = sub.print_help();
+                    println!();
+                }
+                return Ok(());
+            }
             if anatomy {
                 let path = std::path::Path::new(&target);
                 let digest = if path.exists() {
@@ -3650,6 +3819,11 @@ async fn dispatch_inner(
                 args.no_academic,
                 args.category,
                 args.country,
+                args.window,
+                args.from,
+                args.to,
+                args.ago,
+                args.span,
                 args.json,
             ))
             .await
@@ -4481,17 +4655,27 @@ async fn dispatch_inner(
             ))
             .await
         }
-        Commands::Colors(args) => run_colors(
-            args.action,
-            args.a,
-            args.b,
-            args.scheme,
-            args.ratio,
-            args.from_image,
-            args.shadcn,
-            args.combos,
-            args.json,
-        ),
+        Commands::Colors(args) => {
+            if args.action.eq_ignore_ascii_case("help") {
+                let mut cmd = Cli::command();
+                if let Some(sub) = cmd.find_subcommand_mut("colors") {
+                    let _ = sub.print_help();
+                    println!();
+                }
+                return Ok(());
+            }
+            run_colors(
+                args.action,
+                args.a,
+                args.b,
+                args.scheme,
+                args.ratio,
+                args.from_image,
+                args.shadcn,
+                args.combos,
+                args.json,
+            )
+        }
         Commands::Apis(args) => {
             Box::pin(run_apis(
                 args.query,
@@ -5230,5 +5414,63 @@ mod w0_error_envelope_tests {
         assert_eq!(parsed["error"]["code"], "UNSUPPORTED");
         assert_eq!(parsed["exit_code"], 2);
         assert_eq!(error_exit_code(&err), 2);
+    }
+
+    #[test]
+    fn research_and_news_recency_flags_parse() {
+        let research = Cli::try_parse_from([
+            "bs",
+            "research",
+            "rust async",
+            "--window",
+            "7d",
+            "--from",
+            "2026-01-01",
+            "--to",
+            "2026-01-31",
+            "--ago",
+            "1y",
+            "--span",
+            "3m",
+            "--json",
+        ])
+        .expect("research recency flags parse");
+        match research.command {
+            Commands::Research(a) => {
+                assert_eq!(a.window.as_deref(), Some("7d"));
+                assert_eq!(a.from.as_deref(), Some("2026-01-01"));
+                assert_eq!(a.to.as_deref(), Some("2026-01-31"));
+                assert_eq!(a.ago.as_deref(), Some("1y"));
+                assert_eq!(a.span.as_deref(), Some("3m"));
+                assert!(a.json);
+            }
+            other => panic!("expected Commands::Research, got {other:?}"),
+        }
+
+        let news = Cli::try_parse_from([
+            "bs",
+            "news",
+            "rust",
+            "--window",
+            "week",
+            "--days",
+            "7",
+            "--since",
+            "2026-01-01",
+            "--until",
+            "2026-01-10",
+            "--json",
+        ])
+        .expect("news recency flags parse");
+        match news.command {
+            Commands::News(a) => {
+                assert_eq!(a.window.as_deref(), Some("week"));
+                assert_eq!(a.days, Some(7));
+                assert_eq!(a.since.as_deref(), Some("2026-01-01"));
+                assert_eq!(a.until.as_deref(), Some("2026-01-10"));
+                assert!(a.json);
+            }
+            other => panic!("expected Commands::News, got {other:?}"),
+        }
     }
 }

@@ -44,8 +44,8 @@ def _completed(
 
 
 class TestBinaryResolution(unittest.TestCase):
-    def test_version_is_0_5_2(self) -> None:
-        self.assertEqual(__version__, "0.5.2")
+    def test_version_is_0_5_3(self) -> None:
+        self.assertEqual(__version__, "0.5.3")
 
     def test_explicit_binary_takes_precedence(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -896,13 +896,18 @@ class TestWaveDAndEParity(unittest.TestCase):
         self.client.doomscroll("tech", limit=7)
         self.assertEqual(self.calls[-1], [b, "doomscroll", "tech", "--limit", "7", "--json"])
 
-    def test_s1_windows_batch_example_uses_0_5_0(self) -> None:
+    def test_default_timeout_and_buffer_are_unified(self) -> None:
+        self.assertEqual(beast_search.client.DEFAULT_TIMEOUT, 30.0)
+        self.assertEqual(beast_search.client.DEFAULT_MAX_OUTPUT_BYTES, 16 * 1024 * 1024)
+
+    def test_s1_windows_batch_example_uses_0_5_2(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             shim = Path(tmp) / "bs.CMD"
             shim.write_text("@echo off\n", encoding="utf-8")
             with self.assertRaises(BeastBinaryNotFoundError) as ctx:
                 resolve_binary(shim, env={}, platform="win32")
-            self.assertIn("v0.5.0", str(ctx.exception.example))
+            self.assertIn("v0.5.2", str(ctx.exception.example))
+            self.assertNotIn("v0.5.0", str(ctx.exception.example))
             self.assertNotIn("v0.4.10", str(ctx.exception.example))
             self.assertNotIn("v0.4.9", str(ctx.exception.example))
 
@@ -1267,6 +1272,31 @@ class TestWaveDAndEParity(unittest.TestCase):
                 self.calls[-1],
                 [str(self.fake_bin), "search", vector, "--limit", "1", "--json"],
             )
+
+    def test_search_per_call_text_only_and_budget_overrides(self) -> None:
+        self.client.search(
+            "rust async",
+            limit=3,
+            text_only=True,
+            max_chars=1200,
+            budget_tokens=400,
+        )
+        self.assertEqual(
+            self.calls[-1],
+            [
+                str(self.fake_bin),
+                "search",
+                "rust async",
+                "--limit",
+                "3",
+                "--text-only",
+                "--max-chars",
+                "1200",
+                "--budget-tokens",
+                "400",
+                "--json",
+            ],
+        )
 
 
 if __name__ == "__main__":

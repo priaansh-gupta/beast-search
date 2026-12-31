@@ -785,30 +785,74 @@ fn write_opencode_json(path: &Path, binary_path: &Path, args: &[&str]) -> Result
     atomic_write_with_backup(path, &format!("{formatted}\n"))
 }
 
+fn strip_toml_inline_comment(line: &str) -> &str {
+    line.split('#').next().unwrap_or(line).trim()
+}
+
+fn update_multiline_toml_state(line: &str, in_multiline: &mut Option<&'static str>) {
+    let mut rest = line;
+    while !rest.is_empty() {
+        if let Some(delim) = *in_multiline {
+            if let Some(idx) = rest.find(delim) {
+                *in_multiline = None;
+                rest = &rest[idx + 3..];
+            } else {
+                break;
+            }
+        } else {
+            let basic = rest.find("\"\"\"");
+            let literal = rest.find("'''");
+            let hash = rest.find('#');
+            let next_delim = match (basic, literal) {
+                (Some(a), Some(b)) if a <= b => Some((a, "\"\"\"")),
+                (Some(_), Some(b)) => Some((b, "'''")),
+                (Some(a), None) => Some((a, "\"\"\"")),
+                (None, Some(b)) => Some((b, "'''")),
+                (None, None) => None,
+            };
+            match (next_delim, hash) {
+                (Some((pos, delim)), Some(h)) if pos < h => {
+                    *in_multiline = Some(delim);
+                    rest = &rest[pos + 3..];
+                }
+                (Some((pos, delim)), None) => {
+                    *in_multiline = Some(delim);
+                    rest = &rest[pos + 3..];
+                }
+                _ => break,
+            }
+        }
+    }
+}
+
 /// Finds the byte range `(start, end)` of an exact TOML table header line (e.g. `[mcp_servers.beast-search]`).
 pub(crate) fn find_toml_section_range(
     content: &str,
     section_header: &str,
 ) -> Option<(usize, usize)> {
     let mut offset = 0usize;
+    let mut in_multiline: Option<&'static str> = None;
     for chunk in content.split_inclusive('\n') {
         let line = chunk.trim_end_matches(['\r', '\n']);
-        if line.trim() == section_header {
+        if in_multiline.is_none() && strip_toml_inline_comment(line) == section_header {
             let start = offset;
             let rest_start = offset + chunk.len();
             let mut end = rest_start;
+            let mut inner_multiline: Option<&'static str> = None;
             for next_chunk in content[rest_start..].split_inclusive('\n') {
-                let trimmed = next_chunk.trim_start();
-                if trimmed.starts_with('[') && !trimmed.starts_with("[[") {
-                    break;
+                let next_line = next_chunk.trim_end_matches(['\r', '\n']);
+                if inner_multiline.is_none() {
+                    let trimmed = next_line.trim_start();
+                    if trimmed.starts_with('[') {
+                        break;
+                    }
                 }
-                if trimmed.starts_with("[[") {
-                    break;
-                }
+                update_multiline_toml_state(next_line, &mut inner_multiline);
                 end += next_chunk.len();
             }
             return Some((start, end));
         }
+        update_multiline_toml_state(line, &mut in_multiline);
         offset += chunk.len();
     }
     None
@@ -1041,7 +1085,9 @@ fn write_antigravity_plugin(plugin_dir: &Path, binary_path: &Path, args: &[&str]
     )?;
 
     // Copy sources/ and assets/bs-logo.png when invoked from a repository checkout.
-    if let Ok(cwd) = std::env::current_dir() {
+    if let Ok(cwd) = std::env::current_dir()
+        && is_beast_search_repo_root(&cwd)
+    {
         let src_sources = cwd.join("sources");
         if src_sources.is_dir() {
             copy_dir_recursive(&src_sources, &plugin_dir.join("sources"))?;
@@ -1054,6 +1100,10 @@ fn write_antigravity_plugin(plugin_dir: &Path, binary_path: &Path, args: &[&str]
         }
     }
     Ok(())
+}
+
+fn is_beast_search_repo_root(dir: &Path) -> bool {
+    dir.join("plugin.json").is_file() && dir.join("Cargo.toml").is_file()
 }
 
 fn copy_dir_recursive(src: &Path, dst: &Path) -> Result<()> {
@@ -1379,5 +1429,45 @@ mod tests {
             before_tool[0]["hooks"][0]["name"],
             json!("beast-search-pre-tool-use")
         );
+    }
+
+    #[test]
+    fn find_toml_section_range_handles_comments_and_multiline_strings() {
+        let toml = r#"[other]
+note = """
+[mcp_servers.beast-search]
+fake = true
+"""
+
+[mcp_servers.beast-search] # trailing comment
+command = "bs"
+args = '''
+[not_a_section]
+still_in_string
+'''
+
+[next]
+foo = "bar"
+"#;
+        let (start, end) =
+            find_toml_section_range(toml, "[mcp_servers.beast-search]").expect("section found");
+        let section = &toml[start..end];
+        assert!(section.starts_with("[mcp_servers.beast-search] # trailing comment"));
+        assert!(section.contains("[not_a_section]"));
+        assert!(!section.contains("[next]"));
+        assert!(!section.contains("fake = true"));
+    }
+
+    #[test]
+    fn repo_root_gate_requires_plugin_json_and_cargo_toml() {
+        let tmp = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(tmp.path().join("sources")).unwrap();
+        assert!(!is_beast_search_repo_root(tmp.path()));
+
+        std::fs::write(tmp.path().join("Cargo.toml"), "[package]\n").unwrap();
+        assert!(!is_beast_search_repo_root(tmp.path()));
+
+        std::fs::write(tmp.path().join("plugin.json"), "{}\n").unwrap();
+        assert!(is_beast_search_repo_root(tmp.path()));
     }
 }

@@ -524,3 +524,129 @@ url = "https://world.openfoodfacts.org/api/v2/product"
 query_url = "https://world.openfoodfacts.org/api/v2/product/{barcode}.json"
 attribution_url = "https://world.openfoodfacts.org/"
 notes = "Global open grocery product database used for deterministic 0-100 nutrition scoring."
+
+[[sources]]
+id = "nhtsa-recalls-sample"
+name = "NHTSA Recalls API (Vehicle Safety)"
+region = "americas"
+country = "US"
+kind = "recall"
+category = "automotive"
+format = "json"
+parser_kind = "json"
+auth = "none"
+tier = "C-live-api"
+enabled = true
+ttl_secs = 3600
+etag_enabled = true
+url = "https://api.nhtsa.gov/recalls/recallsByVehicle?make=honda&model=civic&modelYear=2023"
+attribution_url = "https://www.nhtsa.gov/"
+notes = "Live-verified zero-key public endpoint added in v0.5.3."
+
+[[sources]]
+id = "nhtsa-vpic-makes"
+name = "NHTSA vPIC Vehicle Makes API"
+region = "americas"
+country = "US"
+kind = "safety"
+category = "automotive"
+format = "json"
+parser_kind = "json"
+auth = "none"
+tier = "C-live-api"
+enabled = true
+ttl_secs = 3600
+etag_enabled = true
+url = "https://vpic.nhtsa.dot.gov/api/vehicles/getallmakes?format=json"
+attribution_url = "https://vpic.nhtsa.dot.gov/"
+notes = "Live-verified zero-key public endpoint added in v0.5.3."
+
+[[sources]]
+id = "openfda-drug-label"
+name = "openFDA Drug Labeling API"
+region = "americas"
+country = "US"
+kind = "safety"
+category = "pharma"
+format = "json"
+parser_kind = "json"
+auth = "none"
+tier = "C-live-api"
+enabled = true
+ttl_secs = 3600
+etag_enabled = true
+url = "https://api.fda.gov/drug/label.json?limit=1"
+attribution_url = "https://open.fda.gov/"
+notes = "Live-verified zero-key public endpoint added in v0.5.3."
+
+[[sources]]
+id = "openfda-drug-ndc"
+name = "openFDA Drug NDC Directory API"
+region = "americas"
+country = "US"
+kind = "safety"
+category = "pharma"
+format = "json"
+parser_kind = "json"
+auth = "none"
+tier = "C-live-api"
+enabled = true
+ttl_secs = 3600
+etag_enabled = true
+url = "https://api.fda.gov/drug/ndc.json?limit=1"
+attribution_url = "https://open.fda.gov/"
+notes = "Live-verified zero-key public endpoint added in v0.5.3."
+
+[[sources]]
+id = "openfda-device-510k"
+name = "openFDA Device 510(k) Clearances API"
+region = "americas"
+country = "US"
+kind = "safety"
+category = "medical-devices"
+format = "json"
+parser_kind = "json"
+auth = "none"
+tier = "C-live-api"
+enabled = true
+ttl_secs = 3600
+etag_enabled = true
+url = "https://api.fda.gov/device/510k.json?limit=1"
+attribution_url = "https://open.fda.gov/"
+notes = "Live-verified zero-key public endpoint added in v0.5.3."
+
+[[sources]]
+id = "openfda-animal-events"
+name = "openFDA Animal & Vet Events API"
+region = "americas"
+country = "US"
+kind = "safety"
+category = "veterinary"
+format = "json"
+parser_kind = "json"
+auth = "none"
+tier = "C-live-api"
+enabled = true
+ttl_secs = 3600
+etag_enabled = true
+url = "https://api.fda.gov/animalandveterinary/event.json?limit=1"
+attribution_url = "https://open.fda.gov/"
+notes = "Live-verified zero-key public endpoint added in v0.5.3."
+
+[[sources]]
+id = "uk-police-forces"
+name = "UK Police Open Data API"
+region = "europe"
+country = "GB"
+kind = "safety"
+category = "public-safety"
+format = "json"
+parser_kind = "json"
+auth = "none"
+tier = "C-live-api"
+enabled = true
+ttl_secs = 86400
+etag_enabled = true
+url = "https://data.police.uk/api/forces"
+attribution_url = "https://data.police.uk/"
+notes = "Live-verified zero-key official UK police forces and street-level safety API."

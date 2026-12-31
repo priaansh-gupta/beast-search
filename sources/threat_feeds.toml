@@ -208,3 +208,220 @@ url = "https://raw.githubusercontent.com/davidonzo/Threat-Intel/master/lists/lat
 refresh_url = "https://raw.githubusercontent.com/davidonzo/Threat-Intel/master/lists/latestips.txt"
 attribution_url = "https://github.com/davidonzo/Threat-Intel"
 notes = "Runtime-cached curated malicious IP list mirrored from DigitalSide Threat-Intel."
+
+[[sources]]
+id = "cisa-advisories-rss"
+name = "CISA Cybersecurity Advisories RSS"
+region = "americas"
+country = "US"
+kind = "threat-intel"
+category = "advisories"
+format = "rss"
+parser_kind = "rss"
+auth = "none"
+tier = "C-live-api"
+enabled = true
+ttl_secs = 3600
+etag_enabled = true
+url = "https://www.cisa.gov/cybersecurity-advisories/all.xml"
+attribution_url = "https://www.cisa.gov/"
+notes = "Live-verified zero-key public endpoint added in v0.5.3."
+
+[[sources]]
+id = "cisa-ics-advisories-rss"
+name = "CISA ICS Advisories RSS"
+region = "americas"
+country = "US"
+kind = "threat-intel"
+category = "ics"
+format = "rss"
+parser_kind = "rss"
+auth = "none"
+tier = "C-live-api"
+enabled = true
+ttl_secs = 3600
+etag_enabled = true
+url = "https://www.cisa.gov/cybersecurity-advisories/ics-advisories.xml"
+attribution_url = "https://www.cisa.gov/"
+notes = "Live-verified zero-key public endpoint added in v0.5.3."
+
+[[sources]]
+id = "first-epss-api"
+name = "FIRST EPSS Exploit Prediction API"
+region = "global"
+country = "GLOBAL"
+kind = "threat-intel"
+category = "vulnerability"
+format = "json"
+parser_kind = "json"
+auth = "none"
+tier = "C-live-api"
+enabled = true
+ttl_secs = 3600
+etag_enabled = true
+url = "https://api.first.org/data/v1/epss?limit=5"
+attribution_url = "https://www.first.org/epss/"
+notes = "Live-verified zero-key public endpoint added in v0.5.3."
+
+[[sources]]
+id = "abusech-sslbl-csv"
+name = "Abuse.ch SSL Blacklist CSV"
+region = "global"
+country = "GLOBAL"
+kind = "threat-intel"
+category = "blocklist"
+format = "csv"
+parser_kind = "csv"
+auth = "none"
+tier = "C-live-api"
+enabled = true
+ttl_secs = 3600
+etag_enabled = true
+url = "https://sslbl.abuse.ch/blacklist/sslipblacklist.csv"
+attribution_url = "https://sslbl.abuse.ch/"
+notes = "Live-verified zero-key public endpoint added in v0.5.3."
+
+[[sources]]
+id = "spamhaus-edrop"
+name = "Spamhaus DROPv6 List"
+region = "global"
+country = "GLOBAL"
+kind = "threat-intel"
+category = "blocklist"
+format = "json"
+parser_kind = "json"
+auth = "none"
+tier = "C-live-api"
+enabled = true
+ttl_secs = 3600
+etag_enabled = true
+url = "https://www.spamhaus.org/drop/drop_v6.json"
+attribution_url = "https://www.spamhaus.org/drop/"
+notes = "Live-verified zero-key public endpoint added in v0.5.3."
+
+[[sources]]
+id = "emergingthreats-compromised"
+name = "Emerging Threats Compromised IPs"
+region = "global"
+country = "GLOBAL"
+kind = "threat-intel"
+category = "blocklist"
+format = "text"
+parser_kind = "text"
+auth = "none"
+tier = "C-live-api"
+enabled = true
+ttl_secs = 3600
+etag_enabled = true
+url = "https://rules.emergingthreats.net/blockrules/compromised-ips.txt"
+attribution_url = "https://rules.emergingthreats.net/"
+notes = "Live-verified zero-key public endpoint added in v0.5.3."
+
+[[sources]]
+id = "openphish-feed"
+name = "OpenPhish Community Feed"
+region = "global"
+country = "GLOBAL"
+kind = "threat-intel"
+category = "phishing"
+format = "text"
+parser_kind = "text"
+auth = "none"
+tier = "C-live-api"
+enabled = true
+ttl_secs = 3600
+etag_enabled = true
+url = "https://openphish.com/feed.txt"
+attribution_url = "https://openphish.com/"
+notes = "Live-verified zero-key public endpoint added in v0.5.3."
+
+[[sources]]
+id = "cert-eu-advisories-rss"
+name = "CERT-EU Security Advisories RSS"
+region = "europe"
+country = "EU"
+kind = "threat-intel"
+category = "advisories"
+format = "rss"
+parser_kind = "rss"
+auth = "none"
+tier = "C-live-api"
+enabled = true
+ttl_secs = 3600
+etag_enabled = true
+url = "https://cert.europa.eu/publications/security-advisories-rss"
+attribution_url = "https://cert.europa.eu/"
+notes = "Live-verified zero-key public endpoint added in v0.5.3."
+
+[[sources]]
+id = "circl-cve-last"
+name = "CIRCL CVE Latest Vulnerabilities JSON"
+region = "europe"
+country = "LU"
+kind = "threat-intel"
+category = "vulnerability"
+format = "json"
+parser_kind = "json"
+auth = "none"
+tier = "C-live-api"
+enabled = true
+ttl_secs = 3600
+etag_enabled = true
+url = "https://cve.circl.lu/api/last"
+attribution_url = "https://cve.circl.lu/"
+notes = "Live-verified zero-key public endpoint added in v0.5.3."
+
+[[sources]]
+id = "tor-exit-addresses"
+name = "Tor Project Exit Addresses List"
+region = "global"
+country = "GLOBAL"
+kind = "threat-intel"
+category = "network"
+format = "text"
+parser_kind = "text"
+auth = "none"
+tier = "C-live-api"
+enabled = true
+ttl_secs = 3600
+etag_enabled = true
+url = "https://check.torproject.org/exit-addresses"
+attribution_url = "https://www.torproject.org/"
+notes = "Live-verified zero-key public endpoint added in v0.5.3."
+
+[[sources]]
+id = "blocklist-de-all"
+name = "Blocklist.de All Attackers TXT"
+region = "europe"
+country = "DE"
+kind = "threat-intel"
+category = "blocklist"
+format = "text"
+parser_kind = "text"
+auth = "none"
+tier = "C-live-api"
+enabled = true
+ttl_secs = 3600
+etag_enabled = true
+url = "https://lists.blocklist.de/lists/all.txt"
+attribution_url = "https://www.blocklist.de/"
+notes = "Live-verified zero-key public endpoint added in v0.5.3."
+
+[[sources]]
+id = "hibp-pwned-passwords-range"
+name = "HIBP Pwned Passwords k-Anonymity API"
+region = "global"
+country = "GLOBAL"
+kind = "threat-intel"
+category = "breaches"
+format = "text"
+parser_kind = "text"
+auth = "none"
+tier = "C-live-api"
+enabled = true
+ttl_secs = 3600
+etag_enabled = true
+url = "https://api.pwnedpasswords.com/range/5BAA6"
+query_url = "https://api.pwnedpasswords.com/range/{sha1_prefix5}"
+attribution_url = "https://haveibeenpwned.com/API/v3#PwnedPasswords"
+notes = "Live-verified zero-key privacy-preserving SHA-1 k-anonymity password breach lookup."

@@ -170,3 +170,75 @@ xml_url = "https://www.reddit.com/r/startups/.rss"
 html_url = "https://www.reddit.com/r/startups/"
 attribution_url = "https://www.reddit.com/r/startups/"
 notes = "Public Atom feed of discussions from the r/startups founder community."
+
+[[sources]]
+id = "betalist-rss"
+name = "BetaList Latest Startups RSS"
+region = "global"
+country = "GLOBAL"
+kind = "directory"
+category = "launches"
+format = "rss"
+parser_kind = "rss"
+auth = "none"
+tier = "C-live-api"
+enabled = true
+ttl_secs = 3600
+etag_enabled = true
+url = "https://feeds.feedburner.com/betalist"
+attribution_url = "https://betalist.com/"
+notes = "Live-verified zero-key public endpoint added in v0.5.3."
+
+[[sources]]
+id = "launchingnext-rss"
+name = "Launching Next Startups RSS"
+region = "global"
+country = "GLOBAL"
+kind = "directory"
+category = "launches"
+format = "rss"
+parser_kind = "rss"
+auth = "none"
+tier = "C-live-api"
+enabled = true
+ttl_secs = 3600
+etag_enabled = true
+url = "https://www.launchingnext.com/feed/"
+attribution_url = "https://www.launchingnext.com/"
+notes = "Live-verified zero-key public endpoint added in v0.5.3."
+
+[[sources]]
+id = "hn-show-algolia"
+name = "HN Show HN Algolia API"
+region = "global"
+country = "GLOBAL"
+kind = "directory"
+category = "launches"
+format = "json"
+parser_kind = "json"
+auth = "none"
+tier = "C-live-api"
+enabled = true
+ttl_secs = 3600
+etag_enabled = true
+url = "https://hn.algolia.com/api/v1/search_by_date?tags=show_hn&hitsPerPage=10"
+attribution_url = "https://hn.algolia.com/api"
+notes = "Live-verified zero-key public endpoint added in v0.5.3."
+
+[[sources]]
+id = "lobsters-newest-rss"
+name = "Lobsters Newest Stories RSS"
+region = "global"
+country = "GLOBAL"
+kind = "directory"
+category = "community"
+format = "rss"
+parser_kind = "rss"
+auth = "none"
+tier = "C-live-api"
+enabled = true
+ttl_secs = 3600
+etag_enabled = true
+url = "https://lobste.rs/newest.rss"
+attribution_url = "https://lobste.rs/"
+notes = "Live-verified zero-key public endpoint added in v0.5.3."

@@ -4,7 +4,7 @@
 
 <p align="center">
   <a href="https://github.com/priaansh-gupta/beast-search/actions/workflows/ci.yml"><img src="https://github.com/priaansh-gupta/beast-search/actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
-  <a href="https://github.com/priaansh-gupta/beast-search/releases"><img src="https://img.shields.io/github/v/release/priaansh-gupta/beast-search?label=release&color=c74d33" alt="Release v0.5.2" /></a>
+  <a href="https://github.com/priaansh-gupta/beast-search/releases"><img src="https://img.shields.io/github/v/release/priaansh-gupta/beast-search?label=release&color=c74d33" alt="Release v0.5" /></a>
   <img src="https://img.shields.io/badge/rust-1.101%2B-c74d33.svg" alt="Rust 1.101+" />
   <img src="https://img.shields.io/badge/memory-~12%20MiB%20RSS-c7964d.svg" alt="~12 MiB RSS" />
   <img src="https://img.shields.io/badge/MCP-1%20tool%20%2F%2053%20actions-c7964d.svg" alt="1-tool MCP bs_run (53 actions)" />
@@ -15,7 +15,7 @@
 # Beast Search (`bs`)
 
 **Stop paying per-credit API fees or spinning up gigabytes of headless Chrome just to search the web.**
-**One pure safe-Rust binary (`v0.5.2`, MSRV `1.101`) delivers 40 zero-key search, research, market, and intelligence workflows as a CLI, a 1-tool MCP server (`bs_run`, `readOnlyHint: true`, `53` canonical actions), and a 4-language SDK.**
+**One pure safe-Rust binary (`v0.5`, MSRV `1.101`) delivers 40 zero-key search, research, market, and intelligence workflows as a CLI, a 1-tool MCP server (`bs_run`, `readOnlyHint: true`, `53` canonical actions), and a 4-language SDK.**
 
 No Python, Node.js, Deno, Docker, or Chromium required. Zero mandatory API keys. On install, `bs` sets up its **custom-packed local runtime** (`static-embed` on-device semantic indexing, `~29 MiB` cached on disk / `~3.7 MiB` packed, integrity-verified SHA-256) so semantic indexing runs **100% locally on your CPU** with zero cloud calls and graceful offline fallback. Structured extraction (`compact-extract`) runs fast pure-Rust deterministic parsers (`JSON-LD`, hydration blobs, HTML tables, DOM density, PDF/markup extractors) with zero neural extraction download.
 
@@ -60,11 +60,11 @@ npx @priaansh-gupta/beast-search
 
 ---
 
-## Benchmarks & Verified `v0.5.0` Facts
+## Benchmarks & Verified `v0.5` Posture
 
-Final LLVM PGO `bs 0.5.0` benchmark numbers are tracked in [`benchmarks/v0.5.0.json`](benchmarks/v0.5.0.json) and [`BENCHMARKS.md`](BENCHMARKS.md).
+LLVM PGO benchmark numbers were measured on `v0.5.0` and are tracked in [`benchmarks/v0.5.0.json`](benchmarks/v0.5.0.json) and [`BENCHMARKS.md`](BENCHMARKS.md).
 
-| Metric | Verified `v0.5.0` Result | Detail |
+| Metric | Result (measured on `v0.5.0`) | Detail |
 | :--- | :--- | :--- |
 | **Workspace & toolchain** | **`14` pure safe-Rust crates** | MSRV **`1.101`** (Rust `1.101.0`, Edition `2024`, `trim-paths = "object"`) |
 | **Automated tests** | **`6,414` Rust (+ `53` doc) + `75` Go/Py/TS = `6,489`** | `0` failing, `0` ignored |
@@ -202,7 +202,7 @@ Every capability ships with a guide inside **[`docs/README.md`](docs/README.md)*
 
 ## Security, Privacy & Licensing
 
-- **Memory & Dependency Safety:** `#![forbid(unsafe_code)]` across all `14` workspace crates and `bs-cli/src/main.rs` (`0` `unsafe {` blocks); `cargo audit` **`0` vulnerabilities**, `cargo deny` exit `0` (see [`SECURITY.md`](SECURITY.md)).
+- **Memory & Dependency Safety:** `#![forbid(unsafe_code)]` across all `14` workspace crates and `bs-cli/src/main.rs` (`0` `unsafe {` blocks); `cargo audit` **`0` vulnerabilities**, `cargo deny` exit `0` (see [`SECURITY.md`](SECURITY.md) and [`PRIVACY.md`](PRIVACY.md)).
 - **Fail-Closed Defaults:** `allow_local_roots = []` across every local-path MCP action with per-tool `batch` taint blocking; fail-closed `bs auth` OS keyring (`KEYRING_UNAVAILABLE` unless explicit `--accept-tos --allow-plaintext-auth-file`).
 - **SSRF & DNS Pinning:** Rejects non-HTTP(S) schemes, credentials, `localhost`, private/loopback/link-local/CGNAT/ULA IPv4 & IPv6, NAT64, and 6to4; pins validated IPs and re-checks every redirect (`MAX_REDIRECTS = 5`).
 - **Offline QuickJS-NG Sandbox:** `16 MiB` heap, `256 KiB` stack, `5s` interrupt; zero filesystem, network, process, or env access.

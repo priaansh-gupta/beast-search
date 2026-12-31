@@ -213,11 +213,12 @@ pub use visas::{
 };
 pub use youtube::{
     COMPACT_STT_SUPPORTED_LANGUAGES, CaptionTrack, CompactSttConfig, MediaSidecarConfig,
-    TimestampQuote, TranscriptSegment, VideoChapter, YouTubeOEmbed, YouTubeTranscript,
-    YouTubeVideo, YouTubeVideoDetails, compact_stt_hook, fetch_oembed, fetch_transcript,
-    is_compact_stt_language_supported, list_caption_tracks, media_sidecar_hook,
-    parse_description_chapters, parse_video_details, search_transcript_quotes, search_youtube,
-    watch_channel_rss,
+    PodcastEpisodeMeta, TimestampQuote, TranscriptSegment, VideoChapter, YouTubeOEmbed,
+    YouTubeTranscript, YouTubeVideo, YouTubeVideoDetails, compact_stt_hook, dedup_rolling_segments,
+    fetch_media_oembed, fetch_oembed, fetch_transcript, is_compact_stt_language_supported,
+    list_caption_tracks, media_sidecar_hook, parse_description_chapters, parse_podcast_rss,
+    parse_srt, parse_storyboard_url, parse_thumbnail_urls, parse_video_details, parse_webvtt,
+    search_transcript_quotes, search_youtube, top_replayed_peaks, watch_channel_rss,
 };
 
 /// Unified facade for `bs-cli` and `bs-mcp` to dispatch all social/community searches.

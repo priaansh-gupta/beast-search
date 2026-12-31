@@ -11,24 +11,25 @@ pub mod hooks;
 pub mod types;
 
 pub use client::{
-    BS_BIN_ENV, BeastClient, CommandRunner, RawProcessOutput, StdProcessRunner, binary_name_for_os,
-    build_academia_exchanges_args, build_academia_scholarships_args, build_academia_tests_args,
-    build_academia_uni_args, build_academia_visa_args, build_analytics_args, build_apis_args,
-    build_audit_args, build_auth_args, build_batch_args, build_books_args, build_colors_args,
-    build_communities_args, build_crawl_args, build_dataset_args, build_deals_args,
-    build_design_args, build_docs_args, build_doomscroll_args, build_extract_args,
-    build_facebook_args, build_fetch_args, build_fonts_args, build_free_args, build_git_args,
-    build_hook_args, build_hunter_args, build_insta_args, build_intent_args, build_investors_args,
-    build_jobs_args, build_legal_args, build_linkedin_args, build_local_args, build_map_args,
-    build_maps_args, build_markets_args, build_mcp_search_args, build_media_args, build_music_args,
-    build_news_args, build_papers_args, build_patents_args, build_pkg_args, build_prospects_args,
-    build_reddit_args, build_research_args, build_safety_args, build_search_args,
-    build_search_batch_args, build_shop_args, build_site_check_args, build_skill_search_args,
-    build_sources_args, build_sponsors_args, build_startups_args, build_tiktok_args, build_ui_args,
-    build_visas_args, build_vuln_args, build_watch_page_args, build_watch_price_args,
-    build_watch_status_args, build_x_args, build_youtube_args, default_cache_dirs,
-    is_unsafe_windows_batch_shim, list_cache_candidates, resolve_binary, resolve_binary_with,
-    validate_binary_path,
+    BS_BIN_ENV, BeastClient, CommandRunner, DEFAULT_MAX_STDOUT_BYTES, DEFAULT_TIMEOUT,
+    RawProcessOutput, StdProcessRunner, binary_name_for_os, build_academia_exchanges_args,
+    build_academia_scholarships_args, build_academia_tests_args, build_academia_uni_args,
+    build_academia_visa_args, build_analytics_args, build_apis_args, build_audit_args,
+    build_auth_args, build_batch_args, build_books_args, build_colors_args, build_communities_args,
+    build_crawl_args, build_dataset_args, build_deals_args, build_design_args, build_docs_args,
+    build_doomscroll_args, build_extract_args, build_facebook_args, build_fetch_args,
+    build_fonts_args, build_free_args, build_git_args, build_hook_args, build_hunter_args,
+    build_insta_args, build_intent_args, build_investors_args, build_jobs_args, build_legal_args,
+    build_linkedin_args, build_local_args, build_map_args, build_maps_args, build_markets_args,
+    build_mcp_search_args, build_media_args, build_music_args, build_news_args, build_papers_args,
+    build_patents_args, build_pkg_args, build_prospects_args, build_reddit_args,
+    build_research_args, build_safety_args, build_search_args, build_search_batch_args,
+    build_shop_args, build_site_check_args, build_skill_search_args, build_sources_args,
+    build_sponsors_args, build_startups_args, build_tiktok_args, build_ui_args, build_visas_args,
+    build_vuln_args, build_watch_page_args, build_watch_price_args, build_watch_status_args,
+    build_x_args, build_youtube_args, default_cache_dirs, is_unsafe_windows_batch_shim,
+    list_cache_candidates, resolve_binary, resolve_binary_with, resolve_invocation,
+    resolve_invocation_with, validate_binary_path,
 };
 pub use hooks::{
     DryRunTransport, HookEvent, RecordedWebhookPost, SdkHook, WebhookHook, WebhookTransport,
@@ -2529,5 +2530,96 @@ mod tests {
             }
             other => panic!("expected TimedOut io error, got {other:?}"),
         }
+    }
+
+    #[test]
+    fn malformed_json_on_exit_zero_returns_invalid_response_error() {
+        let dir = make_temp_dir("bad-json");
+        let bin = dir.join(binary_name_for_os(cfg!(windows)));
+        fs::write(&bin, b"fake").unwrap();
+
+        let client = BeastClient::from_binary(&bin).with_runner(Arc::new(MockRunner::new(
+            "{not valid json",
+            "",
+            0,
+        )));
+        let err = client
+            .search(
+                "rust",
+                &SearchOptions {
+                    json: true,
+                    ..Default::default()
+                },
+            )
+            .expect_err("malformed JSON must error");
+        assert!(matches!(err, BeastSdkError::InvalidResponse(_)));
+        assert!(err.to_string().contains("malformed JSON"));
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn default_timeout_and_stdout_cap_are_unified() {
+        assert_eq!(DEFAULT_TIMEOUT, Duration::from_secs(30));
+        assert_eq!(DEFAULT_MAX_STDOUT_BYTES, 16 * 1024 * 1024);
+
+        let runner = Arc::new(MockRunner::new("{}", "", 0));
+        let client = BeastClient::from_binary("bs")
+            .with_runner(Arc::clone(&runner) as Arc<dyn CommandRunner>);
+        assert_eq!(client.timeout(), Some(Duration::from_secs(30)));
+        let _ = client.search("rust", &SearchOptions::default()).unwrap();
+        assert_eq!(runner.last_request().timeout_ms, Some(30_000));
+
+        let no_timeout_client = BeastClient::from_binary("bs")
+            .without_timeout()
+            .with_runner(Arc::clone(&runner) as Arc<dyn CommandRunner>);
+        assert_eq!(no_timeout_client.timeout(), None);
+        let _ = no_timeout_client
+            .search("rust", &SearchOptions::default())
+            .unwrap();
+        assert_eq!(runner.last_request().timeout_ms, None);
+    }
+
+    #[test]
+    fn windows_npm_shim_unwraps_to_node_and_bs_js() {
+        let root = make_temp_dir("npm-shim");
+        let npm_dir = root.join("npm");
+        let node_dir = root.join("node");
+        let js_path = npm_dir
+            .join("node_modules")
+            .join("@priaansh-gupta")
+            .join("beast-search")
+            .join("bin")
+            .join("bs.js");
+        fs::create_dir_all(js_path.parent().unwrap()).expect("mkdir bs.js");
+        fs::create_dir_all(&node_dir).expect("mkdir node");
+        fs::write(npm_dir.join("bs.cmd"), b"@echo off\r\n").expect("write shim");
+        fs::write(&js_path, b"// shim\n").expect("write bs.js");
+        let node_exe = node_dir.join("node.exe");
+        fs::write(&node_exe, b"mz").expect("write node.exe");
+
+        // PATH with npm shim + node.exe unwraps cleanly to (node.exe, [bs.js]).
+        let joined = std::env::join_paths([&npm_dir, &node_dir]).expect("join paths");
+        let resolved_bin = resolve_binary_with(None, None, Some(&joined), &[], true)
+            .expect("unwraps adjacent bs.js");
+        assert_eq!(resolved_bin, js_path);
+
+        let (exec_bin, prefix_args) = resolve_invocation_with(None, None, Some(&joined), &[], true)
+            .expect("unwraps to node.exe + bs.js");
+        assert_eq!(exec_bin, node_exe);
+        assert_eq!(prefix_args, vec![js_path.to_string_lossy().into_owned()]);
+
+        // Without node.exe on PATH, resolve_invocation_with fails with BinaryNotFound.
+        let err = resolve_invocation_with(None, None, Some(npm_dir.as_os_str()), &[], true)
+            .expect_err("missing node.exe must fail");
+        assert!(matches!(err, BeastSdkError::BinaryNotFound { .. }));
+
+        // Removing bs.js must revert to refusing the .cmd shim.
+        let _ = fs::remove_file(&js_path);
+        let err = resolve_invocation_with(None, None, Some(&joined), &[], true)
+            .expect_err("bare .cmd shim must be refused");
+        assert!(matches!(err, BeastSdkError::UnsafeWindowsBatchShim { .. }));
+
+        let _ = fs::remove_dir_all(&root);
     }
 }

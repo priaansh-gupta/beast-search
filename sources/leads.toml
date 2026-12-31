@@ -206,3 +206,149 @@ etag_enabled = true
 url = "https://itunes.apple.com/us/rss/customerreviews"
 attribution_url = "https://developer.apple.com/"
 notes = "Public consumer app review feeds indicating product pain points (B2C)."
+
+[[sources]]
+id = "wikidata-entity-search"
+name = "Wikidata Entity Search API"
+region = "global"
+country = "GLOBAL"
+kind = "entity"
+category = "knowledge-graph"
+format = "json"
+parser_kind = "json"
+auth = "none"
+tier = "C-live-api"
+enabled = true
+ttl_secs = 3600
+etag_enabled = true
+url = "https://www.wikidata.org/w/api.php?action=wbsearchentities&search=openai&language=en&format=json&limit=3"
+attribution_url = "https://www.wikidata.org/"
+notes = "Live-verified zero-key public endpoint added in v0.5.3."
+
+[[sources]]
+id = "github-orgs-public"
+name = "GitHub Public Org Search API"
+region = "global"
+country = "GLOBAL"
+kind = "company"
+category = "developer"
+format = "json"
+parser_kind = "json"
+auth = "none"
+tier = "C-live-api"
+enabled = true
+ttl_secs = 3600
+etag_enabled = true
+url = "https://api.github.com/orgs/rust-lang"
+attribution_url = "https://docs.github.com/en/rest"
+notes = "Live-verified zero-key public endpoint added in v0.5.3."
+
+[[sources]]
+id = "npm-registry-package"
+name = "npm Registry Public Metadata API"
+region = "global"
+country = "GLOBAL"
+kind = "developer"
+category = "packages"
+format = "json"
+parser_kind = "json"
+auth = "none"
+tier = "C-live-api"
+enabled = true
+ttl_secs = 3600
+etag_enabled = true
+url = "https://registry.npmjs.org/typescript/latest"
+attribution_url = "https://docs.npmjs.com/"
+notes = "Live-verified zero-key public endpoint added in v0.5.3."
+
+[[sources]]
+id = "pypi-json-package"
+name = "PyPI Public Project JSON API"
+region = "global"
+country = "GLOBAL"
+kind = "developer"
+category = "packages"
+format = "json"
+parser_kind = "json"
+auth = "none"
+tier = "C-live-api"
+enabled = true
+ttl_secs = 3600
+etag_enabled = true
+url = "https://pypi.org/pypi/requests/json"
+attribution_url = "https://warehouse.pypa.io/"
+notes = "Live-verified zero-key public endpoint added in v0.5.3."
+
+[[sources]]
+id = "crates-io-api"
+name = "crates.io Public Crate API"
+region = "global"
+country = "GLOBAL"
+kind = "developer"
+category = "packages"
+format = "json"
+parser_kind = "json"
+auth = "none"
+tier = "C-live-api"
+enabled = true
+ttl_secs = 3600
+etag_enabled = true
+url = "https://crates.io/api/v1/crates/serde"
+attribution_url = "https://crates.io/"
+notes = "Live-verified zero-key public endpoint added in v0.5.3."
+
+[[sources]]
+id = "rubygems-api"
+name = "RubyGems Public Gem API"
+region = "global"
+country = "GLOBAL"
+kind = "developer"
+category = "packages"
+format = "json"
+parser_kind = "json"
+auth = "none"
+tier = "C-live-api"
+enabled = true
+ttl_secs = 3600
+etag_enabled = true
+url = "https://rubygems.org/api/v1/gems/rails.json"
+attribution_url = "https://guides.rubygems.org/"
+notes = "Live-verified zero-key public endpoint added in v0.5.3."
+
+[[sources]]
+id = "fr-annuaire-entreprises"
+name = "French Enterprise Register API"
+region = "europe"
+country = "FR"
+kind = "company"
+category = "registry"
+format = "json"
+parser_kind = "json"
+auth = "none"
+tier = "C-live-api"
+enabled = true
+ttl_secs = 86400
+etag_enabled = true
+url = "https://recherche-entreprises.api.gouv.fr/search?q=mistral&per_page=10"
+query_url = "https://recherche-entreprises.api.gouv.fr/search?q={query}&per_page=10"
+attribution_url = "https://annuaire-entreprises.data.gouv.fr/"
+notes = "Live-verified zero-key official French government SIREN/SIRET company registry."
+
+[[sources]]
+id = "nager-date-holidays"
+name = "Nager.Date Public Holidays API"
+region = "global"
+country = "GLOBAL"
+kind = "reference"
+category = "calendars"
+format = "json"
+parser_kind = "json"
+auth = "none"
+tier = "C-live-api"
+enabled = true
+ttl_secs = 86400
+etag_enabled = true
+url = "https://date.nager.at/api/v3/PublicHolidays/2026/US"
+query_url = "https://date.nager.at/api/v3/PublicHolidays/{year}/{country}"
+attribution_url = "https://date.nager.at/"
+notes = "Live-verified zero-key global public and bank holiday calendars across 100+ countries."

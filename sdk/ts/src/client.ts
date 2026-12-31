@@ -82,10 +82,10 @@ import {
   type WatchStatusOptions,
 } from "./types.ts";
 
-const DEFAULT_TIMEOUT_MS = 30_000;
+export const DEFAULT_TIMEOUT_MS = 30_000;
 /** Extra grace window added to `execFile` timeout so the CLI exits cleanly with JSON first. */
 export const CLI_TIMEOUT_GRACE_MS = 5_000;
-const DEFAULT_MAX_BUFFER_BYTES = 10 * 1024 * 1024;
+export const DEFAULT_MAX_BUFFER_BYTES = 16 * 1024 * 1024;
 
 export interface ResolveBinaryOptions {
   binary?: string;

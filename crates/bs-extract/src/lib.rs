@@ -40,6 +40,7 @@ pub mod quality;
 pub mod refs;
 pub mod selector;
 pub mod streamed;
+pub mod tables;
 
 use bs_core::error::Result;
 use bs_core::traits::{ExtractOptions, ExtractedPage, Extractor};

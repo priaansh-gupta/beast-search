@@ -25,6 +25,7 @@ pub use format::{
 };
 use health::{EngineHealth, SearchCoalescer};
 pub use rrf::{
+    FusedHit, SAME_FAMILY_VOTE_WEIGHT, engine_family, fuse_rrf_with_families,
     hybrid_rerank_from_models_dir, hybrid_rerank_static_embed, hybrid_rerank_with_embedder,
     hybrid_rrf_fuse, rrf_overlap_warning,
 };

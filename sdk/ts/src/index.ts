@@ -1,6 +1,8 @@
 export {
   BeastClient,
   CLI_TIMEOUT_GRACE_MS,
+  DEFAULT_MAX_BUFFER_BYTES,
+  DEFAULT_TIMEOUT_MS,
   binaryNameForPlatform,
   parseErrorEnvelope,
   resolveBinary,

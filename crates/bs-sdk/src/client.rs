@@ -32,6 +32,34 @@ use crate::types::{
 /// Environment variable overriding the `bs` executable path.
 pub const BS_BIN_ENV: &str = "BS_BIN";
 
+/// Fallback environment variable overriding the `bs` executable path when `BS_BIN` is unset.
+pub const BS_BINARY_PATH_ENV: &str = "BS_BINARY_PATH";
+
+/// Default per-command subprocess timeout applied by [`BeastClient`] (unified across all SDKs).
+pub const DEFAULT_TIMEOUT: Duration = Duration::from_secs(30);
+
+/// Default maximum captured stdout buffer size in bytes (16 MiB, unified across all SDKs).
+pub const DEFAULT_MAX_STDOUT_BYTES: usize = 16 * 1024 * 1024;
+
+fn read_pipe_capped<R: std::io::Read>(
+    mut pipe: R,
+    max_bytes: usize,
+) -> Result<Vec<u8>, std::io::Error> {
+    use std::io::Read;
+    let limit = u64::try_from(max_bytes)
+        .unwrap_or(u64::MAX)
+        .saturating_add(1);
+    let mut buf = Vec::new();
+    pipe.by_ref().take(limit).read_to_end(&mut buf)?;
+    if buf.len() > max_bytes {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidData,
+            format!("stdout exceeded max buffer size ({max_bytes} bytes)"),
+        ));
+    }
+    Ok(buf)
+}
+
 /// Raw output returned by a [`CommandRunner`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RawProcessOutput {
@@ -54,17 +82,6 @@ impl CommandRunner for StdProcessRunner {
     fn run(&self, binary: &Path, req: &CommandRequest) -> Result<RawProcessOutput, BeastSdkError> {
         validate_binary_path(binary)?;
         let start = Instant::now();
-        let Some(timeout_ms) = req.timeout_ms else {
-            let output = Command::new(binary).args(&req.args).output()?;
-            let elapsed_ms = u64::try_from(start.elapsed().as_millis()).unwrap_or(u64::MAX);
-            return Ok(RawProcessOutput {
-                stdout: String::from_utf8_lossy(&output.stdout).into_owned(),
-                stderr: String::from_utf8_lossy(&output.stderr).into_owned(),
-                exit_code: output.status.code().unwrap_or(-1),
-                elapsed_ms,
-            });
-        };
-
         let mut child = Command::new(binary)
             .args(&req.args)
             .stdout(std::process::Stdio::piped())
@@ -72,12 +89,11 @@ impl CommandRunner for StdProcessRunner {
             .spawn()?;
         let stdout_pipe = child.stdout.take();
         let stderr_pipe = child.stderr.take();
-        let stdout_thread = std::thread::spawn(move || {
-            let mut buf = Vec::new();
-            if let Some(mut pipe) = stdout_pipe {
-                let _ = std::io::Read::read_to_end(&mut pipe, &mut buf);
+        let stdout_thread = std::thread::spawn(move || -> Result<Vec<u8>, std::io::Error> {
+            match stdout_pipe {
+                Some(pipe) => read_pipe_capped(pipe, DEFAULT_MAX_STDOUT_BYTES),
+                None => Ok(Vec::new()),
             }
-            buf
         });
         let stderr_thread = std::thread::spawn(move || {
             let mut buf = Vec::new();
@@ -87,25 +103,65 @@ impl CommandRunner for StdProcessRunner {
             buf
         });
 
-        let timeout = Duration::from_millis(timeout_ms);
-        let status = loop {
-            if let Some(status) = child.try_wait()? {
-                break status;
+        let (status, stdout_bytes) = match req.timeout_ms {
+            None => {
+                let status = child.wait()?;
+                let stdout_bytes = stdout_thread.join().unwrap_or_else(|_| {
+                    Err(std::io::Error::other("stdout reader thread panicked"))
+                })?;
+                (status, stdout_bytes)
             }
-            if start.elapsed() >= timeout {
-                let _ = child.kill();
-                let _ = child.wait();
-                let _ = stdout_thread.join();
-                let _ = stderr_thread.join();
-                return Err(BeastSdkError::Io(std::io::Error::new(
-                    std::io::ErrorKind::TimedOut,
-                    format!("command '{}' timed out after {}ms", req.command, timeout_ms),
-                )));
+            Some(timeout_ms) => {
+                let timeout = Duration::from_millis(timeout_ms);
+                let mut stdout_opt = Some(stdout_thread);
+                let mut early_stdout: Option<Vec<u8>> = None;
+                let status = loop {
+                    if let Some(status) = child.try_wait()? {
+                        break status;
+                    }
+                    if start.elapsed() >= timeout {
+                        let _ = child.kill();
+                        let _ = child.wait();
+                        if let Some(t) = stdout_opt.take() {
+                            let _ = t.join();
+                        }
+                        let _ = stderr_thread.join();
+                        return Err(BeastSdkError::Io(std::io::Error::new(
+                            std::io::ErrorKind::TimedOut,
+                            format!("command '{}' timed out after {}ms", req.command, timeout_ms),
+                        )));
+                    }
+                    if stdout_opt.as_ref().is_some_and(|t| t.is_finished())
+                        && let Some(t) = stdout_opt.take()
+                    {
+                        match t.join().unwrap_or_else(|_| {
+                            Err(std::io::Error::other("stdout reader thread panicked"))
+                        }) {
+                            Ok(bytes) => early_stdout = Some(bytes),
+                            Err(err) => {
+                                let _ = child.kill();
+                                let _ = child.wait();
+                                let _ = stderr_thread.join();
+                                return Err(BeastSdkError::Io(err));
+                            }
+                        }
+                    }
+                    std::thread::sleep(Duration::from_millis(10));
+                };
+                let stdout_bytes = match early_stdout {
+                    Some(bytes) => bytes,
+                    None => stdout_opt
+                        .take()
+                        .ok_or_else(|| std::io::Error::other("stdout reader missing"))?
+                        .join()
+                        .unwrap_or_else(|_| {
+                            Err(std::io::Error::other("stdout reader thread panicked"))
+                        })?,
+                };
+                (status, stdout_bytes)
             }
-            std::thread::sleep(Duration::from_millis(10));
         };
 
-        let stdout_bytes = stdout_thread.join().unwrap_or_default();
         let stderr_bytes = stderr_thread.join().unwrap_or_default();
         let elapsed_ms = u64::try_from(start.elapsed().as_millis()).unwrap_or(u64::MAX);
         Ok(RawProcessOutput {
@@ -250,6 +306,48 @@ fn find_windows_batch_shim(dir: &Path) -> Option<PathBuf> {
     None
 }
 
+fn is_js_script(path: &Path) -> bool {
+    path.extension()
+        .and_then(OsStr::to_str)
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("js"))
+}
+
+fn find_npm_js_shim(shim_path: &Path) -> Option<PathBuf> {
+    let shim_dir = shim_path.parent()?;
+    let mut candidates = vec![
+        shim_dir
+            .join("node_modules")
+            .join("@priaansh-gupta")
+            .join("beast-search")
+            .join("bin")
+            .join("bs.js"),
+    ];
+    if let Some(parent) = shim_dir.parent() {
+        candidates.push(
+            parent
+                .join("node_modules")
+                .join("@priaansh-gupta")
+                .join("beast-search")
+                .join("bin")
+                .join("bs.js"),
+        );
+    }
+    candidates.push(shim_dir.join("bin").join("bs.js"));
+    candidates.into_iter().find(|c| c.is_file())
+}
+
+fn find_node_executable(path_env: Option<&OsStr>, is_windows: bool) -> Option<PathBuf> {
+    let node_name = if is_windows { "node.exe" } else { "node" };
+    let paths = path_env?;
+    for dir in std::env::split_paths(paths) {
+        let candidate = dir.join(node_name);
+        if candidate.is_file() && (!is_windows || !is_unsafe_windows_batch_shim(&candidate)) {
+            return Some(candidate);
+        }
+    }
+    None
+}
+
 /// Returns the platform binary filename (`bs.exe` on Windows, `bs` otherwise).
 #[must_use]
 pub const fn binary_name_for_os(is_windows: bool) -> &'static str {
@@ -318,6 +416,7 @@ pub fn resolve_binary_with(
     let bin_name = binary_name_for_os(is_windows);
     let mut searched = Vec::new();
     let mut blocked_shim: Option<PathBuf> = None;
+    let mut unwrapped_js_shim: Option<PathBuf> = None;
 
     if let Some(path) = explicit {
         validate_binary_path(path)?;
@@ -345,11 +444,14 @@ pub fn resolve_binary_with(
             if candidate.is_file() {
                 return Ok(candidate);
             }
-            if is_windows
-                && blocked_shim.is_none()
-                && let Some(shim) = find_windows_batch_shim(&dir)
-            {
-                blocked_shim = Some(shim);
+            if is_windows && let Some(shim) = find_windows_batch_shim(&dir) {
+                if unwrapped_js_shim.is_none()
+                    && let Some(js_shim) = find_npm_js_shim(&shim)
+                {
+                    unwrapped_js_shim = Some(js_shim);
+                } else if blocked_shim.is_none() {
+                    blocked_shim = Some(shim);
+                }
             }
             searched.push(candidate);
         }
@@ -361,14 +463,23 @@ pub fn resolve_binary_with(
                 return Ok(candidate);
             }
             if is_windows
-                && blocked_shim.is_none()
                 && let Some(parent) = candidate.parent()
                 && let Some(shim) = find_windows_batch_shim(parent)
             {
-                blocked_shim = Some(shim);
+                if unwrapped_js_shim.is_none()
+                    && let Some(js_shim) = find_npm_js_shim(&shim)
+                {
+                    unwrapped_js_shim = Some(js_shim);
+                } else if blocked_shim.is_none() {
+                    blocked_shim = Some(shim);
+                }
             }
             searched.push(candidate);
         }
+    }
+
+    if let Some(js_shim) = unwrapped_js_shim {
+        return Ok(js_shim);
     }
 
     if let Some(shim) = blocked_shim {
@@ -381,9 +492,63 @@ pub fn resolve_binary_with(
     Err(BeastSdkError::BinaryNotFound { searched })
 }
 
+/// Resolves a safe `(executable, prefix_args)` invocation tuple.
+///
+/// On Windows, when a `.cmd`/`.bat` npm shim on `PATH` points to a verified adjacent
+/// `bin/bs.js`, this unwraps it to `(node.exe, vec![bs_js_path])` so `cmd.exe` is never
+/// invoked. Unverifiable `.cmd`/`.bat` shims still fail with `UNSAFE_WINDOWS_BATCH_SHIM`.
+pub fn resolve_invocation_with(
+    explicit: Option<&Path>,
+    env_bin: Option<&str>,
+    path_env: Option<&OsStr>,
+    extra_dirs: &[PathBuf],
+    is_windows: bool,
+) -> Result<(PathBuf, Vec<String>), BeastSdkError> {
+    let resolved = resolve_binary_with(explicit, env_bin, path_env, extra_dirs, is_windows)?;
+    if is_windows && is_js_script(&resolved) {
+        let Some(node_exe) = find_node_executable(path_env, is_windows) else {
+            return Err(BeastSdkError::BinaryNotFound {
+                searched: vec![PathBuf::from("node.exe"), resolved],
+            });
+        };
+        return Ok((node_exe, vec![resolved.to_string_lossy().into_owned()]));
+    }
+    Ok((resolved, Vec::new()))
+}
+
+/// Auto-resolves a safe `(executable, prefix_args)` invocation from the host environment.
+pub fn resolve_invocation(
+    explicit: Option<&Path>,
+) -> Result<(PathBuf, Vec<String>), BeastSdkError> {
+    let env_bin = std::env::var(BS_BIN_ENV)
+        .ok()
+        .filter(|v| !v.trim().is_empty())
+        .or_else(|| {
+            std::env::var(BS_BINARY_PATH_ENV)
+                .ok()
+                .filter(|v| !v.trim().is_empty())
+        });
+    let path_env = std::env::var_os("PATH");
+    let cache_dirs = default_cache_dirs();
+    resolve_invocation_with(
+        explicit,
+        env_bin.as_deref(),
+        path_env.as_deref(),
+        &cache_dirs,
+        cfg!(windows),
+    )
+}
+
 /// Auto-resolves `bs` / `bs.exe` from the host environment.
 pub fn resolve_binary(explicit: Option<&Path>) -> Result<PathBuf, BeastSdkError> {
-    let env_bin = std::env::var(BS_BIN_ENV).ok();
+    let env_bin = std::env::var(BS_BIN_ENV)
+        .ok()
+        .filter(|v| !v.trim().is_empty())
+        .or_else(|| {
+            std::env::var(BS_BINARY_PATH_ENV)
+                .ok()
+                .filter(|v| !v.trim().is_empty())
+        });
     let path_env = std::env::var_os("PATH");
     let cache_dirs = default_cache_dirs();
     resolve_binary_with(
@@ -399,16 +564,19 @@ pub fn resolve_binary(explicit: Option<&Path>) -> Result<PathBuf, BeastSdkError>
 #[derive(Clone)]
 pub struct BeastClient {
     binary: PathBuf,
+    prefix_args: Vec<String>,
     runner: Arc<dyn CommandRunner>,
     hooks: Vec<Arc<dyn SdkHook>>,
     timeout: Option<Duration>,
 }
 
 impl BeastClient {
-    /// Creates a client after auto-resolving `bs` / `bs.exe`.
+    /// Creates a client after auto-resolving `bs` / `bs.exe` (or unwrapping a verified npm `bin/bs.js` shim on Windows).
     pub fn new() -> Result<Self, BeastSdkError> {
-        let binary = resolve_binary(None)?;
-        Ok(Self::from_binary(binary))
+        let (binary, prefix_args) = resolve_invocation(None)?;
+        let mut client = Self::from_binary(binary);
+        client.prefix_args = prefix_args;
+        Ok(client)
     }
 
     /// Creates a client targeting an explicit `bs` binary path (without probing `PATH`).
@@ -416,16 +584,19 @@ impl BeastClient {
     pub fn from_binary(binary: impl Into<PathBuf>) -> Self {
         Self {
             binary: binary.into(),
+            prefix_args: Vec::new(),
             runner: Arc::new(StdProcessRunner),
             hooks: Vec::new(),
-            timeout: None,
+            timeout: Some(DEFAULT_TIMEOUT),
         }
     }
 
     /// Creates a client using an explicit override if provided, otherwise auto-resolving.
     pub fn with_optional_binary(explicit: Option<&Path>) -> Result<Self, BeastSdkError> {
-        let binary = resolve_binary(explicit)?;
-        Ok(Self::from_binary(binary))
+        let (binary, prefix_args) = resolve_invocation(explicit)?;
+        let mut client = Self::from_binary(binary);
+        client.prefix_args = prefix_args;
+        Ok(client)
     }
 
     /// Overrides the subprocess runner (useful for offline unit testing).
@@ -449,10 +620,29 @@ impl BeastClient {
         self
     }
 
+    /// Disables the default timeout (caller opts into no timeout).
+    #[must_use]
+    pub fn without_timeout(mut self) -> Self {
+        self.timeout = None;
+        self
+    }
+
     /// Returns the resolved binary path.
     #[must_use]
     pub fn binary(&self) -> &Path {
         &self.binary
+    }
+
+    /// Returns any prefix arguments prepended before command args (e.g., unwrapped `bin/bs.js`).
+    #[must_use]
+    pub fn prefix_args(&self) -> &[String] {
+        &self.prefix_args
+    }
+
+    /// Returns the configured default timeout, if any.
+    #[must_use]
+    pub fn timeout(&self) -> Option<Duration> {
+        self.timeout
     }
 
     /// Executes a [`CommandRequest`] through registered hooks and the configured runner.
@@ -483,7 +673,22 @@ impl BeastClient {
             }
         }
 
-        let raw = match self.runner.run(&self.binary, &req) {
+        let exec_req;
+        let runner_req = if self.prefix_args.is_empty() {
+            &req
+        } else {
+            let mut full_args = Vec::with_capacity(self.prefix_args.len() + req.args.len());
+            full_args.extend(self.prefix_args.iter().cloned());
+            full_args.extend(req.args.iter().cloned());
+            exec_req = CommandRequest {
+                command: req.command.clone(),
+                args: full_args,
+                timeout_ms: req.timeout_ms,
+            };
+            &exec_req
+        };
+
+        let raw = match self.runner.run(&self.binary, runner_req) {
             Ok(out) => out,
             Err(err) => {
                 for hook in &self.hooks {
@@ -511,7 +716,20 @@ impl BeastClient {
 
         let wants_json = req.args.iter().any(|a| a == "--json");
         let json = if wants_json {
-            serde_json::from_str::<serde_json::Value>(raw.stdout.trim()).ok()
+            let trimmed = raw.stdout.trim();
+            match serde_json::from_str::<serde_json::Value>(trimmed) {
+                Ok(value) => Some(value),
+                Err(e) => {
+                    let err = BeastSdkError::InvalidResponse(format!(
+                        "command '{}' returned malformed JSON on exit 0: {e}",
+                        req.command
+                    ));
+                    for hook in &self.hooks {
+                        hook.on_error(&req, &err);
+                    }
+                    return Err(err);
+                }
+            }
         } else {
             None
         };

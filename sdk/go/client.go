@@ -17,7 +17,35 @@ import (
 	"time"
 )
 
-const defaultTimeout = 30 * time.Second
+const (
+	defaultTimeout        = 30 * time.Second
+	defaultMaxOutputBytes = 16 * 1024 * 1024
+)
+
+type limitedBuffer struct {
+	buf      bytes.Buffer
+	maxBytes int
+	overflow bool
+}
+
+func (l *limitedBuffer) Write(p []byte) (int, error) {
+	if l.maxBytes <= 0 {
+		return l.buf.Write(p)
+	}
+	remaining := l.maxBytes - l.buf.Len()
+	if len(p) > remaining {
+		if remaining > 0 {
+			_, _ = l.buf.Write(p[:remaining])
+		}
+		l.overflow = true
+		return 0, fmt.Errorf("stdout exceeded max buffer size (%d bytes)", l.maxBytes)
+	}
+	return l.buf.Write(p)
+}
+
+func (l *limitedBuffer) String() string {
+	return l.buf.String()
+}
 
 // ClientOption configures a Client.
 type ClientOption func(*Client)
@@ -299,7 +327,7 @@ func resolveInvocation(
 					Code:       "unsafe windows batch shim",
 					Why:        fmt.Sprintf("refusing to spawn %s batch shim %q directly via cmd.exe (injection risk)", label, candidate),
 					Suggestion: "Set BS_BIN or BS_BINARY_PATH to the native bs.exe binary (e.g. ~/.cache/beast-search/v*/bs.exe).",
-					Example:    `set BS_BINARY_PATH=%USERPROFILE%\.cache\beast-search\v0.5.0\bs.exe`,
+					Example:    `set BS_BINARY_PATH=%USERPROFILE%\.cache\beast-search\v0.5.2\bs.exe`,
 				},
 			}
 		}
@@ -405,10 +433,17 @@ func defaultExecRunner(ctx context.Context, binary string, args []string, workDi
 	if len(env) > 0 {
 		cmd.Env = append(os.Environ(), env...)
 	}
-	var stdout, stderr bytes.Buffer
-	cmd.Stdout = &stdout
+	stdout := &limitedBuffer{maxBytes: defaultMaxOutputBytes}
+	var stderr bytes.Buffer
+	cmd.Stdout = stdout
 	cmd.Stderr = &stderr
 	err := cmd.Run()
+	if stdout.overflow {
+		return RunResult{
+			Stdout: stdout.String(),
+			Stderr: stderr.String(),
+		}, fmt.Errorf("stdout exceeded max buffer size (%d bytes)", defaultMaxOutputBytes)
+	}
 	if err == nil {
 		return RunResult{
 			Stdout:   stdout.String(),

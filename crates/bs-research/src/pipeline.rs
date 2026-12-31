@@ -19,15 +19,16 @@ use crate::rerank::{
 };
 use crate::router::{RouteDecision, route_query};
 use crate::sources::{
-    fan_out_web, fetch_academic_batch, fetch_hn_batch, fetch_local_batch, fetch_news_batch,
-    fetch_polymarket_batch, fetch_reddit_batch, fetch_scholarly_extras_batch,
-    fetch_vertical_batches, hydrate_outbound_links, hydrate_selected_bodies,
+    fan_out_web, fetch_academic_batch, fetch_hn_batch_with_range, fetch_local_batch,
+    fetch_news_batch_with_range, fetch_polymarket_batch, fetch_reddit_batch,
+    fetch_scholarly_extras_batch, fetch_vertical_batches, filter_docs_by_date_range,
+    hydrate_outbound_links, hydrate_selected_bodies,
 };
 use crate::types::{
     AngleQuery, MAX_DEPTH, ResearchAngle, ResearchConfig, ResearchDossier, ResearchError,
     ResearchResult,
 };
-use crate::window::{CivilDate, DateMatch, DateRange, ResearchSource, filter_strictly_before_date};
+use crate::window::{CivilDate, DateRange, ResearchSource, filter_strictly_before_date};
 
 const MAX_EXPANSION_LINKS_FETCHED: usize = 3;
 
@@ -166,11 +167,12 @@ impl ResearchEngine {
             }
 
             if depth == 1 {
+                let auto_route = self.config.sources.is_none().then_some(&route);
                 self.run_depth_one_extras(
                     &normalized,
                     active_range.as_ref(),
                     effective_sources,
-                    self.config.sources.is_none().then_some(&route),
+                    auto_route,
                     &mut batches,
                     &mut warnings,
                     &mut total_candidates,
@@ -371,7 +373,13 @@ impl ResearchEngine {
                 self.config.include_academic,
             )
         {
-            match fetch_hn_batch(Arc::clone(&self.fetcher), query, self.config.hits_per_query).await
+            match fetch_hn_batch_with_range(
+                Arc::clone(&self.fetcher),
+                query,
+                self.config.hits_per_query,
+                active_range,
+            )
+            .await
             {
                 Ok((hn_batch, hn_warnings)) => {
                     *total_candidates += hn_batch.docs.len();
@@ -391,8 +399,13 @@ impl ResearchEngine {
                 self.config.include_academic,
             )
         {
-            match fetch_news_batch(Arc::clone(&self.fetcher), query, self.config.hits_per_query)
-                .await
+            match fetch_news_batch_with_range(
+                Arc::clone(&self.fetcher),
+                query,
+                self.config.hits_per_query,
+                active_range,
+            )
+            .await
             {
                 Ok((news_batch, news_warnings)) => {
                     *total_candidates += news_batch.docs.len();
@@ -494,12 +507,7 @@ fn source_enabled_in(
 
 fn filter_batches_by_date_range(batches: &mut [RankedBatch], range: &DateRange) {
     for batch in batches.iter_mut() {
-        batch.docs.retain(|doc| {
-            matches!(
-                range.matches_doc(doc.published_date.as_deref(), doc.published_year),
-                DateMatch::InRange | DateMatch::Undated
-            )
-        });
+        filter_docs_by_date_range(&mut batch.docs, range);
     }
 }
 
@@ -525,4 +533,103 @@ fn dedup_warnings_preserving_order(warnings: Vec<String>) -> Vec<String> {
             }
         })
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Mutex;
+
+    use async_trait::async_trait;
+    use bs_core::traits::{FetchRequest, FetchResponse, SearchHit, SearchResult};
+    use bytes::Bytes;
+
+    use super::*;
+
+    struct RecordingFetcher {
+        urls: Arc<Mutex<Vec<String>>>,
+    }
+
+    #[async_trait]
+    impl Fetcher for RecordingFetcher {
+        async fn fetch(&self, req: FetchRequest) -> bs_core::Result<FetchResponse> {
+            self.urls.lock().expect("urls lock").push(req.url.clone());
+            let body = if req.url.contains("services.nvd.nist.gov") {
+                r#"{
+                    "vulnerabilities": [{
+                        "cve": {
+                            "id": "CVE-2026-1234",
+                            "published": "2026-02-01T00:00:00.000",
+                            "descriptions": [{"lang": "en", "value": "Sample vulnerability detail."}]
+                        }
+                    }]
+                }"#
+            } else {
+                "{}"
+            };
+            Ok(FetchResponse {
+                url: req.url,
+                status: 200,
+                content_type: "application/json".to_string(),
+                charset: Some("utf-8".to_string()),
+                headers: Vec::new(),
+                body: Bytes::from(body),
+                title: None,
+                text: None,
+                elapsed_ms: 1,
+            })
+        }
+    }
+
+    struct EmptySearch;
+
+    #[async_trait]
+    impl SearchProvider for EmptySearch {
+        fn name(&self) -> &'static str {
+            "empty"
+        }
+
+        async fn search(&self, query: &str, _limit: usize) -> bs_core::Result<SearchResult> {
+            Ok(SearchResult {
+                query: query.to_string(),
+                hits: vec![SearchHit {
+                    title: "Web Hit".to_string(),
+                    url: "https://example.org/advisory".to_string(),
+                    snippet: "Advisory overview".to_string(),
+                    engine: "empty".to_string(),
+                    score: 1.0,
+                }],
+                ..Default::default()
+            })
+        }
+    }
+
+    #[tokio::test]
+    async fn explicit_sources_skip_auto_routed_verticals() {
+        let urls = Arc::new(Mutex::new(Vec::new()));
+        let fetcher: Arc<dyn Fetcher> = Arc::new(RecordingFetcher {
+            urls: Arc::clone(&urls),
+        });
+        let config = ResearchConfig {
+            sources: Some(vec![ResearchSource::Web]),
+            include_academic: false,
+            fetch_pages: false,
+            max_steps: 1,
+            ..Default::default()
+        };
+        let engine = ResearchEngine::with_search_provider(fetcher, Arc::new(EmptySearch), config);
+        let dossier = engine
+            .research("CVE-2026-1234 vulnerability exploit")
+            .await
+            .expect("research succeeds");
+
+        let seen = urls.lock().expect("urls lock");
+        assert!(
+            !seen.iter().any(|u| u.contains("services.nvd.nist.gov")),
+            "explicit sources must not trigger auto-routed NVD vertical, saw: {seen:?}"
+        );
+        assert!(
+            !dossier.citations.iter().any(|c| c.engine == "vuln"),
+            "explicit sources must not inject auto-routed vuln citations"
+        );
+    }
 }

@@ -328,3 +328,202 @@ url = "https://opendata-download-metfcst.smhi.se/api/category/snow1g/version/1/g
 query_url = "https://opendata-download-metfcst.smhi.se/api/category/snow1g/version/1/geotype/point/lon/{lon}/lat/{lat}/data.json"
 attribution_url = "https://opendata.smhi.se/apidocs/"
 notes = "Swedish Meteorological and Hydrological Institute zero-key JSON point forecast API (snow1g v1; replaces retired pmp3g)."
+
+[[sources]]
+id = "usgs-earthquakes-day"
+name = "USGS Earthquakes Past Day GeoJSON"
+region = "global"
+country = "GLOBAL"
+kind = "hazard"
+category = "earthquakes"
+format = "json"
+parser_kind = "json"
+auth = "none"
+tier = "C-live-api"
+enabled = true
+ttl_secs = 3600
+etag_enabled = true
+url = "https://earthquake.usgs.gov/earthquakes/feed/v1.0/summary/all_day.geojson"
+attribution_url = "https://earthquake.usgs.gov/"
+notes = "Live-verified zero-key public endpoint added in v0.5.3."
+
+[[sources]]
+id = "usgs-earthquakes-significant"
+name = "USGS Significant Earthquakes GeoJSON"
+region = "global"
+country = "GLOBAL"
+kind = "hazard"
+category = "earthquakes"
+format = "json"
+parser_kind = "json"
+auth = "none"
+tier = "C-live-api"
+enabled = true
+ttl_secs = 3600
+etag_enabled = true
+url = "https://earthquake.usgs.gov/earthquakes/feed/v1.0/summary/significant_month.geojson"
+attribution_url = "https://earthquake.usgs.gov/"
+notes = "Live-verified zero-key public endpoint added in v0.5.3."
+
+[[sources]]
+id = "noaa-swpc-kp-index"
+name = "NOAA SWPC Planetary K-Index JSON"
+region = "global"
+country = "GLOBAL"
+kind = "space-weather"
+category = "solar"
+format = "json"
+parser_kind = "json"
+auth = "none"
+tier = "C-live-api"
+enabled = true
+ttl_secs = 3600
+etag_enabled = true
+url = "https://services.swpc.noaa.gov/products/noaa-planetary-k-index.json"
+attribution_url = "https://www.swpc.noaa.gov/"
+notes = "Live-verified zero-key public endpoint added in v0.5.3."
+
+[[sources]]
+id = "noaa-swpc-alerts"
+name = "NOAA SWPC Space Weather Alerts JSON"
+region = "global"
+country = "GLOBAL"
+kind = "space-weather"
+category = "solar"
+format = "json"
+parser_kind = "json"
+auth = "none"
+tier = "C-live-api"
+enabled = true
+ttl_secs = 3600
+etag_enabled = true
+url = "https://services.swpc.noaa.gov/products/alerts.json"
+attribution_url = "https://www.swpc.noaa.gov/"
+notes = "Live-verified zero-key public endpoint added in v0.5.3."
+
+[[sources]]
+id = "noaa-swpc-aurora"
+name = "NOAA SWPC Aurora Ovation JSON"
+region = "global"
+country = "GLOBAL"
+kind = "space-weather"
+category = "aurora"
+format = "json"
+parser_kind = "json"
+auth = "none"
+tier = "C-live-api"
+enabled = true
+ttl_secs = 3600
+etag_enabled = true
+url = "https://services.swpc.noaa.gov/json/ovation_aurora_latest.json"
+attribution_url = "https://www.swpc.noaa.gov/"
+notes = "Live-verified zero-key public endpoint added in v0.5.3."
+
+[[sources]]
+id = "nasa-eonet-events"
+name = "NASA EONET Natural Events API"
+region = "global"
+country = "GLOBAL"
+kind = "hazard"
+category = "natural-events"
+format = "json"
+parser_kind = "json"
+auth = "none"
+tier = "C-live-api"
+enabled = true
+ttl_secs = 3600
+etag_enabled = true
+url = "https://eonet.gsfc.nasa.gov/api/v3/events?limit=10"
+attribution_url = "https://eonet.gsfc.nasa.gov/"
+notes = "Live-verified zero-key public endpoint added in v0.5.3."
+
+[[sources]]
+id = "open-meteo-archive-sample"
+name = "Open-Meteo Historical Weather API"
+region = "global"
+country = "GLOBAL"
+kind = "weather"
+category = "historical"
+format = "json"
+parser_kind = "json"
+auth = "none"
+tier = "C-live-api"
+enabled = true
+ttl_secs = 3600
+etag_enabled = true
+url = "https://archive-api.open-meteo.com/v1/archive?latitude=52.52&longitude=13.41&start_date=2025-01-01&end_date=2025-01-02&daily=temperature_2m_max"
+attribution_url = "https://open-meteo.com/"
+notes = "Live-verified zero-key public endpoint added in v0.5.3."
+
+[[sources]]
+id = "open-meteo-aq-sample"
+name = "Open-Meteo Air Quality Sample API"
+region = "global"
+country = "GLOBAL"
+kind = "weather"
+category = "air-quality"
+format = "json"
+parser_kind = "json"
+auth = "none"
+tier = "C-live-api"
+enabled = true
+ttl_secs = 3600
+etag_enabled = true
+url = "https://air-quality-api.open-meteo.com/v1/air-quality?latitude=52.52&longitude=13.41&current=pm10,pm2_5"
+attribution_url = "https://open-meteo.com/"
+notes = "Live-verified zero-key public endpoint added in v0.5.3."
+
+[[sources]]
+id = "fraunhofer-energy-charts"
+name = "Fraunhofer Energy-Charts Signal API"
+region = "europe"
+country = "EU"
+kind = "energy"
+category = "grid"
+format = "json"
+parser_kind = "json"
+auth = "none"
+tier = "C-live-api"
+enabled = true
+ttl_secs = 900
+etag_enabled = true
+url = "https://api.energy-charts.info/signal?country=de"
+query_url = "https://api.energy-charts.info/signal?country={country}"
+attribution_url = "https://energy-charts.info/"
+notes = "Live-verified zero-key European renewable grid share and electricity signal API."
+
+[[sources]]
+id = "uk-carbon-intensity"
+name = "UK National Grid Carbon Intensity API"
+region = "europe"
+country = "GB"
+kind = "energy"
+category = "emissions"
+format = "json"
+parser_kind = "json"
+auth = "none"
+tier = "C-live-api"
+enabled = true
+ttl_secs = 1800
+etag_enabled = true
+url = "https://api.carbonintensity.org.uk/intensity"
+attribution_url = "https://carbonintensity.org.uk/"
+notes = "Live-verified zero-key half-hourly UK grid gCO2/kWh actuals and 48h forecast."
+
+[[sources]]
+id = "celestrak-stations-gp"
+name = "CelesTrak NORAD Orbital Elements API"
+region = "global"
+country = "GLOBAL"
+kind = "space"
+category = "satellites"
+format = "json"
+parser_kind = "json"
+auth = "none"
+tier = "C-live-api"
+enabled = true
+ttl_secs = 3600
+etag_enabled = true
+url = "https://celestrak.org/NORAD/elements/gp.php?GROUP=stations&FORMAT=json"
+attribution_url = "https://celestrak.org/"
+notes = "Live-verified zero-key NORAD GP orbital elements for space stations and satellites."

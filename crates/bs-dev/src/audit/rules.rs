@@ -362,6 +362,12 @@ pub const RULE_CATALOG: &[RuleDef] = &[
         message: "Missing OpenGraph og:image",
     },
     RuleDef {
+        code: "OG_IMAGE_SVG",
+        severity: Severity::Warning,
+        category: RuleCategory::Seo,
+        message: "OpenGraph og:image points to an SVG; use raster .png/.jpg/.webp for X, Discord, Slack, and Reddit unfurls",
+    },
+    RuleDef {
         code: "OG_URL_MISSING",
         severity: Severity::Notice,
         category: RuleCategory::Seo,
@@ -820,7 +826,73 @@ pub const RULE_CATALOG: &[RuleDef] = &[
         category: RuleCategory::Accessibility,
         message: "Positive tabindex disrupts keyboard order",
     },
+    RuleDef {
+        code: "GITHUB_REPO_RAW_DOCS_HINT",
+        severity: Severity::Notice,
+        category: RuleCategory::Geo,
+        message: "GitHub repo shell detected: THIN_CONTENT and HTML_SIZE_LARGE suppressed; audit raw README.md, llms.txt, and server.json directly",
+    },
 ];
+
+fn is_github_repo_root_url(raw: &str) -> bool {
+    let Ok(parsed) = url::Url::parse(raw) else {
+        return false;
+    };
+    if !matches!(parsed.scheme(), "http" | "https") {
+        return false;
+    }
+    let Some(host) = parsed.host_str() else {
+        return false;
+    };
+    if !host.eq_ignore_ascii_case("github.com") && !host.eq_ignore_ascii_case("www.github.com") {
+        return false;
+    }
+    let segments: Vec<&str> = parsed
+        .path_segments()
+        .map(|s| s.filter(|seg| !seg.is_empty()).collect())
+        .unwrap_or_default();
+    if segments.len() != 2 {
+        return false;
+    }
+    let owner = segments[0].to_ascii_lowercase();
+    !matches!(
+        owner.as_str(),
+        "features"
+            | "settings"
+            | "notifications"
+            | "marketplace"
+            | "explore"
+            | "topics"
+            | "collections"
+            | "orgs"
+            | "sponsors"
+            | "about"
+            | "pricing"
+            | "security"
+            | "enterprise"
+            | "login"
+            | "join"
+            | "signup"
+            | "search"
+            | "pulls"
+            | "issues"
+    )
+}
+
+fn is_og_image_svg(sel: &Selector) -> bool {
+    all_attrs(sel, "meta[property='og:image']", "content")
+        .into_iter()
+        .any(|val| {
+            let clean = val
+                .trim()
+                .to_ascii_lowercase()
+                .split(['?', '#'])
+                .next()
+                .unwrap_or("")
+                .to_string();
+            clean.ends_with(".svg") || clean.ends_with(".svgz")
+        })
+}
 
 /// Evaluates the 125-rule catalog against the parsed document, HTTP headers, robots, GEO, and AEO state.
 #[must_use]
@@ -859,6 +931,7 @@ fn eval_rules_inner(
     let body_text = first_text(sel, "body").unwrap_or_default();
     let word_count = body_text.split_whitespace().count();
     let is_https = url.starts_with("https://");
+    let is_github_repo = is_github_repo_root_url(url);
 
     let mut check = |code: &'static str, cond: bool| {
         if let Some(ref mut seen) = evaluated {
@@ -944,7 +1017,8 @@ fn eval_rules_inner(
     );
     check("H2_MISSING", h2_count == 0);
     check("HEADING_HIERARCHY_SKIP", has_heading_skip(sel));
-    check("THIN_CONTENT", word_count < 100);
+    check("THIN_CONTENT", !is_github_repo && word_count < 100);
+    check("GITHUB_REPO_RAW_DOCS_HINT", is_github_repo);
     check(
         "LOW_TEXT_HTML_RATIO",
         !html.is_empty() && (body_text.len() * 100 / html.len()) < 10,
@@ -1029,6 +1103,7 @@ fn eval_rules_inner(
         "OG_IMAGE_MISSING",
         count_sel(sel, "meta[property='og:image']") == 0,
     );
+    check("OG_IMAGE_SVG", is_og_image_svg(sel));
     check(
         "OG_URL_MISSING",
         count_sel(sel, "meta[property='og:url']") == 0,
@@ -1207,7 +1282,10 @@ fn eval_rules_inner(
         });
     check("MIXED_CONTENT_SCRIPT", has_mixed_script);
     check("MIXED_CONTENT_IMAGE", img_stats.has_mixed_content);
-    check("HTML_SIZE_LARGE", html.len() > 250 * 1024);
+    check(
+        "HTML_SIZE_LARGE",
+        !is_github_repo && html.len() > 250 * 1024,
+    );
     check("EXCESSIVE_SCRIPT_TAGS", count_sel(sel, "script") > 20);
     let has_render_blocking_script = sel.css("head script[src]").is_ok_and(|els| {
         els.into_iter().any(|el| {
@@ -1762,6 +1840,134 @@ mod tests {
             assert!(
                 !good_codes.contains(should_not_fire),
                 "unexpected false positive for {should_not_fire}"
+            );
+        }
+    }
+
+    #[test]
+    fn github_repo_root_suppresses_shell_warnings_and_adds_hint() {
+        let big_shell = format!(
+            "<!doctype html><html lang='en'><head><title>owner/repo</title></head><body><h1>Repo</h1><!-- {} --></body></html>",
+            "x".repeat(260 * 1024)
+        );
+        let sel = Selector::parse_bytes(
+            big_shell.as_bytes(),
+            "https://github.com/priaansh-gupta/beast-search",
+            None,
+        );
+        let robots = RobotsAudit {
+            found: true,
+            wildcard_disallow_all: false,
+            ai_bot_status: BTreeMap::new(),
+            sitemaps: Vec::new(),
+        };
+        let geo = GeoEndpointsReport {
+            llms_txt: GeoEndpointStatus::Missing,
+            llms_full_txt: GeoEndpointStatus::Missing,
+            ai_json: GeoEndpointStatus::Missing,
+        };
+        let aeo = analyze_aeo(&sel);
+
+        let gh_issues = evaluate_rules(
+            "https://github.com/priaansh-gupta/beast-search",
+            &big_shell,
+            &[],
+            &sel,
+            &robots,
+            &geo,
+            &aeo,
+        );
+        let gh_codes: BTreeSet<&str> = gh_issues.iter().map(|i| i.code.as_str()).collect();
+        assert!(!gh_codes.contains("THIN_CONTENT"));
+        assert!(!gh_codes.contains("HTML_SIZE_LARGE"));
+        assert!(gh_codes.contains("GITHUB_REPO_RAW_DOCS_HINT"));
+
+        // Non-repo URL (and deeper GitHub subpath) still fires THIN_CONTENT and HTML_SIZE_LARGE.
+        let other_issues = evaluate_rules(
+            "https://example.com/",
+            &big_shell,
+            &[],
+            &sel,
+            &robots,
+            &geo,
+            &aeo,
+        );
+        let other_codes: BTreeSet<&str> = other_issues.iter().map(|i| i.code.as_str()).collect();
+        assert!(other_codes.contains("THIN_CONTENT"));
+        assert!(other_codes.contains("HTML_SIZE_LARGE"));
+        assert!(!other_codes.contains("GITHUB_REPO_RAW_DOCS_HINT"));
+        assert!(!is_github_repo_root_url(
+            "https://github.com/priaansh-gupta/beast-search/blob/main/README.md"
+        ));
+        assert!(!is_github_repo_root_url(
+            "https://github.com/features/copilot"
+        ));
+        assert!(is_github_repo_root_url(
+            "https://github.com/priaansh-gupta/beast-search/"
+        ));
+    }
+
+    #[test]
+    fn og_image_svg_warns_only_for_svg_targets() {
+        let robots = RobotsAudit {
+            found: true,
+            wildcard_disallow_all: false,
+            ai_bot_status: BTreeMap::new(),
+            sitemaps: Vec::new(),
+        };
+        let geo = GeoEndpointsReport {
+            llms_txt: GeoEndpointStatus::Missing,
+            llms_full_txt: GeoEndpointStatus::Missing,
+            ai_json: GeoEndpointStatus::Missing,
+        };
+
+        for svg_url in [
+            "https://example.com/card.svg",
+            "https://example.com/card.SVG?v=2#top",
+            "https://example.com/card.svgz",
+        ] {
+            let html = format!(
+                "<!doctype html><html><head><meta property=\"og:image\" content=\"{svg_url}\"></head><body><h1>Hi</h1></body></html>"
+            );
+            let sel = Selector::parse_bytes(html.as_bytes(), "https://example.com/", None);
+            let aeo = analyze_aeo(&sel);
+            let issues = evaluate_rules(
+                "https://example.com/",
+                &html,
+                &[],
+                &sel,
+                &robots,
+                &geo,
+                &aeo,
+            );
+            assert!(
+                issues.iter().any(|i| i.code == "OG_IMAGE_SVG"),
+                "expected OG_IMAGE_SVG for {svg_url}"
+            );
+        }
+
+        for raster_url in [
+            "https://example.com/card.png",
+            "https://example.com/card.jpg?w=1200",
+            "https://example.com/card.webp",
+        ] {
+            let html = format!(
+                "<!doctype html><html><head><meta property=\"og:image\" content=\"{raster_url}\"></head><body><h1>Hi</h1></body></html>"
+            );
+            let sel = Selector::parse_bytes(html.as_bytes(), "https://example.com/", None);
+            let aeo = analyze_aeo(&sel);
+            let issues = evaluate_rules(
+                "https://example.com/",
+                &html,
+                &[],
+                &sel,
+                &robots,
+                &geo,
+                &aeo,
+            );
+            assert!(
+                !issues.iter().any(|i| i.code == "OG_IMAGE_SVG"),
+                "unexpected OG_IMAGE_SVG for {raster_url}"
             );
         }
     }

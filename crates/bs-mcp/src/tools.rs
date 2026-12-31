@@ -465,12 +465,15 @@ fn lookup_action_spec(action: &str) -> Option<ActionSpec> {
             example2: r#"{"action":"batch","params_json":"{\"compact\":true,\"max_concurrency\":4}","batch":[]}"#,
         },
         "git" => ActionSpec {
-            summary: "Ingest repos, build rebuild prompts, inspect file history, generate Mermaid diagrams/wikis, or search registries.",
+            summary: "Ingest repos, build rebuild prompts, inspect file history, generate Mermaid diagrams/wikis, or search registries. reverse and history_file are options under action='ingest' (not standalone action values).",
             required: &[],
             optional: &[
                 "action",
                 "target",
+                "url",
+                "subpath",
                 "query",
+                "category",
                 "ecosystem",
                 "branch",
                 "compress",
@@ -479,9 +482,9 @@ fn lookup_action_spec(action: &str) -> Option<ActionSpec> {
                 "history_file",
                 "limit",
             ],
-            conflicts: "Provide target for ingest/diagram/wiki/reverse/history or query for search/awesome.",
+            conflicts: "action in ingest|diagram|wiki|search|awesome (reverse and history_file are boolean/string options under action='ingest', not standalone actions); provide target/url for ingest|diagram|wiki or query for search|awesome.",
             example1: r#"{"action":"git","params_json":"{\"action\":\"search\",\"query\":\"serde\",\"ecosystem\":\"crates\"}"}"#,
-            example2: r#"{"action":"git","params_json":"{\"action\":\"ingest\",\"target\":\"owner/repo\",\"reverse\":true}"}"#,
+            example2: r#"{"action":"git","params_json":"{\"action\":\"ingest\",\"target\":\"owner/repo\",\"subpath\":\"src\",\"reverse\":true}"}"#,
         },
         "docs" => ActionSpec {
             summary: "Look up library docs (docs.rs, MDN, RFC, llms.txt) with local caching.",
@@ -1139,7 +1142,7 @@ pub fn tool_definitions_for_config(
                 },
                 "required": ["query"]
             },
-            "annotations": {"readOnlyHint": true, "openWorldHint": true}
+            "annotations": {"readOnlyHint": true, "destructiveHint": false, "idempotentHint": true, "openWorldHint": true}
         }),
         json!({
             "name": "fetch",
@@ -1149,7 +1152,7 @@ pub fn tool_definitions_for_config(
                 "properties": fetch_props,
                 "required": ["url"]
             },
-            "annotations": {"readOnlyHint": true, "openWorldHint": true}
+            "annotations": {"readOnlyHint": true, "destructiveHint": false, "idempotentHint": true, "openWorldHint": true}
         }),
     ];
 
@@ -1172,7 +1175,7 @@ pub fn tool_definitions_for_config(
                 },
                 "required": ["url"]
             },
-            "annotations": {"readOnlyHint": true, "openWorldHint": true}
+            "annotations": {"readOnlyHint": true, "destructiveHint": false, "idempotentHint": true, "openWorldHint": true}
         }));
         tools.push(json!({
             "name": "fetch_batch",
@@ -1185,7 +1188,7 @@ pub fn tool_definitions_for_config(
                 },
                 "required": ["urls"]
             },
-            "annotations": {"readOnlyHint": true, "openWorldHint": true}
+            "annotations": {"readOnlyHint": true, "destructiveHint": false, "idempotentHint": true, "openWorldHint": true}
         }));
         tools.push(json!({
             "name": "map",
@@ -1200,7 +1203,7 @@ pub fn tool_definitions_for_config(
                 },
                 "required": ["url"]
             },
-            "annotations": {"readOnlyHint": true, "openWorldHint": true}
+            "annotations": {"readOnlyHint": true, "destructiveHint": false, "idempotentHint": true, "openWorldHint": true}
         }));
         tools.push(json!({
             "name": "search_batch",
@@ -1213,7 +1216,7 @@ pub fn tool_definitions_for_config(
                 },
                 "required": ["queries"]
             },
-            "annotations": {"readOnlyHint": true, "openWorldHint": true}
+            "annotations": {"readOnlyHint": true, "destructiveHint": false, "idempotentHint": true, "openWorldHint": true}
         }));
         tools.push(json!({
             "name": "batch",
@@ -1241,7 +1244,7 @@ pub fn tool_definitions_for_config(
                 },
                 "required": ["steps"]
             },
-            "annotations": {"readOnlyHint": true, "openWorldHint": true}
+            "annotations": {"readOnlyHint": true, "destructiveHint": false, "idempotentHint": true, "openWorldHint": true}
         }));
         tools.extend(domain_tool_definitions(allow_local_roots));
         tools.extend(ext_domain_tool_definitions());
@@ -1474,7 +1477,16 @@ pub async fn execute_tool_with_options(
 
     match norm.as_str() {
         "batch" if allow_extended_tools => {
-            run_batch_tool(args, services, cache, no_fallbacks, allow_local_roots).await
+            let policy = crate::protocol::ActionPolicy::from_env();
+            run_batch_tool(
+                args,
+                services,
+                cache,
+                no_fallbacks,
+                allow_local_roots,
+                &policy,
+            )
+            .await
         }
         _ => {
             execute_leaf_tool(
@@ -1669,7 +1681,7 @@ fn domain_tool_definitions(allow_local_roots: &[PathBuf]) -> Vec<Value> {
                     "limit": {"type": "integer", "minimum": 0, "description": "Maximum results (default 8, max 50)"}
                 }
             },
-            "annotations": {"readOnlyHint": true, "openWorldHint": true}
+            "annotations": {"readOnlyHint": true, "destructiveHint": false, "idempotentHint": true, "openWorldHint": true}
         }),
         json!({
             "name": "reddit",
@@ -1685,7 +1697,7 @@ fn domain_tool_definitions(allow_local_roots: &[PathBuf]) -> Vec<Value> {
                     "limit": {"type": "integer", "minimum": 0, "description": "Maximum results (default 8, max 50)"}
                 }
             },
-            "annotations": {"readOnlyHint": true, "openWorldHint": true}
+            "annotations": {"readOnlyHint": true, "destructiveHint": false, "idempotentHint": true, "openWorldHint": true}
         }),
         json!({
             "name": "youtube",
@@ -1701,7 +1713,7 @@ fn domain_tool_definitions(allow_local_roots: &[PathBuf]) -> Vec<Value> {
                     "limit": {"type": "integer", "minimum": 0, "description": "Maximum results (default 8, max 50)"}
                 }
             },
-            "annotations": {"readOnlyHint": true, "openWorldHint": true}
+            "annotations": {"readOnlyHint": true, "destructiveHint": false, "idempotentHint": true, "openWorldHint": true}
         }),
         json!({
             "name": "doomscroll",
@@ -1715,7 +1727,7 @@ fn domain_tool_definitions(allow_local_roots: &[PathBuf]) -> Vec<Value> {
                 },
                 "required": ["topic"]
             },
-            "annotations": {"readOnlyHint": true, "openWorldHint": true}
+            "annotations": {"readOnlyHint": true, "destructiveHint": false, "idempotentHint": true, "openWorldHint": true}
         }),
         json!({
             "name": "intent",
@@ -1729,7 +1741,7 @@ fn domain_tool_definitions(allow_local_roots: &[PathBuf]) -> Vec<Value> {
                 },
                 "required": ["topic"]
             },
-            "annotations": {"readOnlyHint": true, "openWorldHint": true}
+            "annotations": {"readOnlyHint": true, "destructiveHint": false, "idempotentHint": true, "openWorldHint": true}
         }),
         json!({
             "name": "media",
@@ -1745,7 +1757,7 @@ fn domain_tool_definitions(allow_local_roots: &[PathBuf]) -> Vec<Value> {
                 },
                 "required": ["query"]
             },
-            "annotations": {"readOnlyHint": true, "openWorldHint": true}
+            "annotations": {"readOnlyHint": true, "destructiveHint": false, "idempotentHint": true, "openWorldHint": true}
         }),
         json!({
             "name": "papers",
@@ -1758,7 +1770,7 @@ fn domain_tool_definitions(allow_local_roots: &[PathBuf]) -> Vec<Value> {
                 },
                 "required": ["query"]
             },
-            "annotations": {"readOnlyHint": true, "openWorldHint": true}
+            "annotations": {"readOnlyHint": true, "destructiveHint": false, "idempotentHint": true, "openWorldHint": true}
         }),
         json!({
             "name": "startups",
@@ -1771,7 +1783,7 @@ fn domain_tool_definitions(allow_local_roots: &[PathBuf]) -> Vec<Value> {
                 },
                 "required": ["query"]
             },
-            "annotations": {"readOnlyHint": true, "openWorldHint": true}
+            "annotations": {"readOnlyHint": true, "destructiveHint": false, "idempotentHint": true, "openWorldHint": true}
         }),
         json!({
             "name": "maps",
@@ -1787,7 +1799,7 @@ fn domain_tool_definitions(allow_local_roots: &[PathBuf]) -> Vec<Value> {
                     "limit": {"type": "integer", "minimum": 0, "description": "Maximum results (default 8, max 50)"}
                 }
             },
-            "annotations": {"readOnlyHint": true, "openWorldHint": true}
+            "annotations": {"readOnlyHint": true, "destructiveHint": false, "idempotentHint": true, "openWorldHint": true}
         }),
         json!({
             "name": "social",
@@ -1802,7 +1814,7 @@ fn domain_tool_definitions(allow_local_roots: &[PathBuf]) -> Vec<Value> {
                 },
                 "required": ["query"]
             },
-            "annotations": {"readOnlyHint": true, "openWorldHint": true}
+            "annotations": {"readOnlyHint": true, "destructiveHint": false, "idempotentHint": true, "openWorldHint": true}
         }),
         json!({
             "name": "git",
@@ -1822,7 +1834,7 @@ fn domain_tool_definitions(allow_local_roots: &[PathBuf]) -> Vec<Value> {
                     "limit": {"type": "integer", "minimum": 0, "description": "Maximum results"}
                 }
             },
-            "annotations": {"readOnlyHint": true, "openWorldHint": true}
+            "annotations": {"readOnlyHint": true, "destructiveHint": false, "idempotentHint": true, "openWorldHint": true}
         }),
         json!({
             "name": "design",
@@ -1835,7 +1847,7 @@ fn domain_tool_definitions(allow_local_roots: &[PathBuf]) -> Vec<Value> {
                 },
                 "required": ["url"]
             },
-            "annotations": {"readOnlyHint": true, "openWorldHint": true}
+            "annotations": {"readOnlyHint": true, "destructiveHint": false, "idempotentHint": true, "openWorldHint": true}
         }),
         json!({
             "name": "audit",
@@ -1849,7 +1861,7 @@ fn domain_tool_definitions(allow_local_roots: &[PathBuf]) -> Vec<Value> {
                 },
                 "required": ["url"]
             },
-            "annotations": {"readOnlyHint": true, "openWorldHint": true}
+            "annotations": {"readOnlyHint": true, "destructiveHint": false, "idempotentHint": true, "openWorldHint": true}
         }),
     ];
 
@@ -1870,7 +1882,7 @@ fn domain_tool_definitions(allow_local_roots: &[PathBuf]) -> Vec<Value> {
                     "limit": {"type": "integer", "minimum": 0, "description": "Maximum results (default 25, max 200)"}
                 }
             },
-            "annotations": {"readOnlyHint": true, "openWorldHint": false}
+            "annotations": {"readOnlyHint": true, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false}
         }));
     }
 
@@ -2044,6 +2056,7 @@ pub async fn execute_custom_source_readonly(
         .map(|(k, v)| (k.clone(), v.clone()))
         .collect();
     let mut cred_hash: Option<String> = None;
+    let mut resolved_secret: Option<bs_core::auth::SecretString> = None;
 
     if spec.auth != CustomSourceAuthMode::None {
         let auth_dir = default_auth_dir();
@@ -2074,6 +2087,7 @@ pub async fn execute_custom_source_readonly(
             secret = Some(bs_core::auth::SecretString::new(val));
         }
         if let Some(sec) = secret {
+            resolved_secret = Some(sec.clone());
             cred_hash = Some(bs_core::auth::account_hash(sec.as_bytes()));
             let raw = sec
                 .expose_secret()
@@ -2090,6 +2104,10 @@ pub async fn execute_custom_source_readonly(
                 CustomSourceAuthMode::Cookie => {
                     headers.push(("Cookie".to_string(), raw.to_string()));
                 }
+                CustomSourceAuthMode::ApiKeyPath => {
+                    target_url = target_url.replace("{api_key}", raw);
+                }
+                CustomSourceAuthMode::ApiKeyBody => {}
                 CustomSourceAuthMode::Basic => {
                     // Basic auth expects caller-encoded or raw credentials via bs sources CLI.
                     headers.push(("Authorization".to_string(), format!("Basic {raw}")));
@@ -2131,8 +2149,36 @@ pub async fn execute_custom_source_readonly(
             .body_template
             .as_deref()
             .unwrap_or(r#"{"query":"{query}","limit":{limit}}"#);
-        req.body = Some(render_json_body_template(tpl, query, cap).into_bytes());
-        req.content_type = Some("application/json".to_string());
+        let mut rendered = render_json_body_template(tpl, query, cap);
+        if spec.auth == CustomSourceAuthMode::ApiKeyBody
+            && let Some(ref sec) = resolved_secret
+            && let Ok(raw_sec) = sec.expose_secret()
+            && let Ok(mut json_val) = serde_json::from_str::<serde_json::Value>(&rendered)
+            && let Some(obj) = json_val.as_object_mut()
+        {
+            let key_field = spec
+                .param_name
+                .as_deref()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .unwrap_or("api_key");
+            obj.insert(
+                key_field.to_string(),
+                serde_json::Value::String(raw_sec.to_string()),
+            );
+            if let Ok(serialized) = serde_json::to_string(&json_val) {
+                rendered = serialized;
+            }
+        }
+        req.body = Some(rendered.into_bytes());
+        req.content_type = Some(
+            spec.content_type
+                .as_deref()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .unwrap_or("application/json")
+                .to_string(),
+        );
     }
 
     let resp = services
@@ -2141,7 +2187,17 @@ pub async fn execute_custom_source_readonly(
         .await
         .map_err(|e| e.to_string())?;
     let secret_params = spec.sensitive_param_names();
-    let redacted_url = redact_url_with_params(&resp.url, &secret_params);
+    let mut redacted_url = redact_url_with_params(&resp.url, &secret_params);
+    if spec.auth == CustomSourceAuthMode::ApiKeyPath
+        && let Some(ref sec) = resolved_secret
+        && let Ok(raw_sec) = sec.expose_secret()
+        && !raw_sec.is_empty()
+    {
+        let enc = url_encode_component(raw_sec);
+        redacted_url = redacted_url
+            .replace(&enc, "[REDACTED]")
+            .replace(raw_sec, "[REDACTED]");
+    }
     let body_str = String::from_utf8_lossy(&resp.body);
     let ct = resp.content_type.to_ascii_lowercase();
 
@@ -2289,5 +2345,44 @@ mod limit_tests {
         let skill = compact_action_schema("skill_search").expect("skill_search schema");
         assert!(skill["properties"]["query"].is_object());
         assert!(skill["properties"]["target"].is_object());
+
+        let git_help = action_help_card("git").expect("git help");
+        assert!(git_help.contains("subpath"));
+        assert!(git_help.contains("url"));
+        assert!(git_help.contains("category"));
+        assert!(git_help.contains("action='ingest'"));
+    }
+
+    #[test]
+    #[allow(deprecated)]
+    fn all_exposed_tools_have_four_explicit_boolean_annotations() {
+        let mut all_tools = Vec::new();
+        all_tools.push(bs_run_tool_definition_all());
+        all_tools.extend(tool_definitions_for_config(
+            McpMode::Full,
+            true,
+            &[],
+            &[PathBuf::from(".")],
+        ));
+        all_tools.extend(discover_tool_definitions());
+
+        assert!(!all_tools.is_empty());
+        for tool in all_tools {
+            let name = tool["name"].as_str().unwrap_or("<unnamed>");
+            let ann = tool["annotations"]
+                .as_object()
+                .unwrap_or_else(|| panic!("tool '{name}' missing annotations"));
+            for hint in [
+                "readOnlyHint",
+                "destructiveHint",
+                "idempotentHint",
+                "openWorldHint",
+            ] {
+                assert!(
+                    ann.get(hint).and_then(Value::as_bool).is_some(),
+                    "tool '{name}' missing explicit boolean annotation '{hint}'"
+                );
+            }
+        }
     }
 }

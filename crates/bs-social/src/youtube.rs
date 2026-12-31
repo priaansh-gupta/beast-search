@@ -74,6 +74,42 @@ pub struct YouTubeTranscript {
     pub segments: Vec<TranscriptSegment>,
     /// Matching timestamped quotes if a quote query was supplied.
     pub quotes: Vec<TimestampQuote>,
+    /// Video title if available.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
+    /// Channel / author display name if available.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub author: Option<String>,
+    /// Video description text (`shortDescription`) if available.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
+    /// Video duration in seconds if available.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub duration_seconds: Option<u64>,
+    /// Parsed numeric view count if available.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub view_count: Option<u64>,
+    /// Video keywords / tags if available.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub keywords: Vec<String>,
+    /// Chapters parsed from player markers or description timestamps.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub chapters: Vec<VideoChapter>,
+    /// Normalized "Most Replayed" heat-map markers if exposed.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub heat_markers: Vec<HeatMarker>,
+    /// Top replayed moments with timestamped deep links.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub top_replayed: Vec<TimestampQuote>,
+    /// Public thumbnail URLs exposed by the player or oEmbed.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub thumbnail_urls: Vec<String>,
+    /// Public storyboard spec URL if exposed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub storyboard_url: Option<String>,
+    /// Playback or caption gating flags detected on the page.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub gating_flags: Option<PlayerGateFlags>,
     /// Non-fatal diagnostic warnings (e.g. empty 200 OK timedtext response).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub warnings: Vec<String>,
@@ -915,7 +951,351 @@ fn select_best_caption_track<'a>(
         .or_else(|| tracks.first())
 }
 
-/// Extracts `--transcript` captions for a video and optionally searches for timestamped quotes.
+/// Podcast episode metadata and `<podcast:transcript>` links parsed from RSS.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PodcastEpisodeMeta {
+    /// Episode title.
+    pub title: String,
+    /// Episode link or enclosure URL if present.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub url: Option<String>,
+    /// `<itunes:summary>` or `<description>` text.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub summary: Option<String>,
+    /// `<itunes:duration>` raw string (e.g. `"01:02:03"` or `"3723"`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub duration: Option<String>,
+    /// Transcript links declared via `<podcast:transcript url="..." type="..."/>`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub transcript_urls: Vec<(String, String)>,
+}
+
+/// Extracts YouTube thumbnail URLs from `videoDetails.thumbnail.thumbnails`.
+#[must_use]
+pub fn parse_thumbnail_urls(player: &Value) -> Vec<String> {
+    let Some(arr) = player
+        .pointer("/videoDetails/thumbnail/thumbnails")
+        .and_then(Value::as_array)
+    else {
+        return Vec::new();
+    };
+    let mut urls: Vec<String> = arr
+        .iter()
+        .filter_map(|v| v.get("url").and_then(Value::as_str))
+        .map(str::trim)
+        .filter(|s| s.starts_with("https://") || s.starts_with("http://"))
+        .map(str::to_string)
+        .collect();
+    urls.dedup();
+    urls
+}
+
+/// Extracts the public storyboard spec URL if exposed by `storyboards.playerStoryboardSpecRenderer`.
+#[must_use]
+pub fn parse_storyboard_url(player: &Value) -> Option<String> {
+    player
+        .pointer("/storyboards/playerStoryboardSpecRenderer/spec")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| s.starts_with("https://") || s.starts_with("http://"))
+        .map(str::to_string)
+}
+
+/// Selects up to `max_peaks` highest-intensity heat-map markers as deep-linked moments.
+#[must_use]
+pub fn top_replayed_peaks(
+    video_id: &str,
+    markers: &[HeatMarker],
+    max_peaks: usize,
+) -> Vec<TimestampQuote> {
+    if markers.is_empty() || max_peaks == 0 {
+        return Vec::new();
+    }
+    let mut sorted: Vec<&HeatMarker> = markers.iter().collect();
+    sorted.sort_by(|a, b| {
+        b.intensity_score
+            .partial_cmp(&a.intensity_score)
+            .unwrap_or(std::cmp::Ordering::Equal)
+    });
+    sorted
+        .into_iter()
+        .take(max_peaks)
+        .map(|m| {
+            let secs = m.start_millis / 1_000;
+            TimestampQuote {
+                start_secs: secs as f64,
+                timestamp: format_timestamp(secs),
+                text: format!("Most replayed peak (intensity {:.2})", m.intensity_score),
+                url: format!("https://www.youtube.com/watch?v={video_id}&t={secs}s"),
+            }
+        })
+        .collect()
+}
+
+/// Fetches a read-only public InnerTube `player` payload when watch-page HTML omits captions.
+async fn fetch_innertube_player(fetcher: Arc<dyn Fetcher>, video_id: &str) -> Option<Value> {
+    let url = "https://www.youtube.com/youtubei/v1/player?prettyPrint=false";
+    let body = serde_json::json!({
+        "context": {
+            "client": {
+                "clientName": "WEB",
+                "clientVersion": "2.20250101.00.00",
+                "hl": "en",
+                "gl": "US"
+            }
+        },
+        "videoId": video_id
+    });
+    let body_bytes = serde_json::to_vec(&body).ok()?;
+    let req = bs_core::traits::FetchRequest {
+        url: url.to_string(),
+        method: bs_core::traits::HttpMethod::Post,
+        headers: vec![
+            ("Content-Type".to_string(), "application/json".to_string()),
+            ("Origin".to_string(), "https://www.youtube.com".to_string()),
+        ],
+        content_type: Some("application/json".to_string()),
+        body: Some(body_bytes),
+        timeout_ms: 10_000,
+        max_redirects: 0,
+        impersonate: bs_core::traits::ImpersonateProfile::Chrome,
+        stealthy_headers: true,
+        allow_fallbacks: false,
+        solve_challenges: false,
+        ..Default::default()
+    };
+    let resp = fetcher.fetch(req).await.ok()?;
+    if resp.status != 200 {
+        return None;
+    }
+    serde_json::from_slice::<Value>(&resp.body).ok()
+}
+
+/// Deduplicates rolling caption lines where each new cue repeats the previous cue's text.
+#[must_use]
+pub fn dedup_rolling_segments(segments: Vec<TranscriptSegment>) -> Vec<TranscriptSegment> {
+    let mut out: Vec<TranscriptSegment> = Vec::with_capacity(segments.len());
+    for seg in segments {
+        let trimmed = seg.text.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        if let Some(prev) = out.last_mut() {
+            if prev.text.eq_ignore_ascii_case(trimmed) {
+                prev.duration_secs = prev.duration_secs.max(
+                    (seg.start_secs + seg.duration_secs - prev.start_secs).max(prev.duration_secs),
+                );
+                continue;
+            }
+            if trimmed.starts_with(&prev.text) {
+                prev.text = trimmed.to_string();
+                prev.duration_secs =
+                    (seg.start_secs + seg.duration_secs - prev.start_secs).max(prev.duration_secs);
+                continue;
+            }
+        }
+        out.push(TranscriptSegment {
+            start_secs: seg.start_secs,
+            duration_secs: seg.duration_secs,
+            text: trimmed.to_string(),
+        });
+    }
+    out
+}
+
+/// Parses a WebVTT (`.vtt`) subtitle file into ordered, deduplicated segments.
+#[must_use]
+pub fn parse_webvtt(vtt: &str) -> Vec<TranscriptSegment> {
+    let mut segments = Vec::new();
+    let mut cur_timing: Option<(f64, f64)> = None;
+    let mut cur_lines: Vec<String> = Vec::new();
+
+    let flush = |timing: &mut Option<(f64, f64)>,
+                 lines: &mut Vec<String>,
+                 out: &mut Vec<TranscriptSegment>| {
+        if let Some((start, end)) = timing.take() {
+            let joined = lines.join(" ").trim().to_string();
+            let stripped = strip_inline_tags(&joined);
+            let clean = decode_xml_entities(&stripped).trim().to_string();
+            if !clean.is_empty() {
+                out.push(TranscriptSegment {
+                    start_secs: start,
+                    duration_secs: (end - start).max(0.0),
+                    text: clean,
+                });
+            }
+        }
+        lines.clear();
+    };
+
+    for raw_line in vtt.lines() {
+        let line = raw_line.trim().trim_start_matches('\u{feff}');
+        if line.is_empty() {
+            flush(&mut cur_timing, &mut cur_lines, &mut segments);
+            continue;
+        }
+        if line.starts_with("WEBVTT") || line.starts_with("NOTE") || line.starts_with("STYLE") {
+            continue;
+        }
+        if let Some((start_s, end_s)) = line.split_once("-->") {
+            flush(&mut cur_timing, &mut cur_lines, &mut segments);
+            let end_token = end_s.split_whitespace().next().unwrap_or(end_s);
+            if let (Some(start), Some(end)) = (
+                parse_cue_timestamp(start_s.trim()),
+                parse_cue_timestamp(end_token.trim()),
+            ) {
+                cur_timing = Some((start, end));
+            }
+            continue;
+        }
+        if cur_timing.is_some() {
+            cur_lines.push(line.to_string());
+        }
+    }
+    flush(&mut cur_timing, &mut cur_lines, &mut segments);
+    dedup_rolling_segments(segments)
+}
+
+/// Parses a SubRip (`.srt`) subtitle file into ordered, deduplicated segments.
+#[must_use]
+pub fn parse_srt(srt: &str) -> Vec<TranscriptSegment> {
+    parse_webvtt(srt)
+}
+
+fn parse_cue_timestamp(raw: &str) -> Option<f64> {
+    let clean = raw.trim().replace(',', ".");
+    let parts: Vec<&str> = clean.split(':').collect();
+    match parts.as_slice() {
+        [m, s] => {
+            let mins = m.parse::<f64>().ok()?;
+            let secs = s.parse::<f64>().ok()?;
+            Some(mins * 60.0 + secs)
+        }
+        [h, m, s] => {
+            let hrs = h.parse::<f64>().ok()?;
+            let mins = m.parse::<f64>().ok()?;
+            let secs = s.parse::<f64>().ok()?;
+            Some(hrs * 3600.0 + mins * 60.0 + secs)
+        }
+        _ => None,
+    }
+}
+
+/// Parses Podcast RSS `<item>` blocks for `<podcast:transcript>`, `<itunes:summary>`, and `<itunes:duration>`.
+#[must_use]
+pub fn parse_podcast_rss(xml: &str) -> Vec<PodcastEpisodeMeta> {
+    let mut out = Vec::new();
+    for item in extract_blocks(xml, "item") {
+        let title = extract_blocks(item, "title")
+            .into_iter()
+            .next()
+            .map(strip_cdata_and_tags)
+            .unwrap_or_default();
+        if title.is_empty() {
+            continue;
+        }
+        let url = extract_blocks(item, "link")
+            .into_iter()
+            .next()
+            .map(strip_cdata_and_tags)
+            .filter(|s| !s.is_empty());
+        let summary = extract_blocks(item, "itunes:summary")
+            .into_iter()
+            .next()
+            .or_else(|| extract_blocks(item, "description").into_iter().next())
+            .map(strip_cdata_and_tags)
+            .filter(|s| !s.is_empty());
+        let duration = extract_blocks(item, "itunes:duration")
+            .into_iter()
+            .next()
+            .map(strip_cdata_and_tags)
+            .filter(|s| !s.is_empty());
+        let mut transcript_urls = Vec::new();
+        let mut search: &str = item;
+        while let Some(pos) = search.find("<podcast:transcript") {
+            let rest = &search[pos..];
+            let Some(end) = rest.find('>') else { break };
+            let tag = &rest[..end];
+            if let Some(t_url) = extract_attr(tag, "url") {
+                let mime = extract_attr(tag, "type").unwrap_or_default();
+                transcript_urls.push((t_url, mime));
+            }
+            search = &rest[end + 1..];
+        }
+        out.push(PodcastEpisodeMeta {
+            title,
+            url,
+            summary,
+            duration,
+            transcript_urls,
+        });
+    }
+    out
+}
+
+fn strip_cdata_and_tags(raw: &str) -> String {
+    let no_outer = raw
+        .find('>')
+        .map_or(raw, |idx| &raw[idx + 1..])
+        .rsplit_once("</")
+        .map_or(raw, |(inner, _)| inner);
+    let no_cdata = no_outer
+        .trim()
+        .strip_prefix("<![CDATA[")
+        .and_then(|s| s.strip_suffix("]]>"))
+        .unwrap_or(no_outer);
+    decode_xml_entities(&strip_inline_tags(no_cdata))
+        .trim()
+        .to_string()
+}
+
+/// Fetches public `oEmbed` metadata for Vimeo or Dailymotion URLs (zero-key).
+pub async fn fetch_media_oembed(
+    fetcher: Arc<dyn Fetcher>,
+    media_url: &str,
+) -> SocialResult<YouTubeOEmbed> {
+    let trimmed = media_url.trim();
+    let endpoint = if trimmed.contains("vimeo.com") {
+        format!(
+            "https://vimeo.com/api/oembed.json?url={}",
+            encode_param(trimmed)
+        )
+    } else if trimmed.contains("dailymotion.com") || trimmed.contains("dai.ly") {
+        format!(
+            "https://www.dailymotion.com/services/oembed?url={}&format=json",
+            encode_param(trimmed)
+        )
+    } else {
+        return fetch_oembed(fetcher, trimmed).await;
+    };
+    let body = fetch_text(&*fetcher, api_get(endpoint), "media_oembed").await?;
+    let json: Value = serde_json::from_str(&body).map_err(|e| SocialError::SchemaChanged {
+        platform: "media_oembed".to_string(),
+        detail: format!("invalid oEmbed JSON: {e}"),
+    })?;
+    Ok(YouTubeOEmbed {
+        title: json
+            .get("title")
+            .and_then(Value::as_str)
+            .map(str::to_string),
+        author_name: json
+            .get("author_name")
+            .and_then(Value::as_str)
+            .map(str::to_string),
+        author_url: json
+            .get("author_url")
+            .and_then(Value::as_str)
+            .map(str::to_string),
+        thumbnail_url: json
+            .get("thumbnail_url")
+            .and_then(Value::as_str)
+            .map(str::to_string),
+    })
+}
+
+/// Extracts `--transcript` captions and rich metadata for any YouTube URL form
+/// (`/watch?v=`, `/shorts/`, `/live/`, `/embed/`, `youtu.be/`, bare 11-char ID),
+/// with pure-HTTP InnerTube `player` and `oEmbed` fallbacks (zero local binaries).
 pub async fn fetch_transcript(
     fetcher: Arc<dyn Fetcher>,
     video_id_or_url: &str,
@@ -925,58 +1305,154 @@ pub async fn fetch_transcript(
     let video_id = extract_video_id(video_id_or_url)
         .ok_or_else(|| SocialError::InvalidInput("invalid YouTube video ID or URL".to_string()))?;
     let watch_url = format!("https://www.youtube.com/watch?v={video_id}");
-    let html = fetch_text(&*fetcher, public_html_get(watch_url), "youtube").await?;
-    let player = extract_embedded_json(&html, "ytInitialPlayerResponse").ok_or_else(|| {
-        SocialError::SchemaChanged {
-            platform: "youtube".to_string(),
-            detail: "ytInitialPlayerResponse not found on watch page".to_string(),
-        }
-    })?;
-
-    let tracks = parse_caption_tracks(&player);
-    if tracks.is_empty() {
-        return Err(SocialError::SchemaChanged {
-            platform: "youtube".to_string(),
-            detail: "captionTracks missing (video may have no captions)".to_string(),
-        });
-    }
-
-    let lang = preferred_lang.unwrap_or("en");
-    let chosen =
-        select_best_caption_track(&tracks, lang).ok_or_else(|| SocialError::SchemaChanged {
-            platform: "youtube".to_string(),
-            detail: "no caption track available".to_string(),
-        })?;
-
-    let actual_lang = chosen.language_code.clone();
-    let mut body = fetch_text(&*fetcher, api_get(&chosen.base_url), "youtube_captions").await?;
     let mut warnings = Vec::new();
-    if body.trim().is_empty() {
-        let json3_url = if chosen.base_url.contains("fmt=") {
-            chosen.base_url.clone()
-        } else if chosen.base_url.contains('?') {
-            format!("{}&fmt=json3", chosen.base_url)
-        } else {
-            format!("{}?fmt=json3", chosen.base_url)
-        };
-        let mut fallback_req = api_get(json3_url);
-        fallback_req.impersonate = bs_core::traits::ImpersonateProfile::Chrome;
-        fallback_req.stealthy_headers = true;
-        if let Ok(fb_body) = fetch_text(&*fetcher, fallback_req, "youtube_captions").await
-            && !fb_body.trim().is_empty()
-        {
-            body = fb_body;
+    let html_opt = fetch_text(&*fetcher, public_html_get(watch_url), "youtube")
+        .await
+        .ok();
+    let mut player_opt = html_opt
+        .as_deref()
+        .and_then(|h| extract_embedded_json(h, "ytInitialPlayerResponse"));
+    let initial_data_opt = html_opt
+        .as_deref()
+        .and_then(|h| extract_embedded_json(h, "ytInitialData"));
+
+    let mut tracks = player_opt
+        .as_ref()
+        .map(parse_caption_tracks)
+        .unwrap_or_default();
+
+    // Step B: Read-only InnerTube player POST when watch-page HTML omits or returns empty caption tracks.
+    if tracks.is_empty()
+        && let Some(it_player) = fetch_innertube_player(Arc::clone(&fetcher), &video_id).await
+    {
+        let it_tracks = parse_caption_tracks(&it_player);
+        if !it_tracks.is_empty() {
+            tracks = it_tracks;
+        }
+        if player_opt.is_none() {
+            player_opt = Some(it_player);
         }
     }
-    let segments = if body.trim().is_empty() {
+
+    let mut title = None;
+    let mut author = None;
+    let mut description = None;
+    let mut duration_seconds = None;
+    let mut view_count = None;
+    let mut keywords = Vec::new();
+    let mut chapters = Vec::new();
+    let mut heat_markers = Vec::new();
+    let mut thumbnail_urls = Vec::new();
+    let mut storyboard_url = None;
+
+    if let Some(ref player) = player_opt {
+        if let Some(details) = parse_video_details(player, &video_id) {
+            title = details.title;
+            author = details.author;
+            description = details.short_description;
+            duration_seconds = details.length_seconds;
+            keywords = details.keywords;
+            chapters = details.chapters;
+        }
+        view_count = player
+            .pointer("/videoDetails/viewCount")
+            .and_then(parse_json_u64);
+        thumbnail_urls = parse_thumbnail_urls(player);
+        storyboard_url = parse_storyboard_url(player);
+        if chapters.is_empty() {
+            chapters = parse_youtube_chapters(player);
+        }
+        heat_markers = parse_heat_markers(player);
+    }
+
+    if let Some(ref data) = initial_data_opt {
+        if chapters.is_empty() {
+            chapters = parse_youtube_chapters(data);
+        }
+        if heat_markers.is_empty() {
+            heat_markers = parse_heat_markers(data);
+        }
+    }
+
+    // Step C: Automatic oEmbed fallback when watch-page HTML is blocked, gated, or lacks title/author.
+    if (title.is_none() || author.is_none())
+        && let Ok(oembed) = fetch_oembed(Arc::clone(&fetcher), &video_id).await
+    {
+        if title.is_none() {
+            title = oembed.title;
+        }
+        if author.is_none() {
+            author = oembed.author_name;
+        }
+        if thumbnail_urls.is_empty()
+            && let Some(thumb) = oembed.thumbnail_url
+        {
+            thumbnail_urls.push(thumb);
+        }
+    }
+
+    let top_replayed = top_replayed_peaks(&video_id, &heat_markers, 3);
+    let lang = preferred_lang.unwrap_or("en");
+    let mut actual_lang = lang.to_string();
+    let mut caption_body_empty = false;
+
+    let segments = if let Some(chosen) = select_best_caption_track(&tracks, lang) {
+        actual_lang = chosen.language_code.clone();
+        match fetch_text(&*fetcher, api_get(&chosen.base_url), "youtube_captions").await {
+            Ok(mut body) => {
+                if body.trim().is_empty() {
+                    let json3_url = if chosen.base_url.contains("fmt=") {
+                        chosen.base_url.clone()
+                    } else if chosen.base_url.contains('?') {
+                        format!("{}&fmt=json3", chosen.base_url)
+                    } else {
+                        format!("{}?fmt=json3", chosen.base_url)
+                    };
+                    let mut fallback_req = api_get(json3_url);
+                    fallback_req.impersonate = bs_core::traits::ImpersonateProfile::Chrome;
+                    fallback_req.stealthy_headers = true;
+                    if let Ok(fb_body) =
+                        fetch_text(&*fetcher, fallback_req, "youtube_captions").await
+                        && !fb_body.trim().is_empty()
+                    {
+                        body = fb_body;
+                    }
+                }
+                if body.trim().is_empty() {
+                    caption_body_empty = true;
+                    warnings.push(
+                        "YouTube timedtext returned an empty 200 OK response (track may be PO-token-gated or unavailable)"
+                            .to_string(),
+                    );
+                    Vec::new()
+                } else {
+                    let parsed = parse_timedtext_body(&body);
+                    if parsed.is_empty() {
+                        warnings.push(
+                            "YouTube timedtext returned a non-empty response that could not be parsed into transcript segments"
+                                .to_string(),
+                        );
+                    }
+                    dedup_rolling_segments(parsed)
+                }
+            }
+            Err(err) => {
+                warnings.push(format!("Failed to fetch timedtext captions: {err}"));
+                Vec::new()
+            }
+        }
+    } else {
         warnings.push(
-            "YouTube timedtext returned an empty 200 OK response (track may be PO-token-gated or unavailable); retry with optional --stt-sidecar or --media-sidecar"
+            "No public captionTracks exposed for this video; returning available metadata"
                 .to_string(),
         );
         Vec::new()
-    } else {
-        parse_timedtext_body(&body)
     };
+
+    let gating_flags = player_opt
+        .as_ref()
+        .map(|p| detect_player_gating(p, caption_body_empty));
+
     let quotes = quote_query
         .map(str::trim)
         .filter(|q| !q.is_empty())
@@ -988,6 +1464,18 @@ pub async fn fetch_transcript(
         language: actual_lang,
         segments,
         quotes,
+        title,
+        author,
+        description,
+        duration_seconds,
+        view_count,
+        keywords,
+        chapters,
+        heat_markers,
+        top_replayed,
+        thumbnail_urls,
+        storyboard_url,
+        gating_flags,
         warnings,
     })
 }
@@ -1711,8 +2199,8 @@ mod tests {
         mock.assert_no_fallbacks();
         assert!(tr.segments.is_empty());
         assert_eq!(tr.warnings.len(), 1);
-        assert!(tr.warnings[0].contains("--stt-sidecar"));
-        assert!(tr.warnings[0].contains("--media-sidecar"));
+        assert!(tr.warnings[0].contains("empty 200 OK"));
+        assert!(tr.warnings[0].contains("PO-token"));
     }
 
     #[test]
@@ -1854,5 +2342,81 @@ mod tests {
         assert!(flags.auth_or_challenge_gated);
         assert!(flags.potoken_required);
         assert!(flags.reason.as_deref().is_some_and(|r| r.contains("bot")));
+    }
+
+    #[tokio::test]
+    async fn unparseable_non_empty_timedtext_returns_warning() {
+        let watch_html = r#"<html><script>var ytInitialPlayerResponse = {"captions":{"playerCaptionsTracklistRenderer":{"captionTracks":[{"baseUrl":"https://www.youtube.com/api/timedtext?v=abc12345678","languageCode":"en"}]}}};</script></html>"#;
+        let mock = Arc::new(
+            MockFetcher::new()
+                .with_html("youtube.com/watch", watch_html)
+                .with_xml(
+                    "api/timedtext",
+                    "<html><body>not a timedtext feed</body></html>",
+                ),
+        );
+
+        let transcript = fetch_transcript(mock, "abc12345678", Some("en"), None)
+            .await
+            .expect("transcript should return with warning");
+        assert!(transcript.segments.is_empty());
+        assert!(
+            transcript
+                .warnings
+                .iter()
+                .any(|w| w.contains("could not be parsed")),
+            "expected parse warning, got: {:?}",
+            transcript.warnings
+        );
+    }
+
+    #[tokio::test]
+    async fn youtube_short_without_captions_returns_rich_metadata() {
+        let watch_html = r#"<html><script>var ytInitialPlayerResponse = {"videoDetails":{"videoId":"Jk3uu-eTrvA","title":"Fast Search Demo","author":"DevChan","shortDescription":"0:00 Intro\n0:25 Demo","lengthSeconds":"45","viewCount":"9876","keywords":["rust","search"],"thumbnail":{"thumbnails":[{"url":"https://i.ytimg.com/vi/Jk3uu-eTrvA/hqdefault.jpg"}]}},"storyboards":{"playerStoryboardSpecRenderer":{"spec":"https://i.ytimg.com/sb/Jk3uu-eTrvA/storyboard3_L$L/$N.jpg"}}};</script></html>"#;
+        let mock = Arc::new(MockFetcher::new().with_html("youtube.com/watch", watch_html));
+        let transcript = fetch_transcript(
+            mock,
+            "https://youtube.com/shorts/Jk3uu-eTrvA",
+            Some("en"),
+            None,
+        )
+        .await
+        .expect("shorts without captions should still return metadata");
+        assert_eq!(transcript.video_id, "Jk3uu-eTrvA");
+        assert_eq!(transcript.title.as_deref(), Some("Fast Search Demo"));
+        assert_eq!(transcript.author.as_deref(), Some("DevChan"));
+        assert_eq!(transcript.duration_seconds, Some(45));
+        assert_eq!(transcript.view_count, Some(9876));
+        assert_eq!(transcript.chapters.len(), 2);
+        assert_eq!(transcript.thumbnail_urls.len(), 1);
+        assert!(transcript.storyboard_url.is_some());
+        assert!(transcript.segments.is_empty());
+        assert!(!transcript.warnings.is_empty());
+    }
+
+    #[test]
+    fn webvtt_srt_and_podcast_rss_parse_cleanly() {
+        let vtt = "WEBVTT\n\n00:00:01.000 --> 00:00:03.000\nHello world\n\n00:00:03.000 --> 00:00:05.000\nHello world from Rust\n";
+        let segs = parse_webvtt(vtt);
+        assert_eq!(segs.len(), 1);
+        assert_eq!(segs[0].text, "Hello world from Rust");
+
+        let srt = "1\n00:00:01,500 --> 00:00:04,000\nFirst line\n\n2\n00:00:05,000 --> 00:00:08,000\nSecond line\n";
+        let srt_segs = parse_srt(srt);
+        assert_eq!(srt_segs.len(), 2);
+        assert!((srt_segs[0].start_secs - 1.5).abs() < 0.01);
+
+        let rss = r#"<rss><channel><item><title>Ep 1</title><link>https://example.com/ep1</link><itunes:summary>Great episode</itunes:summary><itunes:duration>12:34</itunes:duration><podcast:transcript url="https://example.com/ep1.vtt" type="text/vtt" /></item></channel></rss>"#;
+        let eps = parse_podcast_rss(rss);
+        assert_eq!(eps.len(), 1);
+        assert_eq!(eps[0].title, "Ep 1");
+        assert_eq!(eps[0].duration.as_deref(), Some("12:34"));
+        assert_eq!(
+            eps[0].transcript_urls,
+            vec![(
+                "https://example.com/ep1.vtt".to_string(),
+                "text/vtt".to_string()
+            )]
+        );
     }
 }

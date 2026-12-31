@@ -27,8 +27,8 @@ use tokio::task::JoinSet;
 
 use crate::types::{PlatformDiagnostic, SocialError, SocialResult, SocialSearchResponse};
 use crate::util::{
-    api_get, canonicalize_url, elapsed_ms, encode_param, error_to_diagnostic, fetch_json,
-    strip_html_tags, truncate_chars,
+    API_MAX_RETRIES, api_get, canonicalize_url, elapsed_ms, encode_param, error_to_diagnostic,
+    fetch_json, fetch_json_with_retry, strip_html_tags, truncate_chars,
 };
 
 /// Overlay entry schema for user-defined `books.toml` / `books.json` (`[[sources]]`).
@@ -857,7 +857,8 @@ async fn fetch_google_books(
         "https://www.googleapis.com/books/v1/volumes?q={}&filter=free-ebooks&maxResults={max_results}",
         encode_param(q)
     );
-    let val: Value = fetch_json(fetcher, api_get(url), "google_books").await?;
+    let val: Value =
+        fetch_json_with_retry(fetcher, api_get(url), "google_books", API_MAX_RETRIES).await?;
     let Some(items) = val.get("items").and_then(Value::as_array) else {
         return Ok(Vec::new());
     };

@@ -147,3 +147,761 @@ url = "https://api.gleif.org/api/v1/lei-records"
 query_url = "https://api.gleif.org/api/v1/lei-records?filter%5Bfulltext%5D={query}&page%5Bsize%5D={limit}"
 attribution_url = "https://www.gleif.org/en/lei-data/gleif-api"
 notes = "Global Legal Entity Identifier Foundation public corporate reference records."
+
+[[sources]]
+id = "defillama-chains"
+name = "DefiLlama Chains TVL API"
+region = "global"
+country = "GLOBAL"
+kind = "crypto"
+category = "defi"
+format = "json"
+parser_kind = "json"
+auth = "none"
+tier = "C-live-api"
+enabled = true
+ttl_secs = 3600
+etag_enabled = true
+url = "https://api.llama.fi/v2/chains"
+attribution_url = "https://defillama.com/"
+notes = "Live-verified zero-key public endpoint added in v0.5.3."
+
+[[sources]]
+id = "defillama-protocols"
+name = "DefiLlama Protocols TVL API"
+region = "global"
+country = "GLOBAL"
+kind = "crypto"
+category = "defi"
+format = "json"
+parser_kind = "json"
+auth = "none"
+tier = "C-live-api"
+enabled = true
+ttl_secs = 3600
+etag_enabled = true
+url = "https://api.llama.fi/protocols"
+attribution_url = "https://defillama.com/"
+notes = "Live-verified zero-key public endpoint added in v0.5.3."
+
+[[sources]]
+id = "defillama-fees"
+name = "DefiLlama Fees Overview API"
+region = "global"
+country = "GLOBAL"
+kind = "crypto"
+category = "defi"
+format = "json"
+parser_kind = "json"
+auth = "none"
+tier = "C-live-api"
+enabled = true
+ttl_secs = 3600
+etag_enabled = true
+url = "https://api.llama.fi/overview/fees"
+attribution_url = "https://defillama.com/"
+notes = "Live-verified zero-key public endpoint added in v0.5.3."
+
+[[sources]]
+id = "defillama-dexs"
+name = "DefiLlama DEX Volumes API"
+region = "global"
+country = "GLOBAL"
+kind = "crypto"
+category = "defi"
+format = "json"
+parser_kind = "json"
+auth = "none"
+tier = "C-live-api"
+enabled = true
+ttl_secs = 3600
+etag_enabled = true
+url = "https://api.llama.fi/overview/dexs"
+attribution_url = "https://defillama.com/"
+notes = "Live-verified zero-key public endpoint added in v0.5.3."
+
+[[sources]]
+id = "defillama-stablecoins"
+name = "DefiLlama Stablecoins API"
+region = "global"
+country = "GLOBAL"
+kind = "crypto"
+category = "defi"
+format = "json"
+parser_kind = "json"
+auth = "none"
+tier = "C-live-api"
+enabled = true
+ttl_secs = 3600
+etag_enabled = true
+url = "https://stablecoins.llama.fi/stablecoins?includePrices=true"
+attribution_url = "https://defillama.com/"
+notes = "Live-verified zero-key public endpoint added in v0.5.3."
+
+[[sources]]
+id = "defillama-yields"
+name = "DefiLlama Yields Pools API"
+region = "global"
+country = "GLOBAL"
+kind = "crypto"
+category = "defi"
+format = "json"
+parser_kind = "json"
+auth = "none"
+tier = "C-live-api"
+enabled = true
+ttl_secs = 3600
+etag_enabled = true
+url = "https://yields.llama.fi/pools"
+attribution_url = "https://defillama.com/"
+notes = "Live-verified zero-key public endpoint added in v0.5.3."
+
+[[sources]]
+id = "defillama-hacks"
+name = "DefiLlama Hacks History API"
+region = "global"
+country = "GLOBAL"
+kind = "crypto"
+category = "defi"
+format = "json"
+parser_kind = "json"
+auth = "none"
+tier = "C-live-api"
+enabled = true
+ttl_secs = 3600
+etag_enabled = true
+url = "https://api.llama.fi/hacks"
+attribution_url = "https://defillama.com/"
+notes = "Live-verified zero-key public endpoint added in v0.5.3."
+
+[[sources]]
+id = "exchangerate-api-open"
+name = "Open ExchangeRate API (Zero-Key)"
+region = "global"
+country = "GLOBAL"
+kind = "fx"
+category = "foreign-exchange"
+format = "json"
+parser_kind = "json"
+auth = "none"
+tier = "C-live-api"
+enabled = true
+ttl_secs = 3600
+etag_enabled = true
+url = "https://open.er-api.com/v6/latest/USD"
+attribution_url = "https://www.exchangerate-api.com/"
+notes = "Live-verified zero-key public endpoint added in v0.5.3."
+
+[[sources]]
+id = "coinbase-btc-candles"
+name = "Coinbase BTC / USD candles"
+region = "global"
+country = "GLOBAL"
+kind = "crypto"
+category = "spot"
+format = "json"
+parser_kind = "json"
+auth = "none"
+tier = "C-live-api"
+enabled = true
+ttl_secs = 300
+etag_enabled = true
+url = "https://api.exchange.coinbase.com/products/BTC-USD/candles?granularity=3600"
+attribution_url = "https://api.exchange.coinbase.com/products/BTC-USD/candles?granularity=3600"
+notes = "Hourly open, high, low, close and volume for BTC-USD. (Live-verified zero-key.)"
+
+[[sources]]
+id = "kraken-depth"
+name = "Kraken BTC / USD order book"
+region = "global"
+country = "GLOBAL"
+kind = "crypto"
+category = "spot"
+format = "json"
+parser_kind = "json"
+auth = "none"
+tier = "C-live-api"
+enabled = true
+ttl_secs = 300
+etag_enabled = true
+url = "https://api.kraken.com/0/public/Depth?pair=XBTUSD&count=10"
+attribution_url = "https://api.kraken.com/0/public/Depth?pair=XBTUSD&count=10"
+notes = "Ten levels of bids and asks for Kraken spot. (Live-verified zero-key.)"
+
+[[sources]]
+id = "deribit-perpetual"
+name = "Deribit BTC perpetual summary"
+region = "global"
+country = "GLOBAL"
+kind = "crypto"
+category = "futures"
+format = "json"
+parser_kind = "json"
+auth = "none"
+tier = "C-live-api"
+enabled = true
+ttl_secs = 300
+etag_enabled = true
+url = "https://www.deribit.com/api/v2/public/get_book_summary_by_instrument?instrument_name=BTC-PERPETUAL"
+attribution_url = "https://www.deribit.com/api/v2/public/get_book_summary_by_instrument?instrument_name=BTC-PERPETUAL"
+notes = "Open interest, funding, mark and last trade on BTC-PERPETUAL. (Live-verified zero-key.)"
+
+[[sources]]
+id = "alternative-me-sentiment"
+name = "Alternative.me Fear & Greed Index"
+region = "global"
+country = "GLOBAL"
+kind = "crypto"
+category = "insights"
+format = "json"
+parser_kind = "json"
+auth = "none"
+tier = "C-live-api"
+enabled = true
+ttl_secs = 300
+etag_enabled = true
+url = "https://api.alternative.me/fng/?limit=7"
+attribution_url = "https://api.alternative.me/fng/?limit=7"
+notes = "Seven daily readings of crypto market sentiment. (Live-verified zero-key.)"
+
+[[sources]]
+id = "binance-binance-ticker"
+name = "Binance 24h price change"
+region = "global"
+country = "GLOBAL"
+kind = "crypto"
+category = "spot"
+format = "json"
+parser_kind = "json"
+auth = "none"
+tier = "C-live-api"
+enabled = true
+ttl_secs = 300
+etag_enabled = true
+url = "https://data-api.binance.vision/api/v3/ticker/24hr?symbol=BTCUSDT"
+attribution_url = "https://data-api.binance.vision/api/v3/ticker/24hr?symbol=BTCUSDT"
+notes = "Rolling 24-hour BTC/USDT statistics and trade count. (Live-verified zero-key.)"
+
+[[sources]]
+id = "mempool-space-fees"
+name = "mempool.space Bitcoin fee estimates"
+region = "global"
+country = "GLOBAL"
+kind = "crypto"
+category = "on-chain"
+format = "json"
+parser_kind = "json"
+auth = "none"
+tier = "C-live-api"
+enabled = true
+ttl_secs = 300
+etag_enabled = true
+url = "https://mempool.space/api/v1/fees/recommended"
+attribution_url = "https://mempool.space/api/v1/fees/recommended"
+notes = "Estimated Bitcoin transaction fees by target speed. (Live-verified zero-key.)"
+
+[[sources]]
+id = "coinpaprika-global"
+name = "CoinPaprika Global crypto market"
+region = "global"
+country = "GLOBAL"
+kind = "crypto"
+category = "insights"
+format = "json"
+parser_kind = "json"
+auth = "none"
+tier = "C-live-api"
+enabled = true
+ttl_secs = 300
+etag_enabled = true
+url = "https://api.coinpaprika.com/v1/global"
+attribution_url = "https://api.coinpaprika.com/v1/global"
+notes = "Global market cap, trading volume and Bitcoin dominance. (Live-verified zero-key.)"
+
+[[sources]]
+id = "coinbase-ticker"
+name = "Coinbase BTC / USD ticker"
+region = "global"
+country = "GLOBAL"
+kind = "crypto"
+category = "spot"
+format = "json"
+parser_kind = "json"
+auth = "none"
+tier = "C-live-api"
+enabled = true
+ttl_secs = 300
+etag_enabled = true
+url = "https://api.exchange.coinbase.com/products/BTC-USD/ticker"
+attribution_url = "https://api.exchange.coinbase.com/products/BTC-USD/ticker"
+notes = "Last trade, best ask and best bid on Coinbase Exchange. (Live-verified zero-key.)"
+
+[[sources]]
+id = "deribit-volatility"
+name = "Deribit BTC historical volatility"
+region = "global"
+country = "GLOBAL"
+kind = "crypto"
+category = "futures"
+format = "json"
+parser_kind = "json"
+auth = "none"
+tier = "C-live-api"
+enabled = true
+ttl_secs = 300
+etag_enabled = true
+url = "https://www.deribit.com/api/v2/public/get_historical_volatility?currency=BTC"
+attribution_url = "https://www.deribit.com/api/v2/public/get_historical_volatility?currency=BTC"
+notes = "Time series of historical volatility for Bitcoin. (Live-verified zero-key.)"
+
+[[sources]]
+id = "defillama-solana"
+name = "DefiLlama Solana TVL history"
+region = "global"
+country = "GLOBAL"
+kind = "crypto"
+category = "defi"
+format = "json"
+parser_kind = "json"
+auth = "none"
+tier = "C-live-api"
+enabled = true
+ttl_secs = 300
+etag_enabled = true
+url = "https://api.llama.fi/v2/historicalChainTvl/Solana"
+attribution_url = "https://api.llama.fi/v2/historicalChainTvl/Solana"
+notes = "Historic value locked on the Solana network. (Live-verified zero-key.)"
+
+[[sources]]
+id = "ecb-eur-usd"
+name = "ECB EUR / USD reference rate"
+region = "global"
+country = "GLOBAL"
+kind = "fx"
+category = "insights"
+format = "json"
+parser_kind = "json"
+auth = "none"
+tier = "C-live-api"
+enabled = true
+ttl_secs = 300
+etag_enabled = true
+url = "https://data-api.ecb.europa.eu/service/data/EXR/D.USD.EUR.SP00.A?lastNObservations=30&format=jsondata"
+attribution_url = "https://data-api.ecb.europa.eu/service/data/EXR/D.USD.EUR.SP00.A?lastNObservations=30&format=jsondata"
+notes = "Latest 30 daily USD reference observations per euro. (Live-verified zero-key.)"
+
+[[sources]]
+id = "kraken-kraken-ticker"
+name = "Kraken BTC / USD quotes"
+region = "global"
+country = "GLOBAL"
+kind = "crypto"
+category = "spot"
+format = "json"
+parser_kind = "json"
+auth = "none"
+tier = "C-live-api"
+enabled = true
+ttl_secs = 300
+etag_enabled = true
+url = "https://api.kraken.com/0/public/Ticker?pair=XBTUSD"
+attribution_url = "https://api.kraken.com/0/public/Ticker?pair=XBTUSD"
+notes = "Last trade, best bid, best ask and volume on Kraken. (Live-verified zero-key.)"
+
+[[sources]]
+id = "coinbase-best-bid-ask"
+name = "Coinbase Best bid & ask"
+region = "global"
+country = "GLOBAL"
+kind = "crypto"
+category = "spot"
+format = "json"
+parser_kind = "json"
+auth = "none"
+tier = "C-live-api"
+enabled = true
+ttl_secs = 300
+etag_enabled = true
+url = "https://api.exchange.coinbase.com/products/BTC-USD/book?level=1"
+attribution_url = "https://api.exchange.coinbase.com/products/BTC-USD/book?level=1"
+notes = "Top of the Coinbase BTC-USD book with quoted sizes. (Live-verified zero-key.)"
+
+[[sources]]
+id = "blockstream-fee-targets"
+name = "Blockstream Fees by block target"
+region = "global"
+country = "GLOBAL"
+kind = "crypto"
+category = "on-chain"
+format = "json"
+parser_kind = "json"
+auth = "none"
+tier = "C-live-api"
+enabled = true
+ttl_secs = 300
+etag_enabled = true
+url = "https://blockstream.info/api/fee-estimates"
+attribution_url = "https://blockstream.info/api/fee-estimates"
+notes = "Estimated Bitcoin fee rate for each confirmation target. (Live-verified zero-key.)"
+
+[[sources]]
+id = "coinbase-stats"
+name = "Coinbase BTC / USD daily stats"
+region = "global"
+country = "GLOBAL"
+kind = "crypto"
+category = "spot"
+format = "json"
+parser_kind = "json"
+auth = "none"
+tier = "C-live-api"
+enabled = true
+ttl_secs = 300
+etag_enabled = true
+url = "https://api.exchange.coinbase.com/products/BTC-USD/stats"
+attribution_url = "https://api.exchange.coinbase.com/products/BTC-USD/stats"
+notes = "Open, high, low, last and volume on Coinbase. (Live-verified zero-key.)"
+
+[[sources]]
+id = "coinbase-trades"
+name = "Coinbase BTC / USD trades"
+region = "global"
+country = "GLOBAL"
+kind = "crypto"
+category = "spot"
+format = "json"
+parser_kind = "json"
+auth = "none"
+tier = "C-live-api"
+enabled = true
+ttl_secs = 300
+etag_enabled = true
+url = "https://api.exchange.coinbase.com/products/BTC-USD/trades?limit=10"
+attribution_url = "https://api.exchange.coinbase.com/products/BTC-USD/trades?limit=10"
+notes = "A page of ten recent BTC-USD trades. (Live-verified zero-key.)"
+
+[[sources]]
+id = "kraken-kraken-candles"
+name = "Kraken Hourly OHLC & VWAP"
+region = "global"
+country = "GLOBAL"
+kind = "crypto"
+category = "spot"
+format = "json"
+parser_kind = "json"
+auth = "none"
+tier = "C-live-api"
+enabled = true
+ttl_secs = 300
+etag_enabled = true
+url = "https://api.kraken.com/0/public/OHLC?pair=XBTUSD&interval=60"
+attribution_url = "https://api.kraken.com/0/public/OHLC?pair=XBTUSD&interval=60"
+notes = "Hourly Kraken candles with volume-weighted price and trade count. (Live-verified zero-key.)"
+
+[[sources]]
+id = "kraken-kraken-trades"
+name = "Kraken Recent spot prints"
+region = "global"
+country = "GLOBAL"
+kind = "crypto"
+category = "spot"
+format = "json"
+parser_kind = "json"
+auth = "none"
+tier = "C-live-api"
+enabled = true
+ttl_secs = 300
+etag_enabled = true
+url = "https://api.kraken.com/0/public/Trades?pair=XBTUSD&count=10"
+attribution_url = "https://api.kraken.com/0/public/Trades?pair=XBTUSD&count=10"
+notes = "Recent BTC/USD executions on Kraken. (Live-verified zero-key.)"
+
+[[sources]]
+id = "kraken-spreads"
+name = "Kraken Bid-ask history"
+region = "global"
+country = "GLOBAL"
+kind = "crypto"
+category = "spot"
+format = "json"
+parser_kind = "json"
+auth = "none"
+tier = "C-live-api"
+enabled = true
+ttl_secs = 300
+etag_enabled = true
+url = "https://api.kraken.com/0/public/Spread?pair=XBTUSD"
+attribution_url = "https://api.kraken.com/0/public/Spread?pair=XBTUSD"
+notes = "Recent BTC/USD bid and ask changes. (Live-verified zero-key.)"
+
+[[sources]]
+id = "kraken-pair"
+name = "Kraken BTC pair metadata"
+region = "global"
+country = "GLOBAL"
+kind = "crypto"
+category = "spot"
+format = "json"
+parser_kind = "json"
+auth = "none"
+tier = "C-live-api"
+enabled = true
+ttl_secs = 300
+etag_enabled = true
+url = "https://api.kraken.com/0/public/AssetPairs?pair=XBTUSD"
+attribution_url = "https://api.kraken.com/0/public/AssetPairs?pair=XBTUSD"
+notes = "Trading precision, minimum sizes and pair status. (Live-verified zero-key.)"
+
+[[sources]]
+id = "deribit-index"
+name = "Deribit Bitcoin index price"
+region = "global"
+country = "GLOBAL"
+kind = "crypto"
+category = "futures"
+format = "json"
+parser_kind = "json"
+auth = "none"
+tier = "C-live-api"
+enabled = true
+ttl_secs = 300
+etag_enabled = true
+url = "https://www.deribit.com/api/v2/public/get_index_price?index_name=btc_usd"
+attribution_url = "https://www.deribit.com/api/v2/public/get_index_price?index_name=btc_usd"
+notes = "BTC/USD index reported by Deribit. (Live-verified zero-key.)"
+
+[[sources]]
+id = "deribit-perp-depth"
+name = "Deribit Perpetual order book"
+region = "global"
+country = "GLOBAL"
+kind = "crypto"
+category = "futures"
+format = "json"
+parser_kind = "json"
+auth = "none"
+tier = "C-live-api"
+enabled = true
+ttl_secs = 300
+etag_enabled = true
+url = "https://www.deribit.com/api/v2/public/get_order_book?instrument_name=BTC-PERPETUAL&depth=5"
+attribution_url = "https://www.deribit.com/api/v2/public/get_order_book?instrument_name=BTC-PERPETUAL&depth=5"
+notes = "Five levels of BTC-PERPETUAL bids and asks. (Live-verified zero-key.)"
+
+[[sources]]
+id = "deribit-perp-trades"
+name = "Deribit Perpetual trades"
+region = "global"
+country = "GLOBAL"
+kind = "crypto"
+category = "futures"
+format = "json"
+parser_kind = "json"
+auth = "none"
+tier = "C-live-api"
+enabled = true
+ttl_secs = 300
+etag_enabled = true
+url = "https://www.deribit.com/api/v2/public/get_last_trades_by_instrument?instrument_name=BTC-PERPETUAL&count=10"
+attribution_url = "https://www.deribit.com/api/v2/public/get_last_trades_by_instrument?instrument_name=BTC-PERPETUAL&count=10"
+notes = "Ten BTC-PERPETUAL transactions with trade identifiers. (Live-verified zero-key.)"
+
+[[sources]]
+id = "deribit-contracts"
+name = "Deribit BTC futures contracts"
+region = "global"
+country = "GLOBAL"
+kind = "crypto"
+category = "futures"
+format = "json"
+parser_kind = "json"
+auth = "none"
+tier = "C-live-api"
+enabled = true
+ttl_secs = 300
+etag_enabled = true
+url = "https://www.deribit.com/api/v2/public/get_instruments?currency=BTC&kind=future"
+attribution_url = "https://www.deribit.com/api/v2/public/get_instruments?currency=BTC&kind=future"
+notes = "Available Bitcoin futures and perpetual contract specifications. (Live-verified zero-key.)"
+
+[[sources]]
+id = "binance-binance-candles"
+name = "Binance BTC / USDT hourly bars"
+region = "global"
+country = "GLOBAL"
+kind = "crypto"
+category = "spot"
+format = "json"
+parser_kind = "json"
+auth = "none"
+tier = "C-live-api"
+enabled = true
+ttl_secs = 300
+etag_enabled = true
+url = "https://data-api.binance.vision/api/v3/klines?symbol=BTCUSDT&interval=1h&limit=48"
+attribution_url = "https://data-api.binance.vision/api/v3/klines?symbol=BTCUSDT&interval=1h&limit=48"
+notes = "48 hourly Binance candles with volume and trade counts. (Live-verified zero-key.)"
+
+[[sources]]
+id = "binance-binance-depth"
+name = "Binance BTC / USDT depth"
+region = "global"
+country = "GLOBAL"
+kind = "crypto"
+category = "spot"
+format = "json"
+parser_kind = "json"
+auth = "none"
+tier = "C-live-api"
+enabled = true
+ttl_secs = 300
+etag_enabled = true
+url = "https://data-api.binance.vision/api/v3/depth?symbol=BTCUSDT&limit=5"
+attribution_url = "https://data-api.binance.vision/api/v3/depth?symbol=BTCUSDT&limit=5"
+notes = "Five bid and ask levels for Binance spot. (Live-verified zero-key.)"
+
+[[sources]]
+id = "binance-binance-trades"
+name = "Binance Last ten trades"
+region = "global"
+country = "GLOBAL"
+kind = "crypto"
+category = "spot"
+format = "json"
+parser_kind = "json"
+auth = "none"
+tier = "C-live-api"
+enabled = true
+ttl_secs = 300
+etag_enabled = true
+url = "https://data-api.binance.vision/api/v3/trades?symbol=BTCUSDT&limit=10"
+attribution_url = "https://data-api.binance.vision/api/v3/trades?symbol=BTCUSDT&limit=10"
+notes = "Recent BTC/USDT executions with maker flags. (Live-verified zero-key.)"
+
+[[sources]]
+id = "mempool-space-hashrate"
+name = "mempool.space Bitcoin hashrate"
+region = "global"
+country = "GLOBAL"
+kind = "crypto"
+category = "on-chain"
+format = "json"
+parser_kind = "json"
+auth = "none"
+tier = "C-live-api"
+enabled = true
+ttl_secs = 300
+etag_enabled = true
+url = "https://mempool.space/api/v1/mining/hashrate/1m"
+attribution_url = "https://mempool.space/api/v1/mining/hashrate/1m"
+notes = "One month of network hashrate observations. (Live-verified zero-key.)"
+
+[[sources]]
+id = "mempool-space-difficulty"
+name = "mempool.space Difficulty adjustment"
+region = "global"
+country = "GLOBAL"
+kind = "crypto"
+category = "on-chain"
+format = "json"
+parser_kind = "json"
+auth = "none"
+tier = "C-live-api"
+enabled = true
+ttl_secs = 300
+etag_enabled = true
+url = "https://mempool.space/api/v1/difficulty-adjustment"
+attribution_url = "https://mempool.space/api/v1/difficulty-adjustment"
+notes = "Estimated network retarget and blocks remaining. (Live-verified zero-key.)"
+
+[[sources]]
+id = "defillama-ethereum"
+name = "DefiLlama Ethereum TVL history"
+region = "global"
+country = "GLOBAL"
+kind = "crypto"
+category = "defi"
+format = "json"
+parser_kind = "json"
+auth = "none"
+tier = "C-live-api"
+enabled = true
+ttl_secs = 300
+etag_enabled = true
+url = "https://api.llama.fi/v2/historicalChainTvl/Ethereum"
+attribution_url = "https://api.llama.fi/v2/historicalChainTvl/Ethereum"
+notes = "Historic value locked on Ethereum. (Live-verified zero-key.)"
+
+[[sources]]
+id = "coinpaprika-bitcoin"
+name = "CoinPaprika Bitcoin market cap"
+region = "global"
+country = "GLOBAL"
+kind = "crypto"
+category = "insights"
+format = "json"
+parser_kind = "json"
+auth = "none"
+tier = "C-live-api"
+enabled = true
+ttl_secs = 300
+etag_enabled = true
+url = "https://api.coinpaprika.com/v1/tickers/btc-bitcoin"
+attribution_url = "https://api.coinpaprika.com/v1/tickers/btc-bitcoin"
+notes = "Bitcoin price, circulating supply and market capitalization. (Live-verified zero-key.)"
+
+[[sources]]
+id = "dexscreener-search"
+name = "DEX Screener Pair Search API"
+region = "global"
+country = "GLOBAL"
+kind = "crypto"
+category = "defi"
+format = "json"
+parser_kind = "json"
+auth = "none"
+tier = "C-live-api"
+enabled = true
+ttl_secs = 300
+etag_enabled = true
+url = "https://api.dexscreener.com/latest/dex/search?q=BTC"
+query_url = "https://api.dexscreener.com/latest/dex/search?q={query}"
+attribution_url = "https://dexscreener.com/"
+notes = "Live-verified zero-key real-time multi-chain DEX pairs, liquidity, and volume."
+
+[[sources]]
+id = "geckoterminal-networks"
+name = "GeckoTerminal On-Chain Networks API"
+region = "global"
+country = "GLOBAL"
+kind = "crypto"
+category = "defi"
+format = "json"
+parser_kind = "json"
+auth = "none"
+tier = "C-live-api"
+enabled = true
+ttl_secs = 3600
+etag_enabled = true
+url = "https://api.geckoterminal.com/api/v2/networks?page=1"
+attribution_url = "https://www.geckoterminal.com/"
+notes = "Live-verified zero-key on-chain DEX pool networks API."
+
+[[sources]]
+id = "stooq-eod-csv"
+name = "Stooq Historical EOD CSV"
+region = "global"
+country = "GLOBAL"
+kind = "equities"
+category = "historical"
+format = "csv"
+parser_kind = "csv"
+auth = "none"
+tier = "C-live-api"
+enabled = true
+ttl_secs = 86400
+etag_enabled = true
+url = "https://stooq.com/q/d/l/?s=^spx&i=d"
+query_url = "https://stooq.com/q/d/l/?s={query}&i=d"
+attribution_url = "https://stooq.com/"
+notes = "Zero-key historical EOD OHLCV CSV endpoint for global equities and indices."

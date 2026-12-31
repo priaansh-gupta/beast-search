@@ -1,6 +1,6 @@
 # beast-search Go SDK
 
-Zero-key, zero-dependency Go SDK for Beast Search (`bs`) — web search, research, markets, OSINT, stealth page fetching, and unified MCP (`bs_run`) tooling (`v0.5.0` feature set).
+Zero-key, zero-dependency Go SDK for Beast Search (`bs`): web search, research, markets, OSINT, stealth page fetching, and unified MCP (`bs_run`) tooling (`v0.5` feature set).
 
 - Module: `github.com/priaansh-gupta/beast-search/sdk/go`
 - Go version: `1.22+`
