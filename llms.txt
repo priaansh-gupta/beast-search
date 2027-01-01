@@ -37,7 +37,7 @@
 - [Security Policy](SECURITY.md): Vulnerability reporting, SSRF guard, sandbox, remote asset URLs & SHA-256 digests
 - [CLA](CLA.md): Contributor License Agreement and commercial dual-licensing inquiry path
 - [LICENSE](LICENSE): `AGPL-3.0-only` license text
-- [Changelog](CHANGELOG.md): Release history through `0.5.3`
+- [Changelog](CHANGELOG.md): Release history through `v0.5`
 - [Config Schema](schema/beast-v1.json): JSON Schema for `config.toml`
 - [MCP Tool Schema](schema/bs_run_v050.json): JSON Schema for the 1-tool `bs_run` MCP interface (`53` actions)
 - [Full LLM Reference](llms-full.txt): Self-contained plain-Markdown mirror

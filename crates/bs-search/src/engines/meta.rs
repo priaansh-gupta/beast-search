@@ -171,35 +171,88 @@ pub async fn run_meta_search(
     health: Arc<EngineHealth>,
     config: &MetaSearchConfig,
 ) -> Result<SearchResult> {
+    run_meta_search_filtered(query, limit, fetcher, health, config, None).await
+}
+
+/// Runs concurrent meta-search restricted to an optional engine allowlist.
+///
+/// When `engines` is `Some(allowlist)` and non-empty, only the listed engines are spawned,
+/// early web-engine grace cutoffs are disabled so slower specialty engines finish within
+/// `hard_timeout`, and every requested engine either finishes cleanly or is recorded in
+/// [`SearchResult::unresponsive_engines`].
+///
+/// # Errors
+///
+/// Never fails with transport errors from individual engines; individual failures
+/// are recorded in [`SearchResult::unresponsive_engines`].
+pub async fn run_meta_search_filtered(
+    query: String,
+    limit: usize,
+    fetcher: Arc<dyn Fetcher>,
+    health: Arc<EngineHealth>,
+    config: &MetaSearchConfig,
+    engines: Option<&[String]>,
+) -> Result<SearchResult> {
     let started = Instant::now();
     let soft_deadline = started + config.soft_timeout;
     let hard_deadline = started + config.hard_timeout;
     let site_filters = extract_site_filters(&query);
     let searxng_url = super::searxng::configured_searxng_url();
-    let web_engine_total = ENGINE_SPECS
+
+    let allowlist: Option<Vec<String>> = engines.and_then(|list| {
+        let mut norm = Vec::new();
+        for name in list {
+            let trimmed = name.trim().to_ascii_lowercase();
+            if !trimmed.is_empty() && !norm.contains(&trimmed) {
+                norm.push(trimmed);
+            }
+        }
+        (!norm.is_empty()).then_some(norm)
+    });
+    let is_filtered = allowlist.is_some();
+    let is_allowed = |name: &str| match &allowlist {
+        Some(list) => list.iter().any(|allowed| allowed == name),
+        None => true,
+    };
+
+    let selected_specs: Vec<EngineSpec> = ENGINE_SPECS
+        .iter()
+        .copied()
+        .filter(|s| is_allowed(s.name))
+        .collect();
+    let include_searxng = searxng_url.is_some() && is_allowed("searxng");
+    let web_engine_total = selected_specs
         .iter()
         .filter(|s| s.kind == EngineKind::Web)
         .count()
-        + usize::from(searxng_url.is_some());
+        + usize::from(include_searxng);
 
     let mut set = JoinSet::new();
-    for &spec in ENGINE_SPECS {
+    let mut spawned_engines: Vec<String> = Vec::new();
+    for spec in selected_specs {
+        spawned_engines.push(spec.name.to_string());
         let q = query.clone();
         let f = Arc::clone(&fetcher);
         let h = Arc::clone(&health);
         set.spawn(async move { query_single_engine(spec, q, f, h, hard_deadline).await });
     }
-    if let Some(base_url) = searxng_url {
-        let q = query.clone();
-        let f = Arc::clone(&fetcher);
-        let h = Arc::clone(&health);
-        set.spawn(async move { query_searxng(base_url, q, f, h, hard_deadline).await });
+    let mut unresponsive: Vec<(String, String)> = Vec::new();
+    if include_searxng {
+        if let Some(base_url) = searxng_url {
+            spawned_engines.push("searxng".to_string());
+            let q = query.clone();
+            let f = Arc::clone(&fetcher);
+            let h = Arc::clone(&health);
+            set.spawn(async move { query_searxng(base_url, q, f, h, hard_deadline).await });
+        }
+    } else if is_filtered && is_allowed("searxng") {
+        unresponsive.push(("searxng".to_string(), "not configured".to_string()));
     }
 
     let mut batches: Vec<EngineBatch> = Vec::new();
     let mut answers: Vec<String> = Vec::new();
     let mut infoboxes: Vec<SearchInfobox> = Vec::new();
-    let mut unresponsive: Vec<(String, String)> = Vec::new();
+    let mut completed_engines: Vec<String> = Vec::new();
     let mut web_successes = 0usize;
     let mut web_failures = 0usize;
     let mut total_hits = 0usize;
@@ -207,7 +260,9 @@ pub async fn run_meta_search(
     let mut grace_deadline: Option<Instant> = None;
 
     loop {
-        let current_cutoff = if let Some(grace) = grace_deadline {
+        let current_cutoff = if is_filtered {
+            hard_deadline
+        } else if let Some(grace) = grace_deadline {
             grace.min(soft_deadline).min(hard_deadline)
         } else if total_hits > 0 {
             soft_deadline.min(hard_deadline)
@@ -221,6 +276,7 @@ pub async fn run_meta_search(
 
         match tokio::time::timeout_at(current_cutoff, set.join_next()).await {
             Ok(Some(Ok(outcome))) => {
+                completed_engines.push(outcome.engine.to_string());
                 match outcome.result {
                     Ok(mut out) => {
                         if !site_filters.is_empty() {
@@ -261,7 +317,7 @@ pub async fn run_meta_search(
                     }
                 }
 
-                if let Some(grace) = config.quorum_grace {
+                if !is_filtered && let Some(grace) = config.quorum_grace {
                     let all_web_done = web_successes + web_failures >= web_engine_total;
                     let has_consensus = has_rrf_consensus(&batches);
                     if web_successes >= 3 || (web_successes >= 1 && all_web_done) {
@@ -289,6 +345,16 @@ pub async fn run_meta_search(
     }
 
     set.abort_all();
+
+    if is_filtered {
+        for eng in spawned_engines {
+            let accounted = completed_engines.iter().any(|c| c == &eng)
+                || unresponsive.iter().any(|(u, _)| u == &eng);
+            if !accounted {
+                unresponsive.push((eng, "timed out".to_string()));
+            }
+        }
+    }
 
     let mut fused = fuse_rrf(&batches, config.rrf_k);
     if !site_filters.is_empty() {
@@ -546,5 +612,111 @@ mod tests {
             res.hits
         );
         assert_eq!(res.hits[0].engine, "duckduckgo");
+    }
+
+    #[tokio::test]
+    async fn meta_search_filtered_spawns_only_allowlisted_engines() {
+        let fetcher = Arc::new(RecordingFetcher {
+            requests: Mutex::new(Vec::new()),
+            ddg_html_status: 200,
+        });
+        let health = Arc::new(EngineHealth::new(Duration::from_secs(60)));
+        let cfg = MetaSearchConfig {
+            soft_timeout: Duration::from_millis(500),
+            hard_timeout: Duration::from_millis(1_000),
+            quorum_grace: Some(Duration::from_millis(15)),
+            circuit_breaker_cooldown: Duration::from_secs(60),
+            rrf_k: 60.0,
+        };
+        let allowlist = vec!["wikipedia".to_string(), "wikidata".to_string()];
+
+        let res = run_meta_search_filtered(
+            "rust".to_string(),
+            5,
+            Arc::clone(&fetcher) as Arc<dyn Fetcher>,
+            health,
+            &cfg,
+            Some(&allowlist),
+        )
+        .await
+        .expect("filtered meta search succeeds");
+
+        let reqs = fetcher.requests.lock().await;
+        assert!(!reqs.is_empty());
+        for req in reqs.iter() {
+            assert!(
+                req.url.contains("wikipedia.org") || req.url.contains("wikidata.org"),
+                "unexpected request to unrequested engine: {}",
+                req.url
+            );
+        }
+        assert!(
+            res.unresponsive_engines
+                .iter()
+                .all(|(name, _)| name == "wikipedia" || name == "wikidata"),
+            "unexpected unresponsive engines: {:?}",
+            res.unresponsive_engines
+        );
+        assert!(
+            res.unresponsive_engines
+                .iter()
+                .any(|(name, _)| name == "wikidata"),
+            "failing requested engine must appear in unresponsive_engines: {:?}",
+            res.unresponsive_engines
+        );
+    }
+
+    #[tokio::test]
+    async fn meta_search_filtered_records_timed_out_engine() {
+        struct SlowEngineFetcher;
+
+        #[async_trait]
+        impl Fetcher for SlowEngineFetcher {
+            async fn fetch(&self, req: FetchRequest) -> Result<FetchResponse> {
+                if req.url.contains("wikipedia.org") {
+                    tokio::time::sleep(Duration::from_millis(400)).await;
+                }
+                Err(BeastError::Transport("unmocked".to_string()))
+            }
+        }
+
+        let health = Arc::new(EngineHealth::new(Duration::from_secs(60)));
+        let cfg = MetaSearchConfig {
+            soft_timeout: Duration::from_millis(50),
+            hard_timeout: Duration::from_millis(80),
+            quorum_grace: Some(Duration::from_millis(10)),
+            circuit_breaker_cooldown: Duration::from_secs(60),
+            rrf_k: 60.0,
+        };
+        let allowlist = vec!["wikipedia".to_string()];
+
+        let res = run_meta_search_filtered(
+            "rust".to_string(),
+            5,
+            Arc::new(SlowEngineFetcher),
+            health,
+            &cfg,
+            Some(&allowlist),
+        )
+        .await
+        .expect("filtered meta search handles timeout");
+
+        assert!(
+            res.unresponsive_engines
+                .iter()
+                .any(|(name, _)| name == "wikipedia"),
+            "timed-out requested engine must appear in unresponsive_engines: {:?}",
+            res.unresponsive_engines
+        );
+    }
+
+    #[test]
+    fn known_engine_names_matches_engine_specs() {
+        let mut expected: Vec<&str> = ENGINE_SPECS.iter().map(|s| s.name).collect();
+        expected.push("searxng");
+        let mut actual: Vec<&str> = super::super::KNOWN_ENGINE_NAMES.to_vec();
+        expected.sort_unstable();
+        actual.sort_unstable();
+        assert_eq!(actual, expected);
     }
 }

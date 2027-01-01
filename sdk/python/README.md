@@ -1,6 +1,6 @@
 # Beast Search Python SDK (`beast-search`)
 
-Zero-runtime-dependency Python 3.10+ SDK wrapping the standalone `bs` (`bs.exe` on Windows) CLI (`v0.5.0` feature set) with typed methods, lifecycle hooks, timeout and output-size bounds, and self-healing `ErrorEnvelope` handling.
+Zero-runtime-dependency Python 3.10+ SDK wrapping the standalone `bs` (`bs.exe` on Windows) CLI (`v0.5` feature set) with typed methods, lifecycle hooks, timeout and output-size bounds, and self-healing `ErrorEnvelope` handling.
 
 ## Features
 
@@ -28,7 +28,7 @@ Typed methods wrapping `--json` calls with argument arrays:
 
 ## Runtime Assets Status
 
-`runtime_assets_status()` returns a typed `RuntimeAssetsStatus` dataclass matching `schema/runtime_assets_status_v050.json` (`bs status --json`). In `v0.5.0`, `compact_extract_ready` is always `false` (retained for schema compatibility while structured extraction runs deterministically); `static_embed_ready` tracks the on-device semantic index:
+`runtime_assets_status()` returns a typed `RuntimeAssetsStatus` dataclass matching `schema/runtime_assets_status_v050.json` (`bs status --json`). In `v0.5`, `compact_extract_ready` is always `false` (retained for schema compatibility while structured extraction runs deterministically); `static_embed_ready` tracks the on-device semantic index:
 
 ```python
 status = client.runtime_assets_status()

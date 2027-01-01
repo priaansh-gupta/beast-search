@@ -2534,6 +2534,24 @@ async fn dispatch_inner(
             let norm = crate::normalize::normalize_query(&query);
             if let Some(ref eng) = engines {
                 let parsed = crate::bench::parse_engines_csv(eng);
+                if parsed.is_empty() {
+                    let hint = format!(
+                        "Valid engines: {}.",
+                        bs_search::engines::KNOWN_ENGINE_NAMES.join(", ")
+                    );
+                    let env = bs_core::error_envelope::ErrorEnvelope::new(
+                        "INVALID_ENGINE",
+                        format!("Empty --engines value '{eng}'"),
+                        false,
+                        hint,
+                    )
+                    .with_field("engines")
+                    .with_retry_example(
+                        "bs search \"rust\" --engines duckduckgo,wikipedia,stackexchange --json",
+                    )
+                    .with_exit_code(2);
+                    return Err(BeastError::Config(env.to_json_string()));
+                }
                 Box::pin(run_search_with_engines(
                     &norm.normalized,
                     limit,

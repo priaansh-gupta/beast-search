@@ -123,6 +123,46 @@ impl MetaSearchEngine {
     pub const fn config(&self) -> &MetaSearchConfig {
         &self.config
     }
+
+    /// Runs a meta-search restricted to an explicit allowlist of engine names.
+    ///
+    /// When `engines` is empty, behaves identically to [`SearchProvider::search`].
+    /// Bypasses the unfiltered `(query, limit)` coalescer when `engines` is non-empty.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`bs_core::BeastError`] if query validation fails.
+    pub async fn search_with_engines(
+        &self,
+        query: &str,
+        limit: usize,
+        engines: &[String],
+    ) -> Result<SearchResult> {
+        if engines.is_empty() {
+            return self.search(query, limit).await;
+        }
+        let normalized = validate_query(query)?;
+        if limit == 0 {
+            return Ok(SearchResult {
+                query: normalized,
+                hits: Vec::new(),
+                elapsed_ms: 0,
+                answers: Vec::new(),
+                infoboxes: Vec::new(),
+                unresponsive_engines: Vec::new(),
+            });
+        }
+        let clamped_limit = limit.clamp(1, MAX_LIMIT);
+        engines::run_meta_search_filtered(
+            normalized,
+            clamped_limit,
+            Arc::clone(&self.fetcher),
+            Arc::clone(&self.health),
+            &self.config,
+            Some(engines),
+        )
+        .await
+    }
 }
 
 #[async_trait]

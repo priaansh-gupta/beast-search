@@ -15,7 +15,25 @@ pub mod wikidata;
 pub mod wikipedia;
 pub mod yahoo;
 
-pub use meta::run_meta_search;
+pub use meta::{run_meta_search, run_meta_search_filtered};
+
+/// Canonical names of all supported search engine adapters (including optional `searxng`).
+pub const KNOWN_ENGINE_NAMES: &[&str] = &[
+    "duckduckgo",
+    "bing",
+    "yahoo",
+    "startpage",
+    "mojeek",
+    "ddg_instant",
+    "wiby",
+    "wikipedia",
+    "marginalia",
+    "archive_org",
+    "stackexchange",
+    "wikidata",
+    "openlibrary",
+    "searxng",
+];
 
 use bs_core::{
     BeastError, FetchRequest, FetchResponse, Fetcher, HttpMethod, ImpersonateProfile,

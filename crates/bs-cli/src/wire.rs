@@ -269,6 +269,39 @@ pub async fn run_search_with_engines(
     as_json: bool,
     wrap_untrusted: bool,
 ) -> Result<()> {
+    if !engines.is_empty() {
+        for eng in engines {
+            let norm = eng.trim().to_ascii_lowercase();
+            if !bs_search::engines::KNOWN_ENGINE_NAMES
+                .iter()
+                .any(|known| *known == norm)
+            {
+                let suggestions = bs_core::error_envelope::did_you_mean(
+                    &norm,
+                    bs_search::engines::KNOWN_ENGINE_NAMES,
+                    3,
+                    3,
+                );
+                let hint = format!(
+                    "Valid engines: {}.",
+                    bs_search::engines::KNOWN_ENGINE_NAMES.join(", ")
+                );
+                let env = bs_core::error_envelope::ErrorEnvelope::new(
+                    "INVALID_ENGINE",
+                    format!("Unknown search engine '{eng}'"),
+                    false,
+                    hint,
+                )
+                .with_field("engines")
+                .with_did_you_mean(suggestions)
+                .with_retry_example(
+                    "bs search \"rust\" --engines duckduckgo,wikipedia,stackexchange --json",
+                )
+                .with_exit_code(2);
+                return Err(BeastError::Config(env.to_json_string()));
+            }
+        }
+    }
     if limit == 0 {
         let result = bs_core::SearchResult {
             query: query.trim().to_string(),
@@ -293,13 +326,10 @@ pub async fn run_search_with_engines(
     }
     let svc = build_services(false)?;
     let clamped = limit.min(MAX_LIMIT);
-    let mut result = svc.search.search(query, clamped).await?;
-    if !engines.is_empty() {
-        result.hits.retain(|h| {
-            let eng = h.engine.trim().to_ascii_lowercase();
-            engines.iter().any(|allowed| allowed == &eng)
-        });
-    }
+    let result = svc
+        .search
+        .search_with_engines(query, clamped, engines)
+        .await?;
     let pretty = format_search_result(&result, clamped);
     if wrap_untrusted {
         let raw = if as_json {

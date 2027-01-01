@@ -4,6 +4,15 @@ All notable changes to Beast Search (`bs`) are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.5.4] - 2027-01-02
+
+### Fixed
+- **CLI `--engines` Allowlist Filtering (`BUG-01`):** Threaded `--engines` from `bs search` through `MetaSearchEngine::search_with_engines` and `run_meta_search_filtered` so only requested engines are spawned. Disabled early web-engine quorum cutoffs when an allowlist is active, accounted for timed-out or unconfigured requested engines in `unresponsive_engines`, and returned a structured `INVALID_ENGINE` error (`exit_code: 2`) with `did_you_mean` suggestions for unknown engine names.
+- **Flaky Windows CI PoW Timing Test (`BUG-02`):** Kept the strict `100 ms` SHA-256 PoW solve budget in release builds while allowing `1,000 ms` headroom under debug builds to prevent intermittent failures on loaded shared CI runners.
+
+### Changed
+- **CI Action Maintenance (`PR-20`):** Updated `mozilla-actions/sccache-action` from `v0.0.9` to `v0.0.11` in `.github/workflows/ci.yml`.
+
 ## [0.5.3] - 2027-01-01
 
 ### Added

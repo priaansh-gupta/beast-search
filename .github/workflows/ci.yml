@@ -61,7 +61,7 @@ jobs:
           components: rustfmt, clippy
 
       - name: Configure sccache
-        uses: mozilla-actions/sccache-action@v0.0.9
+        uses: mozilla-actions/sccache-action@v0.0.11
         continue-on-error: true
 
       - name: Enable sccache wrapper when available

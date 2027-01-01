@@ -2,7 +2,7 @@
 
 Zero-runtime-dependency ESM TypeScript SDK wrapping the Beast Search (`bs`) CLI.
 
-- Version: `0.5.0` (`v0.5.0` CLI feature set)
+- Version: `0.5` (`v0.5` CLI feature set)
 - License: `AGPL-3.0-only` (commercial dual license available; see root [`CLA.md`](../../CLA.md))
 - Runtime dependencies: **none** (Node `>=22`, Bun, Deno compatible)
 
@@ -30,7 +30,7 @@ try {
   console.log({ results, investors, sfx, status });
 } catch (err) {
   if (err instanceof BeastSearchError) {
-    // Self-healing v0.5.0 ErrorEnvelope fields:
+    // Self-healing v0.5 ErrorEnvelope fields:
     console.error(err.code, err.messageText, err.hint, err.expectedSchema, err.retryExample);
   }
 }
@@ -50,7 +50,7 @@ try {
 ## Timeouts & Error Recovery
 
 - **Subprocess grace window**: `CLI_TIMEOUT_GRACE_MS` (`+5_000 ms`) is added to the runner timeout so `bs` can exit cleanly with structured JSON before the parent kills the process.
-- **ErrorEnvelope**: Parses nested `v0.5.0` envelopes (including `expected_schema`, `field`, `hint`, `retryable`, `did_you_mean`, `retry_example`) and flat legacy envelopes, with trailing-JSON-line recovery when logs are mixed with JSON.
+- **ErrorEnvelope**: Parses nested `v0.5` envelopes (including `expected_schema`, `field`, `hint`, `retryable`, `did_you_mean`, `retry_example`) and flat legacy envelopes, with trailing-JSON-line recovery when logs are mixed with JSON.
 
 ## Commands
 

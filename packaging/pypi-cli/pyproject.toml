@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "beast-search-cli"
-version = "0.5.3"
+version = "0.5.4"
 description = "Zero-dependency Python launcher for the official zero-key Rust Beast Search (bs) CLI and 1-tool bs_run MCP server."
 readme = "README.md"
 requires-python = ">=3.10"
