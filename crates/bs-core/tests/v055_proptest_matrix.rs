@@ -520,7 +520,9 @@ win_lock_tests! {
     win_lock_code_32_sharing => (std::io::Error::from_raw_os_error(32), true),
     win_lock_code_33_lock => (std::io::Error::from_raw_os_error(33), true),
     win_lock_kind_permission_denied => (std::io::Error::new(std::io::ErrorKind::PermissionDenied, "denied"), true),
-    win_lock_code_1_invalid_fn => (std::io::Error::from_raw_os_error(1), false),
+    // On Unix/macOS, raw OS error 1 is EPERM (ErrorKind::PermissionDenied).
+    // On Windows, raw OS error 1 is ERROR_INVALID_FUNCTION.
+    win_lock_code_1_invalid_fn => (std::io::Error::from_raw_os_error(1), cfg!(unix)),
     win_lock_code_2_not_found => (std::io::Error::from_raw_os_error(2), false),
     win_lock_code_3_path_not_found => (std::io::Error::from_raw_os_error(3), false),
     win_lock_code_183_already_exists => (std::io::Error::from_raw_os_error(183), false),
