@@ -270,6 +270,30 @@ impl Document {
             .count()
     }
 
+    /// Returns deduplicated `mailto:` and `tel:` contact URIs from `<a href>` / `<area href>`.
+    #[must_use]
+    pub fn contact_links(&self) -> Vec<String> {
+        let mut seen = std::collections::HashSet::new();
+        let mut out = Vec::new();
+        for el in self
+            .tree
+            .nodes()
+            .filter_map(|n| n.value().as_element())
+            .filter(|el| matches!(el.tag(), "a" | "area"))
+        {
+            let Some(raw) = el.attr("href").map(str::trim) else {
+                continue;
+            };
+            let lower: String = raw.chars().take(8).flat_map(char::to_lowercase).collect();
+            if (lower.starts_with("mailto:") || lower.starts_with("tel:"))
+                && seen.insert(raw.to_string())
+            {
+                out.push(raw.to_string());
+            }
+        }
+        out
+    }
+
     /// Extracts rendered content and deduplicated outbound `<a href>` / `<area href>` links
     /// from this already-parsed [`Document`] in a single pass.
     ///
@@ -433,4 +457,30 @@ fn sniff_meta_charset(bytes: &[u8]) -> Option<&'static Encoding> {
         })
         .collect();
     Encoding::for_label(label.as_bytes())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn contact_links_preserves_mailto_and_tel_without_affecting_link_count() {
+        let html = br#"<html><body>
+            <a href="https://example.com">Web</a>
+            <a href="mailto:hello@example.com">Email</a>
+            <a href="MAILTO:hello@example.com">Email Upper</a>
+            <a href="tel:+1-555-0100">Call</a>
+            <a href="mailto:hello@example.com">Dup</a>
+        </body></html>"#;
+        let doc = Document::parse(html, "https://example.com/", Some("utf-8"));
+        assert_eq!(doc.link_count(), 1);
+        assert_eq!(
+            doc.contact_links(),
+            vec![
+                "mailto:hello@example.com".to_string(),
+                "MAILTO:hello@example.com".to_string(),
+                "tel:+1-555-0100".to_string(),
+            ]
+        );
+    }
 }

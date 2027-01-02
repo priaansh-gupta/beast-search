@@ -6,6 +6,7 @@
 
 pub mod cdp;
 pub mod css;
+pub mod grade;
 pub mod references;
 pub mod synth;
 pub mod toolkit;
@@ -19,6 +20,7 @@ use bs_core::{
 use serde::{Deserialize, Serialize};
 
 pub use css::extract_static_design;
+pub use grade::{DarkModeParityReport, DesignGradeReport, grade_design};
 pub use references::{
     CURATED_DESIGN_REFERENCES, DesignReference, curated_design_references, gwfh_font_url,
     jlcsearch_url, lookup_design_reference, mdn_bcd_url, shadcn_component_url,
@@ -127,13 +129,31 @@ pub struct SpacingSpec {
 }
 
 /// Qualitative style & motion DNA.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct MotionDna {
     /// Transition durations/easings observed.
+    #[serde(default)]
     pub transitions: Vec<String>,
-    /// Keyframe animation names observed.
+    /// Keyframe animation names and `animation:` declarations observed.
+    #[serde(default)]
     pub animations: Vec<String>,
+    /// Custom timing functions observed (`cubic-bezier(...)`, `linear(...)`).
+    #[serde(default)]
+    pub easings: Vec<String>,
+    /// Scroll-linked timeline rules observed (`scroll-timeline`, `animation-timeline`).
+    #[serde(default)]
+    pub scroll_timelines: Vec<String>,
+    /// View transition identifiers observed (`view-transition-name`).
+    #[serde(default)]
+    pub view_transitions: Vec<String>,
+    /// Whether `@media (prefers-reduced-motion ...)` was detected.
+    #[serde(default)]
+    pub prefers_reduced_motion: bool,
+    /// Animation/motion library markers detected in CSS or HTML.
+    #[serde(default)]
+    pub libraries: Vec<String>,
     /// Box-shadow tokens observed.
+    #[serde(default)]
     pub shadows: Vec<String>,
 }
 

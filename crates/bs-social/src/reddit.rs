@@ -258,10 +258,12 @@ pub async fn search_reddit(
     fetcher: Arc<dyn Fetcher>,
     query: RedditSearchQuery,
 ) -> SocialResult<SocialSearchResponse<RedditPost>> {
-    let trimmed = query.query.trim();
-    if trimmed.is_empty() {
+    let raw_trimmed = query.query.trim();
+    if raw_trimmed.is_empty() {
         return Err(SocialError::EmptyQuery);
     }
+    let extracted_q = normalize_reddit_search_input(raw_trimmed);
+    let trimmed = extracted_q.as_str();
     let started = Instant::now();
     let limit = query.limit.clamp(1, 100);
     let session = SocialSessionConfig::from_env();
@@ -330,6 +332,22 @@ pub async fn search_reddit(
         elapsed_ms: elapsed_ms(started),
         demand: None,
     })
+}
+
+fn normalize_reddit_search_input(raw: &str) -> String {
+    let trimmed = raw.trim();
+    if (trimmed.starts_with("http://") || trimmed.starts_with("https://"))
+        && let Ok(parsed) = url::Url::parse(trimmed)
+        && parsed
+            .host_str()
+            .is_some_and(|h| h.to_ascii_lowercase().contains("reddit.com"))
+        && let Some((_, q)) = parsed
+            .query_pairs()
+            .find(|(k, v)| k == "q" && !v.trim().is_empty())
+    {
+        return q.trim().to_string();
+    }
+    trimmed.to_string()
 }
 
 fn build_live_search_url(
@@ -1024,5 +1042,14 @@ mod tests {
             post.permalink,
             "https://www.reddit.com/r/rust/comments/abc/rel/"
         );
+    }
+
+    #[test]
+    fn normalize_reddit_search_input_extracts_q_from_url() {
+        assert_eq!(
+            normalize_reddit_search_input("https://www.reddit.com/search/?q=rust+async&sort=top"),
+            "rust async"
+        );
+        assert_eq!(normalize_reddit_search_input("tokio spawn"), "tokio spawn");
     }
 }

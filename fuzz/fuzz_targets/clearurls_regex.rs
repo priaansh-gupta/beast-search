@@ -1,38 +1,52 @@
 #![no_main]
 
-use bs_core::url_norm::{
-    MAX_BOUNDED_URL_LEN, canonicalize_url, is_crawl_trap, strip_tracking_params_bounded,
-};
+use bs_core::url_norm::MAX_BOUNDED_URL_LEN;
+use bs_crawl::clearurls::{ClearUrlsRuleset, MAX_RULESET_BYTES};
 use libfuzzer_sys::fuzz_target;
 
+const SAMPLE_RULESET: &[u8] = br#"{
+    "providers": {
+        "globalRules": {
+            "rules": ["utm_.*", "fbclid", "gclid"],
+            "referralMarketing": ["ref", "mc_.*"],
+            "redirections": ["^https?://example\\.com/redirect\\?u=(.*)$"],
+            "forceRedirection": true
+        },
+        "example.com": {
+            "urlPattern": "^https?://example\\.com",
+            "rules": ["pk_.*", "tracking_id"]
+        }
+    }
+}"#;
+
 fuzz_target!(|data: &[u8]| {
+    if data.len() > MAX_RULESET_BYTES {
+        assert!(ClearUrlsRuleset::from_runtime_json(data).is_err());
+        return;
+    }
+
+    if let Ok(ruleset) = ClearUrlsRuleset::from_runtime_json(data) {
+        assert!(ruleset.redirections_disabled());
+        assert!(ruleset.stats().redirections_disabled);
+        let cleaned = ruleset.clean_url("https://example.com/item?utm_source=test&pk_kwd=foo&q=ok");
+        assert!(cleaned.chars().count() <= MAX_BOUNDED_URL_LEN);
+    }
+
     let Ok(input) = std::str::from_utf8(data) else {
         return;
     };
 
-    if let Some(canon) = canonicalize_url(input, false) {
-        assert_eq!(
-            canonicalize_url(&canon, false).as_deref(),
-            Some(canon.as_str())
-        );
-    }
-    let _ = canonicalize_url(input, true);
-
-    let trapped = is_crawl_trap(input);
-    if input.trim().is_empty() {
-        assert!(trapped);
+    if let Ok(ruleset) = ClearUrlsRuleset::from_runtime_json(SAMPLE_RULESET) {
+        assert!(ruleset.redirections_disabled());
+        let cleaned = ruleset.clean_url(input);
+        assert!(cleaned.chars().count() <= MAX_BOUNDED_URL_LEN);
     }
 
-    let cleaned = strip_tracking_params_bounded(input, &["pk_*", "mtm_*", "ref"]);
-    assert!(cleaned.len() <= MAX_BOUNDED_URL_LEN);
-
-    if let Some((raw_url, rules_line)) = input.split_once('\n') {
-        let extra: Vec<&str> = rules_line
-            .split(',')
-            .map(str::trim)
-            .filter(|s| !s.is_empty())
-            .collect();
-        let cleaned_extra = strip_tracking_params_bounded(raw_url, &extra);
-        assert!(cleaned_extra.len() <= MAX_BOUNDED_URL_LEN);
+    if let Some((rules_json, raw_url)) = input.split_once('\n')
+        && let Ok(ruleset) = ClearUrlsRuleset::from_runtime_json(rules_json.as_bytes())
+    {
+        assert!(ruleset.redirections_disabled());
+        let cleaned = ruleset.clean_url(raw_url);
+        assert!(cleaned.chars().count() <= MAX_BOUNDED_URL_LEN);
     }
 });

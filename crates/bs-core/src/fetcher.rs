@@ -182,7 +182,7 @@ impl BeastFetcher {
         request: &FetchRequest,
         deadline: Instant,
     ) -> Result<(FetchResponse, bool)> {
-        let initial = ssrf::validate_url_with(&request.url, &|_| true)?;
+        let initial = self.resolver.validate_url(&request.url)?;
         let mut jar = CookieJar::default();
         jar.seed(&initial.host, &request.cookies);
 
@@ -334,7 +334,9 @@ impl BeastFetcher {
                     return Err(BeastError::TooManyRedirects);
                 }
                 let next_url = ssrf::resolve_redirect_url(validated.as_str(), &loc)?;
-                let is_same_origin = ssrf::validate_url(&next_url)
+                let is_same_origin = self
+                    .resolver
+                    .validate_url(&next_url)
                     .is_ok_and(|next_validated| validated.same_origin(&next_validated));
                 if !is_same_origin {
                     let custom_hdrs: Vec<&str> =

@@ -130,6 +130,9 @@ fn parse_http_date_unix(raw: &str) -> Option<i64> {
             let day: u32 = dparts[0].parse().ok()?;
             let month = parse_month(dparts[1])?;
             let yr2: i64 = dparts[2].parse().ok()?;
+            if !(0..=99).contains(&yr2) {
+                return None;
+            }
             let year = if yr2 >= 70 { 1900 + yr2 } else { 2000 + yr2 };
             return build_unix(year, month, day, tokens[1]);
         }
@@ -153,6 +156,10 @@ fn parse_http_date_unix(raw: &str) -> Option<i64> {
 }
 
 fn build_unix(year: i64, month: u32, day: u32, hms: &str) -> Option<i64> {
+    if !(1970..=9999).contains(&year) {
+        return None;
+    }
+    let max_day = days_in_month(year, month)?;
     let parts: Vec<&str> = hms.split(':').collect();
     if parts.len() != 3 {
         return None;
@@ -160,12 +167,28 @@ fn build_unix(year: i64, month: u32, day: u32, hms: &str) -> Option<i64> {
     let hour: i64 = parts[0].parse().ok()?;
     let min: i64 = parts[1].parse().ok()?;
     let sec: i64 = parts[2].parse().ok()?;
-    if !(1..=31).contains(&day) || !(0..=23).contains(&hour) || !(0..=59).contains(&min) || sec > 60
+    if !(1..=max_day).contains(&day)
+        || !(0..=23).contains(&hour)
+        || !(0..=59).contains(&min)
+        || sec > 60
     {
         return None;
     }
     let days = days_from_civil(year, month, day);
-    Some(days * 86_400 + hour * 3_600 + min * 60 + sec)
+    days.checked_mul(86_400)?
+        .checked_add(hour.checked_mul(3_600)?)?
+        .checked_add(min.checked_mul(60)?)?
+        .checked_add(sec)
+}
+
+const fn days_in_month(year: i64, month: u32) -> Option<u32> {
+    let is_leap = (year % 4 == 0 && year % 100 != 0) || (year % 400 == 0);
+    match month {
+        1 | 3 | 5 | 7 | 8 | 10 | 12 => Some(31),
+        4 | 6 | 9 | 11 => Some(30),
+        2 => Some(if is_leap { 29 } else { 28 }),
+        _ => None,
+    }
 }
 
 fn parse_month(s: &str) -> Option<u32> {
@@ -525,6 +548,27 @@ mod tests {
             parse_retry_after(&neg, SystemTime::now()),
             Some(Duration::ZERO)
         );
+        // Overflowing HTTP-date year and invalid calendar dates must return None without panic.
+        for bad_date in [
+            "Sun, 06 Nov 99999999999999999 08:49:37 GMT",
+            "Sun, 06 Nov 1969 08:49:37 GMT",
+            "Sun, 06 Nov 10000 08:49:37 GMT",
+            "Sun, 31 Feb 2026 08:49:37 GMT",
+            "Sun, 29 Feb 2025 08:49:37 GMT",
+        ] {
+            let h = vec![("Retry-After".to_string(), bad_date.to_string())];
+            assert_eq!(
+                parse_retry_after(&h, SystemTime::now()),
+                None,
+                "invalid HTTP-date {bad_date} must return None"
+            );
+        }
+        // Valid leap day is accepted.
+        let leap = vec![(
+            "Retry-After".to_string(),
+            "Thu, 29 Feb 2024 00:00:00 GMT".to_string(),
+        )];
+        assert!(parse_retry_after(&leap, UNIX_EPOCH).is_some());
     }
 
     #[test]

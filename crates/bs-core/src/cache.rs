@@ -661,7 +661,7 @@ fn rename_with_retry(src: &Path, dst: &Path) -> bool {
         std::thread::sleep(Duration::from_millis(delay_ms));
         match fs::rename(src, dst) {
             Ok(()) => return true,
-            Err(err) if err.kind() == std::io::ErrorKind::PermissionDenied => continue,
+            Err(err) if crate::fs_atomic::is_transient_windows_lock(&err) => continue,
             Err(_) => return false,
         }
     }

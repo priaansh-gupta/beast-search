@@ -198,19 +198,9 @@ fn is_sensitive_path_lexical(path: &Path) -> bool {
         if raw_segment.is_empty() {
             continue;
         }
-        // Strip NTFS alternate data streams (e.g. `.env::$DATA`) without touching drive letters like `C:`.
-        let raw_bytes = raw_segment.as_bytes();
-        let without_ads = if idx == 0
-            && raw_bytes.len() == 2
-            && raw_bytes[0].is_ascii_alphabetic()
-            && raw_bytes[1] == b':'
-        {
-            raw_segment
-        } else if let Some((before, _)) = raw_bytes.split_once(|&b| b == b':') {
-            std::str::from_utf8(before).unwrap_or(raw_segment)
-        } else {
-            raw_segment
-        };
+        // Strip NTFS alternate data streams (e.g. `.env::$DATA`) without touching drive letters like `C:`
+        // or stripping drive-relative filenames like `C:.env`.
+        let without_ads = strip_segment_ads(idx, raw_segment);
         // Strip trailing dots/spaces that Windows ignores when opening filenames.
         let segment = without_ads.trim_end_matches(['.', ' ']);
         if segment.is_empty() {
@@ -273,6 +263,33 @@ fn is_sensitive_path_lexical(path: &Path) -> bool {
     false
 }
 
+/// Strips an NTFS alternate data stream suffix from a path segment while preserving
+/// bare drive letters (`C:`) and handling drive-relative paths (`C:.env` -> `.env`,
+/// `C:.env::$DATA` -> `.env`).
+fn strip_segment_ads(idx: usize, raw_segment: &str) -> &str {
+    let raw_bytes = raw_segment.as_bytes();
+    if idx == 0
+        && raw_bytes.len() >= 2
+        && raw_bytes[0].is_ascii_alphabetic()
+        && raw_bytes[1] == b':'
+    {
+        if raw_bytes.len() == 2 {
+            return raw_segment;
+        }
+        let rest = &raw_segment[2..];
+        return if let Some((before, _)) = rest.as_bytes().split_once(|&b| b == b':') {
+            std::str::from_utf8(before).unwrap_or(rest)
+        } else {
+            rest
+        };
+    }
+    if let Some((before, _)) = raw_bytes.split_once(|&b| b == b':') {
+        std::str::from_utf8(before).unwrap_or(raw_segment)
+    } else {
+        raw_segment
+    }
+}
+
 fn is_windows_reserved_device_name(lower_segment: &str) -> bool {
     let stem = lower_segment
         .split_once('.')
@@ -295,18 +312,7 @@ fn strip_windows_ads_suffix(path: &Path) -> PathBuf {
     };
     let mut parts: Vec<&str> = Vec::new();
     for (idx, seg) in rest.split(['/', '\\']).enumerate() {
-        let seg_bytes = seg.as_bytes();
-        let cleaned = if idx == 0
-            && seg_bytes.len() == 2
-            && seg_bytes[0].is_ascii_alphabetic()
-            && seg_bytes[1] == b':'
-        {
-            seg
-        } else if let Some((before, _)) = seg_bytes.split_once(|&b| b == b':') {
-            std::str::from_utf8(before).unwrap_or(seg)
-        } else {
-            seg
-        };
+        let cleaned = strip_segment_ads(idx, seg);
         parts.push(cleaned.trim_end_matches(['.', ' ']));
     }
     PathBuf::from(format!("{prefix}{}", parts.join(r"\")))
@@ -321,18 +327,7 @@ fn contains_windows_short_name_component(path: &Path) -> bool {
         .or_else(|| raw.strip_prefix(r"\\.\"))
         .unwrap_or(&raw);
     trimmed.split(['/', '\\']).enumerate().any(|(idx, seg)| {
-        let seg_bytes = seg.as_bytes();
-        let without_ads = if idx == 0
-            && seg_bytes.len() == 2
-            && seg_bytes[0].is_ascii_alphabetic()
-            && seg_bytes[1] == b':'
-        {
-            seg_bytes
-        } else if let Some((before, _)) = seg_bytes.split_once(|&b| b == b':') {
-            before
-        } else {
-            seg_bytes
-        };
+        let without_ads = strip_segment_ads(idx, seg).as_bytes();
         let trimmed_seg = without_ads
             .iter()
             .rposition(|&b| b != b'.' && b != b' ')
@@ -716,5 +711,15 @@ mod tests {
         assert!(!is_sensitive_path(Path::new("/repo/src/config.rs")));
         assert!(!is_sensitive_path(Path::new("/repo/src/console.rs")));
         assert!(!is_sensitive_path(Path::new("/repo/com10.txt")));
+    }
+
+    #[test]
+    fn sensitive_path_blocks_drive_relative_windows_paths() {
+        assert!(is_sensitive_path(Path::new("C:.env")));
+        assert!(is_sensitive_path(Path::new("c:.env.local")));
+        assert!(is_sensitive_path(Path::new("C:.env::$DATA")));
+        assert!(is_sensitive_path(Path::new("D:credentials.json")));
+        assert!(is_sensitive_path(Path::new("C:CON")));
+        assert!(!is_sensitive_path(Path::new("C:README.md")));
     }
 }

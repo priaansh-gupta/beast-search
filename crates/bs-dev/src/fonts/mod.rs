@@ -5,6 +5,7 @@
 //! and Open Foundry.
 
 pub mod extended;
+pub mod grade;
 
 use std::fmt;
 use std::path::Path;
@@ -19,6 +20,10 @@ pub use extended::{
     TypeScale, TypeScaleRatio, TypeScaleStep, TypographyHygieneReport, audit_typography_hygiene,
     fetch_fontsource_catalog, generate_type_scale, parse_fontsource_metadata,
     search_fontsource_entries,
+};
+pub use grade::{
+    FontGradeFinding, FontPsychologyReport, TypographyGradeInput, TypographyGradeReport,
+    font_psychology, grade_typography,
 };
 
 const FONTS_JSON: &str = include_str!("../../data/fonts.json");

@@ -387,7 +387,11 @@ pub async fn search_platform(
         }
         let body_str = String::from_utf8_lossy(&resp.body);
         let http_auth_blocked = resp.status == 401 || resp.status == 403;
-        let page_auth_wall = !http_auth_blocked && is_auth_wall(platform, &body_str);
+        let final_url_auth_wall = resp.url.to_ascii_lowercase().contains("/authwall")
+            || resp.url.to_ascii_lowercase().contains("/checkpoint/")
+            || (platform == "linkedin" && resp.url.to_ascii_lowercase().contains("/login"));
+        let page_auth_wall =
+            !http_auth_blocked && (final_url_auth_wall || is_auth_wall(platform, &body_str));
         if http_auth_blocked {
             warnings.push(auth_hint(platform, &query.auth, &session));
             let items = run_dork_search(
@@ -1004,6 +1008,11 @@ fn is_auth_wall(platform: &str, html: &str) -> bool {
     lower.contains("authwall")
         || lower.contains("checkpoint/challenge")
         || lower.contains("anomaly-modal")
+        || (platform == "linkedin"
+            && (lower.contains("sign in to linkedin")
+                || lower.contains("join linkedin")
+                || lower.contains("linkedin.com/uas/login")
+                || lower.contains("session_key")))
         || (platform == "instagram" && lower.contains("login/?next="))
         || (platform == "x" && lower.contains("log in to x"))
 }
@@ -1690,5 +1699,21 @@ mod tests {
             Some("https://t.me/s/rustlang_news")
         );
         assert!(build_telegram_preview_url("ab").is_none());
+    }
+
+    #[test]
+    fn linkedin_authwall_phrases_detected() {
+        assert!(is_auth_wall(
+            "linkedin",
+            "<html><title>Sign In to LinkedIn</title><input name=\"session_key\"/></html>"
+        ));
+        assert!(is_auth_wall(
+            "linkedin",
+            "<html><body>Join LinkedIn to view profile</body></html>"
+        ));
+        assert!(!is_auth_wall(
+            "linkedin",
+            "<html><body>Public engineering blog post</body></html>"
+        ));
     }
 }

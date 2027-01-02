@@ -1298,6 +1298,34 @@ class TestWaveDAndEParity(unittest.TestCase):
             ],
         )
 
+    def test_fetch_per_call_text_only_and_budget_overrides(self) -> None:
+        self.client.fetch(
+            "https://example.com",
+            text_only=True,
+            max_chars=2400,
+            budget_tokens=600,
+        )
+        self.assertEqual(
+            self.calls[-1],
+            [
+                str(self.fake_bin),
+                "fetch",
+                "https://example.com",
+                "--format",
+                "md",
+                "--impersonate",
+                "safari",
+                "--timeout",
+                "30000",
+                "--text-only",
+                "--max-chars",
+                "2400",
+                "--budget-tokens",
+                "600",
+                "--json",
+            ],
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

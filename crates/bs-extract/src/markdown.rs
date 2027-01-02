@@ -114,9 +114,9 @@ fn has_hidden_style(style: &str) -> bool {
 }
 
 fn strip_important(val: &str) -> &str {
-    let lower_len = val.len();
-    if lower_len >= 10 && val[lower_len - 10..].eq_ignore_ascii_case("!important") {
-        val[..lower_len - 10].trim()
+    let bytes = val.as_bytes();
+    if bytes.len() >= 10 && bytes[bytes.len() - 10..].eq_ignore_ascii_case(b"!important") {
+        val[..bytes.len() - 10].trim()
     } else {
         val
     }
@@ -1128,5 +1128,17 @@ let x = 1;
             "dangling footnote should not emit [^id]: {:?}",
             page.text
         );
+    }
+
+    #[test]
+    fn strip_important_handles_multibyte_utf8_without_panicking() {
+        let html = r#"<html><body><div style="color: a🦀🦀🦀">safe text</div><div style="display: none !IMPORTANT">hidden</div></body></html>"#;
+        let page = BeastExtractor::new()
+            .extract(
+                html.as_bytes(),
+                &ExtractOptions::markdown("https://example.com/"),
+            )
+            .unwrap();
+        assert_eq!(page.text, "safe text");
     }
 }

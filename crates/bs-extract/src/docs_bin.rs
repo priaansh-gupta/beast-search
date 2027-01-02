@@ -273,7 +273,11 @@ fn extract_pdf(bytes: &[u8], limits: ExtractLimits) -> Result<ExtractedDoc, Stri
         || contains_subslice(bytes, b"/CCITTFaxDecode");
 
     // Primary path: real pure-Rust `pdf_oxide` extraction (`icc-qcms`, no C FFI).
-    if let Ok(pdf_doc) = pdf_oxide::PdfDocument::from_bytes(bytes.to_vec()) {
+    // Pre-check stream counts and `/FlateDecode` sizes against `ExtractLimits`
+    // before allocating `bytes.to_vec()` or invoking `pdf_oxide`'s internal inflater.
+    if pdf_streams_within_limits(bytes, limits)
+        && let Ok(pdf_doc) = pdf_oxide::PdfDocument::from_bytes(bytes.to_vec())
+    {
         if pdf_doc.is_encrypted() {
             let pages = pdf_doc.page_count().unwrap_or(1).max(1);
             return Ok(ExtractedDoc {
@@ -365,6 +369,86 @@ fn extract_pdf(bytes: &[u8], limits: ExtractLimits) -> Result<ExtractedDoc, Stri
 
     // Safe fallback for malformed, xref-less, or minimal synthetic PDFs.
     extract_pdf_stream_fallback(bytes, limits, has_images)
+}
+
+#[optimize(speed)]
+fn pdf_streams_within_limits(bytes: &[u8], limits: ExtractLimits) -> bool {
+    let mut total_decompressed = 0usize;
+    let mut streams_seen = 0usize;
+    let mut pos = 0usize;
+
+    while let Some(rel) = find_subslice(&bytes[pos..], b"stream") {
+        let kw_pos = pos + rel;
+        let dict_start = kw_pos.saturating_sub(512);
+        let dict_slice = &bytes[dict_start..kw_pos];
+
+        let prev_ok = kw_pos == 0 || is_pdf_delim_or_ws(bytes[kw_pos - 1]);
+        let after_kw = kw_pos + 6;
+        let data_start = if after_kw + 1 < bytes.len()
+            && bytes[after_kw] == b'\r'
+            && bytes[after_kw + 1] == b'\n'
+        {
+            after_kw + 2
+        } else if after_kw < bytes.len() && (bytes[after_kw] == b'\n' || bytes[after_kw] == b'\r') {
+            after_kw + 1
+        } else {
+            pos = after_kw;
+            continue;
+        };
+
+        if !prev_ok {
+            pos = after_kw;
+            continue;
+        }
+
+        let Some(end_rel) = find_subslice(&bytes[data_start..], b"endstream") else {
+            break;
+        };
+        let mut data_end = data_start + end_rel;
+        while data_end > data_start && matches!(bytes[data_end - 1], b'\n' | b'\r') {
+            data_end -= 1;
+        }
+        let raw_stream = &bytes[data_start..data_end];
+        pos = data_start + end_rel + 9;
+        streams_seen += 1;
+        if streams_seen > limits.max_entries {
+            return false;
+        }
+
+        let is_image_stream = contains_subslice(dict_slice, b"/DCTDecode")
+            || contains_subslice(dict_slice, b"/JPXDecode")
+            || contains_subslice(dict_slice, b"/CCITTFaxDecode")
+            || contains_subslice(dict_slice, b"/Subtype /Image")
+            || contains_subslice(dict_slice, b"/Subtype/Image");
+        if is_image_stream {
+            continue;
+        }
+
+        let remaining_total = limits.max_total_bytes.saturating_sub(total_decompressed);
+        if remaining_total == 0 {
+            return false;
+        }
+        let stream_cap = limits.max_entry_bytes.min(remaining_total);
+
+        if contains_subslice(dict_slice, b"/FlateDecode") {
+            match zlib_decompress(raw_stream, stream_cap) {
+                Ok(buf) => total_decompressed = total_decompressed.saturating_add(buf.len()),
+                Err(err) if err.contains("exceeds limit") => return false,
+                Err(_) => match deflate_decompress(raw_stream, stream_cap) {
+                    Ok(buf) => total_decompressed = total_decompressed.saturating_add(buf.len()),
+                    Err(err) if err.contains("exceeds limit") => return false,
+                    Err(_) => {}
+                },
+            }
+        } else {
+            if raw_stream.len() > stream_cap {
+                return false;
+            }
+            total_decompressed = total_decompressed.saturating_add(raw_stream.len());
+        }
+    }
+
+    true
 }
 
 #[optimize(speed)]
@@ -889,7 +973,14 @@ fn extract_xlsx(bytes: &[u8], limits: ExtractLimits) -> Result<ExtractedDoc, Str
         }
         let xml = read_zip_entry(bytes, entry, cap)?;
         total_bytes = total_bytes.saturating_add(xml.len());
-        let rows = parse_xlsx_sheet_rows(&xml, &shared_strings);
+        let remaining_output = limits
+            .max_output_bytes
+            .saturating_sub(text.len().max(markdown.len()));
+        if remaining_output == 0 {
+            truncated = true;
+            break;
+        }
+        let rows = parse_xlsx_sheet_rows(&xml, &shared_strings, remaining_output, &mut truncated);
         if !rows.is_empty() {
             let heading = format!("## Sheet {num}\n");
             append_limited(
@@ -950,12 +1041,22 @@ fn parse_xlsx_shared_strings(xml: &[u8]) -> Vec<String> {
     strings
 }
 
-fn parse_xlsx_sheet_rows(xml: &[u8], shared_strings: &[String]) -> Vec<Vec<String>> {
+fn parse_xlsx_sheet_rows(
+    xml: &[u8],
+    shared_strings: &[String],
+    max_output_bytes: usize,
+    truncated: &mut bool,
+) -> Vec<Vec<String>> {
     let s = String::from_utf8_lossy(xml);
     let mut rows = Vec::new();
     let mut pos = 0usize;
+    let mut used_bytes = 0usize;
 
     while let Some(row_rel) = s[pos..].find("<row") {
+        if used_bytes >= max_output_bytes {
+            *truncated = true;
+            break;
+        }
         let row_start = pos + row_rel;
         let Some(row_open_end) = s[row_start..].find('>') else {
             break;
@@ -969,6 +1070,10 @@ fn parse_xlsx_sheet_rows(xml: &[u8], shared_strings: &[String]) -> Vec<Vec<Strin
 
         let mut cpos = 0usize;
         while let Some(c_rel) = row_xml[cpos..].find("<c") {
+            if used_bytes >= max_output_bytes {
+                *truncated = true;
+                break;
+            }
             let c_start = cpos + c_rel;
             let after_c = row_xml.as_bytes().get(c_start + 2).copied();
             if !matches!(after_c, Some(b' ' | b'>' | b'/' | b'\t' | b'\r' | b'\n')) {
@@ -992,33 +1097,53 @@ fn parse_xlsx_sheet_rows(xml: &[u8], shared_strings: &[String]) -> Vec<Vec<Strin
             let is_inline =
                 open_tag.contains("t=\"inlineStr\"") || open_tag.contains("t='inlineStr'");
 
-            let val = if is_shared {
+            let val_cow: std::borrow::Cow<'_, str> = if is_shared {
                 if let Some(v) = extract_tag_inner(c_inner, "v") {
-                    v.trim()
+                    let trimmed = v.trim();
+                    if let Some(shared) = trimmed
                         .parse::<usize>()
                         .ok()
                         .and_then(|idx| shared_strings.get(idx))
-                        .cloned()
-                        .unwrap_or_else(|| v.trim().to_string())
+                    {
+                        std::borrow::Cow::Borrowed(shared.as_str())
+                    } else {
+                        std::borrow::Cow::Borrowed(trimmed)
+                    }
                 } else {
-                    String::new()
+                    std::borrow::Cow::Borrowed("")
                 }
             } else if is_inline {
-                extract_xml_text(c_inner.as_bytes()).trim().to_string()
+                std::borrow::Cow::Owned(extract_xml_text(c_inner.as_bytes()).trim().to_string())
             } else if let Some(v) = extract_tag_inner(c_inner, "v") {
-                decode_xml_entities(v.trim())
+                std::borrow::Cow::Owned(decode_xml_entities(v.trim()))
             } else {
-                extract_xml_text(c_inner.as_bytes()).trim().to_string()
+                std::borrow::Cow::Owned(extract_xml_text(c_inner.as_bytes()).trim().to_string())
             };
 
-            if !val.is_empty() {
-                cells.push(val);
+            if !val_cow.is_empty() {
+                let remaining = max_output_bytes.saturating_sub(used_bytes);
+                if val_cow.len() <= remaining {
+                    used_bytes = used_bytes.saturating_add(val_cow.len() + 1);
+                    cells.push(val_cow.into_owned());
+                } else {
+                    let end = val_cow.floor_char_boundary(remaining);
+                    if end > 0 {
+                        cells.push(val_cow[..end].to_string());
+                    }
+                    used_bytes = max_output_bytes;
+                    *truncated = true;
+                    break;
+                }
             }
             cpos = c_inner_start + c_close_rel + 4;
         }
 
         if !cells.is_empty() {
             rows.push(cells);
+            used_bytes = used_bytes.saturating_add(1);
+        }
+        if *truncated {
+            break;
         }
         pos = inner_start + row_close_rel + 6;
     }
@@ -2193,5 +2318,49 @@ mod tests {
             extract_binary_doc(corrupt, DocKind::Pdf).expect("corrupt PDF must fail safe");
         assert_eq!(fallback.kind, DocKind::Pdf);
         assert!(fallback.is_scanned);
+    }
+
+    #[test]
+    fn xlsx_shared_strings_stop_collecting_at_max_output_bytes() {
+        let big = "A".repeat(256);
+        let ss = format!("<sst><si><t>{big}</t></si></sst>");
+        let mut sheet = String::from("<worksheet><sheetData>");
+        for _ in 0..50 {
+            sheet.push_str(r#"<row><c t="s"><v>0</v></c></row>"#);
+        }
+        sheet.push_str("</sheetData></worksheet>");
+        let xlsx = build_stored_zip(&[
+            ("xl/sharedStrings.xml", ss.as_bytes()),
+            ("xl/worksheets/sheet1.xml", sheet.as_bytes()),
+        ]);
+        let limits = ExtractLimits {
+            max_output_bytes: 512,
+            ..ExtractLimits::default()
+        };
+        let doc = extract_binary_doc_with_limits(&xlsx, DocKind::Xlsx, limits).unwrap();
+        assert!(doc.truncated);
+        assert!(doc.text.len() <= 512);
+    }
+
+    #[test]
+    fn pdf_precheck_blocks_flate_stream_exceeding_limits() {
+        // Stored deflate block of 100 bytes (> max_entry_bytes = 32) wrapped with /FlateDecode.
+        let payload = vec![b'X'; 100];
+        let mut zlib = vec![0x78, 0x9C, 0x01];
+        let len = payload.len() as u16;
+        zlib.extend_from_slice(&len.to_le_bytes());
+        zlib.extend_from_slice(&(!len).to_le_bytes());
+        zlib.extend_from_slice(&payload);
+        zlib.extend_from_slice(&[0, 0, 0, 0]); // dummy adler32
+
+        let mut pdf = b"%PDF-1.4\n1 0 obj << /Type /Page /Filter /FlateDecode >> stream\n".to_vec();
+        pdf.extend_from_slice(&zlib);
+        pdf.extend_from_slice(b"\nendstream\nendobj\n");
+
+        let tight = ExtractLimits {
+            max_entry_bytes: 32,
+            ..ExtractLimits::default()
+        };
+        assert!(!pdf_streams_within_limits(&pdf, tight));
     }
 }

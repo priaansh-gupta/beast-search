@@ -98,6 +98,14 @@ pub fn fuse_rrf_with_families(batches: &[EngineBatch], k: f64) -> Vec<FusedHit> 
     let mut entries: Vec<FusedEntry> = Vec::new();
 
     for batch in batches {
+        let batch_weight = if batch.weight.is_finite() && batch.weight >= 0.0 {
+            batch.weight
+        } else {
+            0.0
+        };
+        if batch_weight == 0.0 {
+            continue;
+        }
         let family = engine_family(batch.engine);
         let mut seen_in_engine = HashMap::<String, ()>::new();
         for (idx, hit) in batch.hits.iter().enumerate() {
@@ -109,7 +117,7 @@ pub fn fuse_rrf_with_families(batches: &[EngineBatch], k: f64) -> Vec<FusedHit> 
                 continue;
             }
             let rank = (idx + 1) as f64;
-            let base_contrib = batch.weight / (k + rank);
+            let base_contrib = batch_weight / (k + rank);
 
             if let Some(&slot) = by_url.get(&canonical) {
                 let existing = &mut entries[slot];
@@ -129,9 +137,9 @@ pub fn fuse_rrf_with_families(batches: &[EngineBatch], k: f64) -> Vec<FusedHit> 
                 if is_better_snippet(&existing.snippet, &hit.snippet) {
                     existing.snippet = hit.snippet.trim().to_string();
                 }
-                if batch.weight > existing.engine_weight {
+                if batch_weight > existing.engine_weight {
                     existing.engine = batch.engine.to_string();
-                    existing.engine_weight = batch.weight;
+                    existing.engine_weight = batch_weight;
                 }
             } else {
                 let slot = entries.len();
@@ -141,7 +149,7 @@ pub fn fuse_rrf_with_families(batches: &[EngineBatch], k: f64) -> Vec<FusedHit> 
                     title: hit.title.trim().to_string(),
                     snippet: hit.snippet.trim().to_string(),
                     engine: batch.engine.to_string(),
-                    engine_weight: batch.weight,
+                    engine_weight: batch_weight,
                     score: base_contrib,
                     first_seen: slot,
                     families: vec![family],
@@ -676,5 +684,35 @@ mod tests {
         assert_eq!(res.len(), 2);
         assert!(res[0].score.is_finite());
         assert!(res[0].score >= res[1].score);
+    }
+
+    #[test]
+    fn rrf_guards_non_finite_and_negative_weights() {
+        let batches = vec![
+            EngineBatch {
+                engine: "mojeek",
+                weight: f64::NAN,
+                hits: vec![hit("BadNaN", "https://nan.example/", "", "mojeek")],
+            },
+            EngineBatch {
+                engine: "brave",
+                weight: f64::INFINITY,
+                hits: vec![hit("BadInf", "https://inf.example/", "", "brave")],
+            },
+            EngineBatch {
+                engine: "yahoo",
+                weight: -2.0,
+                hits: vec![hit("BadNeg", "https://neg.example/", "", "yahoo")],
+            },
+            EngineBatch {
+                engine: "bing",
+                weight: 1.0,
+                hits: vec![hit("Good", "https://good.example/", "ok", "bing")],
+            },
+        ];
+        let fused = fuse_rrf(&batches, 60.0);
+        assert_eq!(fused.len(), 1);
+        assert_eq!(fused[0].url, "https://good.example/");
+        assert!(fused[0].score.is_finite() && fused[0].score > 0.0);
     }
 }

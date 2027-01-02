@@ -374,6 +374,10 @@ fn parse_paper_sources_checked(sources: &[String]) -> Result<Vec<PaperSource>> {
             "openalex" => PaperSource::OpenAlex,
             "semanticscholar" | "semantic_scholar" | "s2" => PaperSource::SemanticScholar,
             "europepmc" | "europe_pmc" | "pmc" => PaperSource::EuropePmc,
+            "pubmed" | "pmid" => PaperSource::PubMed,
+            "biorxiv" => PaperSource::BioRxiv,
+            "medrxiv" => PaperSource::MedRxiv,
+            "clinicaltrials" | "clinical_trials" | "ct" => PaperSource::ClinicalTrials,
             _ => {
                 return Err(BeastError::Config(
                     crate::input_heal::format_invalid_value_hint(
@@ -386,6 +390,10 @@ fn parse_paper_sources_checked(sources: &[String]) -> Result<Vec<PaperSource>> {
                             "s2",
                             "europepmc",
                             "pmc",
+                            "pubmed",
+                            "biorxiv",
+                            "medrxiv",
+                            "clinicaltrials",
                         ],
                         &[],
                         "bs papers",
@@ -576,6 +584,10 @@ pub async fn run_news_with_recency(
             currency: currency.map(|c| c.trim().to_ascii_uppercase()),
             impact: impact.map(|i| i.trim().to_string()),
             limit,
+            window: window.clone(),
+            days: days.and_then(|d| u32::try_from(d).ok()),
+            since: since.clone(),
+            until: until.clone(),
         },
         recency_spec.as_deref(),
     )
@@ -1986,6 +1998,7 @@ pub async fn run_design(
     export: Option<String>,
     patterns: Option<String>,
     breakpoints: bool,
+    grade: bool,
     as_json: bool,
 ) -> Result<()> {
     if breakpoints {
@@ -2045,6 +2058,11 @@ pub async fn run_design(
     req.viewport_width = width;
     req.viewport_height = height;
     let spec = dev.extract_design(&req).await?;
+    if grade {
+        let report = bs_dev::design::grade::grade_design(&spec);
+        print_json_or_pretty(&report, as_json, &report.summary);
+        return Ok(());
+    }
     if let Some(fmt) = export {
         match fmt.trim().to_ascii_lowercase().as_str() {
             "dtcg" | "json" => {

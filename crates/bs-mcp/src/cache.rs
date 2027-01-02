@@ -76,14 +76,35 @@ impl PageCacheKey {
         format: ExtractFormat,
         filter: Option<&str>,
     ) -> Self {
+        Self::for_custom_source_request(url, auth_fingerprint, format, filter, "", 0, None)
+    }
+
+    /// Builds an auth- and request-isolated cache key for BYO custom sources incorporating
+    /// a non-secret hashed auth-mode/credential fingerprint, format, optional `jq`/`css_selector`
+    /// filter, `query`, `limit`, and optional rendered `POST` body.
+    ///
+    /// Raw secrets are never accepted or embedded in cache keys.
+    #[must_use]
+    pub fn for_custom_source_request(
+        url: &str,
+        auth_fingerprint: &str,
+        format: ExtractFormat,
+        filter: Option<&str>,
+        query: &str,
+        limit: usize,
+        post_body: Option<&str>,
+    ) -> Self {
         let fp = bs_core::download_verify::sha256_hex(auth_fingerprint.as_bytes());
         let filter_fp = filter
             .map(str::trim)
             .filter(|s| !s.is_empty())
             .map(|f| bs_core::download_verify::sha256_hex(f.as_bytes()))
             .unwrap_or_default();
+        let req_fp = bs_core::download_verify::sha256_hex(
+            format!("q:{query}\0l:{limit}\0b:{}", post_body.unwrap_or("")).as_bytes(),
+        );
         Self {
-            url: format!("{url}\0auth:{fp}\0flt:{filter_fp}"),
+            url: format!("{url}\0auth:{fp}\0flt:{filter_fp}\0req:{req_fp}"),
             format,
             outline: false,
             prune: PruneMode::None,
@@ -699,5 +720,47 @@ mod tests {
         assert_ne!(k1, k3);
         assert_ne!(k1, k4);
         assert!(!k1.url.contains("hash_a"));
+
+        // Different query, limit, or POST body must not collide in cache.
+        let r1 = PageCacheKey::for_custom_source_request(
+            "https://api.example.com/search",
+            "bearer:hash_a",
+            ExtractFormat::Text,
+            None,
+            "rust",
+            5,
+            Some(r#"{"q":"rust","limit":5}"#),
+        );
+        let r2 = PageCacheKey::for_custom_source_request(
+            "https://api.example.com/search",
+            "bearer:hash_a",
+            ExtractFormat::Text,
+            None,
+            "python",
+            5,
+            Some(r#"{"q":"python","limit":5}"#),
+        );
+        let r3 = PageCacheKey::for_custom_source_request(
+            "https://api.example.com/search",
+            "bearer:hash_a",
+            ExtractFormat::Text,
+            None,
+            "rust",
+            10,
+            Some(r#"{"q":"rust","limit":10}"#),
+        );
+        let r4 = PageCacheKey::for_custom_source_request(
+            "https://api.example.com/search",
+            "bearer:hash_a",
+            ExtractFormat::Text,
+            None,
+            "rust",
+            5,
+            Some(r#"{"q":"rust","extra":true}"#),
+        );
+        assert_ne!(r1, r2);
+        assert_ne!(r1, r3);
+        assert_ne!(r1, r4);
+        assert!(!r1.url.contains("rust"));
     }
 }

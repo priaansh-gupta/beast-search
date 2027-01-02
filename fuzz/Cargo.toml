@@ -15,6 +15,7 @@ cargo-fuzz = true
 [dependencies]
 libfuzzer-sys = "0.4"
 bs-core = { path = "../crates/bs-core" }
+bs-crawl = { path = "../crates/bs-crawl" }
 bs-extract = { path = "../crates/bs-extract" }
 bs-mcp = { path = "../crates/bs-mcp" }
 bs-social = { path = "../crates/bs-social" }

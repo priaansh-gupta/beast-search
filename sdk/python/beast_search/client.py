@@ -565,6 +565,9 @@ class BeastClient:
         raw: bool = False,
         outline: bool = False,
         no_links: bool = False,
+        text_only: bool | None = None,
+        max_chars: int | None = None,
+        budget_tokens: int | None = None,
         timeout: float | None = None,
     ) -> Any:
         args = [
@@ -589,6 +592,15 @@ class BeastClient:
             args.append("--outline")
         if no_links:
             args.append("--no-links")
+        eff_text_only = self.text_only if text_only is None else text_only
+        eff_max_chars = self.max_chars if max_chars is None else max_chars
+        eff_budget_tokens = self.budget_tokens if budget_tokens is None else budget_tokens
+        if eff_text_only and not self.text_only:
+            args.append("--text-only")
+        if eff_max_chars is not None and eff_max_chars != self.max_chars:
+            args.extend(["--max-chars", str(eff_max_chars)])
+        if eff_budget_tokens is not None and eff_budget_tokens != self.budget_tokens:
+            args.extend(["--budget-tokens", str(eff_budget_tokens)])
         args.append("--json")
         return self._run_json("fetch", args, timeout=timeout)
 

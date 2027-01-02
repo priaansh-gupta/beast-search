@@ -21,7 +21,7 @@
       "name": "Apify Actors API",
       "category": "search-scraping",
       "method": "POST",
-      "url": "https://api.apify.com/v2/acts/{actor}/run-sync-get-dataset-items",
+      "url": "https://api.apify.com/v2/acts/apify~web-scraper/run-sync-get-dataset-items",
       "auth": "bearer",
       "auth_ref": "source:apify",
       "auth_field": "Authorization",
@@ -38,7 +38,8 @@
       "auth_ref": "source:dataforseo",
       "auth_field": "Authorization",
       "docs_url": "https://docs.dataforseo.com/v3/",
-      "notes": "Direct SERP and SEO data API."
+      "notes": "Direct SERP and SEO data API.",
+      "body_template": "[{\"keyword\":\"{query}\",\"location_code\":2840,\"language_code\":\"en\",\"depth\":{limit}}]"
     },
     {
       "id": "exa",
@@ -62,7 +63,8 @@
       "auth_ref": "source:firecrawl",
       "auth_field": "Authorization",
       "docs_url": "https://docs.firecrawl.dev/",
-      "notes": "Clean web scraping and markdown API."
+      "notes": "Clean web scraping and markdown API.",
+      "body_template": "{\"url\":\"{query}\",\"formats\":[\"markdown\"]}"
     },
     {
       "id": "linkup",
@@ -122,7 +124,8 @@
       "auth_ref": "source:perplexity",
       "auth_field": "Authorization",
       "docs_url": "https://docs.perplexity.ai/",
-      "notes": "AI answer and citation search API."
+      "notes": "AI answer and citation search API.",
+      "body_template": "{\"model\":\"sonar\",\"messages\":[{\"role\":\"user\",\"content\":\"{query}\"}]}"
     },
     {
       "id": "search1api",
@@ -182,7 +185,8 @@
       "auth_ref": "source:serper",
       "auth_field": "X-API-KEY",
       "docs_url": "https://serper.dev/",
-      "notes": "Fast Google SERP JSON API."
+      "notes": "Fast Google SERP JSON API.",
+      "body_template": "{\"q\":\"{query}\",\"num\":{limit}}"
     },
     {
       "id": "serpapi",
@@ -201,7 +205,7 @@
       "name": "Jina Reader API",
       "category": "search-scraping",
       "method": "GET",
-      "url": "https://r.jina.ai/{url}",
+      "url": "https://r.jina.ai/{query}",
       "auth": "bearer",
       "auth_ref": "source:jina-reader",
       "auth_field": "Authorization",
@@ -213,7 +217,7 @@
       "name": "Diffbot Extraction API",
       "category": "search-scraping",
       "method": "GET",
-      "url": "https://api.diffbot.com/v3/analyze?url={url}",
+      "url": "https://api.diffbot.com/v3/analyze?url={query}",
       "auth": "query_param",
       "auth_ref": "source:diffbot",
       "auth_field": "token",
@@ -225,7 +229,7 @@
       "name": "ScrapingBee API",
       "category": "search-scraping",
       "method": "GET",
-      "url": "https://app.scrapingbee.com/api/v1/?url={url}",
+      "url": "https://app.scrapingbee.com/api/v1/?url={query}",
       "auth": "query_param",
       "auth_ref": "source:scrapingbee",
       "auth_field": "api_key",
@@ -237,7 +241,7 @@
       "name": "ZenRows API",
       "category": "search-scraping",
       "method": "GET",
-      "url": "https://api.zenrows.com/v1/?url={url}",
+      "url": "https://api.zenrows.com/v1/?url={query}",
       "auth": "query_param",
       "auth_ref": "source:zenrows",
       "auth_field": "apikey",
@@ -249,7 +253,7 @@
       "name": "Scrape.do API",
       "category": "search-scraping",
       "method": "GET",
-      "url": "https://api.scrape.do/?url={url}",
+      "url": "https://api.scrape.do/?url={query}",
       "auth": "query_param",
       "auth_ref": "source:scrapedo",
       "auth_field": "token",
@@ -554,7 +558,7 @@
       "auth_ref": "source:binaryedge",
       "auth_field": "X-Key",
       "docs_url": "https://docs.binaryedge.io/",
-      "notes": "Attack surface and IP intelligence API."
+      "notes": "[DEPRECATED/SUNSETTED] BinaryEdge standalone API was sunsetted/acquired; consider Shodan or Censys presets."
     },
     {
       "id": "ipqualityscore",
@@ -597,12 +601,12 @@
       "name": "Wappalyzer Lookup API",
       "category": "dev-security",
       "method": "GET",
-      "url": "https://api.wappalyzer.com/v2/lookup/?urls={url}",
+      "url": "https://api.wappalyzer.com/v2/lookup/?urls={query}",
       "auth": "header",
       "auth_ref": "source:wappalyzer",
       "auth_field": "x-api-key",
       "docs_url": "https://www.wappalyzer.com/docs/api/",
-      "notes": "Web technology stack detection API."
+      "notes": "[DEPRECATED/SUNSETTED] Wappalyzer Lookup API v2 was restricted/sunsetted for new self-serve keys; verify account status before importing."
     },
     {
       "id": "anymailfinder",
@@ -645,7 +649,7 @@
       "name": "ContactOut API",
       "category": "leads-jobs",
       "method": "GET",
-      "url": "https://api.contactout.com/v1/people/linkedin?profile={url}",
+      "url": "https://api.contactout.com/v1/people/linkedin?profile={query}",
       "auth": "header",
       "auth_ref": "source:contactout",
       "auth_field": "token",
@@ -698,7 +702,7 @@
       "auth_ref": "source:clearbit",
       "auth_field": "Authorization",
       "docs_url": "https://dashboard.clearbit.com/docs",
-      "notes": "Company enrichment API."
+      "notes": "[DEPRECATED/SUNSETTED] Clearbit standalone enrichment API was sunsetted into HubSpot Breeze Intelligence; legacy keys may return 401/410."
     },
     {
       "id": "fullcontact",
@@ -770,7 +774,7 @@
       "auth_ref": "source:adzuna-jobs",
       "auth_field": "app_key",
       "docs_url": "https://developer.adzuna.com/",
-      "notes": "Global job listings search API."
+      "notes": "Global job listings search API. Requires both app_id and app_key query parameters; append &app_id=<ID> to url."
     },
     {
       "id": "surf",
@@ -854,7 +858,7 @@
       "auth_ref": "source:tiingo",
       "auth_field": "Authorization",
       "docs_url": "https://www.tiingo.com/documentation/",
-      "notes": "End-of-day stock and news API."
+      "notes": "End-of-day stock and news API. Store credential value with prefix \"Token <KEY>\" (header Authorization)."
     },
     {
       "id": "eodhd",
@@ -950,19 +954,20 @@
       "auth_ref": "source:bls",
       "auth_field": "registrationkey",
       "docs_url": "https://www.bls.gov/developers/",
-      "notes": "US Bureau of Labor Statistics API."
+      "notes": "US Bureau of Labor Statistics API.",
+      "body_template": "{\"seriesid\":[\"{query}\"]}"
     },
     {
       "id": "openexchangerates",
       "name": "Open Exchange Rates API",
       "category": "finance-markets",
       "method": "GET",
-      "url": "https://openexchangerates.org/api/latest.json",
+      "url": "https://openexchangerates.org/api/latest.json?base=USD",
       "auth": "query_param",
       "auth_ref": "source:openexchangerates",
       "auth_field": "app_id",
       "docs_url": "https://docs.openexchangerates.org/",
-      "notes": "Global FX exchange rate API."
+      "notes": "Global FX exchange rate API. Free tier supports USD base only; pass app_id query parameter."
     },
     {
       "id": "vaquill",
@@ -1058,7 +1063,8 @@
       "auth_ref": "source:google-places",
       "auth_field": "X-Goog-Api-Key",
       "docs_url": "https://developers.google.com/maps/documentation/places/web-service",
-      "notes": "Global places and business search API."
+      "notes": "Global places and business search API.",
+      "body_template": "{\"textQuery\":\"{query}\",\"pageSize\":{limit}}"
     },
     {
       "id": "ipinfo",
@@ -1094,7 +1100,7 @@
       "auth_ref": "source:amadeus",
       "auth_field": "Authorization",
       "docs_url": "https://developers.amadeus.com/",
-      "notes": "Flights and hotels travel API."
+      "notes": "Flights and hotels travel API (sandbox endpoint). Requires short-lived OAuth2 bearer token obtained from /v1/security/oauth2/token."
     },
     {
       "id": "yepapi",
@@ -1118,7 +1124,8 @@
       "auth_ref": "source:openai-websearch",
       "auth_field": "Authorization",
       "docs_url": "https://platform.openai.com/docs/",
-      "notes": "OpenAI Responses API with web search."
+      "notes": "OpenAI Responses API with web search.",
+      "body_template": "{\"model\":\"gpt-4.1-mini\",\"tools\":[{\"type\":\"web_search_preview\"}],\"input\":\"{query}\"}"
     },
     {
       "id": "cohere-rerank",
@@ -1130,7 +1137,8 @@
       "auth_ref": "source:cohere-rerank",
       "auth_field": "Authorization",
       "docs_url": "https://docs.cohere.com/reference/rerank",
-      "notes": "Semantic document reranking API."
+      "notes": "Semantic document reranking API.",
+      "body_template": "{\"model\":\"rerank-v3.5\",\"query\":\"{query}\",\"documents\":[],\"top_n\":{limit}}"
     },
     {
       "id": "voyage-rerank",
@@ -1142,7 +1150,8 @@
       "auth_ref": "source:voyage-rerank",
       "auth_field": "Authorization",
       "docs_url": "https://docs.voyageai.com/",
-      "notes": "Neural search reranking API."
+      "notes": "Neural search reranking API.",
+      "body_template": "{\"model\":\"rerank-2\",\"query\":\"{query}\",\"documents\":[],\"top_k\":{limit}}"
     },
     {
       "id": "deepl",
@@ -1154,7 +1163,8 @@
       "auth_ref": "source:deepl",
       "auth_field": "Authorization",
       "docs_url": "https://developers.deepl.com/docs",
-      "notes": "High-accuracy translation API."
+      "notes": "High-accuracy translation API. Store credential value with prefix \"DeepL-Auth-Key <KEY>\" (header Authorization).",
+      "body_template": "{\"text\":[\"{query}\"],\"target_lang\":\"EN\"}"
     },
     {
       "id": "pdfco",
@@ -1173,7 +1183,7 @@
       "name": "OCR.space API",
       "category": "ai-utilities",
       "method": "GET",
-      "url": "https://api.ocr.space/parse/imageurl?url={url}",
+      "url": "https://api.ocr.space/parse/imageurl?url={query}",
       "auth": "header",
       "auth_ref": "source:ocrspace",
       "auth_field": "apikey",

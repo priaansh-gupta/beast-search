@@ -242,8 +242,16 @@ pub fn rerank_mmr(
     if docs.is_empty() {
         return (Vec::new(), 0);
     }
-    let lam = lambda.clamp(0.0, 1.0);
-    let thresh = dup_threshold.clamp(0.0, 1.0);
+    let lam = if lambda.is_finite() {
+        lambda.clamp(0.0, 1.0)
+    } else {
+        0.7
+    };
+    let thresh = if dup_threshold.is_finite() {
+        dup_threshold.clamp(0.0, 1.0)
+    } else {
+        0.85
+    };
     let limit = if max_sources == 0 {
         docs.len()
     } else {
@@ -252,7 +260,13 @@ pub fn rerank_mmr(
 
     let max_rel = docs
         .iter()
-        .map(|d| d.rrf_score)
+        .map(|d| {
+            if d.rrf_score.is_finite() {
+                d.rrf_score
+            } else {
+                0.0
+            }
+        })
         .fold(0.0_f64, f64::max)
         .max(1e-12);
 
@@ -292,9 +306,14 @@ pub fn rerank_mmr(
                 drop_positions.push(pos);
                 continue;
             }
-            let rel = (docs[cand_idx].rrf_score / max_rel).clamp(0.0, 1.0);
+            let raw_rel = if docs[cand_idx].rrf_score.is_finite() {
+                docs[cand_idx].rrf_score
+            } else {
+                0.0
+            };
+            let rel = (raw_rel / max_rel).clamp(0.0, 1.0);
             let mmr = lam * rel - (1.0 - lam) * max_sim;
-            if mmr > best_mmr {
+            if mmr.is_finite() && mmr > best_mmr {
                 best_mmr = mmr;
                 best_pos = pos;
             }
@@ -321,7 +340,8 @@ pub fn rerank_mmr(
 
 fn doc_dedup_text(doc: &ResearchDocument) -> String {
     if !doc.body.trim().is_empty() {
-        format!("{} {}", doc.title, &doc.body[..doc.body.len().min(2000)])
+        let end = doc.body.floor_char_boundary(2000);
+        format!("{} {}", doc.title, &doc.body[..end])
     } else {
         format!("{} {}", doc.title, doc.snippet)
     }
@@ -792,5 +812,19 @@ mod tests {
         assert_eq!(funnel_mix_u64(a, b, 0), a ^ b);
         assert_eq!(funnel_mix_u64(a, b, 64), funnel_mix_u64(a, b, 0));
         assert_ne!(funnel_mix_u64(a, b, 13), funnel_mix_u64(a, b, 17));
+    }
+
+    #[test]
+    fn rerank_mmr_handles_multibyte_body_and_nan_scores() {
+        let mut d1 = mk_doc("https://a.example/1", "a.example", "Alpha", "one");
+        d1.body = "🦀".repeat(600); // 2400 bytes, crosses byte 2000 mid-char
+        d1.rrf_score = f64::NAN;
+        let mut d2 = mk_doc("https://b.example/2", "b.example", "Beta", "two");
+        d2.rrf_score = 0.8;
+
+        let (selected, _dropped) = rerank_mmr(vec![d1, d2], f64::NAN, f64::NAN, 5);
+        assert_eq!(selected.len(), 2);
+        assert_eq!(selected[0].url, "https://b.example/2");
+        assert_eq!(selected[1].url, "https://a.example/1");
     }
 }

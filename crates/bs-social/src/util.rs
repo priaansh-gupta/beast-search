@@ -219,6 +219,52 @@ pub async fn fetch_text(
     Ok(String::from_utf8_lossy(&resp.body).into_owned())
 }
 
+/// Fetches a URL and returns the UTF-8 text body with bounded exponential retry
+/// on HTTP `429 | 500..=599` (honoring `Retry-After` up to [`API_RETRY_MAX_DELAY`]).
+pub async fn fetch_text_with_retry(
+    fetcher: &dyn Fetcher,
+    req: FetchRequest,
+    source_name: &str,
+    max_retries: usize,
+) -> SocialResult<String> {
+    let mut attempt = 0usize;
+    loop {
+        let resp = match fetcher.fetch(req.clone()).await {
+            Ok(resp) => resp,
+            Err(err) => {
+                if attempt < max_retries && is_retryable_fetch_error(&err) {
+                    let delay =
+                        retry_delay_for(attempt, None, API_RETRY_BASE_DELAY, API_RETRY_MAX_DELAY);
+                    tokio::time::sleep(delay).await;
+                    attempt += 1;
+                    continue;
+                }
+                return Err(map_fetch_error(err, source_name));
+            }
+        };
+
+        if attempt < max_retries && is_retryable_status(resp.status) {
+            let retry_after = resp
+                .headers
+                .iter()
+                .find(|(k, _)| k.eq_ignore_ascii_case("retry-after"))
+                .map(|(_, v)| v.as_str());
+            let delay = retry_delay_for(
+                attempt,
+                retry_after,
+                API_RETRY_BASE_DELAY,
+                API_RETRY_MAX_DELAY,
+            );
+            tokio::time::sleep(delay).await;
+            attempt += 1;
+            continue;
+        }
+
+        check_status(&resp, source_name)?;
+        return Ok(String::from_utf8_lossy(&resp.body).into_owned());
+    }
+}
+
 /// Parses an HTTP `Retry-After` response header (numeric delay in seconds).
 ///
 /// Returns `None` if the header is missing or uses an HTTP-date format.

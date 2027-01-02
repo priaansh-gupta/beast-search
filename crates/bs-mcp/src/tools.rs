@@ -269,7 +269,7 @@ pub fn bs_run_tool_definition(allowed_actions: &[String]) -> Value {
                 },
                 "limit": {
                     "type": ["integer", "null"],
-                    "description": "Maximum results. Clamped 1..=100 (0 short-circuits empty with zero network calls; negative values return INVALID_ARGS)."
+                    "description": "Maximum results. Action-specific cap (search: 1..=20; domain actions: 1..=50; 0 short-circuits empty with zero network calls; negative values return INVALID_ARGS)."
                 },
                 "format": {
                     "type": ["string", "null"],
@@ -336,7 +336,7 @@ pub fn bs_run_tool_definition(allowed_actions: &[String]) -> Value {
                             },
                             "limit": {
                                 "type": ["integer", "null"],
-                                "description": "Clamped 1..=100 (enforced server-side)."
+                                "description": "Action-specific cap (search: 1..=20; domain actions: 1..=50; enforced server-side)."
                             },
                             "format": { "type": ["string", "null"] },
                             "text_only": { "type": ["boolean", "null"] },
@@ -383,8 +383,8 @@ fn lookup_action_spec(action: &str) -> Option<ActionSpec> {
         "search" => ActionSpec {
             summary: "Zero-key web meta-search returning titles, URLs, and snippets.",
             required: &["query"],
-            optional: &["limit", "scope", "dedup_seen", "wrap_untrusted"],
-            conflicts: "limit < 0 rejected; limit=0 returns empty without network calls.",
+            optional: &["limit", "scope", "engines", "dedup_seen", "wrap_untrusted"],
+            conflicts: "limit clamped 0..=20; limit=0 returns empty without network calls.",
             example1: r#"{"action":"search","query":"rust async runtime","limit":5}"#,
             example2: r#"{"action":"search","query":"serde","params_json":"{\"scope\":\"docs.rs\",\"dedup_seen\":true}"}"#,
         },
@@ -422,10 +422,11 @@ fn lookup_action_spec(action: &str) -> Option<ActionSpec> {
             example2: r#"{"action":"fetch_batch","urls":["https://docs.rs/serde"],"max_chars":8000}"#,
         },
         "extract" => ActionSpec {
-            summary: "Fetch a page and extract by format, CSS selector, or regex.",
+            summary: "Fetch a page and extract by format, preset, CSS selector, or regex.",
             required: &["url"],
             optional: &[
                 "format",
+                "preset",
                 "css_selector",
                 "regex",
                 "main_content_only",
@@ -434,8 +435,8 @@ fn lookup_action_spec(action: &str) -> Option<ActionSpec> {
                 "no_links",
                 "max_chars",
             ],
-            conflicts: "url must be public http/https; format in markdown|text|html.",
-            example1: r#"{"action":"extract","url":"https://example.com","params_json":"{\"css_selector\":\"main h1\"}"}"#,
+            conflicts: "url must be public http/https; format in markdown|text|html; preset in article|tables|links|json_ld|og|pricing|forms|headings.",
+            example1: r#"{"action":"extract","url":"https://example.com","params_json":"{\"preset\":\"tables\"}"}"#,
             example2: r#"{"action":"extract","url":"https://example.com","format":"text","params_json":"{\"regex\":\"v[0-9]+\"}"}"#,
         },
         "map" => ActionSpec {
@@ -541,14 +542,20 @@ fn lookup_action_spec(action: &str) -> Option<ActionSpec> {
             example2: r#"{"action":"ui","params_json":"{\"cro\":true,\"limit\":5}"}"#,
         },
         "fonts" => ActionSpec {
-            summary: "Search Google/Fontshare typography and font pairings.",
+            summary: "Search Google/Fontshare typography, grade systems, and inspect font psychology.",
             required: &[],
             optional: &[
+                "action",
                 "query",
+                "category",
                 "style",
                 "limit",
                 "scale",
                 "base_px",
+                "heading_px",
+                "heading_family",
+                "body_family",
+                "mono_family",
                 "ratio",
                 "hygiene",
                 "line_height",
@@ -556,25 +563,25 @@ fn lookup_action_spec(action: &str) -> Option<ActionSpec> {
                 "families",
                 "tabular_nums",
             ],
-            conflicts: "Offline catalog lookup.",
+            conflicts: "Offline catalog lookup. action in grade|psychology; 'style' aliases 'category'.",
             example1: r#"{"action":"fonts","query":"serif","limit":5}"#,
-            example2: r#"{"action":"fonts","query":"dashboard","params_json":"{\"style\":\"mono\"}"}"#,
+            example2: r#"{"action":"fonts","params_json":"{\"action\":\"psychology\",\"heading_family\":\"Inter\",\"body_family\":\"Source Serif 4\"}"}"#,
         },
         "colors" => ActionSpec {
-            summary: "Convert, diff, mix, check WCAG contrast, and generate color palettes.",
-            required: &["action", "a"],
-            optional: &["b", "ratio"],
-            conflicts: "ratio must be finite in 0.0..=1.0.",
+            summary: "Convert, diff, mix, check WCAG contrast, grade palettes, fix contrast, and inspect color psychology.",
+            required: &["action"],
+            optional: &["a", "b", "ratio", "swatches", "industry", "target_ratio"],
+            conflicts: "action in convert|contrast|diff|harmony|mix|lightness|palette|grade|psychology|wcag_fix; ratio in 0.0..=1.0.",
             example1: r##"{"action":"colors","params_json":"{\"action\":\"contrast\",\"a\":\"#111827\",\"b\":\"#ffffff\"}"}"##,
-            example2: r##"{"action":"colors","params_json":"{\"action\":\"mix\",\"a\":\"#ff0000\",\"b\":\"#0000ff\",\"ratio\":0.5}"}"##,
+            example2: r##"{"action":"colors","params_json":"{\"action\":\"grade\",\"a\":\"#111827\",\"b\":\"#ffffff\"}"}"##,
         },
         "design" => ActionSpec {
-            summary: "Extract DESIGN.md tokens, palette, typography, and motion DNA from a URL.",
+            summary: "Extract DESIGN.md tokens, palette, typography, motion DNA, or grade design quality.",
             required: &["url"],
-            optional: &["cdp_url"],
+            optional: &["cdp_url", "export", "grade", "action"],
             conflicts: "url must be public http/https.",
             example1: r#"{"action":"design","url":"https://example.com"}"#,
-            example2: r#"{"action":"design","url":"https://example.com","text_only":true}"#,
+            example2: r#"{"action":"design","url":"https://example.com","params_json":"{\"grade\":true}"}"#,
         },
         "audit" => ActionSpec {
             summary: "Run SEO/GEO/AEO or CRO/psychology audit (alias: seo).",
@@ -587,10 +594,13 @@ fn lookup_action_spec(action: &str) -> Option<ActionSpec> {
         "news" => ActionSpec {
             summary: "Search HN, Lobsters, Product Hunt, Dev.to, Google News RSS, Forex Factory.",
             required: &[],
-            optional: &["query", "sources", "topic", "currency", "impact", "limit"],
-            conflicts: "sources must be an array or CSV string.",
-            example1: r#"{"action":"news","query":"rust","limit":8}"#,
-            example2: r#"{"action":"news","query":"ai","params_json":"{\"sources\":[\"hn\",\"lobsters\"]}"}"#,
+            optional: &[
+                "query", "sources", "topic", "currency", "impact", "window", "days", "since",
+                "until", "limit",
+            ],
+            conflicts: "sources must be an array or CSV string; since/until in YYYY-MM-DD.",
+            example1: r#"{"action":"news","query":"rust","params_json":"{\"window\":\"7d\"}","limit":8}"#,
+            example2: r#"{"action":"news","query":"ai","params_json":"{\"sources\":[\"hn\",\"lobsters\"],\"days\":3}"}"#,
         },
         "reddit" => ActionSpec {
             summary: "Search Reddit posts, threads, comments, and user activity.",
@@ -657,12 +667,12 @@ fn lookup_action_spec(action: &str) -> Option<ActionSpec> {
             example2: r#"{"action":"music","query":"beethoven","params_json":"{\"kind\":\"artist\"}"}"#,
         },
         "papers" => ActionSpec {
-            summary: "Search academic papers across arXiv, OpenAlex, Semantic Scholar, Europe PMC.",
+            summary: "Search academic papers across arXiv, OpenAlex, Semantic Scholar, Europe PMC, PubMed, bioRxiv, medRxiv, and ClinicalTrials.gov.",
             required: &["query"],
-            optional: &["limit"],
-            conflicts: "limit clamped 1..=50.",
+            optional: &["sources", "limit"],
+            conflicts: "limit clamped 1..=50; sources in arxiv|openalex|semanticscholar|europepmc|pubmed|biorxiv|medrxiv|clinicaltrials.",
             example1: r#"{"action":"papers","query":"flash attention","limit":5}"#,
-            example2: r#"{"action":"papers","query":"rust formal verification","text_only":true}"#,
+            example2: r#"{"action":"papers","query":"mrna vaccine","params_json":"{\"sources\":[\"pubmed\",\"biorxiv\"]}"}"#,
         },
         "patents" => ActionSpec {
             summary: "Search patent filings, assignees, and inventors.",
@@ -683,8 +693,17 @@ fn lookup_action_spec(action: &str) -> Option<ActionSpec> {
         "academia" => ActionSpec {
             summary: "Search universities, scholarships, exams, and exchange programs.",
             required: &["query"],
-            optional: &["region", "kind", "limit"],
-            conflicts: "Filter by region (e.g. europe, us) as needed.",
+            optional: &[
+                "action",
+                "country",
+                "region",
+                "level",
+                "kind",
+                "compare",
+                "live_dates",
+                "limit",
+            ],
+            conflicts: "Filter by country/region/level as needed.",
             example1: r#"{"action":"academia","query":"erasmus","params_json":"{\"region\":\"europe\"}"}"#,
             example2: r#"{"action":"academia","query":"ETH Zurich","limit":5}"#,
         },
@@ -697,12 +716,20 @@ fn lookup_action_spec(action: &str) -> Option<ActionSpec> {
             example2: r#"{"action":"jobs","query":"systems","params_json":"{\"company\":\"cloudflare\",\"limit\":10}"}"#,
         },
         "startups" => ActionSpec {
-            summary: "Search startup launches across YC directory, Show HN, and Product Hunt.",
+            summary: "Search startup launches, open funding/grants, funded precedents, and launch directories.",
             required: &["query"],
-            optional: &["limit"],
-            conflicts: "limit clamped 1..=50.",
+            optional: &[
+                "mode",
+                "batch",
+                "country",
+                "type",
+                "open_only",
+                "equity_free",
+                "limit",
+            ],
+            conflicts: "mode in launches|funding|funded|launch; limit clamped 1..=50; 0 returns empty.",
             example1: r#"{"action":"startups","query":"developer tools","limit":10}"#,
-            example2: r#"{"action":"startups","query":"ai agents","text_only":true}"#,
+            example2: r#"{"action":"startups","query":"ai agents","params_json":"{\"mode\":\"funding\",\"open_only\":true,\"equity_free\":true}"}"#,
         },
         "investors" => ActionSpec {
             summary: "Search public investor, VC, EDGAR Form D, and funding records.",
@@ -755,9 +782,17 @@ fn lookup_action_spec(action: &str) -> Option<ActionSpec> {
         "watch" => ActionSpec {
             summary: "Stateless page/price snapshot & diff (requires previous_snapshot and current_snapshot; <= 512 KiB each).",
             required: &["url"],
-            optional: &["params_json", "format"],
-            conflicts: "Excluded under BS_POLICY_PROFILE=read-only; omitting current_snapshot returns changed: null; snapshots <= 512 KiB.",
-            example1: r#"{"action":"watch","url":"https://example.com/pricing"}"#,
+            optional: &[
+                "mode",
+                "css",
+                "css_selector",
+                "json_path",
+                "preset",
+                "params_json",
+                "format",
+            ],
+            conflicts: "Excluded under BS_POLICY_PROFILE=read-only; mode in list|status|diff|price; snapshots <= 512 KiB.",
+            example1: r#"{"action":"watch","url":"https://example.com/pricing","params_json":"{\"mode\":\"price\",\"css\":\".price\"}"}"#,
             example2: r#"{"action":"watch","url":"https://example.com/pricing","params_json":"{\"previous_snapshot\":\"old text\",\"current_snapshot\":\"new text\"}"}"#,
         },
         "prospects" => ActionSpec {
@@ -769,20 +804,20 @@ fn lookup_action_spec(action: &str) -> Option<ActionSpec> {
             example2: r#"{"action":"prospects","query":"series a devtools","text_only":true}"#,
         },
         "safety" => ActionSpec {
-            summary: "Query FDA, CPSC, NHTSA, CFPB recalls and food/product safety notices.",
+            summary: "Query FDA (incl. openFDA event/label/drugsfda/510k/ndc), CPSC, NHTSA, CFPB recalls and food/product safety notices.",
             required: &["query"],
-            optional: &["kind", "limit"],
-            conflicts: "limit clamped 1..=50; 0 returns empty.",
-            example1: r#"{"action":"safety","query":"baby crib recall","limit":5}"#,
-            example2: r#"{"action":"safety","query":"3017620422003","params_json":"{\"kind\":\"food_score\"}"}"#,
+            optional: &["category", "kind", "endpoint", "limit"],
+            conflicts: "limit clamped 1..=50; 0 returns empty. 'kind' aliases 'category'; endpoint in event|label|drugsfda|510k|ndc.",
+            example1: r#"{"action":"safety","query":"ibuprofen","params_json":"{\"endpoint\":\"label\"}"}"#,
+            example2: r#"{"action":"safety","query":"3017620422003","params_json":"{\"category\":\"food-score\"}"}"#,
         },
         "legal" => ActionSpec {
             summary: "Search public legislation, Federal Register, eCFR, EUR-Lex, and case law.",
-            required: &["query"],
-            optional: &["limit"],
-            conflicts: "limit clamped 1..=50; 0 returns empty.",
+            required: &[],
+            optional: &["query", "country", "kind", "list_sources", "limit"],
+            conflicts: "query required unless list_sources=true; limit clamped 1..=50; 0 returns empty.",
             example1: r#"{"action":"legal","query":"ai transparency regulation","limit":5}"#,
-            example2: r#"{"action":"legal","query":"gdpr article 17","text_only":true}"#,
+            example2: r#"{"action":"legal","params_json":"{\"list_sources\":true,\"country\":\"US\"}"}"#,
         },
         "markets" => ActionSpec {
             summary: "Query public global markets, macro indicators, and FX/equity snapshots (#53).",
@@ -793,12 +828,12 @@ fn lookup_action_spec(action: &str) -> Option<ActionSpec> {
             example2: r#"{"action":"markets","query":"CPI","params_json":"{\"country\":\"US\"}","format":"json"}"#,
         },
         "osint" => ActionSpec {
-            summary: "Public identity/domain lookup: handle, rdap, subdomains, tech, ioc (alias: hunter).",
+            summary: "Public identity/domain lookup: handle, rdap, subdomains, tech, ioc, contact, reachability (alias: hunter).",
             required: &["target"],
-            optional: &["kind", "query"],
-            conflicts: "kind (or action) in handle|rdap|subdomains|tech|pivot|ioc|check_url|check_ip|check_hash.",
+            optional: &["kind", "query", "first", "last"],
+            conflicts: "kind (or action) in handle|rdap|subdomains|tech|pivot|ioc|check_url|check_ip|check_hash|contact|reachability.",
             example1: r#"{"action":"osint","params_json":"{\"kind\":\"rdap\",\"target\":\"example.com\"}"}"#,
-            example2: r#"{"action":"osint","params_json":"{\"kind\":\"pivot\",\"target\":\"example.com\"}"}"#,
+            example2: r#"{"action":"osint","params_json":"{\"kind\":\"contact\",\"target\":\"example.com\"}"}"#,
         },
         "vuln" => ActionSpec {
             summary: "Search CVEs, NVD, CISA KEV, EPSS, OSV, and GHSA advisories (aliases: cve, sec).",
@@ -1642,6 +1677,7 @@ pub(crate) async fn execute_leaf_tool(
                 "cache_entries": cached_pages,
                 "cache_bytes": cached_bytes,
                 "local_enabled": !allow_local_roots.is_empty(),
+                "byo_sources": byo_sources_summary(),
             });
             if let (Some(obj), Some(extra)) = (
                 payload.as_object_mut(),
@@ -1987,25 +2023,96 @@ pub(crate) fn parse_limit_strict(
     ))
 }
 
-/// Read-only BYO custom source execution helper for `bs_run` integration.
-///
-/// Loads `source_id` from `sources/custom.toml` / `BS_SOURCES_DIR` / OS config dir, enforces
-/// SSRF validation (`validate_public_http_url`), resolves credentials via `bs_core::auth` or
-/// `api_key_env` (never logging or exposing raw secrets), caches responses isolated by hashed
-/// auth-mode/credential fingerprint + format + filter, and wraps untrusted external output
-/// with [`bs_core::compact::delimit_untrusted`] when `wrap_untrusted` is `true`.
-///
-/// # Errors
-///
-/// Returns a structured error message (including `did_you_mean` for unknown source IDs).
-pub async fn execute_custom_source_readonly(
+/// RFC 4648 standard base64 encoder (with `=` padding) for HTTP Basic auth headers.
+fn encode_base64(input: &[u8]) -> String {
+    const TABLE: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::with_capacity(input.len().div_ceil(3) * 4);
+    for chunk in input.chunks(3) {
+        let b0 = u32::from(chunk[0]);
+        let b1 = if chunk.len() > 1 {
+            u32::from(chunk[1])
+        } else {
+            0
+        };
+        let b2 = if chunk.len() > 2 {
+            u32::from(chunk[2])
+        } else {
+            0
+        };
+        let triple = (b0 << 16) | (b1 << 8) | b2;
+        out.push(TABLE[((triple >> 18) & 0x3f) as usize] as char);
+        out.push(TABLE[((triple >> 12) & 0x3f) as usize] as char);
+        out.push(if chunk.len() > 1 {
+            TABLE[((triple >> 6) & 0x3f) as usize] as char
+        } else {
+            '='
+        });
+        out.push(if chunk.len() > 2 {
+            TABLE[(triple & 0x3f) as usize] as char
+        } else {
+            '='
+        });
+    }
+    out
+}
+
+/// Returns a concise, secret-free summary of configured BYO custom sources for `status`.
+pub(crate) fn byo_sources_summary() -> Value {
+    use bs_core::auth::{OsKeyring, default_auth_dir, load_secret_for_id};
+    use bs_core::overlay::{CustomSourceAuthMode, load_custom_sources_default};
+
+    let loaded = load_custom_sources_default();
+    let auth_dir = default_auth_dir();
+    let keyring = OsKeyring::new();
+    let sources: Vec<Value> = loaded
+        .items
+        .iter()
+        .map(|spec| {
+            let auth_ready = if spec.auth == CustomSourceAuthMode::None {
+                true
+            } else {
+                let has_ref = spec
+                    .auth_ref
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .is_some_and(|r| {
+                        load_secret_for_id(&auth_dir, r, &keyring)
+                            .ok()
+                            .flatten()
+                            .is_some()
+                    });
+                let has_env = spec
+                    .api_key_env
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .is_some_and(|k| std::env::var(k).is_ok_and(|v| !v.trim().is_empty()));
+                has_ref || has_env
+            };
+            json!({
+                "id": spec.id,
+                "enabled": spec.is_enabled(),
+                "auth_mode": spec.auth.as_str(),
+                "auth_ready": auth_ready,
+            })
+        })
+        .collect();
+    json!({
+        "count": sources.len(),
+        "sources": sources,
+    })
+}
+
+/// Read-only BYO custom source execution helper returning `(output, cache_hit)`.
+pub async fn execute_custom_source_readonly_with_meta(
     source_id: &str,
     query: &str,
     limit: usize,
     wrap_untrusted: bool,
     services: &McpServices,
     cache: &PageCache,
-) -> std::result::Result<String, String> {
+) -> std::result::Result<(String, bool), String> {
     use bs_core::auth::{OsKeyring, default_auth_dir, load_secret_for_id};
     use bs_core::overlay::{
         CustomSourceAuthMode, CustomSourceFormat, CustomSourceMethod,
@@ -2094,23 +2201,37 @@ pub async fn execute_custom_source_readonly(
                 .map_err(|_| "AUTH_ERROR: secret must be valid UTF-8".to_string())?;
             match spec.auth {
                 CustomSourceAuthMode::Bearer => {
+                    headers.retain(|(k, _)| !k.eq_ignore_ascii_case("authorization"));
                     headers.push(("Authorization".to_string(), format!("Bearer {raw}")));
                 }
                 CustomSourceAuthMode::Header => {
                     if let Some(name) = spec.header_name.as_deref().map(str::trim) {
+                        headers.retain(|(k, _)| !k.eq_ignore_ascii_case(name));
                         headers.push((name.to_string(), raw.to_string()));
                     }
                 }
                 CustomSourceAuthMode::Cookie => {
+                    headers.retain(|(k, _)| !k.eq_ignore_ascii_case("cookie"));
                     headers.push(("Cookie".to_string(), raw.to_string()));
                 }
                 CustomSourceAuthMode::ApiKeyPath => {
-                    target_url = target_url.replace("{api_key}", raw);
+                    if raw.is_empty()
+                        || raw.chars().any(char::is_control)
+                        || !target_url.contains("{api_key}")
+                    {
+                        return Err(format!(
+                            "INVALID_SOURCE: source '{}' auth='api_key_path' requires a valid non-empty key and '{{api_key}}' placeholder in url/query_url",
+                            spec.id
+                        ));
+                    }
+                    let encoded = url_encode_component(raw);
+                    target_url = target_url.replace("{api_key}", &encoded);
                 }
                 CustomSourceAuthMode::ApiKeyBody => {}
                 CustomSourceAuthMode::Basic => {
-                    // Basic auth expects caller-encoded or raw credentials via bs sources CLI.
-                    headers.push(("Authorization".to_string(), format!("Basic {raw}")));
+                    headers.retain(|(k, _)| !k.eq_ignore_ascii_case("authorization"));
+                    let encoded = encode_base64(raw.as_bytes());
+                    headers.push(("Authorization".to_string(), format!("Basic {encoded}")));
                 }
                 CustomSourceAuthMode::QueryParam => {
                     if let Some(param) = spec.param_name.as_deref().map(str::trim) {
@@ -2123,28 +2244,22 @@ pub async fn execute_custom_source_readonly(
                 }
                 CustomSourceAuthMode::None => {}
             }
+        } else {
+            return Err(format!(
+                "AUTH_MISSING: custom source '{}' requires auth='{}' but no credential was found (configure via `bs auth set source:{}` or env `{}`)",
+                spec.id,
+                spec.auth.as_str(),
+                spec.id,
+                spec.api_key_env.as_deref().unwrap_or("<api_key_env>")
+            ));
         }
     }
 
-    let auth_fp = custom_source_cache_fingerprint(spec, cred_hash.as_deref());
-    let filter_opt = spec.jq.as_deref().or(spec.css_selector.as_deref());
-    let cache_key =
-        PageCacheKey::for_custom_source(&target_url, &auth_fp, ExtractFormat::Text, filter_opt);
-    if let Some(hit) = cache.get_entry(&cache_key) {
-        return Ok(if wrap_untrusted {
-            bs_core::compact::delimit_untrusted(&hit.url, &hit.text)
-        } else {
-            hit.text
-        });
-    }
-
-    let mut req = FetchRequest::get(target_url);
-    req.headers = headers;
-    req.method = match spec.method {
+    let method = match spec.method {
         CustomSourceMethod::Get => HttpMethod::Get,
         CustomSourceMethod::Post => HttpMethod::Post,
     };
-    if req.method == HttpMethod::Post {
+    let rendered_post_body = if method == HttpMethod::Post {
         let tpl = spec
             .body_template
             .as_deref()
@@ -2170,6 +2285,45 @@ pub async fn execute_custom_source_readonly(
                 rendered = serialized;
             }
         }
+        Some(rendered)
+    } else {
+        None
+    };
+
+    let auth_fp = custom_source_cache_fingerprint(spec, cred_hash.as_deref());
+    let filter_opt = spec.jq.as_deref().or(spec.css_selector.as_deref());
+    let cache_key = PageCacheKey::for_custom_source_request(
+        &target_url,
+        &auth_fp,
+        ExtractFormat::Text,
+        filter_opt,
+        query,
+        cap,
+        rendered_post_body.as_deref(),
+    );
+    if let Some(hit) = cache.get_entry(&cache_key) {
+        let out = if wrap_untrusted {
+            bs_core::compact::delimit_untrusted(&hit.url, &hit.text)
+        } else {
+            hit.text
+        };
+        return Ok((out, true));
+    }
+
+    let mut req = FetchRequest::get(target_url);
+    req.headers = headers;
+    req.sensitive_headers = spec
+        .sensitive_header_names()
+        .into_iter()
+        .map(str::to_string)
+        .collect();
+    req.sensitive_query_params = spec
+        .sensitive_param_names()
+        .into_iter()
+        .map(str::to_string)
+        .collect();
+    req.method = method;
+    if let Some(rendered) = rendered_post_body {
         req.body = Some(rendered.into_bytes());
         req.content_type = Some(
             spec.content_type
@@ -2197,6 +2351,37 @@ pub async fn execute_custom_source_readonly(
         redacted_url = redacted_url
             .replace(&enc, "[REDACTED]")
             .replace(raw_sec, "[REDACTED]");
+    }
+
+    // Never cache or return HTTP 4xx/5xx bodies as successful results.
+    if matches!(resp.status, 401 | 403) {
+        return Err(format!(
+            "AUTH_FAILED: custom source '{}' returned HTTP {} ({})",
+            spec.id, resp.status, redacted_url
+        ));
+    }
+    if resp.status == 429 {
+        return Err(format!(
+            "RATE_LIMITED: custom source '{}' returned HTTP 429 ({})",
+            spec.id, redacted_url
+        ));
+    }
+    if resp.status >= 500 {
+        return Err(format!(
+            "UPSTREAM_ERROR: custom source '{}' returned HTTP {} ({})",
+            spec.id, resp.status, redacted_url
+        ));
+    }
+    if (400..500).contains(&resp.status) {
+        let code = match resp.status {
+            404 => "NOT_FOUND",
+            400 | 422 => "BAD_REQUEST",
+            _ => "HTTP_ERROR",
+        };
+        return Err(format!(
+            "{code}: custom source '{}' returned HTTP {} ({})",
+            spec.id, resp.status, redacted_url
+        ));
     }
     let body_str = String::from_utf8_lossy(&resp.body);
     let ct = resp.content_type.to_ascii_lowercase();
@@ -2265,11 +2450,43 @@ pub async fn execute_custom_source_readonly(
         spec.id.clone(),
         output.clone(),
     );
-    Ok(if wrap_untrusted {
+    let out = if wrap_untrusted {
         bs_core::compact::delimit_untrusted(&redacted_url, &output)
     } else {
         output
-    })
+    };
+    Ok((out, false))
+}
+
+/// Read-only BYO custom source execution helper for `bs_run` integration.
+///
+/// Loads `source_id` from `sources/custom.toml` / `BS_SOURCES_DIR` / OS config dir, enforces
+/// SSRF validation (`validate_public_http_url`), resolves credentials via `bs_core::auth` or
+/// `api_key_env` (never logging or exposing raw secrets), caches responses isolated by hashed
+/// auth-mode/credential fingerprint + format + filter, and wraps untrusted external output
+/// with [`bs_core::compact::delimit_untrusted`] when `wrap_untrusted` is `true`.
+///
+/// # Errors
+///
+/// Returns a structured error message (including `did_you_mean` for unknown source IDs).
+pub async fn execute_custom_source_readonly(
+    source_id: &str,
+    query: &str,
+    limit: usize,
+    wrap_untrusted: bool,
+    services: &McpServices,
+    cache: &PageCache,
+) -> std::result::Result<String, String> {
+    execute_custom_source_readonly_with_meta(
+        source_id,
+        query,
+        limit,
+        wrap_untrusted,
+        services,
+        cache,
+    )
+    .await
+    .map(|(out, _cache_hit)| out)
 }
 
 #[cfg(test)]

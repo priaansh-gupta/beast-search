@@ -14,12 +14,15 @@ use std::collections::{HashMap, HashSet};
 
 use bs_core::{
     error::{BeastError, Result},
-    url_norm::{MAX_BOUNDED_URL_LEN, host_key, strip_tracking_params_bounded},
+    url_norm::{host_key, strip_tracking_params_bounded},
 };
 use serde::Deserialize;
 
 /// Hard maximum byte size accepted for a runtime-loaded tracking ruleset JSON.
 pub const MAX_RULESET_BYTES: usize = 4 * 1024 * 1024;
+
+/// Maximum byte length returned on the queryless URL fast path (4 KiB).
+const MAX_QUERYLESS_URL_BYTES: usize = 4 * 1024;
 
 /// Summary statistics for a loaded runtime tracking-parameter ruleset.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -193,7 +196,7 @@ impl ClearUrlsRuleset {
             .split_once(|&b| b == b'#')
             .map_or(trimmed.as_bytes(), |(head, _)| head);
         if before_fragment.split_once(|&b| b == b'?').is_none() {
-            return trimmed.chars().take(MAX_BOUNDED_URL_LEN).collect();
+            return truncate_utf8_bytes(trimmed, MAX_QUERYLESS_URL_BYTES).to_string();
         }
 
         let mut extra: Vec<String> =
@@ -207,10 +210,7 @@ impl ClearUrlsRuleset {
 
         if let Some(host) = host_key(trimmed) {
             for (token, rules) in &self.provider_keys {
-                if host == *token
-                    || host.ends_with(&format!(".{token}"))
-                    || host.contains(&format!("{token}."))
-                {
+                if host_matches_token(&host, token) {
                     extra.extend(rules.iter().cloned());
                 }
             }
@@ -219,6 +219,32 @@ impl ClearUrlsRuleset {
         let refs: Vec<&str> = extra.iter().map(String::as_str).collect();
         strip_tracking_params_bounded(trimmed, &refs)
     }
+}
+
+fn host_matches_token(host: &str, token: &str) -> bool {
+    if token.is_empty() {
+        return false;
+    }
+    if host == token {
+        return true;
+    }
+    // Enforce dot boundaries so `"google"` matches `google.com` and `www.google.com`,
+    // but NOT `evilgoogle.com` or `googleevil.com`.
+    if host.ends_with(&format!(".{token}")) || host.starts_with(&format!("{token}.")) {
+        return true;
+    }
+    host.contains(&format!(".{token}."))
+}
+
+fn truncate_utf8_bytes(s: &str, max_bytes: usize) -> &str {
+    if s.len() <= max_bytes {
+        return s;
+    }
+    let mut end = max_bytes;
+    while end > 0 && !s.is_char_boundary(end) {
+        end -= 1;
+    }
+    &s[..end]
 }
 
 /// Converts a simple parameter rule string into a lowercase literal or `prefix*`
@@ -331,5 +357,44 @@ mod tests {
             rs.clean_url("https://./p?utm_source=x"),
             "https://./p?utm_source=x"
         );
+    }
+
+    #[test]
+    fn domain_matching_enforces_dot_boundaries() {
+        let raw = br#"{
+            "providers": {
+                "google": {
+                    "urlPattern": "^https?://([a-z0-9-]+\\.)*google\\.",
+                    "rules": ["ei", "ved"]
+                }
+            }
+        }"#;
+        let rs = ClearUrlsRuleset::from_runtime_json(raw).expect("parse ruleset");
+        assert_eq!(
+            rs.clean_url("https://evilgoogle.com/search?ei=abc&q=1"),
+            "https://evilgoogle.com/search?ei=abc&q=1"
+        );
+        assert_eq!(
+            rs.clean_url("https://googleevil.com/search?ei=abc&q=1"),
+            "https://googleevil.com/search?ei=abc&q=1"
+        );
+        assert_eq!(
+            rs.clean_url("https://www.google.com/search?ei=abc&q=1"),
+            "https://www.google.com/search?q=1"
+        );
+        assert_eq!(
+            rs.clean_url("https://google.co.uk/search?ved=xyz&q=1"),
+            "https://google.co.uk/search?q=1"
+        );
+    }
+
+    #[test]
+    fn queryless_fast_path_caps_by_bytes_on_utf8_boundary() {
+        let rs = ClearUrlsRuleset::from_runtime_json(SAMPLE_RULESET).expect("parse ruleset");
+        // Each 'é' is 2 bytes; 10_000 chars = 20_000 bytes > 16 KiB.
+        let url = format!("https://example.com/{}", "é".repeat(10_000));
+        let out = rs.clean_url(&url);
+        assert!(out.len() <= MAX_QUERYLESS_URL_BYTES);
+        assert!(out.starts_with("https://example.com/"));
     }
 }

@@ -55,7 +55,11 @@ pub use walk::{
     load_volume_snapshot, save_volume_snapshot, snapshot_paths_filtered, walk_parallel,
     walk_parallel_filtered, walk_root, walk_root_filtered,
 };
-pub use watch::{LocalWatcher, WatchEvent, WatchEventKind};
+pub use watch::{
+    LocalWatcher, SelectorDiffEntry, SelectorDiffReport, WatchAlert, WatchAlertKind, WatchEvent,
+    WatchEventKind, WatchFilterResult, WatchSelector, WatchSelectorKind, WatchStateStore,
+    build_selector_diff_report, evaluate_watch_selector,
+};
 
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;

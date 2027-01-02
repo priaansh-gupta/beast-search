@@ -178,6 +178,24 @@ pub async fn fetch_academic_batch(
     ))
 }
 
+fn path_to_file_url(path: &std::path::Path) -> String {
+    url::Url::from_file_path(path)
+        .map(String::from)
+        .unwrap_or_else(|()| {
+            let path_str = path.to_string_lossy().replace('\\', "/");
+            let encoded = path_str
+                .replace('%', "%25")
+                .replace(' ', "%20")
+                .replace('#', "%23")
+                .replace('?', "%3F");
+            if encoded.starts_with('/') {
+                format!("file://{encoded}")
+            } else {
+                format!("file:///{encoded}")
+            }
+        })
+}
+
 /// Searches optional local documentation roots via `bs-local` BM25 content search.
 pub async fn fetch_local_batch(
     roots: &[PathBuf],
@@ -197,13 +215,12 @@ pub async fn fetch_local_batch(
         .content_hits
         .into_iter()
         .map(|h| {
-            let path_str = h.path.to_string_lossy().replace('\\', "/");
-            let url = format!("file://{path_str}");
+            let url = path_to_file_url(&h.path);
             let title = h
                 .path
                 .file_name()
                 .map(|n| n.to_string_lossy().to_string())
-                .unwrap_or_else(|| path_str.clone());
+                .unwrap_or_else(|| h.path.to_string_lossy().replace('\\', "/"));
             ResearchDocument {
                 url,
                 domain: "local".to_string(),
@@ -255,6 +272,10 @@ pub async fn fetch_hn_batch_with_range(
         topic: None,
         currency: None,
         impact: None,
+        window: None,
+        days: None,
+        since: None,
+        until: None,
     };
     let resp = search_news(fetcher, nq).await?;
     let warnings = resp
@@ -334,6 +355,10 @@ pub async fn fetch_news_batch_with_range(
         topic: None,
         currency: None,
         impact: None,
+        window: None,
+        days: None,
+        since: None,
+        until: None,
     };
     let resp = search_news(fetcher, nq).await?;
     let warnings = resp
@@ -1965,5 +1990,35 @@ mod tests {
             .expect("news batch");
         assert_eq!(news_batch.docs.len(), 1);
         assert_eq!(news_batch.docs[0].title, "Recent DevTo Article");
+    }
+
+    #[test]
+    fn path_to_file_url_uses_triple_slash_and_encodes_spaces() {
+        let path = if cfg!(windows) {
+            std::path::Path::new(r"C:\My Docs\report 1.md")
+        } else {
+            std::path::Path::new("/tmp/My Docs/report 1.md")
+        };
+        let url = path_to_file_url(path);
+        assert!(url.starts_with("file:///"), "expected file:///, got {url}");
+        assert!(
+            url.contains("My%20Docs/report%201.md"),
+            "unencoded spaces in {url}"
+        );
+        assert!(!url.contains(' '), "raw space in {url}");
+    }
+
+    #[test]
+    fn path_to_file_url_encodes_special_chars_in_relative_fallback() {
+        let rel = std::path::Path::new("My Folder/100% draft#sec?v=2.md");
+        let url = path_to_file_url(rel);
+        assert!(url.starts_with("file:///"), "expected file:///, got {url}");
+        assert!(
+            url.contains("My%20Folder/100%25%20draft%23sec%3Fv=2.md"),
+            "expected encoded relative fallback URL, got {url}"
+        );
+        assert!(!url.contains(' '), "raw space in {url}");
+        assert!(!url.contains('#'), "raw '#' in {url}");
+        assert!(!url.contains('?'), "raw '?' in {url}");
     }
 }

@@ -295,7 +295,14 @@ pub fn install_mcp_configs_for_clients(
         if !dry_run {
             match client {
                 McpClient::Antigravity => write_antigravity_plugin(&path, &clean_bin, &args)?,
-                McpClient::Codex => write_codex_toml(&path, &clean_bin, &args)?,
+                McpClient::ClaudeCode => {
+                    write_json_config(&path, "mcpServers", &clean_bin, &args)?;
+                    write_claude_code_hooks(&path, &clean_bin)?;
+                }
+                McpClient::Codex => {
+                    write_codex_toml(&path, &clean_bin, &args)?;
+                    write_codex_hooks(&path, &clean_bin)?;
+                }
                 McpClient::Cursor => {
                     write_json_config(&path, "mcpServers", &clean_bin, &args)?;
                     let cursor_hooks_path = home.join(".cursor").join("hooks.json");
@@ -311,7 +318,10 @@ pub fn install_mcp_configs_for_clients(
                     upsert_copilot_instructions(&copilot_path)?;
                 }
                 McpClient::Zed => write_json_config(&path, "context_servers", &clean_bin, &args)?,
-                McpClient::Opencode => write_opencode_json(&path, &clean_bin, &args)?,
+                McpClient::Opencode => {
+                    write_opencode_json(&path, &clean_bin, &args)?;
+                    write_opencode_hooks(&path, &clean_bin)?;
+                }
                 _ => write_json_config(&path, "mcpServers", &clean_bin, &args)?,
             }
         }
@@ -755,6 +765,126 @@ fn write_gemini_before_tool_hook(path: &Path, binary_path: &Path) -> Result<()> 
     let formatted = serde_json::to_string_pretty(&root)
         .map_err(|e| BeastError::Config(format!("failed to serialize {}: {e}", path.display())))?;
     atomic_write_with_backup(path, &format!("{formatted}\n"))
+}
+
+fn write_claude_code_hooks(path: &Path, binary_path: &Path) -> Result<()> {
+    let mut root = read_json_object_strict(path)?;
+    let obj = root.as_object_mut().ok_or_else(|| {
+        BeastError::Config(format!("{} must contain a JSON object", path.display()))
+    })?;
+    let hooks = obj
+        .entry("hooks".to_string())
+        .or_insert_with(|| Value::Object(Map::new()));
+    let hooks_obj = hooks.as_object_mut().ok_or_else(|| {
+        BeastError::Config(format!("hooks in {} must be an object", path.display()))
+    })?;
+    let pre_tool_val = hooks_obj
+        .entry("PreToolUse".to_string())
+        .or_insert_with(|| Value::Array(Vec::new()));
+    let arr = pre_tool_val.as_array_mut().ok_or_else(|| {
+        BeastError::Config(format!(
+            "hooks.PreToolUse in {} must be an array",
+            path.display()
+        ))
+    })?;
+
+    let command = format_hook_command(binary_path, "hook pre-tool-use --ide claude-code");
+    let entry = json!({
+        "matcher": "WebSearch|WebFetch|.*",
+        "hooks": [
+            {
+                "type": "command",
+                "command": command,
+                "timeout": 5
+            }
+        ]
+    });
+    let existing_idx = arr.iter().position(|item| {
+        item.get("hooks")
+            .and_then(Value::as_array)
+            .is_some_and(|inner| {
+                inner.iter().any(|h| {
+                    h.get("command")
+                        .and_then(Value::as_str)
+                        .is_some_and(|c| c.contains("hook pre-tool-use --ide claude-code"))
+                })
+            })
+    });
+    if let Some(idx) = existing_idx {
+        arr[idx] = entry;
+    } else {
+        arr.push(entry);
+    }
+
+    let formatted = serde_json::to_string_pretty(&root)
+        .map_err(|e| BeastError::Config(format!("failed to serialize {}: {e}", path.display())))?;
+    atomic_write_with_backup(path, &format!("{formatted}\n"))
+}
+
+fn write_opencode_hooks(path: &Path, binary_path: &Path) -> Result<()> {
+    let mut root = read_json_object_strict(path)?;
+    let obj = root.as_object_mut().ok_or_else(|| {
+        BeastError::Config(format!("{} must contain a JSON object", path.display()))
+    })?;
+    let hooks = obj
+        .entry("hooks".to_string())
+        .or_insert_with(|| Value::Object(Map::new()));
+    let hooks_obj = hooks.as_object_mut().ok_or_else(|| {
+        BeastError::Config(format!("hooks in {} must be an object", path.display()))
+    })?;
+    let pre_tool_val = hooks_obj
+        .entry("PreToolUse".to_string())
+        .or_insert_with(|| Value::Array(Vec::new()));
+    let arr = pre_tool_val.as_array_mut().ok_or_else(|| {
+        BeastError::Config(format!(
+            "hooks.PreToolUse in {} must be an array",
+            path.display()
+        ))
+    })?;
+
+    let command = format_hook_command(binary_path, "hook pre-tool-use --ide opencode");
+    let entry = json!({
+        "type": "command",
+        "command": command
+    });
+    let existing_idx = arr.iter().position(|item| {
+        item.get("command")
+            .and_then(Value::as_str)
+            .is_some_and(|c| c.contains("hook pre-tool-use --ide opencode"))
+    });
+    if let Some(idx) = existing_idx {
+        arr[idx] = entry;
+    } else {
+        arr.push(entry);
+    }
+
+    let formatted = serde_json::to_string_pretty(&root)
+        .map_err(|e| BeastError::Config(format!("failed to serialize {}: {e}", path.display())))?;
+    atomic_write_with_backup(path, &format!("{formatted}\n"))
+}
+
+fn write_codex_hooks(path: &Path, binary_path: &Path) -> Result<()> {
+    let existing = match std::fs::read_to_string(path) {
+        Ok(content) => content,
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => String::new(),
+        Err(err) => return Err(err.into()),
+    };
+    let existing = existing.trim_start_matches('\u{FEFF}');
+    let section_header = "[hooks.beast-search]";
+    let command = format_hook_command(binary_path, "hook pre-tool-use --ide codex");
+    let cmd_escaped = escape_toml_basic_string(&command);
+    let new_block = format!("{section_header}\npre_tool_use = \"{cmd_escaped}\"\n");
+
+    let updated = if let Some((start, end)) = find_toml_section_range(existing, section_header) {
+        let after = &existing[end..];
+        let sep = if after.is_empty() { "" } else { "\n" };
+        format!("{}{}{sep}{after}", &existing[..start], new_block)
+    } else if existing.trim().is_empty() {
+        new_block
+    } else {
+        format!("{}\n\n{new_block}", existing.trim_end())
+    };
+    atomic_write_with_backup(path, &updated)
 }
 
 fn write_opencode_json(path: &Path, binary_path: &Path, args: &[&str]) -> Result<()> {

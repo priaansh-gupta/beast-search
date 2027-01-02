@@ -1,5 +1,7 @@
 //! Open-source UI libraries, components, theme presets, and CRO/psychology frameworks (`bs ui`).
 
+pub mod icons;
+
 use std::collections::{BTreeSet, HashSet};
 use std::path::Path;
 use std::sync::OnceLock;
@@ -9,6 +11,11 @@ use serde::{Deserialize, Serialize};
 
 pub use crate::design::references::{
     DesignReference, curated_design_references, lookup_design_reference, shadcn_component_url,
+};
+pub use icons::{
+    COMMONS_API_BASE, COMMONS_API_HOST, CommonsAttribution, ICONIFY_API_BASE, ICONIFY_API_HOST,
+    IconError, IconifySearchQuery, build_commons_search_url, build_iconify_search_url,
+    build_iconify_svg_url, format_commons_attribution, validate_commons_url, validate_iconify_url,
 };
 
 const UI_CATALOG_JSON: &str = include_str!("../../data/ui_catalog.json");

@@ -91,6 +91,31 @@ impl RdapBootstrap {
     }
 }
 
+/// Structured contact extracted from an RDAP entity's vCard.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RdapContact {
+    /// RDAP entity role (`registrant`, `administrative`, `technical`, or `abuse`).
+    pub role: String,
+    /// Full name (`fn`) from vCard, if present.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub full_name: Option<String>,
+    /// Organization (`org`) from vCard, if present.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub organization: Option<String>,
+    /// Postal address (`adr`) formatted as a single string, if present.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub address: Option<String>,
+    /// Telephone numbers (`tel`) from vCard.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub telephones: Vec<String>,
+    /// Email addresses (`email`) from vCard.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub emails: Vec<String>,
+    /// RDAP entity handle, if provided.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub handle: Option<String>,
+}
+
 /// Normalized summary of an RDAP domain response.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RdapRecord {
@@ -100,6 +125,9 @@ pub struct RdapRecord {
     pub handle: Option<String>,
     /// Registrar display name from vCard or entity handle.
     pub registrar: Option<String>,
+    /// Structured RDAP contacts for registrant, administrative, technical, and abuse roles.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub contacts: Vec<RdapContact>,
     /// Registration status strings (e.g., `client transfer prohibited`).
     pub status: Vec<String>,
     /// Authoritative nameservers (lowercase, sorted, deduplicated).
@@ -171,6 +199,8 @@ pub fn parse_rdap_domain(domain: &str, source_url: &str, json: &str) -> Result<R
         .and_then(Value::as_array)
         .and_then(|entities| find_registrar_name(entities));
 
+    let contacts = extract_rdap_contacts(&v);
+
     let status: Vec<String> = v
         .get("status")
         .and_then(Value::as_array)
@@ -229,6 +259,7 @@ pub fn parse_rdap_domain(domain: &str, source_url: &str, json: &str) -> Result<R
         domain: ldh,
         handle,
         registrar,
+        contacts,
         status,
         nameservers,
         registered_at,
@@ -261,6 +292,197 @@ fn find_registrar_name(entities: &[Value]) -> Option<String> {
         }
     }
     None
+}
+
+const CONTACT_ROLES: &[&str] = &["registrant", "administrative", "technical", "abuse"];
+
+/// Extracts structured [`RdapContact`] entries for `registrant`, `administrative`,
+/// `technical`, and `abuse` roles from an RDAP domain JSON value (including nested
+/// entities such as an abuse contact inside a registrar entity).
+#[must_use]
+pub fn extract_rdap_contacts(rdap_value: &Value) -> Vec<RdapContact> {
+    let mut out = Vec::new();
+    let entities = if let Some(arr) = rdap_value.as_array() {
+        arr.as_slice()
+    } else if let Some(arr) = rdap_value.get("entities").and_then(Value::as_array) {
+        arr.as_slice()
+    } else {
+        return out;
+    };
+    collect_rdap_contacts(entities, &mut out);
+    out
+}
+
+fn collect_rdap_contacts(entities: &[Value], out: &mut Vec<RdapContact>) {
+    for entity in entities {
+        if let Some(roles) = entity.get("roles").and_then(Value::as_array) {
+            for role_val in roles.iter().filter_map(Value::as_str) {
+                let role = role_val.trim().to_ascii_lowercase();
+                if !CONTACT_ROLES.contains(&role.as_str()) {
+                    continue;
+                }
+                let mut contact = extract_vcard_fields(entity, &role);
+                contact.handle = entity
+                    .get("handle")
+                    .and_then(Value::as_str)
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .map(str::to_owned);
+                let has_data = contact.full_name.is_some()
+                    || contact.organization.is_some()
+                    || contact.address.is_some()
+                    || !contact.telephones.is_empty()
+                    || !contact.emails.is_empty()
+                    || contact.handle.is_some();
+                if has_data {
+                    out.push(contact);
+                }
+            }
+        }
+        if let Some(nested) = entity.get("entities").and_then(Value::as_array) {
+            collect_rdap_contacts(nested, out);
+        }
+    }
+}
+
+fn extract_vcard_fields(entity: &Value, role: &str) -> RdapContact {
+    let mut contact = RdapContact {
+        role: role.to_owned(),
+        full_name: None,
+        organization: None,
+        address: None,
+        telephones: Vec::new(),
+        emails: Vec::new(),
+        handle: None,
+    };
+    let Some(props) = entity
+        .get("vcardArray")
+        .and_then(Value::as_array)
+        .and_then(|a| a.get(1))
+        .and_then(Value::as_array)
+    else {
+        return contact;
+    };
+
+    for prop in props {
+        let Some(fields) = prop.as_array() else {
+            continue;
+        };
+        let Some(name) = fields.first().and_then(Value::as_str) else {
+            continue;
+        };
+        match name.to_ascii_lowercase().as_str() {
+            "fn" => {
+                if contact.full_name.is_none() {
+                    contact.full_name = non_empty_str(fields.get(3));
+                }
+            }
+            "org" => {
+                if contact.organization.is_none() {
+                    contact.organization = extract_vcard_org(fields.get(3));
+                }
+            }
+            "adr" => {
+                if contact.address.is_none() {
+                    contact.address = extract_vcard_adr(fields.get(1), fields.get(3));
+                }
+            }
+            "tel" => {
+                if let Some(raw) = non_empty_str(fields.get(3)) {
+                    let cleaned = raw
+                        .strip_prefix("tel:")
+                        .or_else(|| raw.strip_prefix("TEL:"))
+                        .unwrap_or(&raw)
+                        .trim();
+                    if !cleaned.is_empty() && !contact.telephones.contains(&cleaned.to_owned()) {
+                        contact.telephones.push(cleaned.to_owned());
+                    }
+                }
+            }
+            "email" => {
+                if let Some(raw) = non_empty_str(fields.get(3)) {
+                    let cleaned = raw
+                        .strip_prefix("mailto:")
+                        .or_else(|| raw.strip_prefix("MAILTO:"))
+                        .unwrap_or(&raw)
+                        .trim();
+                    if !cleaned.is_empty() && !contact.emails.contains(&cleaned.to_owned()) {
+                        contact.emails.push(cleaned.to_owned());
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    contact
+}
+
+fn non_empty_str(val: Option<&Value>) -> Option<String> {
+    val.and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_owned)
+}
+
+fn extract_vcard_org(val: Option<&Value>) -> Option<String> {
+    match val? {
+        Value::String(s) => {
+            let t = s.trim();
+            (!t.is_empty()).then(|| t.to_owned())
+        }
+        Value::Array(parts) => {
+            let joined: Vec<&str> = parts
+                .iter()
+                .filter_map(Value::as_str)
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .collect();
+            (!joined.is_empty()).then(|| joined.join(", "))
+        }
+        _ => None,
+    }
+}
+
+fn extract_vcard_adr(params: Option<&Value>, val: Option<&Value>) -> Option<String> {
+    if let Some(label) = params
+        .and_then(Value::as_object)
+        .and_then(|m| m.get("label"))
+        .and_then(Value::as_str)
+    {
+        let normalized = label
+            .lines()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .collect::<Vec<_>>()
+            .join(", ");
+        if !normalized.is_empty() {
+            return Some(normalized);
+        }
+    }
+    match val? {
+        Value::String(s) => {
+            let t = s.trim();
+            (!t.is_empty()).then(|| t.to_owned())
+        }
+        Value::Array(parts) => {
+            let mut joined = Vec::new();
+            for p in parts {
+                match p {
+                    Value::String(s) if !s.trim().is_empty() => joined.push(s.trim()),
+                    Value::Array(sub) => {
+                        for s in sub.iter().filter_map(Value::as_str) {
+                            if !s.trim().is_empty() {
+                                joined.push(s.trim());
+                            }
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            (!joined.is_empty()).then(|| joined.join(", "))
+        }
+        _ => None,
+    }
 }
 
 fn extract_vcard_fn(entity: &Value) -> Option<String> {
@@ -360,5 +582,108 @@ mod tests {
         assert_eq!(normalize_domain("[2001:db8::1]"), None);
         assert_eq!(normalize_domain("example.com:abc"), None);
         assert_eq!(normalize_domain("example.com:"), None);
+    }
+
+    #[test]
+    fn extract_rdap_contacts_reads_roles_and_nested_abuse_entity() {
+        let json = r#"{
+            "ldhName": "EXAMPLE.COM",
+            "handle": "DOM-1",
+            "entities": [
+                {
+                    "handle": "REG-1",
+                    "roles": ["registrar"],
+                    "vcardArray": ["vcard", [
+                        ["fn", {}, "text", "Example Registrar Inc."]
+                    ]],
+                    "entities": [
+                        {
+                            "handle": "ABUSE-1",
+                            "roles": ["abuse"],
+                            "vcardArray": ["vcard", [
+                                ["fn", {}, "text", "Abuse Desk"],
+                                ["email", {}, "text", "mailto:abuse@registrar.example"],
+                                ["tel", {"type": "voice"}, "uri", "tel:+1.8005550199"]
+                            ]]
+                        }
+                    ]
+                },
+                {
+                    "handle": "OWN-1",
+                    "roles": ["registrant", "administrative", "technical"],
+                    "vcardArray": ["vcard", [
+                        ["fn", {}, "text", "Domain Admin"],
+                        ["org", {}, "text", "Example Corp"],
+                        ["adr", {"label": "100 Main St\nAustin, TX 78701\nUS"}, "text", ["", "", "100 Main St", "Austin", "TX", "78701", "US"]],
+                        ["tel", {}, "text", "+1-512-555-0100"],
+                        ["email", {}, "text", "admin@example.com"]
+                    ]]
+                }
+            ]
+        }"#;
+
+        let record = parse_rdap_domain(
+            "example.com",
+            "https://rdap.example/domain/example.com",
+            json,
+        )
+        .expect("valid rdap");
+        assert_eq!(record.registrar.as_deref(), Some("Example Registrar Inc."));
+        assert_eq!(record.contacts.len(), 4);
+
+        let abuse = record
+            .contacts
+            .iter()
+            .find(|c| c.role == "abuse")
+            .expect("abuse contact");
+        assert_eq!(abuse.full_name.as_deref(), Some("Abuse Desk"));
+        assert_eq!(abuse.emails, vec!["abuse@registrar.example"]);
+        assert_eq!(abuse.telephones, vec!["+1.8005550199"]);
+        assert_eq!(abuse.handle.as_deref(), Some("ABUSE-1"));
+
+        let registrant = record
+            .contacts
+            .iter()
+            .find(|c| c.role == "registrant")
+            .expect("registrant contact");
+        assert_eq!(registrant.full_name.as_deref(), Some("Domain Admin"));
+        assert_eq!(registrant.organization.as_deref(), Some("Example Corp"));
+        assert_eq!(
+            registrant.address.as_deref(),
+            Some("100 Main St, Austin, TX 78701, US")
+        );
+        assert_eq!(registrant.telephones, vec!["+1-512-555-0100"]);
+        assert_eq!(registrant.emails, vec!["admin@example.com"]);
+    }
+
+    #[test]
+    fn extract_rdap_contacts_falls_back_to_adr_array_and_ignores_registrar() {
+        let json: Value = serde_json::from_str(
+            r#"{
+                "entities": [
+                    {
+                        "handle": "REG-ONLY",
+                        "roles": ["registrar"],
+                        "vcardArray": ["vcard", [["fn", {}, "text", "Reg Only"]]]
+                    },
+                    {
+                        "roles": ["technical"],
+                        "vcardArray": ["vcard", [
+                            ["org", {}, "text", ["Acme", "IT"]],
+                            ["adr", {}, "text", ["", "", "1 Way", "Berlin", "", "10115", "DE"]]
+                        ]]
+                    }
+                ]
+            }"#,
+        )
+        .expect("json");
+        let contacts = extract_rdap_contacts(&json);
+        assert_eq!(contacts.len(), 1);
+        assert_eq!(contacts[0].role, "technical");
+        assert_eq!(contacts[0].organization.as_deref(), Some("Acme, IT"));
+        assert_eq!(
+            contacts[0].address.as_deref(),
+            Some("1 Way, Berlin, 10115, DE")
+        );
     }
 }

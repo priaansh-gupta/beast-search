@@ -29,6 +29,51 @@ pub const DEFAULT_MMR_LAMBDA: f64 = 0.70;
 /// Default MinHash/Jaccard near-duplicate drop threshold.
 pub const DEFAULT_DEDUP_THRESHOLD: f64 = 0.85;
 
+/// Policy mode governing optional BYO (bring-your-own-key) research callbacks.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ByoMode {
+    /// Never invoke optional BYO search or rerank callbacks.
+    Off,
+    /// Always try zero-key sources first; invoke BYO only when zero-key returns empty or low quality.
+    #[default]
+    Fallback,
+    /// Always try zero-key sources first, then also invoke BYO within `max_calls`.
+    Always,
+}
+
+/// Budget and trigger policy for optional BYO callbacks in `bs-research`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ByoResearchPolicy {
+    /// Trigger mode (`fallback` / zero-key-first by default).
+    #[serde(default)]
+    pub mode: ByoMode,
+    /// Maximum number of BYO search/rerank calls permitted per research run.
+    #[serde(default = "default_byo_max_calls")]
+    pub max_calls: usize,
+    /// Minimum zero-key candidate count considered sufficient in `Fallback` mode.
+    #[serde(default = "default_byo_min_zero_key_docs")]
+    pub min_zero_key_docs: usize,
+}
+
+const fn default_byo_max_calls() -> usize {
+    2
+}
+
+const fn default_byo_min_zero_key_docs() -> usize {
+    3
+}
+
+impl Default for ByoResearchPolicy {
+    fn default() -> Self {
+        Self {
+            mode: ByoMode::Fallback,
+            max_calls: default_byo_max_calls(),
+            min_zero_key_docs: default_byo_min_zero_key_docs(),
+        }
+    }
+}
+
 /// IDF weighting strategy for BM25F passage compression.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -315,6 +360,9 @@ pub struct ResearchConfig {
     /// Optional strict ISO cutoff (`YYYY-MM-DD`): retains only documents with `published_date < target_date`.
     #[serde(default)]
     pub target_date: Option<String>,
+    /// Policy governing optional zero-key-first BYO search/rerank callbacks.
+    #[serde(default)]
+    pub byo_policy: ByoResearchPolicy,
 }
 
 const fn default_mmr_lambda() -> f64 {
@@ -348,6 +396,7 @@ impl Default for ResearchConfig {
             dedup_threshold: DEFAULT_DEDUP_THRESHOLD,
             offline: false,
             target_date: None,
+            byo_policy: ByoResearchPolicy::default(),
         }
     }
 }
@@ -386,6 +435,15 @@ pub struct ResearchDossier {
     /// Zero-LLM Pass-2 follow-up query suggestions from BM25 entity chaining.
     #[serde(default)]
     pub follow_up_queries: Vec<String>,
+    /// Number of optional BYO search/rerank calls executed during this run.
+    #[serde(default)]
+    pub byo_calls_used: usize,
+    /// Remaining BYO call budget after this run.
+    #[serde(default)]
+    pub byo_calls_remaining: usize,
+    /// Number of cache hits observed during this research run.
+    #[serde(default)]
+    pub cache_hits: usize,
     /// Rendered Markdown dossier with inline `[1]..[N]` citations.
     pub summary_markdown: String,
 }
@@ -424,6 +482,15 @@ pub struct ResearchRunMetrics {
     pub token_budget: usize,
     /// Non-fatal warnings recorded for this run.
     pub warnings_count: usize,
+    /// Number of optional BYO search/rerank calls executed during this run.
+    #[serde(default)]
+    pub byo_calls_used: usize,
+    /// Remaining BYO call budget after this run.
+    #[serde(default)]
+    pub byo_calls_remaining: usize,
+    /// Number of cache hits observed during this research run.
+    #[serde(default)]
+    pub cache_hits: usize,
     /// Wall-clock duration in milliseconds.
     pub elapsed_ms: u64,
 }
@@ -441,6 +508,9 @@ impl ResearchRunMetrics {
             tokens_used: dossier.tokens_used,
             token_budget: dossier.token_budget,
             warnings_count: dossier.warnings.len(),
+            byo_calls_used: dossier.byo_calls_used,
+            byo_calls_remaining: dossier.byo_calls_remaining,
+            cache_hits: dossier.cache_hits,
             elapsed_ms: dossier.elapsed_ms,
         }
     }

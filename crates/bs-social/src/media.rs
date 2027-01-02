@@ -378,6 +378,194 @@ pub async fn search_media(
             demand: None,
         });
     }
+    if trimmed.starts_with("http://") || trimmed.starts_with("https://") {
+        let started = Instant::now();
+        let mut req = crate::util::public_html_get(trimmed);
+        req.timeout_ms = 6_000;
+        req.max_bytes = 512 * 1024;
+        if let Ok(resp) = fetcher.fetch(req).await
+            && resp.status < 400
+            && !resp.body.is_empty()
+        {
+            let body = String::from_utf8_lossy(&resp.body);
+            let ct_lower = resp.content_type.to_ascii_lowercase();
+            let body_lower = body.to_ascii_lowercase();
+            let looks_like_rss = ct_lower.contains("xml")
+                || ct_lower.contains("rss")
+                || ct_lower.contains("atom")
+                || body_lower.contains("<rss")
+                || body_lower.contains("<feed")
+                || body_lower.contains("<item");
+            if looks_like_rss {
+                let episodes = crate::youtube::parse_podcast_rss(&body);
+                if !episodes.is_empty() {
+                    let items: Vec<MediaItem> = episodes
+                        .into_iter()
+                        .take(query.limit)
+                        .enumerate()
+                        .map(|(idx, ep)| {
+                            let ep_url = ep.url.clone().unwrap_or_else(|| trimmed.to_string());
+                            let mut attr_parts = Vec::new();
+                            if let Some(summary) = ep.summary.as_deref()
+                                && !summary.is_empty()
+                            {
+                                attr_parts.push(truncate_chars(summary, 200));
+                            }
+                            if !ep.transcript_urls.is_empty() {
+                                let urls: Vec<&str> =
+                                    ep.transcript_urls.iter().map(|(u, _)| u.as_str()).collect();
+                                attr_parts.push(format!("transcript_urls: {}", urls.join(", ")));
+                            }
+                            MediaItem {
+                                id: format!("rss:{idx}:{ep_url}"),
+                                media_type: "podcast_episode".to_string(),
+                                title: ep.title,
+                                url: if query.text_only {
+                                    String::new()
+                                } else {
+                                    ep_url
+                                },
+                                thumbnail: None,
+                                creator: None,
+                                license: "unknown".to_string(),
+                                license_version: None,
+                                source: Some("podcast_rss".to_string()),
+                                category: Some("podcast".to_string()),
+                                attribution: (!attr_parts.is_empty())
+                                    .then(|| attr_parts.join(" | ")),
+                                width: None,
+                                height: None,
+                                duration_ms: ep.duration.as_deref().and_then(parse_duration_ms),
+                            }
+                        })
+                        .collect();
+                    return Ok(SocialSearchResponse {
+                        query: trimmed.to_string(),
+                        items,
+                        warnings: Vec::new(),
+                        elapsed_ms: elapsed_ms(started),
+                        demand: None,
+                    });
+                }
+            }
+            if ct_lower.contains("html")
+                || body_lower.contains("<html")
+                || body_lower.contains("<title")
+                || body_lower.contains("og:")
+            {
+                let meta = extract_html_media_meta(&body);
+                let title = meta
+                    .og_title
+                    .or(meta.title)
+                    .unwrap_or_else(|| trimmed.to_string());
+                let (media_type, resolved_url) = if let Some(audio) = meta.og_audio.clone() {
+                    ("audio", audio)
+                } else if let Some(video) = meta.og_video.clone() {
+                    ("video", video)
+                } else if let Some(rss) = meta.rss_url.clone() {
+                    ("rss", rss)
+                } else {
+                    ("url", trimmed.to_string())
+                };
+                let mut attr_parts = Vec::new();
+                if let Some(desc) = meta.description {
+                    attr_parts.push(truncate_chars(&desc, 200));
+                }
+                if let Some(rss) = meta.rss_url {
+                    attr_parts.push(format!("rss: {rss}"));
+                }
+                let item = MediaItem {
+                    id: format!("url:{trimmed}"),
+                    media_type: media_type.to_string(),
+                    title,
+                    url: if query.text_only {
+                        String::new()
+                    } else {
+                        resolved_url
+                    },
+                    thumbnail: None,
+                    creator: None,
+                    license: "unknown".to_string(),
+                    license_version: None,
+                    source: Some("direct_url_meta".to_string()),
+                    category: Some(media_type.to_string()),
+                    attribution: (!attr_parts.is_empty()).then(|| attr_parts.join(" | ")),
+                    width: None,
+                    height: None,
+                    duration_ms: None,
+                };
+                return Ok(SocialSearchResponse {
+                    query: trimmed.to_string(),
+                    items: vec![item],
+                    warnings: Vec::new(),
+                    elapsed_ms: elapsed_ms(started),
+                    demand: None,
+                });
+            }
+        }
+        let lower = trimmed.to_ascii_lowercase();
+        let path_no_q = lower.split(['?', '#']).next().unwrap_or(&lower);
+        let hint = if path_no_q.ends_with(".mp3")
+            || path_no_q.ends_with(".m4a")
+            || path_no_q.ends_with(".ogg")
+            || path_no_q.ends_with(".wav")
+            || path_no_q.ends_with(".flac")
+        {
+            "direct audio URL detected; `bs media` performs keyword search across CC/open-access archives"
+        } else if path_no_q.ends_with(".rss")
+            || path_no_q.ends_with(".xml")
+            || lower.contains("podcast")
+            || lower.contains("feed")
+        {
+            "podcast/RSS feed URL detected; use `bs fetch` or RSS parsing instead of `bs media` keyword search"
+        } else {
+            "HTTP(S) URL passed to `bs media`; metadata fetch failed or returned no parseable HTML/RSS"
+        };
+        let media_type = if path_no_q.ends_with(".mp3")
+            || path_no_q.ends_with(".m4a")
+            || path_no_q.ends_with(".ogg")
+            || path_no_q.ends_with(".wav")
+            || path_no_q.ends_with(".flac")
+        {
+            "audio"
+        } else if path_no_q.ends_with(".mp4") || path_no_q.ends_with(".webm") {
+            "video"
+        } else if path_no_q.ends_with(".rss") || path_no_q.ends_with(".xml") {
+            "rss"
+        } else {
+            "url"
+        };
+        let item = MediaItem {
+            id: format!("url:{trimmed}"),
+            media_type: media_type.to_string(),
+            title: trimmed.to_string(),
+            url: if query.text_only {
+                String::new()
+            } else {
+                trimmed.to_string()
+            },
+            thumbnail: None,
+            creator: None,
+            license: "unknown".to_string(),
+            license_version: None,
+            source: Some("direct_url".to_string()),
+            category: Some(media_type.to_string()),
+            attribution: Some(hint.to_string()),
+            width: None,
+            height: None,
+            duration_ms: None,
+        };
+        return Ok(SocialSearchResponse {
+            query: trimmed.to_string(),
+            items: vec![item],
+            warnings: vec![PlatformDiagnostic::SourceError {
+                platform: "media".to_string(),
+                detail: hint.to_string(),
+            }],
+            elapsed_ms: elapsed_ms(started),
+            demand: None,
+        });
+    }
     let started = Instant::now();
     let page_size = query.limit.clamp(1, 50);
     let sources = if query.sources.is_empty() {
@@ -556,6 +744,151 @@ pub async fn search_media(
         elapsed_ms: elapsed_ms(started),
         demand: None,
     })
+}
+
+#[derive(Default)]
+struct HtmlMediaMeta {
+    og_title: Option<String>,
+    title: Option<String>,
+    description: Option<String>,
+    og_audio: Option<String>,
+    og_video: Option<String>,
+    rss_url: Option<String>,
+}
+
+fn extract_html_attr(tag: &str, name: &str) -> Option<String> {
+    let lower_tag = tag.to_ascii_lowercase();
+    let lower_name = name.to_ascii_lowercase();
+    let mut offset = 0usize;
+    while let Some(pos) = lower_tag[offset..].find(&lower_name) {
+        let abs = offset + pos;
+        let prev_ok = abs == 0
+            || tag.as_bytes()[abs - 1].is_ascii_whitespace()
+            || tag.as_bytes()[abs - 1] == b'<';
+        let after = abs + lower_name.len();
+        if prev_ok {
+            let rest = tag[after..].trim_start();
+            if let Some(after_eq) = rest.strip_prefix('=') {
+                let val_start = after_eq.trim_start();
+                let (val, _) = if let Some(q) = val_start.strip_prefix('"') {
+                    q.split_once('"')?
+                } else if let Some(q) = val_start.strip_prefix('\'') {
+                    q.split_once('\'')?
+                } else {
+                    let end = val_start
+                        .find(|c: char| c.is_ascii_whitespace() || c == '>')
+                        .unwrap_or(val_start.len());
+                    (&val_start[..end], "")
+                };
+                let trimmed = val.trim();
+                if !trimmed.is_empty() {
+                    return Some(trimmed.to_string());
+                }
+            }
+        }
+        offset = after;
+    }
+    None
+}
+
+fn extract_html_media_meta(html: &str) -> HtmlMediaMeta {
+    let mut meta = HtmlMediaMeta::default();
+    let lower = html.to_ascii_lowercase();
+    if let Some(start) = lower.find("<title")
+        && let Some(gt) = lower[start..].find('>')
+    {
+        let content_start = start + gt + 1;
+        if let Some(end) = lower[content_start..].find("</title>") {
+            let text = strip_html_tags(&html[content_start..content_start + end]);
+            let trimmed = text.trim();
+            if !trimmed.is_empty() {
+                meta.title = Some(trimmed.to_string());
+            }
+        }
+    }
+    let mut cursor = 0usize;
+    while let Some(pos) = lower[cursor..].find("<meta") {
+        let abs = cursor + pos;
+        let Some(end) = lower[abs..].find('>') else {
+            break;
+        };
+        let tag = &html[abs..abs + end + 1];
+        let prop = extract_html_attr(tag, "property")
+            .or_else(|| extract_html_attr(tag, "name"))
+            .map(|s| s.to_ascii_lowercase());
+        if let (Some(p), Some(content)) = (prop, extract_html_attr(tag, "content")) {
+            match p.as_str() {
+                "og:title" if meta.og_title.is_none() => meta.og_title = Some(content),
+                "og:description" if meta.description.is_none() => meta.description = Some(content),
+                "description" if meta.description.is_none() => meta.description = Some(content),
+                "og:audio" if meta.og_audio.is_none() => meta.og_audio = Some(content),
+                "og:video" if meta.og_video.is_none() => meta.og_video = Some(content),
+                _ => {}
+            }
+        }
+        cursor = abs + end + 1;
+    }
+    if meta.og_audio.is_none() {
+        cursor = 0;
+        while let Some(pos) = lower[cursor..].find("<audio") {
+            let abs = cursor + pos;
+            let Some(end) = lower[abs..].find('>') else {
+                break;
+            };
+            let tag = &html[abs..abs + end + 1];
+            if let Some(src) = extract_html_attr(tag, "src") {
+                meta.og_audio = Some(src);
+                break;
+            }
+            cursor = abs + end + 1;
+        }
+    }
+    cursor = 0;
+    while let Some(pos) = lower[cursor..].find("<link") {
+        let abs = cursor + pos;
+        let Some(end) = lower[abs..].find('>') else {
+            break;
+        };
+        let tag = &html[abs..abs + end + 1];
+        let rel = extract_html_attr(tag, "rel")
+            .map(|s| s.to_ascii_lowercase())
+            .unwrap_or_default();
+        let link_type = extract_html_attr(tag, "type")
+            .map(|s| s.to_ascii_lowercase())
+            .unwrap_or_default();
+        if rel.contains("alternate")
+            && (link_type.contains("rss+xml") || link_type.contains("atom+xml"))
+            && let Some(href) = extract_html_attr(tag, "href")
+        {
+            meta.rss_url = Some(href);
+            break;
+        }
+        cursor = abs + end + 1;
+    }
+    meta
+}
+
+fn parse_duration_ms(raw: &str) -> Option<u64> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    if let Ok(secs) = trimmed.parse::<u64>() {
+        return Some(secs.saturating_mul(1000));
+    }
+    let parts: Vec<u64> = trimmed
+        .split(':')
+        .map(|p| p.trim().parse::<u64>().ok())
+        .collect::<Option<Vec<_>>>()?;
+    let total_secs = match parts.as_slice() {
+        [m, s] => m.saturating_mul(60).saturating_add(*s),
+        [h, m, s] => h
+            .saturating_mul(3600)
+            .saturating_add(m.saturating_mul(60))
+            .saturating_add(*s),
+        _ => return None,
+    };
+    Some(total_secs.saturating_mul(1000))
 }
 
 fn build_openverse_url(endpoint: &str, q: &str, query: &MediaQuery, page_size: usize) -> String {
@@ -1304,5 +1637,100 @@ mod tests {
         assert_eq!(normalize_media_license("CC BY-NC 4.0"), "by-nc");
         assert_eq!(normalize_media_license("Apache 2.0"), "apache-2.0");
         assert_eq!(normalize_media_license("   "), "unknown");
+    }
+
+    #[tokio::test]
+    async fn search_media_short_circuits_http_urls_without_museum_search() {
+        struct ErrorFetcher;
+        #[async_trait::async_trait]
+        impl Fetcher for ErrorFetcher {
+            async fn fetch(
+                &self,
+                req: bs_core::traits::FetchRequest,
+            ) -> bs_core::Result<bs_core::traits::FetchResponse> {
+                assert!(
+                    req.url.starts_with("https://example.com/podcast/"),
+                    "must only fetch the direct URL, not search archives: {}",
+                    req.url
+                );
+                Err(bs_core::BeastError::HttpStatus(404))
+            }
+        }
+
+        let res = search_media(
+            Arc::new(ErrorFetcher),
+            MediaQuery::new("https://example.com/podcast/david-episode.mp3"),
+        )
+        .await
+        .expect("direct url returns structured item + warning");
+        assert_eq!(res.items.len(), 1);
+        assert_eq!(res.items[0].media_type, "audio");
+        assert_eq!(res.items[0].source.as_deref(), Some("direct_url"));
+        assert!(!res.warnings.is_empty());
+    }
+
+    #[tokio::test]
+    async fn search_media_parses_podcast_rss_from_direct_url() {
+        let rss = r#"<?xml version="1.0" encoding="UTF-8"?>
+        <rss version="2.0" xmlns:itunes="http://www.itunes.com/dtds/podcast-1.0.dtd" xmlns:podcast="https://podcastindex.org/namespace/1.0">
+            <channel>
+                <title>Rust Radio</title>
+                <item>
+                    <title>Episode 42: Async Deep Dive</title>
+                    <link>https://example.com/ep42</link>
+                    <itunes:summary>Exploring futures and executors.</itunes:summary>
+                    <itunes:duration>12:30</itunes:duration>
+                    <podcast:transcript url="https://example.com/ep42.vtt" type="text/vtt" />
+                </item>
+            </channel>
+        </rss>"#;
+        let mock = Arc::new(MockFetcher::new().with_xml("https://example.com/feed.xml", rss));
+        let res = search_media(mock, MediaQuery::new("https://example.com/feed.xml"))
+            .await
+            .expect("podcast rss parsed");
+        assert!(res.warnings.is_empty());
+        assert_eq!(res.items.len(), 1);
+        let item = &res.items[0];
+        assert_eq!(item.source.as_deref(), Some("podcast_rss"));
+        assert_eq!(item.media_type, "podcast_episode");
+        assert_eq!(item.title, "Episode 42: Async Deep Dive");
+        assert_eq!(item.duration_ms, Some(750_000));
+        assert!(
+            item.attribution
+                .as_deref()
+                .is_some_and(|a| a.contains("https://example.com/ep42.vtt")),
+            "expected transcript url in attribution: {:?}",
+            item.attribution
+        );
+    }
+
+    #[tokio::test]
+    async fn search_media_extracts_html_metadata_from_direct_url() {
+        let html = r#"<!doctype html><html><head>
+            <title>Fallback Title</title>
+            <meta property="og:title" content="OG Show Episode">
+            <meta property="og:description" content="A great technical episode.">
+            <meta property="og:audio" content="https://cdn.example.com/ep1.mp3">
+            <link rel="alternate" type="application/rss+xml" href="https://example.com/podcast.rss">
+        </head><body></body></html>"#;
+        let mock = Arc::new(MockFetcher::new().with_html("https://example.com/show/ep1", html));
+        let res = search_media(mock, MediaQuery::new("https://example.com/show/ep1"))
+            .await
+            .expect("html metadata extracted");
+        assert!(res.warnings.is_empty());
+        assert_eq!(res.items.len(), 1);
+        let item = &res.items[0];
+        assert_eq!(item.source.as_deref(), Some("direct_url_meta"));
+        assert_eq!(item.media_type, "audio");
+        assert_eq!(item.title, "OG Show Episode");
+        assert_eq!(item.url, "https://cdn.example.com/ep1.mp3");
+        assert!(
+            item.attribution
+                .as_deref()
+                .is_some_and(|a| a.contains("A great technical episode.")
+                    && a.contains("https://example.com/podcast.rss")),
+            "unexpected attribution: {:?}",
+            item.attribution
+        );
     }
 }

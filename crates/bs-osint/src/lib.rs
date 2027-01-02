@@ -9,6 +9,7 @@
 //! 5. **Public Threat-Intel IOC feed & lookup** ([`ioc`])
 
 pub mod analysis;
+pub mod contact;
 pub mod ct;
 pub mod error;
 pub mod ioc;
@@ -32,6 +33,11 @@ pub use analysis::{
     favicon_hash_mmh3, is_login_redirect_url, murmurhash3_x86_32, score_handle_confidence,
 };
 
+pub use contact::{
+    ContactConfidence, ContactRecord, DomainContactReport, MxProviderHint, classify_mx_provider,
+    extract_public_contacts_from_html, generate_email_pattern_hints, normalize_e164,
+    parse_humans_txt, parse_security_txt,
+};
 pub use ct::{
     CERTSPOTTER_BASE_URL, CRT_SH_BASE_URL, CtReport, CtSubdomain, HACKERTARGET_BASE_URL,
     certspotter_url, crt_sh_url, hackertarget_url, lookup_subdomains, parse_certspotter_response,
@@ -47,8 +53,9 @@ pub use ioc::{
     tweetfeed_url,
 };
 pub use rdap::{
-    IANA_RDAP_BOOTSTRAP_URL, RdapBootstrap, RdapRecord, fetch_bootstrap, lookup_domain,
-    lookup_domain_with_bootstrap, normalize_domain, parse_rdap_domain,
+    IANA_RDAP_BOOTSTRAP_URL, RdapBootstrap, RdapContact, RdapRecord, extract_rdap_contacts,
+    fetch_bootstrap, lookup_domain, lookup_domain_with_bootstrap, normalize_domain,
+    parse_rdap_domain,
 };
 pub use recon::{
     BGPKIT_BASE_URL, BgpkitPrefixRecord, CLOUDFLARE_DOH_EGRESS_URL, CLOUDFLARE_TRACE_URL,

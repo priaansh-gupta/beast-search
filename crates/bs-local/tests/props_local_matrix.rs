@@ -275,6 +275,7 @@ proptest! {
             last_stock: StockStatus::InStock,
             last_page_sha256: None,
             last_page_excerpt: None,
+            last_page_extracted: None,
             last_observed_at_unix: ts,
             history: vec![snap],
         };
@@ -820,6 +821,7 @@ fn watch_state_store_roundtrips_to_disk() {
             last_stock: StockStatus::InStock,
             last_page_sha256: Some("abcd".to_string()),
             last_page_excerpt: Some("in stock".to_string()),
+            last_page_extracted: None,
             last_observed_at_unix: 100,
             history: vec![PriceSnapshot {
                 price_cents: 1999,

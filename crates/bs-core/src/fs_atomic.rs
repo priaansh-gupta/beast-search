@@ -89,13 +89,22 @@ pub fn atomic_write_utf8(path: &Path, content: &str) -> Result<()> {
     atomic_write_bytes(path, content.as_bytes())
 }
 
+/// Returns `true` for transient Windows file/lock errors during atomic replace:
+/// `ErrorKind::PermissionDenied` or raw OS errors
+/// `ERROR_ACCESS_DENIED (5) | ERROR_SHARING_VIOLATION (32) | ERROR_LOCK_VIOLATION (33)`.
+#[must_use]
+pub fn is_transient_windows_lock(err: &std::io::Error) -> bool {
+    err.kind() == std::io::ErrorKind::PermissionDenied
+        || matches!(err.raw_os_error(), Some(5 | 32 | 33))
+}
+
 pub(crate) fn rename_with_retry(src: &Path, dst: &Path) -> Result<()> {
     const BACKOFFS_MS: [u64; 5] = [10, 20, 50, 100, 200];
     let mut last_err = None;
     for delay_ms in BACKOFFS_MS {
         match std::fs::rename(src, dst) {
             Ok(()) => return Ok(()),
-            Err(err) if err.kind() == std::io::ErrorKind::PermissionDenied => {
+            Err(err) if is_transient_windows_lock(&err) => {
                 last_err = Some(err);
                 std::thread::sleep(std::time::Duration::from_millis(delay_ms));
             }
@@ -142,5 +151,20 @@ mod tests {
         );
 
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn transient_windows_lock_matches_expected_codes() {
+        for code in [5, 32, 33] {
+            let err = std::io::Error::from_raw_os_error(code);
+            assert!(
+                is_transient_windows_lock(&err),
+                "raw OS error {code} should be treated as transient Windows lock"
+            );
+        }
+        let perm = std::io::Error::new(std::io::ErrorKind::PermissionDenied, "denied");
+        assert!(is_transient_windows_lock(&perm));
+        let not_found = std::io::Error::new(std::io::ErrorKind::NotFound, "missing");
+        assert!(!is_transient_windows_lock(&not_found));
     }
 }

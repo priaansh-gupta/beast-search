@@ -343,7 +343,7 @@ pub(crate) fn is_valid_country_code(code: &str) -> bool {
     upper.len() == 2 && ISO_ALPHA2_CODES.binary_search(&upper.as_str()).is_ok()
 }
 
-/// Validates strict `YYYY-MM-DD` calendar date formatting (month `01..=12`, day `01..=31`).
+/// Validates strict `YYYY-MM-DD` calendar date formatting including month length and leap years.
 pub(crate) fn is_valid_iso_date(date: &str) -> bool {
     let bytes = date.as_bytes();
     if bytes.len() != 10 || bytes[4] != b'-' || bytes[7] != b'-' {
@@ -355,9 +355,21 @@ pub(crate) fn is_valid_iso_date(date: &str) -> bool {
     if !(year_ok && month_ok && day_ok) {
         return false;
     }
+    let year: u32 = date[0..4].parse().unwrap_or(0);
     let month: u32 = date[5..7].parse().unwrap_or(0);
     let day: u32 = date[8..10].parse().unwrap_or(0);
-    (1..=12).contains(&month) && (1..=31).contains(&day)
+    if year == 0 || day == 0 {
+        return false;
+    }
+    let is_leap = (year.is_multiple_of(4) && !year.is_multiple_of(100)) || year.is_multiple_of(400);
+    let max_day = match month {
+        1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
+        4 | 6 | 9 | 11 => 30,
+        2 if is_leap => 29,
+        2 => 28,
+        _ => return false,
+    };
+    day <= max_day
 }
 
 /// Pre-execution conflict guard returning concise conflict descriptions suitable for
@@ -665,10 +677,25 @@ pub(crate) fn format_self_healing_error(tool_name: &str, raw_error: &str) -> Str
 fn default_retry_hint(norm_tool: &str) -> &'static str {
     match norm_tool {
         "search" => {
-            "Pass non-empty 'query' (optional 'limit' 1..=25). Example: {\"action\":\"search\",\"query\":\"rust async\",\"limit\":5}"
+            "Pass non-empty 'query' (optional 'limit' 1..=20). Example: {\"action\":\"search\",\"query\":\"rust async\",\"limit\":5}"
+        }
+        "search_batch" => {
+            "Pass non-empty 'queries' array (max 5). Example: {\"action\":\"search_batch\",\"params_json\":\"{\\\"queries\\\":[\\\"rust\\\",\\\"zig\\\"],\\\"limit\\\":5}\"}"
         }
         "fetch" => {
-            "Pass absolute http/https 'url' (optional 'offset' >= 0). Example: {\"action\":\"fetch\",\"url\":\"https://example.com\"}"
+            "Pass absolute http/https 'url' (not 'query'; optional 'offset' >= 0). Example: {\"action\":\"fetch\",\"url\":\"https://example.com\"}"
+        }
+        "fetch_batch" => {
+            "Pass 'urls' array (max 8 public http/https URLs). Example: {\"action\":\"fetch_batch\",\"urls\":[\"https://example.com\"]}"
+        }
+        "extract" => {
+            "Pass 'url' (optional 'preset': tables|links|images|schema or 'css_selector'). Example: {\"action\":\"extract\",\"url\":\"https://example.com\",\"params_json\":\"{\\\"preset\\\":\\\"tables\\\"}\"}"
+        }
+        "crawl" => {
+            "Pass 'url' (optional 'max_pages' 1..=50, 'max_depth' 1..=3). Example: {\"action\":\"crawl\",\"url\":\"https://example.com\",\"params_json\":\"{\\\"max_pages\\\":5}\"}"
+        }
+        "map" => {
+            "Pass 'url' (optional 'max_urls' or 'limit'). Example: {\"action\":\"map\",\"url\":\"https://example.com\",\"limit\":10}"
         }
         "jobs" => {
             "Pass 'query' or 'company' (optional ISO-3166 alpha-2 'country'). Example: {\"action\":\"jobs\",\"query\":\"rust\",\"params_json\":\"{\\\"country\\\":\\\"US\\\"}\",\"limit\":10}"
@@ -685,20 +712,104 @@ fn default_retry_hint(norm_tool: &str) -> &'static str {
         "pkg" => {
             "Pass 'name' (optional 'ecosystem') or 'manifest'. Example: {\"action\":\"pkg\",\"params_json\":\"{\\\"name\\\":\\\"serde\\\",\\\"ecosystem\\\":\\\"crates\\\"}\"}"
         }
-        "osint" => {
+        "osint" | "hunter" => {
             "Pass 'action' and 'target'. Example: {\"action\":\"osint\",\"params_json\":\"{\\\"action\\\":\\\"rdap\\\",\\\"target\\\":\\\"example.com\\\"}\"}"
         }
         "colors" => {
             "Pass 'action' and color string(s) 'a'/'b'. Example: {\"action\":\"colors\",\"params_json\":\"{\\\"action\\\":\\\"convert\\\",\\\"a\\\":\\\"#3b82f6\\\"}\"}"
         }
+        "fonts" => {
+            "Pass optional 'query' and 'category' (alias 'style'). Example: {\"action\":\"fonts\",\"query\":\"mono\",\"params_json\":\"{\\\"category\\\":\\\"mono\\\"}\"}"
+        }
+        "ui" => {
+            "Pass optional 'query', 'framework', or 'category'. Example: {\"action\":\"ui\",\"query\":\"table\",\"params_json\":\"{\\\"framework\\\":\\\"react\\\"}\"}"
+        }
+        "design" => {
+            "Pass public http/https 'url'. Example: {\"action\":\"design\",\"url\":\"https://example.com\"}"
+        }
+        "audit" | "seo" => {
+            "Pass 'url' (optional 'format': json|sarif, 'cro': true). Example: {\"action\":\"audit\",\"url\":\"https://example.com\",\"format\":\"sarif\"}"
+        }
         "books" => {
             "Pass 'query' (optional 'sources' array, 'limit' 1..=50). Example: {\"action\":\"books\",\"query\":\"distributed systems\",\"limit\":5}"
         }
+        "papers" => {
+            "Pass 'query' (optional 'sources': [\"arxiv\",\"openalex\"], 'limit' 1..=50). Example: {\"action\":\"papers\",\"query\":\"flash attention\",\"limit\":5}"
+        }
+        "patents" => {
+            "Pass 'query' (optional 'limit' 1..=50). Example: {\"action\":\"patents\",\"query\":\"solid state battery\",\"limit\":5}"
+        }
         "news" => {
-            "Pass 'query' or 'topic' (optional 'sources' array). Example: {\"action\":\"news\",\"query\":\"rust\",\"params_json\":\"{\\\"sources\\\":[\\\"hn\\\"]}\"}"
+            "Pass 'query' or 'topic' (optional 'sources', 'country'). Example: {\"action\":\"news\",\"query\":\"rust\",\"params_json\":\"{\\\"sources\\\":[\\\"hn\\\"]}\"}"
         }
         "reddit" => {
             "Pass 'query' or 'url' (optional 'limit' 1..=50). Example: {\"action\":\"reddit\",\"query\":\"rust\",\"limit\":5}"
+        }
+        "youtube" => {
+            "Pass 'query', 'video' (URL or 11-char ID), or 'channel_id'. Use action='transcript' for captions. Example: {\"action\":\"youtube\",\"params_json\":\"{\\\"video\\\":\\\"dQw4w9WgXcQ\\\"}\"}"
+        }
+        "social" => {
+            "Pass 'query' (optional 'platform': x|linkedin|insta|tiktok|facebook). Example: {\"action\":\"social\",\"query\":\"rustlang\",\"params_json\":\"{\\\"platform\\\":\\\"x\\\"}\"}"
+        }
+        "doomscroll" | "intent" => {
+            "Pass 'topic' (optional 'limit'). Example: {\"action\":\"doomscroll\",\"params_json\":\"{\\\"topic\\\":\\\"local llms\\\",\\\"limit\\\":10}\"}"
+        }
+        "communities" => {
+            "Pass 'query' (optional 'platform'). Example: {\"action\":\"communities\",\"query\":\"rust\",\"limit\":5}"
+        }
+        "media" => {
+            "Pass 'query' (optional 'kind': all|image|audio|video|icon|gif|3d). Example: {\"action\":\"media\",\"query\":\"nebula\",\"params_json\":\"{\\\"kind\\\":\\\"image\\\"}\"}"
+        }
+        "music" => {
+            "Pass 'query' (optional 'kind': track|album|artist|lyrics|radio|cover|sfx). Example: {\"action\":\"music\",\"query\":\"ambient\",\"limit\":5}"
+        }
+        "git" => {
+            "Pass 'query' or 'repo'. Example: {\"action\":\"git\",\"query\":\"tokio\",\"limit\":5}"
+        }
+        "apis" | "free" => {
+            "Pass optional 'query' and 'category'. Example: {\"action\":\"apis\",\"query\":\"weather\",\"limit\":5}"
+        }
+        "skill_search" => {
+            "Pass 'target' or 'query'. Example: {\"action\":\"skill_search\",\"query\":\"rust\"}"
+        }
+        "academia" => {
+            "Pass 'query' (optional 'action', 'country', 'region', 'level', 'compare', 'live_dates'). Example: {\"action\":\"academia\",\"query\":\"erasmus\",\"params_json\":\"{\\\"region\\\":\\\"europe\\\"}\"}"
+        }
+        "startups" | "investors" | "sponsors" | "prospects" => {
+            "Pass 'query' (optional 'limit' 1..=50). Example: {\"action\":\"startups\",\"query\":\"devtools\",\"limit\":5}"
+        }
+        "maps" => {
+            "Pass 'query', 'city'+'preset', or 'lat'+'lon'. Example: {\"action\":\"maps\",\"query\":\"coffee in Zurich\",\"limit\":5}"
+        }
+        "visas" => {
+            "Pass 'country' or 'query'. Example: {\"action\":\"visas\",\"params_json\":\"{\\\"country\\\":\\\"japan\\\"}\"}"
+        }
+        "shop" | "deals" => {
+            "Pass 'query' (optional 'limit' 1..=50). Example: {\"action\":\"shop\",\"query\":\"mechanical keyboard\",\"limit\":5}"
+        }
+        "safety" => {
+            "Pass 'query' (optional 'category'/'kind': auto|all|food-recall|drug-recall|food-score). Example: {\"action\":\"safety\",\"query\":\"3017620422003\",\"params_json\":\"{\\\"category\\\":\\\"food-score\\\"}\"}"
+        }
+        "vuln" | "site_check" => {
+            "Pass 'query' or 'url'. Example: {\"action\":\"site_check\",\"url\":\"https://example.com\"}"
+        }
+        "legal" => {
+            "Pass 'query' (optional 'kind', 'limit'). Example: {\"action\":\"legal\",\"query\":\"gdpr\",\"limit\":5}"
+        }
+        "watch" => {
+            "Pass 'url' (optional 'params_json' with 'previous_snapshot'/'current_snapshot'). Example: {\"action\":\"watch\",\"url\":\"https://example.com/pricing\"}"
+        }
+        "analytics" | "markets" => {
+            "Pass optional 'query' or 'symbol'. Example: {\"action\":\"markets\",\"query\":\"AAPL\"}"
+        }
+        "local" => {
+            "Pass 'query' (or 'sessions': true, 'all_drives': true). Example: {\"action\":\"local\",\"params_json\":\"{\\\"sessions\\\":true}\"}"
+        }
+        "batch" => {
+            "Pass 'batch' array of step objects (each with 'id' and 'action'). Example: {\"action\":\"batch\",\"batch\":[{\"id\":\"s1\",\"action\":\"search\",\"query\":\"rust\"}]}"
+        }
+        "help" | "status" => {
+            "Call {\"action\":\"help\"} or {\"action\":\"status\"} with no required arguments."
         }
         _ => {
             "Check parameter names and types via bs_run(action=\"help\", query=\"<action>\") and retry with valid JSON arguments."

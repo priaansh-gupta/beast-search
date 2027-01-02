@@ -376,7 +376,9 @@ fn extract_links_json(doc: &Document) -> Vec<Value> {
         let Some(resolved) = resolve_url(&doc.base_url, base_parsed.as_ref(), raw_href) else {
             continue;
         };
-        if !resolved.starts_with("http://") && !resolved.starts_with("https://") {
+        let lower = resolved.to_ascii_lowercase();
+        let is_contact = lower.starts_with("mailto:") || lower.starts_with("tel:");
+        if !lower.starts_with("http://") && !lower.starts_with("https://") && !is_contact {
             continue;
         }
         if !seen.insert(resolved.clone()) {
@@ -530,6 +532,23 @@ fn extract_pricing(doc: &Document) -> Vec<Value> {
 
 fn extract_forms(doc: &Document) -> Vec<Value> {
     let base_parsed = Url::parse(&doc.base_url).ok();
+    let mut labels_by_for: BTreeMap<String, String> = BTreeMap::new();
+    for node in doc.tree.nodes() {
+        let Some(el) = node.value().as_element() else {
+            continue;
+        };
+        if el.tag() != "label" || is_element_hidden(el) || has_hidden_ancestor(node) {
+            continue;
+        }
+        let Some(target_id) = el.attr("for").map(str::trim).filter(|s| !s.is_empty()) else {
+            continue;
+        };
+        let text = collapse_node_text(node);
+        if !text.is_empty() {
+            labels_by_for.entry(target_id.to_owned()).or_insert(text);
+        }
+    }
+
     let mut forms = Vec::new();
 
     for node in doc.tree.nodes() {
@@ -546,8 +565,13 @@ fn extract_forms(doc: &Document) -> Vec<Value> {
             .attr("method")
             .map(|m| m.trim().to_ascii_uppercase())
             .unwrap_or_else(|| "GET".to_owned());
+        let enctype = el.attr("enctype").map(|e| e.trim().to_ascii_lowercase());
+        let autocomplete = el
+            .attr("autocomplete")
+            .map(|a| a.trim().to_ascii_lowercase());
 
         let mut fields = Vec::new();
+        let mut submit_buttons = Vec::new();
         let mut stack: Vec<NodeRef<'_, DomNode>> = node.children().collect();
         stack.reverse();
         while let Some(cur) = stack.pop() {
@@ -558,29 +582,106 @@ fn extract_forms(doc: &Document) -> Vec<Value> {
                 continue;
             }
             match fel.tag() {
+                "button" => {
+                    let btn_type = fel.attr("type").map(|t| t.trim().to_ascii_lowercase());
+                    if btn_type.as_deref().is_none()
+                        || matches!(btn_type.as_deref(), Some("") | Some("submit"))
+                    {
+                        submit_buttons.push(json!({
+                            "tag": "button",
+                            "type": btn_type.unwrap_or_else(|| "submit".to_owned()),
+                            "name": fel.attr("name"),
+                            "value": fel.attr("value"),
+                            "text": collapse_node_text(cur),
+                        }));
+                    }
+                }
                 "input" | "select" | "textarea" => {
                     let input_type = fel.attr("type").map(|t| t.trim().to_ascii_lowercase());
                     if fel.tag() == "input" && input_type.as_deref() == Some("hidden") {
                         continue;
                     }
-                    let options: Vec<String> = if fel.tag() == "select" {
-                        cur.children()
-                            .filter(|c| c.value().as_element().is_some_and(|e| e.tag() == "option"))
-                            .map(collapse_node_text)
-                            .filter(|s| !s.is_empty())
-                            .collect()
-                    } else {
-                        Vec::new()
-                    };
+                    if fel.tag() == "input"
+                        && matches!(input_type.as_deref(), Some("submit") | Some("image"))
+                    {
+                        let text = fel
+                            .attr("value")
+                            .or_else(|| fel.attr("alt"))
+                            .map(str::trim)
+                            .unwrap_or("")
+                            .to_owned();
+                        submit_buttons.push(json!({
+                            "tag": "input",
+                            "type": input_type,
+                            "name": fel.attr("name"),
+                            "value": fel.attr("value"),
+                            "text": text,
+                        }));
+                    }
+                    let mut options = Vec::new();
+                    let mut option_items = Vec::new();
+                    if fel.tag() == "select" {
+                        let mut opt_stack: Vec<NodeRef<'_, DomNode>> = cur.children().collect();
+                        opt_stack.reverse();
+                        while let Some(opt_node) = opt_stack.pop() {
+                            let Some(oel) = opt_node.value().as_element() else {
+                                continue;
+                            };
+                            if is_element_hidden(oel) {
+                                continue;
+                            }
+                            if oel.tag() == "option" {
+                                let text = collapse_node_text(opt_node);
+                                let value = oel
+                                    .attr("value")
+                                    .map(str::to_owned)
+                                    .unwrap_or_else(|| text.clone());
+                                let label = oel
+                                    .attr("label")
+                                    .map(str::trim)
+                                    .filter(|s| !s.is_empty())
+                                    .map(str::to_owned)
+                                    .unwrap_or_else(|| text.clone());
+                                if !text.is_empty() {
+                                    options.push(text);
+                                }
+                                option_items.push(json!({
+                                    "value": value,
+                                    "label": label,
+                                }));
+                            } else if oel.tag() == "optgroup" {
+                                let start = opt_stack.len();
+                                opt_stack.extend(opt_node.children());
+                                opt_stack[start..].reverse();
+                            }
+                        }
+                    }
+                    let label = fel
+                        .attr("aria-label")
+                        .map(str::to_owned)
+                        .or_else(|| fel.id().and_then(|id| labels_by_for.get(id).cloned()));
+                    let minlength = fel
+                        .attr("minlength")
+                        .and_then(|v| v.trim().parse::<u64>().ok());
+                    let maxlength = fel
+                        .attr("maxlength")
+                        .and_then(|v| v.trim().parse::<u64>().ok());
                     fields.push(json!({
                         "tag": fel.tag(),
                         "type": input_type,
                         "name": fel.attr("name"),
                         "id": fel.id(),
                         "placeholder": fel.attr("placeholder"),
-                        "label": fel.attr("aria-label"),
+                        "label": label,
+                        "autocomplete": fel.attr("autocomplete").map(|a| a.trim().to_ascii_lowercase()),
                         "required": fel.has_attr("required"),
+                        "minlength": minlength,
+                        "maxlength": maxlength,
+                        "min": fel.attr("min").map(str::trim),
+                        "max": fel.attr("max").map(str::trim),
+                        "pattern": fel.attr("pattern"),
                         "options": options,
+                        "option_items": option_items,
                     }));
                 }
                 _ => {
@@ -596,7 +697,10 @@ fn extract_forms(doc: &Document) -> Vec<Value> {
             "name": el.attr("name"),
             "action": action,
             "method": method,
+            "enctype": enctype,
+            "autocomplete": autocomplete,
             "fields": fields,
+            "submit_buttons": submit_buttons,
         }));
     }
 
@@ -859,5 +963,80 @@ mod tests {
             extract_preset(&doc, ExtractionPreset::Article)["title"],
             "Acme Pricing"
         );
+    }
+
+    #[test]
+    fn links_preset_preserves_mailto_and_tel_links() {
+        let html = br#"<html><body>
+            <a href="https://acme.test/docs">Docs</a>
+            <a href="mailto:support@acme.test">Support</a>
+            <a href="tel:+1-555-0199">Phone</a>
+            <a href="javascript:alert(1)">Bad</a>
+        </body></html>"#;
+        let doc = Document::parse(html, "https://acme.test/", Some("utf-8"));
+        let links = extract_preset(&doc, ExtractionPreset::Links);
+        let arr = links.as_array().unwrap();
+        let hrefs: Vec<&str> = arr.iter().filter_map(|v| v["href"].as_str()).collect();
+        assert!(hrefs.contains(&"https://acme.test/docs"));
+        assert!(hrefs.contains(&"mailto:support@acme.test"));
+        assert!(hrefs.contains(&"tel:+1-555-0199"));
+        assert!(!hrefs.iter().any(|h| h.starts_with("javascript:")));
+    }
+
+    #[test]
+    fn extract_forms_enriches_labels_constraints_options_and_submits() {
+        let html = br#"<html><body>
+          <label for="user-email">Email Address</label>
+          <form id="login" action="/auth" method="post" enctype="multipart/form-data" autocomplete="on">
+            <input id="user-email" name="email" type="email" autocomplete="email" required minlength="5" maxlength="120" pattern=".+@.+\..+">
+            <input id="age" name="age" type="number" min="18" max="99">
+            <select name="role" id="role">
+              <optgroup label="Staff">
+                <option value="eng">Engineer</option>
+                <option value="ops" label="Operations">Ops Team</option>
+              </optgroup>
+            </select>
+            <button type="submit" name="action" value="go">Sign in</button>
+            <input type="submit" name="alt" value="Quick Login">
+          </form>
+        </body></html>"#;
+
+        let doc = Document::parse(html, "https://acme.test/", Some("utf-8"));
+        let forms = extract_forms(&doc);
+        assert_eq!(forms.len(), 1);
+        let form = &forms[0];
+        assert_eq!(form["enctype"], "multipart/form-data");
+        assert_eq!(form["autocomplete"], "on");
+
+        let fields = form["fields"].as_array().unwrap();
+        let email = &fields[0];
+        assert_eq!(email["label"], "Email Address");
+        assert_eq!(email["autocomplete"], "email");
+        assert_eq!(email["required"], true);
+        assert_eq!(email["minlength"], 5);
+        assert_eq!(email["maxlength"], 120);
+        assert_eq!(email["pattern"], ".+@.+\\..+");
+
+        let age = &fields[1];
+        assert_eq!(age["min"], "18");
+        assert_eq!(age["max"], "99");
+
+        let role = &fields[2];
+        assert_eq!(role["options"], json!(["Engineer", "Ops Team"]));
+        assert_eq!(
+            role["option_items"],
+            json!([
+                {"value": "eng", "label": "Engineer"},
+                {"value": "ops", "label": "Operations"}
+            ])
+        );
+
+        let submits = form["submit_buttons"].as_array().unwrap();
+        assert_eq!(submits.len(), 2);
+        assert_eq!(submits[0]["text"], "Sign in");
+        assert_eq!(submits[0]["name"], "action");
+        assert_eq!(submits[0]["value"], "go");
+        assert_eq!(submits[1]["tag"], "input");
+        assert_eq!(submits[1]["value"], "Quick Login");
     }
 }

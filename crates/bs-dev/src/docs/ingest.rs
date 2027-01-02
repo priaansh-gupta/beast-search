@@ -391,6 +391,28 @@ pub fn rank_chunks_bm25(chunks: &mut [DocChunk], query: &str) {
         {
             score += 2.0;
         }
+        // Principled URL/crate/symbol boost so exact API items (e.g. tokio::task::fn.spawn)
+        // outrank incidental mentions in unrelated crates.
+        let url_lc = chunk.source_url.to_lowercase();
+        for tok in &tokens {
+            if url_lc.contains(&format!("/fn.{tok}"))
+                || url_lc.contains(&format!("/struct.{tok}"))
+                || url_lc.contains(&format!("/enum.{tok}"))
+                || url_lc.contains(&format!("/trait.{tok}"))
+                || url_lc.contains(&format!("/type.{tok}"))
+                || url_lc.contains(&format!("/macro.{tok}"))
+            {
+                score += 4.0;
+            } else if url_lc.contains(&format!("/{tok}/")) {
+                score += 2.0;
+            }
+            if heading_lc.contains(&format!("fn {tok}"))
+                || heading_lc.contains(&format!("::{tok}"))
+                || heading_lc == *tok
+            {
+                score += 2.5;
+            }
+        }
         let coverage = matched as f64 / tokens.len() as f64;
         chunk.score = score * (0.6 + 0.4 * coverage);
     }
@@ -670,5 +692,29 @@ See :func:`connect` for details.
         assert_eq!(fmt2, DocFormat::Markdown);
         assert!(md2.contains("# react"));
         assert!(md2.contains("JavaScript library"));
+    }
+
+    #[test]
+    fn bm25_ranks_exact_crate_symbol_url_above_unrelated_mentions() {
+        let mut chunks = vec![
+            DocChunk {
+                source_url: "https://docs.rs/rustdoc-types/latest/rustdoc_types/struct.Crate.html"
+                    .to_string(),
+                heading: "rustdoc_types".to_string(),
+                char_count: 60,
+                content: "Example mentioning tokio spawn in docs prose.".to_string(),
+                score: 0.0,
+            },
+            DocChunk {
+                source_url: "https://docs.rs/tokio/latest/tokio/task/fn.spawn.html".to_string(),
+                heading: "Function tokio::task::spawn".to_string(),
+                char_count: 70,
+                content: "pub fn spawn<F>(future: F) -> JoinHandle<F::Output>".to_string(),
+                score: 0.0,
+            },
+        ];
+        rank_chunks_bm25(&mut chunks, "tokio spawn");
+        assert!(chunks[0].source_url.contains("tokio/task/fn.spawn.html"));
+        assert!(chunks[0].score > chunks[1].score);
     }
 }

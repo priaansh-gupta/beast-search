@@ -77,6 +77,18 @@ pub struct NewsQuery {
     /// Optional impact filter for Forex Factory economic calendar events (`"High"`, `"Medium"`, `"Low"`, `"Holiday"`).
     #[serde(default)]
     pub impact: Option<String>,
+    /// Optional recency window preset (`"latest"`, `"1d"`, `"3d"`, `"7d"`, `"1w"`, `"30d"`, `"1m"`).
+    #[serde(default)]
+    pub window: Option<String>,
+    /// Optional recency lookback in days (e.g. `7` -> last 7 days).
+    #[serde(default)]
+    pub days: Option<u32>,
+    /// Optional inclusive lower publication date bound (`YYYY-MM-DD`).
+    #[serde(default)]
+    pub since: Option<String>,
+    /// Optional inclusive upper publication date bound (`YYYY-MM-DD`).
+    #[serde(default)]
+    pub until: Option<String>,
 }
 
 const fn default_limit() -> usize {
@@ -96,7 +108,41 @@ impl NewsQuery {
             topic: None,
             currency: None,
             impact: None,
+            window: None,
+            days: None,
+            since: None,
+            until: None,
         }
+    }
+
+    /// Resolves `window`, `days`, `since`, and `until` into a recency specification string.
+    #[must_use]
+    pub fn effective_recency_spec(&self) -> Option<String> {
+        let since = self
+            .since
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty());
+        let until = self
+            .until
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty());
+        if since.is_some() || until.is_some() {
+            return Some(format!(
+                "{}..{}",
+                since.unwrap_or_default(),
+                until.unwrap_or_default()
+            ));
+        }
+        if let Some(d) = self.days.filter(|&d| d > 0) {
+            return Some(format!("{d}d"));
+        }
+        self.window
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_string)
     }
 }
 
@@ -162,6 +208,13 @@ pub fn parse_recency_cutoff_at(spec: &str, now_secs: i64) -> Option<(Option<i64>
         "7d" | "1w" => return Some((Some(now_secs.saturating_sub(7 * DAY)), None)),
         "30d" | "1m" => return Some((Some(now_secs.saturating_sub(30 * DAY)), None)),
         _ => {}
+    }
+    if let Some(days_s) = trimmed.strip_suffix('d')
+        && let Ok(days) = days_s.parse::<i64>()
+        && days > 0
+        && days <= 3650
+    {
+        return Some((Some(now_secs.saturating_sub(days * DAY)), None));
     }
     if let Some((from_s, to_s)) = trimmed.split_once("..") {
         let from_s = from_s.trim();
@@ -349,11 +402,15 @@ pub async fn search_news_with_recency(
     query: NewsQuery,
     recency: Option<&str>,
 ) -> SocialResult<SocialSearchResponse<NewsItem>> {
-    let recency_clean = recency.map(str::trim).filter(|s| !s.is_empty());
+    let query_recency = query.effective_recency_spec();
+    let recency_clean = recency
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .or(query_recency.as_deref());
     let recency_cutoff = recency_clean.and_then(parse_recency_cutoff);
     if recency_clean.is_some() && recency_cutoff.is_none() {
         return Err(SocialError::InvalidInput(format!(
-            "unknown recency filter '{}'; expected one of: latest, 1d, 3d, 7d, 1w, 30d, 1m, or YYYY-MM-DD..YYYY-MM-DD",
+            "unknown recency filter '{}'; expected one of: latest, 1d, 3d, 7d, 1w, 30d, 1m, <N>d, or YYYY-MM-DD..YYYY-MM-DD",
             recency_clean.unwrap_or_default()
         )));
     }
@@ -1507,6 +1564,46 @@ mod tests {
         assert!(res.items.iter().any(|i| i.title == "Fresh Rust"));
         assert!(!res.items.iter().any(|i| i.title == "Old Rust"));
         assert!(res.items.iter().any(|i| i.title == "Rust New"));
+    }
+
+    #[tokio::test]
+    async fn news_query_date_filter_fields_serde_compat_and_filtering() {
+        // Legacy JSON without window/days/since/until still deserializes cleanly.
+        let legacy: NewsQuery = serde_json::from_str(r#"{"query":"rust"}"#).expect("legacy json");
+        assert!(legacy.window.is_none());
+        assert!(legacy.days.is_none());
+        assert!(legacy.since.is_none());
+        assert!(legacy.until.is_none());
+        assert_eq!(legacy.effective_recency_spec(), None);
+
+        let mut q = NewsQuery::new("rust");
+        q.window = Some("7d".to_string());
+        assert_eq!(q.effective_recency_spec().as_deref(), Some("7d"));
+        q.days = Some(14);
+        assert_eq!(q.effective_recency_spec().as_deref(), Some("14d"));
+        q.since = Some("2026-01-01".to_string());
+        q.until = Some("2026-01-03".to_string());
+        assert_eq!(
+            q.effective_recency_spec().as_deref(),
+            Some("2026-01-01..2026-01-03")
+        );
+
+        let now = 1_767_400_000i64;
+        assert!(parse_recency_cutoff_at("14d", now).is_some());
+
+        let mock = Arc::new(MockFetcher::new().with_json(
+            "hn.algolia.com",
+            r#"{"hits":[
+                {"objectID":"1","title":"In Range","url":"https://example.org/in","created_at":"2026-01-02T10:00:00Z"},
+                {"objectID":"2","title":"Too Old","url":"https://example.org/old","created_at":"2025-12-01T10:00:00Z"}
+            ]}"#,
+        ));
+        q.sources = vec![NewsSource::HackerNews];
+        let res = search_news(mock, q)
+            .await
+            .expect("search_news with since/until");
+        assert!(res.items.iter().any(|i| i.title == "In Range"));
+        assert!(!res.items.iter().any(|i| i.title == "Too Old"));
     }
 
     #[tokio::test]

@@ -23,7 +23,11 @@ pub fn is_openapi_spec(content: &str, url_or_path: &str, content_type: &str) -> 
         return false;
     }
 
-    let head = &content[..content.len().min(2_048)];
+    let mut head_end = content.len().min(2_048);
+    while head_end > 0 && !content.is_char_boundary(head_end) {
+        head_end -= 1;
+    }
+    let head = &content[..head_end];
     head.contains("\"openapi\"")
         || head.contains("\"swagger\"")
         || head.contains("openapi:")
@@ -436,5 +440,18 @@ paths:
         assert!(md.contains("## POST /pets — Create pet"));
         assert!(md.contains("`dry_run` (query, optional)"));
         assert!(md.contains("Responses: 201 (Created)"));
+    }
+
+    #[test]
+    fn is_openapi_spec_handles_multibyte_utf8_near_boundary() {
+        let mut s = " ".repeat(2_047);
+        s.push('é'); // 2-byte UTF-8 char straddling byte index 2_048
+        s.push_str("\nopenapi: 3.1.0");
+        assert!(!is_openapi_spec(&s, "spec.yaml", "application/yaml"));
+
+        let mut s2 = "openapi: 3.1.0\n".to_string();
+        s2.push_str(&"a".repeat(2_032));
+        s2.push('é');
+        assert!(is_openapi_spec(&s2, "spec.yaml", "application/yaml"));
     }
 }

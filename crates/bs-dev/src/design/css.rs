@@ -34,6 +34,19 @@ static RE_TRANSITION: LazyLock<Regex> = LazyLock::new(|| {
 static RE_KEYFRAMES: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"(?i)@keyframes\s+([a-zA-Z0-9_-]+)").expect("valid keyframes regex")
 });
+static RE_ANIMATION_DECL: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"(?i)\banimation(?:-name)?\s*:\s*([^;\}]+)").expect("valid animation regex")
+});
+static RE_EASING_FN: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"(?i)(cubic-bezier\([^)]+\)|linear\([^)]+\))").expect("valid easing regex")
+});
+static RE_SCROLL_TIMELINE: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"(?i)(?:scroll-timeline(?:-name)?|animation-timeline)\s*:\s*([^;\}]+)")
+        .expect("valid scroll-timeline regex")
+});
+static RE_VIEW_TRANSITION: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"(?i)view-transition-name\s*:\s*([^;\}]+)").expect("valid view-transition regex")
+});
 static RE_BOX_SHADOW: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"(?i)box-shadow\s*:\s*([^;\}]+)").expect("valid shadow regex"));
 static RE_FONT_SHORTHAND: LazyLock<Regex> = LazyLock::new(|| {
@@ -100,7 +113,7 @@ pub fn extract_static_design_with_sheets(
     let typography = extract_typography(&css, &custom_props);
     let spacing = extract_spacing(&css);
     let border_radius = extract_border_radii(&css);
-    let motion_dna = extract_motion_dna(&css);
+    let motion_dna = extract_motion_dna_from_sources(&css, html);
 
     let mut score = 0.35_f32;
     if !custom_props.is_empty() {
@@ -120,9 +133,18 @@ pub fn extract_static_design_with_sheets(
     if !external_sheets.is_empty() {
         score += 0.05;
     }
-    let confidence = if score >= 0.75 {
+    let all_core_empty =
+        colors.semantic.is_empty() && typography.styles.is_empty() && border_radius.is_empty();
+    let effective_score = if all_core_empty {
+        score.min(0.40)
+    } else {
+        score.min(1.0)
+    };
+    let confidence = if all_core_empty {
+        ConfidenceTier::Low
+    } else if effective_score >= 0.75 {
         ConfidenceTier::High
-    } else if score >= 0.45 {
+    } else if effective_score >= 0.45 {
         ConfidenceTier::Medium
     } else {
         ConfidenceTier::Low
@@ -131,7 +153,7 @@ pub fn extract_static_design_with_sheets(
     let mut spec = DesignSpec {
         url: url.to_string(),
         confidence,
-        confidence_score: score.min(1.0),
+        confidence_score: effective_score,
         cdp_used: false,
         colors,
         typography,
@@ -459,19 +481,73 @@ fn extract_border_radii(css: &str) -> Vec<String> {
     set.into_iter().collect()
 }
 
+#[allow(dead_code)]
 fn extract_motion_dna(css: &str) -> MotionDna {
+    extract_motion_dna_from_sources(css, "")
+}
+
+fn extract_motion_dna_from_sources(css: &str, html: &str) -> MotionDna {
     let transitions = RE_TRANSITION
         .captures_iter(css)
         .map(|c| c[1].trim().to_string())
         .collect::<BTreeSet<_>>()
         .into_iter()
         .collect();
-    let animations = RE_KEYFRAMES
+
+    let mut animations_set = BTreeSet::new();
+    for c in RE_KEYFRAMES.captures_iter(css) {
+        animations_set.insert(c[1].trim().to_string());
+    }
+    for c in RE_ANIMATION_DECL.captures_iter(css) {
+        let val = c[1].trim();
+        if !val.is_empty() && !val.eq_ignore_ascii_case("none") {
+            animations_set.insert(val.to_string());
+        }
+    }
+    let animations = animations_set.into_iter().collect();
+
+    let easings = RE_EASING_FN
         .captures_iter(css)
         .map(|c| c[1].trim().to_string())
         .collect::<BTreeSet<_>>()
         .into_iter()
         .collect();
+
+    let scroll_timelines = RE_SCROLL_TIMELINE
+        .captures_iter(css)
+        .map(|c| c[1].trim().to_string())
+        .collect::<BTreeSet<_>>()
+        .into_iter()
+        .collect();
+
+    let view_transitions = RE_VIEW_TRANSITION
+        .captures_iter(css)
+        .map(|c| c[1].trim().to_string())
+        .collect::<BTreeSet<_>>()
+        .into_iter()
+        .collect();
+
+    let prefers_reduced_motion = css.to_ascii_lowercase().contains("prefers-reduced-motion");
+
+    let haystack = format!("{css}\n{html}").to_ascii_lowercase();
+    let library_markers: &[(&str, &[&str])] = &[
+        ("gsap", &["gsap", "scrolltrigger"]),
+        ("framer-motion", &["framer-motion", "data-framer-appear-id"]),
+        ("lottie", &["lottie", "dotlottie"]),
+        ("lenis", &["lenis"]),
+        ("aos", &["data-aos", "aos.js", "aos.css"]),
+        ("swiper", &["swiper"]),
+        ("three", &["three.js", "three.min.js", "three.module"]),
+        ("animejs", &["animejs", "anime.min.js"]),
+        ("rive", &["rive-app", "@rive-app", "rive.wasm"]),
+    ];
+    let mut libraries = Vec::new();
+    for (name, needles) in library_markers {
+        if needles.iter().any(|n| haystack.contains(n)) {
+            libraries.push((*name).to_string());
+        }
+    }
+
     let shadows = RE_BOX_SHADOW
         .captures_iter(css)
         .map(|c| c[1].trim().to_string())
@@ -482,6 +558,11 @@ fn extract_motion_dna(css: &str) -> MotionDna {
     MotionDna {
         transitions,
         animations,
+        easings,
+        scroll_timelines,
+        view_transitions,
+        prefers_reduced_motion,
+        libraries,
         shadows,
     }
 }
@@ -524,4 +605,60 @@ fn primary_font_name(raw: &str) -> String {
         .trim()
         .trim_matches(|c| c == '\'' || c == '"')
         .to_string()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn empty_core_tokens_cap_confidence_to_low() {
+        let html = r#"<html><head><style>:root { --foo: 1; --bar: 2; } body { padding: 16px; }</style></head><body>Hi</body></html>"#;
+        let spec = extract_static_design("https://example.com", html);
+        assert!(spec.colors.semantic.is_empty());
+        assert!(spec.typography.styles.is_empty());
+        assert!(spec.border_radius.is_empty());
+        assert_eq!(spec.confidence, ConfidenceTier::Low);
+        assert!(spec.confidence_score <= 0.40);
+        // DESIGN.md wraps every YAML block in triple-backtick fences.
+        let fence_count = spec.design_md.matches("```yaml").count();
+        assert_eq!(fence_count, 4);
+        assert_eq!(spec.design_md.matches("```").count(), 8);
+    }
+
+    #[test]
+    fn extract_motion_dna_detects_timelines_easings_and_libraries() {
+        let html = r#"
+        <html>
+          <head>
+            <style>
+              .card {
+                transition: transform 240ms cubic-bezier(0.22, 1, 0.36, 1);
+                animation: fade-in 400ms linear(0, 0.5, 1) forwards;
+                animation-timeline: scroll();
+                view-transition-name: hero-card;
+              }
+              @media (prefers-reduced-motion: reduce) {
+                .card { transition: none; }
+              }
+            </style>
+            <script src="https://cdn.example.com/gsap.min.js"></script>
+          </head>
+          <body data-aos="fade-up" class="lenis">Hello</body>
+        </html>
+        "#;
+        let spec = extract_static_design("https://motion.dev", html);
+        let dna = &spec.motion_dna;
+        assert!(!dna.animations.is_empty());
+        assert!(dna.easings.iter().any(|e| e.contains("cubic-bezier")));
+        assert!(dna.easings.iter().any(|e| e.contains("linear(")));
+        assert!(!dna.scroll_timelines.is_empty());
+        assert!(dna.view_transitions.iter().any(|v| v == "hero-card"));
+        assert!(dna.prefers_reduced_motion);
+        assert!(dna.libraries.contains(&"gsap".to_string()));
+        assert!(dna.libraries.contains(&"aos".to_string()));
+        assert!(dna.libraries.contains(&"lenis".to_string()));
+        assert!(spec.design_md.contains("## Motion DNA"));
+        assert!(spec.design_md.contains("prefersReducedMotion: true"));
+    }
 }

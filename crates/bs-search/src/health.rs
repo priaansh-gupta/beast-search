@@ -5,10 +5,7 @@ use std::{
     collections::HashMap,
     future::Future,
     path::{Path, PathBuf},
-    sync::{
-        Arc,
-        atomic::{AtomicU64, Ordering},
-    },
+    sync::Arc,
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
@@ -28,7 +25,8 @@ const HEALTH_SCHEMA_VERSION: u32 = 1;
 /// Maximum age after expiry to retain a persisted failure streak for half-open probing.
 const STALE_STREAK_TTL_MS: u64 = 15 * 60 * 1000;
 
-static TEMP_FILE_SEQ: AtomicU64 = AtomicU64::new(0);
+#[cfg(test)]
+static TEMP_FILE_SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
 /// Serializable circuit-breaker entry persisted across CLI runs.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -334,20 +332,7 @@ fn save_persisted_breakers_atomic(path: &Path, breakers: &HashMap<String, Breake
         Err(_) => return,
     };
 
-    let seq = TEMP_FILE_SEQ.fetch_add(1, Ordering::Relaxed);
-    let file_name = path
-        .file_name()
-        .and_then(|n| n.to_str())
-        .unwrap_or("engine_health.json");
-    let tmp_path = parent.join(format!(".{file_name}.{}.{seq}.tmp", std::process::id()));
-
-    if std::fs::write(&tmp_path, &json).is_err() {
-        let _ = std::fs::remove_file(&tmp_path);
-        return;
-    }
-    if std::fs::rename(&tmp_path, path).is_err() {
-        let _ = std::fs::remove_file(&tmp_path);
-    }
+    let _ = bs_core::fs_atomic::atomic_write_bytes(path, &json);
 }
 
 impl EngineHealth {
@@ -651,6 +636,7 @@ impl Drop for SearchGuard<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::sync::atomic::Ordering;
 
     #[tokio::test]
     async fn progressive_backoff_escalates_and_resets_on_success() {

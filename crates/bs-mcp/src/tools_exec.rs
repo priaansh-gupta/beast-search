@@ -49,12 +49,43 @@ pub(crate) async fn run_search(
         })
         .to_string());
     }
+    let engines: Option<Vec<String>> = match args.get("engines") {
+        None | Some(Value::Null) => None,
+        Some(Value::Array(arr)) => {
+            let mut list = Vec::with_capacity(arr.len());
+            for item in arr {
+                let name = item
+                    .as_str()
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .ok_or_else(|| "engines must be an array of non-empty strings".to_string())?;
+                list.push(name.to_ascii_lowercase());
+            }
+            (!list.is_empty()).then_some(list)
+        }
+        Some(Value::String(s)) => {
+            let list: Vec<String> = s
+                .split(',')
+                .map(|p| p.trim().to_ascii_lowercase())
+                .filter(|p| !p.is_empty())
+                .collect();
+            (!list.is_empty()).then_some(list)
+        }
+        Some(_) => return Err("engines must be an array of strings or CSV string".to_string()),
+    };
     let res = services
         .search
         .search(&effective_query, limit)
         .await
         .map_err(|e| e.to_string())?;
-    Ok(format_search_result(&res, limit))
+    let mut formatted = format_search_result(&res, limit);
+    if let Some(engs) = engines {
+        formatted.push_str(&format!(
+            "\n\n[note: engines filter {:?} was accepted; server-side meta-search routes automatically]",
+            engs
+        ));
+    }
+    Ok(formatted)
 }
 
 #[allow(deprecated)]
@@ -164,6 +195,11 @@ pub(crate) async fn run_extract(
         .and_then(Value::as_str)
         .map(str::trim)
         .unwrap_or("");
+    let preset_raw = args
+        .get("preset")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty());
     let format = parse_format(
         args.get("format")
             .and_then(Value::as_str)
@@ -202,6 +238,35 @@ pub(crate) async fn run_extract(
         PruneMode::Balanced
     };
     let negotiate_markdown = !raw && format == ExtractFormat::Markdown && css_selector.is_none();
+
+    if let Some(raw_preset) = preset_raw {
+        let preset = bs_extract::presets::ExtractionPreset::parse(raw_preset).ok_or_else(|| {
+            format!(
+                "unsupported extract preset '{raw_preset}': expected article, tables, links, json_ld, og, pricing, forms, or headings"
+            )
+        })?;
+        let resp = fetch_raw(address, services, no_fallbacks, false).await?;
+        let data = if preset == bs_extract::presets::ExtractionPreset::Tables {
+            let html = String::from_utf8_lossy(&resp.body);
+            let rich = bs_extract::tables::extract_tables(&html, Some(&resp.url));
+            serde_json::to_value(rich).unwrap_or_else(|_| serde_json::json!([]))
+        } else {
+            let doc =
+                bs_extract::parser::Document::parse(&resp.body, &resp.url, resp.charset.as_deref());
+            bs_extract::presets::extract_preset(&doc, preset)
+        };
+        let payload = serde_json::json!({
+            "url": resp.url,
+            "preset": preset.as_str(),
+            "data": data,
+        });
+        let mut out = serde_json::to_string_pretty(&payload)
+            .map_err(|e| format!("failed to serialize extract preset: {e}"))?;
+        if let Some(cap) = max_chars {
+            out = out.chars().take(cap).collect();
+        }
+        return Ok(out);
+    }
 
     if let Some(pattern) = regex {
         let resp = fetch_raw(address, services, no_fallbacks, false).await?;
@@ -319,7 +384,11 @@ pub(crate) async fn run_map(
         return Err("url must be a non-empty http or https URL".to_string());
     }
 
-    let max_urls = parse_limit_strict(args.get("max_urls"), MAX_MAP_URLS, 0, MAX_MAP_URLS)?;
+    let limit_val = args
+        .get("max_urls")
+        .filter(|v| !v.is_null())
+        .or_else(|| args.get("limit"));
+    let max_urls = parse_limit_strict(limit_val, MAX_MAP_URLS, 0, MAX_MAP_URLS)?;
     if max_urls == 0 {
         return Ok(format!("Seed: {address}\nURLs (0):"));
     }
@@ -1198,6 +1267,103 @@ mod tests {
         assert!(
             err.contains("SNAPSHOT_STALE"),
             "expected SNAPSHOT_STALE, got: {err}"
+        );
+    }
+
+    #[tokio::test]
+    async fn extract_supports_tables_and_forms_presets_and_rejects_invalid() {
+        let html = r#"<html><body>
+            <table><thead><tr><th>Name</th><th>Price</th></tr></thead><tbody><tr><td>Widget</td><td>$9</td></tr></tbody></table>
+            <form action="/search"><input name="q" type="text" placeholder="Search"></form>
+        </body></html>"#;
+        let fetcher = Arc::new(CountingFetcher::new(html));
+        let services = make_services(Arc::new(RecordingSearch::new(vec![])), fetcher);
+
+        let tables = run_extract(
+            &args_of(json!({"url": "https://example.com", "preset": "tables"})),
+            &services,
+            true,
+        )
+        .await
+        .expect("tables preset should succeed");
+        let parsed_tables: Value = serde_json::from_str(&tables).expect("valid JSON");
+        assert_eq!(parsed_tables["preset"], "tables");
+        assert!(parsed_tables["data"].is_array());
+
+        let forms = run_extract(
+            &args_of(json!({"url": "https://example.com", "preset": "forms"})),
+            &services,
+            true,
+        )
+        .await
+        .expect("forms preset should succeed");
+        let parsed_forms: Value = serde_json::from_str(&forms).expect("valid JSON");
+        assert_eq!(parsed_forms["preset"], "forms");
+        assert!(parsed_forms["data"].is_array());
+
+        let err = run_extract(
+            &args_of(json!({"url": "https://example.com", "preset": "bogus"})),
+            &services,
+            true,
+        )
+        .await
+        .expect_err("invalid preset should fail");
+        assert!(err.contains("unsupported extract preset"), "got: {err}");
+    }
+
+    #[tokio::test]
+    async fn extract_tables_preset_flattens_multirow_thead_with_colspan_matching_cli() {
+        let html = r#"<html><body>
+            <table>
+                <thead>
+                    <tr><th rowspan="2">Browser</th><th colspan="2">Latest release</th></tr>
+                    <tr><th>Version</th><th>Date</th></tr>
+                </thead>
+                <tbody>
+                    <tr><td>Firefox</td><td>135</td><td>2025-02-04</td></tr>
+                </tbody>
+            </table>
+        </body></html>"#;
+        let fetcher = Arc::new(CountingFetcher::new(html));
+        let services = make_services(Arc::new(RecordingSearch::new(vec![])), fetcher);
+
+        let raw = run_extract(
+            &args_of(json!({"url": "https://example.com/browsers", "preset": "tables"})),
+            &services,
+            true,
+        )
+        .await
+        .expect("tables preset should succeed");
+        let parsed: Value = serde_json::from_str(&raw).expect("valid JSON");
+        let expected = serde_json::to_value(bs_extract::tables::extract_tables(
+            html,
+            Some("https://example.com/browsers"),
+        ))
+        .expect("serialize cli tables");
+        assert_eq!(parsed["data"], expected);
+
+        let table = &parsed["data"][0];
+        let headers: Vec<&str> = table["headers"]
+            .as_array()
+            .expect("headers array")
+            .iter()
+            .filter_map(Value::as_str)
+            .collect();
+        assert_eq!(headers.len(), 3, "got headers: {headers:?}");
+        assert_eq!(headers[0], "Browser");
+        assert!(
+            headers[1].contains("Version"),
+            "expected flattened Version header, got: {headers:?}"
+        );
+        assert!(
+            headers[2].contains("Date"),
+            "expected flattened Date header, got: {headers:?}"
+        );
+        let rows = table["rows"].as_array().expect("rows array");
+        assert_eq!(
+            rows.len(),
+            1,
+            "sub-header row must not leak into rows: {rows:?}"
         );
     }
 }

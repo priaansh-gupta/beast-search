@@ -7,6 +7,7 @@
 
 pub mod academia;
 pub mod academia_data;
+pub mod bio;
 pub mod books;
 pub mod cache;
 pub mod communities;
@@ -47,6 +48,12 @@ use std::sync::Arc;
 
 use bs_core::traits::Fetcher;
 
+pub use bio::{
+    BIO_DISCLAIMER, ChemblSummary, PdbEntry, PubChemCompound, UniProtEntry, fetch_chembl_molecules,
+    fetch_pubchem_compound, fetch_rcsb_pdb, fetch_uniprot, parse_chembl_activities_json,
+    parse_chembl_molecules_json, parse_pubchem_compound_json, parse_rcsb_pdb_json,
+    parse_uniprot_json,
+};
 pub use books::{
     BookItem, BookOverlayEntry, BookQuery, BookSource, dedup_and_rank_books, load_books_overlay,
     load_books_overlay_from, search_books,
@@ -133,9 +140,11 @@ pub use news_feeds::{
     news_feeds_with_overlay, select_news_feeds,
 };
 pub use papers::{
-    MAX_OA_DOC_BYTES, OaDocResult, PaperItem, PaperOverlayEntry, PaperQuery, PaperSource,
-    dedup_and_rank_papers, download_oa_doc, fetch_and_extract_oa_doc, fetch_oa_bytes,
-    load_papers_overlay, load_papers_overlay_from, sanitize_oa_filename, search_papers,
+    BIORXIV_MAX_WINDOW_DAYS, MAX_OA_DOC_BYTES, OaDocResult, PaperItem, PaperOverlayEntry,
+    PaperQuery, PaperSource, dedup_and_rank_papers, download_oa_doc, fetch_and_extract_oa_doc,
+    fetch_oa_bytes, load_papers_overlay, load_papers_overlay_from, ncbi_api_key, ncbi_rate_limiter,
+    normalize_nct_id, parse_biorxiv_json, parse_clinical_trials_json, parse_pubmed_efetch_xml,
+    sanitize_oa_filename, search_papers, validate_biorxiv_date_range,
 };
 pub use patents::{PatentItem, PatentQuery, build_google_patents_xhr_url, search_patents};
 pub use platforms::{
@@ -166,16 +175,19 @@ pub use safety::{
     CFPB_COMPLAINTS_URL, CPSC_RECALLS_URL, DAILYMED_SPLS_URL, DEFAULT_SAFETY_LIMIT,
     FoodSafetyScore, FoodScoreBreakdown, HEALTH_CANADA_RECALLS_URL, MAX_SAFETY_LIMIT,
     MEDICAID_NADAC_URL, NHTSA_RECALLS_URL, OPEN_FOOD_FACTS_PRODUCT_URL, OPENFDA_BASE_URL,
-    RXNORM_DRUGS_URL, SAFETY_DISCLAIMER, SAFETY_SOURCE_REGISTRY, SafetyCategory, SafetyQuery,
-    SafetyRecord, SafetyRegion, SafetyReport, SafetySourceEntry, UK_FSA_ALERTS_URL,
+    OpenFdaEndpoint, RXNORM_DRUGS_URL, SAFETY_DISCLAIMER, SAFETY_SOURCE_REGISTRY, SafetyCategory,
+    SafetyQuery, SafetyRecord, SafetyRegion, SafetyReport, SafetySourceEntry, UK_FSA_ALERTS_URL,
     build_cfpb_complaints_url, build_cpsc_recall_url, build_dailymed_spl_url,
     build_health_canada_recalls_url, build_nadac_url, build_nhtsa_recalls_url,
-    build_open_food_facts_product_url, build_openfda_enforcement_url, build_rxnorm_drugs_url,
-    build_uk_fsa_alerts_url, calculate_yuka_score, list_safety_sources, normalize_safety_country,
+    build_open_food_facts_product_url, build_openfda_endpoint_url,
+    build_openfda_endpoint_url_with_key, build_openfda_enforcement_url, build_rxnorm_drugs_url,
+    build_uk_fsa_alerts_url, calculate_yuka_score, fda_api_key, fetch_openfda_endpoint,
+    list_safety_sources, normalize_safety_country, openfda_rate_limiter,
     parse_cfpb_complaints_json, parse_cpsc_recall_json, parse_dailymed_spl_json,
     parse_health_canada_json, parse_nadac_json, parse_nhtsa_recalls_json,
-    parse_open_food_facts_score, parse_openfda_enforcement_json, parse_rxnorm_drugs_json,
-    parse_safety_feed_xml, parse_uk_fsa_alerts_json, region_for_country, search_safety,
+    parse_open_food_facts_score, parse_openfda_endpoint_json, parse_openfda_enforcement_json,
+    parse_rxnorm_drugs_json, parse_safety_feed_xml, parse_uk_fsa_alerts_json, region_for_country,
+    search_safety,
 };
 pub use session::SocialSessionConfig;
 pub use shop::{

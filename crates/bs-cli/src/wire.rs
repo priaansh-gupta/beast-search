@@ -652,17 +652,78 @@ pub fn collect_runtime_assets_status(cache_dir: &Path) -> serde_json::Value {
     })
 }
 
+/// Collects read-only lifecycle hook status metadata for `bs status --json`.
+#[must_use]
+pub fn collect_hooks_status() -> serde_json::Value {
+    let mode = crate::hook::HookMode::from_env();
+    let mode_str = match mode {
+        crate::hook::HookMode::Nudge => "nudge",
+        crate::hook::HookMode::Redirect => "redirect",
+        crate::hook::HookMode::Off => "off",
+    };
+    json!({
+        "hook_mode": mode_str,
+        "env_var": "BS_HOOK_MODE",
+        "opencode_redirect_downgrades_to_nudge": true,
+    })
+}
+
+/// Collects a read-only, non-secret summary of configured BYO custom sources.
+///
+/// Never emits raw secret values, tokens, headers, or credentials.
+#[must_use]
+pub fn collect_byo_sources_summary(
+    sources: &[bs_core::overlay::CustomSourceSpec],
+    auth_dir: &Path,
+) -> serde_json::Value {
+    let items: Vec<serde_json::Value> = sources
+        .iter()
+        .map(|spec| {
+            let auth_ref = spec
+                .auth_ref
+                .as_deref()
+                .map(str::trim)
+                .filter(|s| !s.is_empty());
+            let auth_ready = match auth_ref {
+                None => true,
+                Some(r) if r.eq_ignore_ascii_case("none") => true,
+                Some(r) => bs_core::auth::auth_status(auth_dir, r)
+                    .map(|st| st.configured)
+                    .unwrap_or(false),
+            };
+            json!({
+                "id": spec.id,
+                "auth_ready": auth_ready,
+            })
+        })
+        .collect();
+    json!({
+        "count": items.len(),
+        "sources": items,
+    })
+}
+
 /// Executes `bs status [--json]` with zero disk writes.
 pub fn run_status(as_json: bool) -> Result<()> {
     let cache_dir = runtime_assets_cache_dir();
-    let payload = collect_runtime_assets_status(&cache_dir);
+    let mut payload = collect_runtime_assets_status(&cache_dir);
+    let hooks = collect_hooks_status();
+    let loaded = bs_core::overlay::load_custom_sources_default();
+    let auth_dir = bs_core::auth::default_auth_dir();
+    let byo_sources = collect_byo_sources_summary(&loaded.items, &auth_dir);
+    if let Some(obj) = payload.as_object_mut() {
+        obj.insert("hooks".to_string(), hooks.clone());
+        obj.insert("byo_sources".to_string(), byo_sources.clone());
+    }
     let ready = payload["ready"].as_bool().unwrap_or(false);
     let bytes = payload["bytes"].as_u64().unwrap_or(0);
     let compact_ready = payload["compact_extract_ready"].as_bool().unwrap_or(false);
     let embed_ready = payload["static_embed_ready"].as_bool().unwrap_or(false);
     let last_error = payload["last_error"].as_str().unwrap_or("none");
+    let hook_mode = hooks["hook_mode"].as_str().unwrap_or("nudge");
+    let byo_count = byo_sources["count"].as_u64().unwrap_or(0);
     let summary = format!(
-        "runtime_assets_status: ready={ready}, compact_extract_ready={compact_ready}, static_embed_ready={embed_ready}, bytes={bytes}, cache_dir={}, last_error={last_error}",
+        "runtime_assets_status: ready={ready}, compact_extract_ready={compact_ready}, static_embed_ready={embed_ready}, bytes={bytes}, hook_mode={hook_mode}, byo_sources={byo_count}, cache_dir={}, last_error={last_error}",
         cache_dir.display()
     );
     print_json_or_pretty(&payload, as_json, &summary);
@@ -1370,5 +1431,23 @@ mod tests {
         assert_eq!(res.seed_url, "https://example.com");
         assert!(res.urls.is_empty());
         assert!(res.sitemaps.is_empty());
+    }
+
+    #[test]
+    fn status_hooks_and_byo_summary_are_read_only_and_secret_free() {
+        let hooks = collect_hooks_status();
+        assert!(matches!(
+            hooks["hook_mode"].as_str(),
+            Some("nudge" | "redirect" | "off")
+        ));
+        assert_eq!(hooks["opencode_redirect_downgrades_to_nudge"], true);
+
+        let dir = std::env::temp_dir().join(format!("bs_status_byo_{}", std::process::id()));
+        let byo = collect_byo_sources_summary(&[], &dir);
+        assert_eq!(byo["count"], 0);
+        assert_eq!(byo["sources"].as_array().unwrap().len(), 0);
+        let serialized = serde_json::to_string(&byo).unwrap();
+        assert!(!serialized.contains("secret"));
+        assert!(!serialized.contains("token"));
     }
 }

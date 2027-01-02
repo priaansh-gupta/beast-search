@@ -427,10 +427,12 @@ pub async fn search_youtube(
     query: &str,
     limit: usize,
 ) -> SocialResult<SocialSearchResponse<YouTubeVideo>> {
-    let trimmed = query.trim();
-    if trimmed.is_empty() {
+    let raw_trimmed = query.trim();
+    if raw_trimmed.is_empty() {
         return Err(SocialError::EmptyQuery);
     }
+    let normalized_q = normalize_youtube_search_input(raw_trimmed);
+    let trimmed = normalized_q.as_str();
     if limit == 0 {
         return Ok(SocialSearchResponse {
             query: trimmed.to_string(),
@@ -473,19 +475,51 @@ pub async fn search_youtube(
     })
 }
 
+/// Normalizes a YouTube search URL (`results?search_query=...`) or plain query string.
+#[must_use]
+pub fn normalize_youtube_search_input(raw: &str) -> String {
+    let trimmed = raw.trim();
+    if (trimmed.starts_with("http://") || trimmed.starts_with("https://"))
+        && let Ok(parsed) = url::Url::parse(trimmed)
+        && parsed
+            .host_str()
+            .is_some_and(|h| h.to_ascii_lowercase().contains("youtube.com"))
+        && let Some((_, q)) = parsed
+            .query_pairs()
+            .find(|(k, v)| k == "search_query" && !v.trim().is_empty())
+    {
+        return q.trim().to_string();
+    }
+    trimmed.to_string()
+}
+
 /// Watches a YouTube channel's public Atom RSS feed (`feeds/videos.xml?channel_id=...`).
+///
+/// Accepts a bare `UC...` channel ID, a `@handle`, or a `https://www.youtube.com/@handle`
+/// channel URL (resolving the underlying `UC...` channel ID from the channel page HTML).
 pub async fn watch_channel_rss(
     fetcher: Arc<dyn Fetcher>,
     channel_id: &str,
     limit: usize,
 ) -> SocialResult<Vec<YouTubeVideo>> {
-    let clean_id = channel_id.trim();
-    if clean_id.is_empty() {
+    let raw = channel_id.trim();
+    if raw.is_empty() {
         return Err(SocialError::InvalidInput("empty channel_id".to_string()));
     }
     if limit == 0 {
         return Ok(Vec::new());
     }
+    let resolved_id = if raw.starts_with("UC") && raw.len() >= 16 {
+        raw.to_string()
+    } else if raw.starts_with('@')
+        || raw.contains("youtube.com/@")
+        || raw.contains("youtube.com/channel/")
+    {
+        resolve_channel_id(&*fetcher, raw).await?
+    } else {
+        raw.to_string()
+    };
+    let clean_id = resolved_id.as_str();
     let url = format!(
         "https://www.youtube.com/feeds/videos.xml?channel_id={}",
         encode_param(clean_id)
@@ -511,6 +545,54 @@ pub async fn watch_channel_rss(
             }
         })
         .collect())
+}
+
+async fn resolve_channel_id(fetcher: &dyn Fetcher, raw: &str) -> SocialResult<String> {
+    if let Some(idx) = raw.find("/channel/") {
+        let rest = &raw[idx + "/channel/".len()..];
+        let id: String = rest
+            .chars()
+            .take_while(|c| c.is_ascii_alphanumeric() || *c == '_' || *c == '-')
+            .collect();
+        if id.starts_with("UC") && !id.is_empty() {
+            return Ok(id);
+        }
+    }
+    let handle_url = if raw.starts_with("http://") || raw.starts_with("https://") {
+        raw.to_string()
+    } else {
+        let clean = raw.trim_start_matches('@');
+        format!("https://www.youtube.com/@{clean}")
+    };
+    let html = fetch_text(fetcher, public_html_get(handle_url), "youtube_rss").await?;
+    if let Some(id) = extract_channel_id_from_html(&html) {
+        return Ok(id);
+    }
+    Err(SocialError::SchemaChanged {
+        platform: "youtube_rss".to_string(),
+        detail: format!("could not resolve UC channel_id from '{raw}'"),
+    })
+}
+
+fn extract_channel_id_from_html(html: &str) -> Option<String> {
+    for marker in [
+        "\"externalId\":\"",
+        "\"channelId\":\"",
+        "itemprop=\"identifier\" content=\"",
+        "channel_id=",
+    ] {
+        if let Some(idx) = html.find(marker) {
+            let rest = &html[idx + marker.len()..];
+            let id: String = rest
+                .chars()
+                .take_while(|c| c.is_ascii_alphanumeric() || *c == '_' || *c == '-')
+                .collect();
+            if id.starts_with("UC") && id.len() >= 16 {
+                return Some(id);
+            }
+        }
+    }
+    None
 }
 
 /// Supported European language codes for the optional `compact_stt` sidecar hook.
@@ -1012,11 +1094,7 @@ pub fn top_replayed_peaks(
         return Vec::new();
     }
     let mut sorted: Vec<&HeatMarker> = markers.iter().collect();
-    sorted.sort_by(|a, b| {
-        b.intensity_score
-            .partial_cmp(&a.intensity_score)
-            .unwrap_or(std::cmp::Ordering::Equal)
-    });
+    sorted.sort_by(|a, b| b.intensity_score.total_cmp(&a.intensity_score));
     sorted
         .into_iter()
         .take(max_peaks)
@@ -1032,14 +1110,26 @@ pub fn top_replayed_peaks(
         .collect()
 }
 
-/// Fetches a read-only public InnerTube `player` payload when watch-page HTML omits captions.
-async fn fetch_innertube_player(fetcher: Arc<dyn Fetcher>, video_id: &str) -> Option<Value> {
+const INNERTUBE_CLIENTS: &[(&str, &str)] = &[
+    ("WEB", "2.20250101.00.00"),
+    ("ANDROID", "20.10.38"),
+    ("IOS", "20.10.4"),
+    ("TVHTML5_SIMPLY_EMBEDDED_PLAYER", "2.0"),
+];
+
+/// Fetches a read-only public InnerTube `player` payload using a specific client profile.
+async fn fetch_innertube_player_with_client(
+    fetcher: Arc<dyn Fetcher>,
+    video_id: &str,
+    client_name: &str,
+    client_version: &str,
+) -> Option<Value> {
     let url = "https://www.youtube.com/youtubei/v1/player?prettyPrint=false";
     let body = serde_json::json!({
         "context": {
             "client": {
-                "clientName": "WEB",
-                "clientVersion": "2.20250101.00.00",
+                "clientName": client_name,
+                "clientVersion": client_version,
                 "hl": "en",
                 "gl": "US"
             }
@@ -1071,6 +1161,29 @@ async fn fetch_innertube_player(fetcher: Arc<dyn Fetcher>, video_id: &str) -> Op
     serde_json::from_slice::<Value>(&resp.body).ok()
 }
 
+/// Fetches a read-only public InnerTube `player` payload when watch-page HTML omits captions.
+async fn fetch_innertube_player(fetcher: Arc<dyn Fetcher>, video_id: &str) -> Option<Value> {
+    let mut best: Option<Value> = None;
+    for &(client_name, client_version) in INNERTUBE_CLIENTS {
+        if let Some(val) = fetch_innertube_player_with_client(
+            Arc::clone(&fetcher),
+            video_id,
+            client_name,
+            client_version,
+        )
+        .await
+        {
+            if !parse_caption_tracks(&val).is_empty() {
+                return Some(val);
+            }
+            if best.is_none() {
+                best = Some(val);
+            }
+        }
+    }
+    best
+}
+
 /// Deduplicates rolling caption lines where each new cue repeats the previous cue's text.
 #[must_use]
 pub fn dedup_rolling_segments(segments: Vec<TranscriptSegment>) -> Vec<TranscriptSegment> {
@@ -1087,7 +1200,12 @@ pub fn dedup_rolling_segments(segments: Vec<TranscriptSegment>) -> Vec<Transcrip
                 );
                 continue;
             }
-            if trimmed.starts_with(&prev.text) {
+            let is_word_prefix = trimmed.starts_with(&prev.text)
+                && trimmed[prev.text.len()..]
+                    .chars()
+                    .next()
+                    .is_some_and(|c| c.is_whitespace() || c.is_ascii_punctuation());
+            if is_word_prefix {
                 prev.text = trimmed.to_string();
                 prev.duration_secs =
                     (seg.start_secs + seg.duration_secs - prev.start_secs).max(prev.duration_secs);
@@ -1134,7 +1252,9 @@ pub fn parse_webvtt(vtt: &str) -> Vec<TranscriptSegment> {
             flush(&mut cur_timing, &mut cur_lines, &mut segments);
             continue;
         }
-        if line.starts_with("WEBVTT") || line.starts_with("NOTE") || line.starts_with("STYLE") {
+        if cur_timing.is_none()
+            && (line.starts_with("WEBVTT") || line.starts_with("NOTE") || line.starts_with("STYLE"))
+        {
             continue;
         }
         if let Some((start_s, end_s)) = line.split_once("-->") {
@@ -1143,7 +1263,8 @@ pub fn parse_webvtt(vtt: &str) -> Vec<TranscriptSegment> {
             if let (Some(start), Some(end)) = (
                 parse_cue_timestamp(start_s.trim()),
                 parse_cue_timestamp(end_token.trim()),
-            ) {
+            ) && end >= start
+            {
                 cur_timing = Some((start, end));
             }
             continue;
@@ -1164,21 +1285,37 @@ pub fn parse_srt(srt: &str) -> Vec<TranscriptSegment> {
 
 fn parse_cue_timestamp(raw: &str) -> Option<f64> {
     let clean = raw.trim().replace(',', ".");
+    if clean.starts_with('-') || clean.starts_with('+') {
+        return None;
+    }
     let parts: Vec<&str> = clean.split(':').collect();
-    match parts.as_slice() {
+    let val = match parts.as_slice() {
         [m, s] => {
             let mins = m.parse::<f64>().ok()?;
             let secs = s.parse::<f64>().ok()?;
-            Some(mins * 60.0 + secs)
+            if !mins.is_finite() || !secs.is_finite() || mins < 0.0 || secs < 0.0 {
+                return None;
+            }
+            mins * 60.0 + secs
         }
         [h, m, s] => {
             let hrs = h.parse::<f64>().ok()?;
             let mins = m.parse::<f64>().ok()?;
             let secs = s.parse::<f64>().ok()?;
-            Some(hrs * 3600.0 + mins * 60.0 + secs)
+            if !hrs.is_finite()
+                || !mins.is_finite()
+                || !secs.is_finite()
+                || hrs < 0.0
+                || mins < 0.0
+                || secs < 0.0
+            {
+                return None;
+            }
+            hrs * 3600.0 + mins * 60.0 + secs
         }
-        _ => None,
-    }
+        _ => return None,
+    };
+    (val.is_finite() && val >= 0.0).then_some(val)
 }
 
 /// Parses Podcast RSS `<item>` blocks for `<podcast:transcript>`, `<itunes:summary>`, and `<itunes:duration>`.
@@ -1419,9 +1556,58 @@ pub async fn fetch_transcript(
                     }
                 }
                 if body.trim().is_empty() {
+                    // Bounded read-only multi-client InnerTube cascade on empty 200 OK timedtext.
+                    for &(client_name, client_version) in INNERTUBE_CLIENTS {
+                        if let Some(it_player) = fetch_innertube_player_with_client(
+                            Arc::clone(&fetcher),
+                            &video_id,
+                            client_name,
+                            client_version,
+                        )
+                        .await
+                        {
+                            // Keep richest metadata without overwriting existing fields.
+                            if let Some(details) = parse_video_details(&it_player, &video_id) {
+                                if title.is_none() {
+                                    title = details.title;
+                                }
+                                if author.is_none() {
+                                    author = details.author;
+                                }
+                                if description.is_none() {
+                                    description = details.short_description;
+                                }
+                                if duration_seconds.is_none() {
+                                    duration_seconds = details.length_seconds;
+                                }
+                                if keywords.is_empty() {
+                                    keywords = details.keywords;
+                                }
+                                if chapters.is_empty() {
+                                    chapters = details.chapters;
+                                }
+                            }
+                            let it_tracks = parse_caption_tracks(&it_player);
+                            if let Some(it_chosen) = select_best_caption_track(&it_tracks, lang)
+                                && let Ok(it_body) = fetch_text(
+                                    &*fetcher,
+                                    api_get(&it_chosen.base_url),
+                                    "youtube_captions",
+                                )
+                                .await
+                                && !it_body.trim().is_empty()
+                            {
+                                actual_lang = it_chosen.language_code.clone();
+                                body = it_body;
+                                break;
+                            }
+                        }
+                    }
+                }
+                if body.trim().is_empty() {
                     caption_body_empty = true;
                     warnings.push(
-                        "YouTube timedtext returned an empty 200 OK response (track may be PO-token-gated or unavailable)"
+                        "YouTube timedtext returned an empty 200 OK response across InnerTube clients (track is likely PO-token-gated; retry with a user-installed yt-dlp/media sidecar)"
                             .to_string(),
                     );
                     Vec::new()
@@ -2418,5 +2604,53 @@ mod tests {
                 "text/vtt".to_string()
             )]
         );
+    }
+
+    #[test]
+    fn webvtt_preserves_note_dialogue_rejects_bad_timestamps_and_word_boundary_dedup() {
+        let vtt = "WEBVTT\n\nNOTE header comment\n\n00:00:01.000 --> 00:00:02.000\nNOTE how fast this is\n\n00:00:02.000 --> 00:00:03.000\nHe\n\n00:00:03.000 --> 00:00:04.000\nHello\n\n-00:00:01.000 --> 00:00:02.000\nBad negative\n\nNaN:00 --> 00:01.000\nBad NaN\n";
+        let segs = parse_webvtt(vtt);
+        assert_eq!(segs.len(), 3);
+        assert_eq!(segs[0].text, "NOTE how fast this is");
+        assert_eq!(segs[1].text, "He");
+        assert_eq!(segs[2].text, "Hello");
+
+        let markers = vec![
+            HeatMarker {
+                start_millis: 1_000,
+                duration_millis: 1_000,
+                intensity_score: f64::NAN,
+            },
+            HeatMarker {
+                start_millis: 5_000,
+                duration_millis: 1_000,
+                intensity_score: 0.9,
+            },
+        ];
+        let peaks = top_replayed_peaks("abc12345678", &markers, 2);
+        assert_eq!(peaks.len(), 2);
+        assert_eq!(
+            normalize_youtube_search_input(
+                "https://www.youtube.com/results?search_query=rust+async"
+            ),
+            "rust async"
+        );
+    }
+
+    #[tokio::test]
+    async fn watch_channel_rss_resolves_at_handle() {
+        let channel_html = r#"<html><script>var ytInitialData = {"externalId":"UC1234567890123456"};</script></html>"#;
+        let rss = r#"<feed><entry><title>Handle Video</title><link href="https://www.youtube.com/watch?v=abc12345678"/><author><name>HandleChan</name></author><published>2026-01-01T00:00:00Z</published></entry></feed>"#;
+        let mock = Arc::new(
+            MockFetcher::new()
+                .with_html("youtube.com/@handle", channel_html)
+                .with_xml("feeds/videos.xml?channel_id=UC1234567890123456", rss),
+        );
+        let vids = watch_channel_rss(mock.clone(), "@handle", 5)
+            .await
+            .expect("handle rss");
+        mock.assert_no_fallbacks();
+        assert_eq!(vids.len(), 1);
+        assert_eq!(vids[0].channel_id.as_deref(), Some("UC1234567890123456"));
     }
 }

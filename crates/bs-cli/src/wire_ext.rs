@@ -679,6 +679,81 @@ pub async fn run_pkg(
     Ok(())
 }
 
+const HUNTER_JSON_CAP_BYTES: usize = 16 * 1024;
+
+async fn fetch_contact_text(fetcher: &dyn Fetcher, url: &str) -> Option<String> {
+    let mut req = FetchRequest::get(url);
+    req.timeout_ms = 5_000;
+    req.max_bytes = 512 * 1024;
+    let resp = fetcher.fetch(req).await.ok()?;
+    if resp.status != 200 {
+        return None;
+    }
+    Some(String::from_utf8_lossy(&resp.body).into_owned())
+}
+
+fn print_hunter_json_or_pretty<T: serde::Serialize>(
+    value: &T,
+    as_json: bool,
+    pretty: &str,
+    full: bool,
+) {
+    if !as_json {
+        print_json_or_pretty(value, false, pretty);
+        return;
+    }
+    let serialized = serde_json::to_string_pretty(value).unwrap_or_else(|_| "{}".to_string());
+    if full || serialized.len() <= HUNTER_JSON_CAP_BYTES {
+        println!("{serialized}");
+        return;
+    }
+    let mut parsed = serde_json::to_value(value).unwrap_or(serde_json::Value::Null);
+    if let Some(obj) = parsed.as_object_mut() {
+        for key in ["entries", "results", "subdomains", "contacts"] {
+            if let Some(arr) = obj.get_mut(key).and_then(serde_json::Value::as_array_mut)
+                && arr.len() > 25
+            {
+                let original_len = arr.len();
+                arr.truncate(25);
+                obj.insert(
+                    format!("{key}_truncated_from"),
+                    serde_json::Value::from(original_len),
+                );
+            }
+        }
+        obj.insert("truncated".to_string(), serde_json::Value::Bool(true));
+        obj.insert(
+            "truncation_note".to_string(),
+            serde_json::Value::String(format!(
+                "Output exceeded {HUNTER_JSON_CAP_BYTES} bytes ({} bytes raw); pass --full/--raw to emit the complete payload.",
+                serialized.len()
+            )),
+        );
+        println!(
+            "{}",
+            serde_json::to_string_pretty(&parsed).unwrap_or_else(|_| "{}".to_string())
+        );
+    } else if let Some(arr) = parsed.as_array_mut() {
+        let original_len = arr.len();
+        arr.truncate(25);
+        let wrapped = serde_json::json!({
+            "truncated": true,
+            "original_count": original_len,
+            "truncation_note": format!(
+                "Output exceeded {HUNTER_JSON_CAP_BYTES} bytes ({} bytes raw); pass --full/--raw to emit the complete payload.",
+                serialized.len()
+            ),
+            "items": arr,
+        });
+        println!(
+            "{}",
+            serde_json::to_string_pretty(&wrapped).unwrap_or_else(|_| "{}".to_string())
+        );
+    } else {
+        println!("{serialized}");
+    }
+}
+
 /// Executes `bs osint` / `bs hunter`.
 #[allow(clippy::too_many_arguments)]
 pub async fn run_osint(
@@ -687,6 +762,7 @@ pub async fn run_osint(
     rdap: bool,
     subdomains: bool,
     tech: bool,
+    contact: bool,
     ioc: bool,
     ioc_window: Option<String>,
     ioc_type: Option<String>,
@@ -694,6 +770,7 @@ pub async fn run_osint(
     check_ip_flag: Option<String>,
     check_hash_flag: Option<String>,
     limit: Option<usize>,
+    full: bool,
     as_json: bool,
 ) -> Result<()> {
     let svc = build_services(false)?;
@@ -782,7 +859,7 @@ pub async fn run_osint(
         } else {
             lines.join("\n")
         };
-        print_json_or_pretty(&report, as_json, &summary);
+        print_hunter_json_or_pretty(&report, as_json, &summary, full);
         return Ok(());
     }
 
@@ -795,7 +872,7 @@ pub async fn run_osint(
             )
         })?;
 
-    let is_explicit_domain_op = rdap || subdomains || tech;
+    let is_explicit_domain_op = rdap || subdomains || tech || contact;
     let auto_handle = !handle
         && !is_explicit_domain_op
         && (target.starts_with('@')
@@ -834,7 +911,103 @@ pub async fn run_osint(
         } else {
             lines.join("\n")
         };
-        print_json_or_pretty(&results, as_json, &summary);
+        print_hunter_json_or_pretty(&results, as_json, &summary, full);
+        return Ok(());
+    }
+    if contact {
+        let domain = bs_osint::normalize_domain(&target).ok_or_else(|| {
+            BeastError::Config(format!(
+                "expected a valid domain name for --contact, got '{target}'"
+            ))
+        })?;
+        let mut report = bs_osint::contact::DomainContactReport {
+            domain: domain.clone(),
+            ..Default::default()
+        };
+        let sec_url = format!("https://{domain}/.well-known/security.txt");
+        if let Some(resp) = fetch_contact_text(fetcher.as_ref(), &sec_url).await {
+            report
+                .contacts
+                .extend(bs_osint::contact::parse_security_txt(&resp, &sec_url));
+        }
+        let humans_url = format!("https://{domain}/humans.txt");
+        if let Some(resp) = fetch_contact_text(fetcher.as_ref(), &humans_url).await {
+            report
+                .contacts
+                .extend(bs_osint::contact::parse_humans_txt(&resp, &humans_url));
+        }
+        let home_url = format!("https://{domain}/");
+        if let Some(resp) = fetch_contact_text(fetcher.as_ref(), &home_url).await {
+            report
+                .contacts
+                .extend(bs_osint::contact::extract_public_contacts_from_html(
+                    &resp, &home_url,
+                ));
+        }
+        let mx_url = bs_osint::sec::site_check::build_doh_url(&domain, "MX");
+        let mut mx_req = FetchRequest::get(mx_url);
+        mx_req.allow_fallbacks = false;
+        mx_req.solve_challenges = false;
+        mx_req.timeout_ms = 5_000;
+        mx_req
+            .headers
+            .push(("Accept".to_string(), "application/dns-json".to_string()));
+        mx_req.stealthy_headers = false;
+        match fetcher.fetch(mx_req).await {
+            Ok(r) if r.status < 400 => {
+                if let Ok(parsed) =
+                    bs_osint::sec::site_check::parse_doh_response(&String::from_utf8_lossy(&r.body))
+                    && parsed.status == 0
+                {
+                    let mx_hosts: Vec<String> = parsed.answer.into_iter().map(|a| a.data).collect();
+                    report.mx_provider = Some(bs_osint::contact::classify_mx_provider(&mx_hosts));
+                    report.mx_hosts = mx_hosts;
+                }
+            }
+            Ok(r) => report
+                .warnings
+                .push(format!("dns.mx lookup returned HTTP {}", r.status)),
+            Err(e) => report.warnings.push(format!("dns.mx: {e}")),
+        }
+        match engine.rdap(fetcher.as_ref(), &domain).await {
+            Ok(rec) => {
+                for rc in &rec.contacts {
+                    for email in &rc.emails {
+                        report.contacts.push(bs_osint::contact::ContactRecord {
+                            kind: "email".to_string(),
+                            value: email.clone(),
+                            role: Some(rc.role.clone()),
+                            source_url: format!("https://rdap.org/domain/{domain}"),
+                            confidence: bs_osint::contact::ContactConfidence::VerifiedRegistry,
+                            verified: true,
+                            notes: rc.organization.clone(),
+                        });
+                    }
+                    for tel in &rc.telephones {
+                        report.contacts.push(bs_osint::contact::ContactRecord {
+                            kind: "phone".to_string(),
+                            value: tel.clone(),
+                            role: Some(rc.role.clone()),
+                            source_url: format!("https://rdap.org/domain/{domain}"),
+                            confidence: bs_osint::contact::ContactConfidence::VerifiedRegistry,
+                            verified: true,
+                            notes: rc.organization.clone(),
+                        });
+                    }
+                }
+            }
+            Err(e) => report.warnings.push(format!("rdap lookup failed: {e}")),
+        }
+        let summary = if report.contacts.is_empty() {
+            format!("warn [osint] no public contacts discovered for '{domain}'")
+        } else {
+            format!(
+                "Discovered {} public contact record(s) for '{}'",
+                report.contacts.len(),
+                domain
+            )
+        };
+        print_hunter_json_or_pretty(&report, as_json, &summary, full);
         return Ok(());
     }
     if rdap {
@@ -851,14 +1024,20 @@ pub async fn run_osint(
             .rdap(fetcher.as_ref(), &target)
             .await
             .map_err(ext_err)?;
+        let contacts_line = if rec.contacts.is_empty() {
+            String::new()
+        } else {
+            let roles: Vec<&str> = rec.contacts.iter().map(|c| c.role.as_str()).collect();
+            format!("\nContacts: {} ({})", rec.contacts.len(), roles.join(", "))
+        };
         let summary = format!(
-            "Domain: {}\nRegistrar: {}\nStatus: {}\nNameservers: {}",
+            "Domain: {}\nRegistrar: {}\nStatus: {}\nNameservers: {}{contacts_line}",
             rec.domain,
             rec.registrar.as_deref().unwrap_or("unknown"),
             rec.status.join(", "),
             rec.nameservers.join(", ")
         );
-        print_json_or_pretty(&rec, as_json, &summary);
+        print_hunter_json_or_pretty(&rec, as_json, &summary, full);
         return Ok(());
     }
     if subdomains {
@@ -875,7 +1054,7 @@ pub async fn run_osint(
         } else {
             lines.join("\n")
         };
-        print_json_or_pretty(&report, as_json, &summary);
+        print_hunter_json_or_pretty(&report, as_json, &summary, full);
         return Ok(());
     }
     if tech {
@@ -930,7 +1109,7 @@ pub async fn run_osint(
     for w in &report.warnings {
         eprintln!("warn [osint] {w}");
     }
-    print_json_or_pretty(&report, as_json, &lines.join("\n"));
+    print_hunter_json_or_pretty(&report, as_json, &lines.join("\n"), full);
     Ok(())
 }
 
@@ -1144,12 +1323,14 @@ mod tests {
             false,
             false,
             false,
+            false,
             None,
             None,
             None,
             None,
             None,
             None,
+            false,
             true,
         )
         .await

@@ -1074,8 +1074,96 @@ pub(crate) async fn run_osint(
                 .map_err(|e| e.to_string())?;
             to_json(&res)
         }
+        "contact" | "reachability" => {
+            let domain = target
+                .trim()
+                .trim_start_matches("https://")
+                .trim_start_matches("http://")
+                .split(['/', '?', '#'])
+                .next()
+                .unwrap_or(target)
+                .trim_end_matches('.')
+                .to_ascii_lowercase();
+            let mut report = bs_osint::contact::DomainContactReport {
+                domain: domain.clone(),
+                ..Default::default()
+            };
+            let sec_url = format!("https://{domain}/.well-known/security.txt");
+            let humans_url = format!("https://{domain}/humans.txt");
+            let home_url = format!("https://{domain}/");
+            let mx_url = bs_osint::sec::site_check::build_doh_url(&domain, "MX");
+            let make_req = |u: String| {
+                let mut r = FetchRequest::get(u);
+                r.allow_fallbacks = false;
+                r.solve_challenges = false;
+                r.timeout_ms = 8_000;
+                r
+            };
+            let (sec_r, hum_r, home_r, mx_r) = tokio::join!(
+                fetcher.fetch(make_req(sec_url.clone())),
+                fetcher.fetch(make_req(humans_url.clone())),
+                fetcher.fetch(make_req(home_url.clone())),
+                fetcher.fetch({
+                    let mut r = make_req(mx_url);
+                    r.headers
+                        .push(("Accept".to_string(), "application/dns-json".to_string()));
+                    r.stealthy_headers = false;
+                    r
+                }),
+            );
+            if let Ok(r) = sec_r
+                && r.status < 400
+            {
+                let text = String::from_utf8_lossy(&r.body);
+                report
+                    .contacts
+                    .extend(bs_osint::contact::parse_security_txt(&text, &sec_url));
+            }
+            if let Ok(r) = hum_r
+                && r.status < 400
+            {
+                let text = String::from_utf8_lossy(&r.body);
+                report
+                    .contacts
+                    .extend(bs_osint::contact::parse_humans_txt(&text, &humans_url));
+            }
+            if let Ok(r) = home_r
+                && r.status < 400
+            {
+                let html = String::from_utf8_lossy(&r.body);
+                report
+                    .contacts
+                    .extend(bs_osint::contact::extract_public_contacts_from_html(
+                        &html, &home_url,
+                    ));
+            }
+            match mx_r {
+                Ok(r) if r.status < 400 => {
+                    if let Ok(parsed) = bs_osint::sec::site_check::parse_doh_response(
+                        &String::from_utf8_lossy(&r.body),
+                    ) && parsed.status == 0
+                    {
+                        let mx_hosts: Vec<String> =
+                            parsed.answer.into_iter().map(|a| a.data).collect();
+                        report.mx_provider =
+                            Some(bs_osint::contact::classify_mx_provider(&mx_hosts));
+                        report.mx_hosts = mx_hosts;
+                    }
+                }
+                Ok(_) => {}
+                Err(e) => report.warnings.push(format!("dns.mx: {e}")),
+            }
+            if let (Some(first), Some(last)) = (opt_str(args, "first"), opt_str(args, "last")) {
+                report
+                    .contacts
+                    .extend(bs_osint::contact::generate_email_pattern_hints(
+                        first, last, &domain,
+                    ));
+            }
+            to_json(&report)
+        }
         other => Err(format!(
-            "unsupported osint action '{other}': expected handle, rdap, subdomains, tech, pivot, ioc, check_url, check_ip, or check_hash"
+            "unsupported osint action '{other}': expected handle, rdap, subdomains, tech, pivot, ioc, check_url, check_ip, check_hash, contact, or reachability"
         )),
     }
 }
@@ -1184,6 +1272,99 @@ pub(crate) async fn run_fonts(
     args: &Map<String, Value>,
     services: &McpServices,
 ) -> Result<String, String> {
+    if let Some(act) = opt_str(args, "action").map(str::to_ascii_lowercase) {
+        match act.as_str() {
+            "grade" => {
+                let heading_family = opt_str(args, "heading_family")
+                    .or_else(|| opt_str(args, "heading"))
+                    .or_else(|| opt_str(args, "query"))
+                    .unwrap_or("Inter")
+                    .to_string();
+                let body_family = opt_str(args, "body_family")
+                    .or_else(|| opt_str(args, "body"))
+                    .unwrap_or(&heading_family)
+                    .to_string();
+                let mono_family = opt_str(args, "mono_family")
+                    .or_else(|| opt_str(args, "mono"))
+                    .map(str::to_string);
+                let body_px = parse_fonts_base_px(args)?;
+                let heading_px = args
+                    .get("heading_px")
+                    .and_then(Value::as_f64)
+                    .unwrap_or(body_px * 2.0);
+                let line_height = args
+                    .get("line_height")
+                    .and_then(Value::as_f64)
+                    .unwrap_or(1.55);
+                let measure_chars = args
+                    .get("measure_chars")
+                    .or_else(|| args.get("measure"))
+                    .and_then(Value::as_u64)
+                    .map_or(65usize, |v| v as usize);
+                let uses_tabular_nums = args
+                    .get("uses_tabular_nums")
+                    .or_else(|| args.get("tabular_nums"))
+                    .and_then(Value::as_bool)
+                    .unwrap_or(true);
+                let scale_sizes_px = args
+                    .get("scale_sizes_px")
+                    .and_then(Value::as_array)
+                    .map(|arr| arr.iter().filter_map(Value::as_f64).collect())
+                    .unwrap_or_default();
+                let weights_used = args
+                    .get("weights_used")
+                    .and_then(Value::as_array)
+                    .map(|arr| {
+                        arr.iter()
+                            .filter_map(|v| v.as_u64().and_then(|n| u16::try_from(n).ok()))
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                let fallback_stack = args
+                    .get("fallback_stack")
+                    .and_then(Value::as_array)
+                    .map(|arr| {
+                        arr.iter()
+                            .filter_map(Value::as_str)
+                            .map(str::to_string)
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                let input = bs_dev::fonts::TypographyGradeInput {
+                    heading_family,
+                    body_family,
+                    mono_family,
+                    heading_px,
+                    body_px,
+                    scale_sizes_px,
+                    weights_used,
+                    line_height,
+                    measure_chars,
+                    fallback_stack,
+                    uses_tabular_nums,
+                };
+                return to_json(&bs_dev::fonts::grade_typography(&input));
+            }
+            "psychology" => {
+                let heading = opt_str(args, "heading_family")
+                    .or_else(|| opt_str(args, "heading"))
+                    .or_else(|| opt_str(args, "query"))
+                    .ok_or_else(|| {
+                        "heading_family (or heading/query) must be a non-empty string".to_string()
+                    })?;
+                let body = opt_str(args, "body_family")
+                    .or_else(|| opt_str(args, "body"))
+                    .unwrap_or(heading);
+                let mono = opt_str(args, "mono_family").or_else(|| opt_str(args, "mono"));
+                return to_json(&bs_dev::fonts::font_psychology(heading, body, mono));
+            }
+            other => {
+                return Err(format!(
+                    "unsupported fonts action '{other}': expected grade or psychology"
+                ));
+            }
+        }
+    }
     if args
         .get("hygiene")
         .and_then(Value::as_bool)
@@ -1238,7 +1419,9 @@ pub(crate) async fn run_fonts(
             bs_dev::fonts::fetch_fontsource_catalog(services.fetcher.as_ref(), None, false)
                 .await
                 .map_err(|e| e.to_string())?;
-        let cat = opt_str(args, "category").and_then(FontCategory::parse_loose);
+        let cat = opt_str(args, "category")
+            .or_else(|| opt_str(args, "style"))
+            .and_then(FontCategory::parse_loose);
         let limit = parse_number(args.get("limit"), 25).clamp(1, entries.len().max(1));
         return to_json(&bs_dev::fonts::search_fontsource_entries(
             &entries,
@@ -1250,10 +1433,85 @@ pub(crate) async fn run_fonts(
     if let Some(p) = opt_str(args, "pairing") {
         return to_json(&suggest_pairings(p));
     }
-    let cat = opt_str(args, "category").and_then(FontCategory::parse_loose);
+    let cat = opt_str(args, "category")
+        .or_else(|| opt_str(args, "style"))
+        .and_then(FontCategory::parse_loose);
     let src = opt_str(args, "source").and_then(FontSource::parse_loose);
     let limit = parse_number(args.get("limit"), 25).clamp(1, font_catalog().len().max(1));
     to_json(&search_fonts(opt_str(args, "query"), cat, src, limit))
+}
+
+fn parse_palette_swatches_arg(
+    args: &Map<String, Value>,
+) -> Result<Vec<bs_dev::colors::PaletteSwatch>, String> {
+    if let Some(arr) = args.get("swatches").and_then(Value::as_array) {
+        let mut out = Vec::with_capacity(arr.len());
+        for (idx, item) in arr.iter().enumerate() {
+            if let Some(obj) = item.as_object() {
+                let hex = obj
+                    .get("hex")
+                    .and_then(Value::as_str)
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .ok_or_else(|| format!("swatches[{idx}].hex must be a non-empty string"))?;
+                let name = obj
+                    .get("name")
+                    .and_then(Value::as_str)
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .unwrap_or(hex);
+                let mut sw = bs_dev::colors::PaletteSwatch::new(name, hex);
+                if let Some(role) = obj
+                    .get("role")
+                    .and_then(Value::as_str)
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                {
+                    sw = sw.with_role(role);
+                }
+                if let Some(pct) = obj.get("usage_pct").and_then(Value::as_f64) {
+                    sw = sw.with_usage_pct(pct);
+                }
+                out.push(sw);
+            } else if let Some(hex) = item.as_str().map(str::trim).filter(|s| !s.is_empty()) {
+                let role = match idx {
+                    0 => Some("background"),
+                    1 => Some("text"),
+                    _ => Some("accent"),
+                };
+                let mut sw = bs_dev::colors::PaletteSwatch::new(hex, hex);
+                if let Some(r) = role {
+                    sw = sw.with_role(r);
+                }
+                out.push(sw);
+            }
+        }
+        return Ok(out);
+    }
+    let mut out = Vec::new();
+    if let Some(a) = opt_str(args, "a") {
+        let parts: Vec<&str> = a
+            .split(',')
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .collect();
+        if parts.len() > 1 {
+            for (idx, hex) in parts.into_iter().enumerate() {
+                let role = match idx {
+                    0 => "background",
+                    1 => "text",
+                    _ => "accent",
+                };
+                out.push(bs_dev::colors::PaletteSwatch::new(hex, hex).with_role(role));
+            }
+            return Ok(out);
+        }
+        out.push(bs_dev::colors::PaletteSwatch::new("fg", a).with_role("text"));
+    }
+    if let Some(b) = opt_str(args, "b") {
+        out.push(bs_dev::colors::PaletteSwatch::new("bg", b).with_role("background"));
+    }
+    Ok(out)
 }
 
 pub(crate) async fn run_colors(
@@ -1331,8 +1589,43 @@ pub(crate) async fn run_colors(
             }
             to_json(&list_palettes(opt_str(args, "a")))
         }
+        "grade" | "psychology" => {
+            let swatches = parse_palette_swatches_arg(args)?;
+            if swatches.is_empty() {
+                return Err(
+                    "colors grade/psychology requires 'swatches' array or hex color(s) in 'a' (and optional 'b')"
+                        .to_string(),
+                );
+            }
+            if action == "grade" {
+                to_json(&bs_dev::colors::grade_palette(&swatches))
+            } else {
+                let industry = opt_str(args, "industry")
+                    .map(|raw| {
+                        bs_dev::colors::ColorIndustry::parse_loose(raw).ok_or_else(|| {
+                            format!(
+                                "unknown industry '{raw}': expected fintech, clinical, luxury_editorial, playful_consumer, or devtool_precision"
+                            )
+                        })
+                    })
+                    .transpose()?;
+                to_json(&bs_dev::colors::color_psychology(&swatches, industry))
+            }
+        }
+        "wcag_fix" => {
+            let a = req_str(args, "a")?;
+            let b = req_str(args, "b")?;
+            let target_ratio = args
+                .get("target_ratio")
+                .and_then(Value::as_f64)
+                .unwrap_or(4.5);
+            to_json(
+                &bs_dev::colors::suggest_oklch_wcag_fix(a, b, target_ratio)
+                    .map_err(|e| e.to_string())?,
+            )
+        }
         other => Err(format!(
-            "unsupported colors action '{other}': expected convert, contrast, diff, harmony, mix, lightness, or palette"
+            "unsupported colors action '{other}': expected convert, contrast, diff, harmony, mix, lightness, palette, grade, psychology, or wcag_fix"
         )),
     }
 }
@@ -1926,7 +2219,38 @@ pub(crate) async fn run_safety(
     }
 
     let query = req_str(args, "query")?;
-    let raw_category = opt_str(args, "category");
+    let limit = parse_limit_strict(args.get("limit"), 15, 0, 100)?;
+    if let Some(ep_raw) = opt_str(args, "endpoint") {
+        let endpoint = bs_social::safety::OpenFdaEndpoint::parse(ep_raw).ok_or_else(|| {
+            format!(
+                "unsupported openFDA endpoint '{ep_raw}': expected event, label, drugsfda, 510k, or ndc"
+            )
+        })?;
+        if limit == 0 {
+            return to_json(&json!({
+                "query": query,
+                "endpoint": endpoint.as_str(),
+                "records": [],
+                "warnings": [],
+            }));
+        }
+        let (records, diag) = bs_social::safety::fetch_openfda_endpoint(
+            services.fetcher.as_ref(),
+            endpoint,
+            query,
+            limit,
+        )
+        .await;
+        let warnings: Vec<_> = diag.into_iter().collect();
+        return to_json(&json!({
+            "query": query,
+            "endpoint": endpoint.as_str(),
+            "source": endpoint.source_name(),
+            "records": records,
+            "warnings": warnings,
+        }));
+    }
+    let raw_category = opt_str(args, "category").or_else(|| opt_str(args, "kind"));
     let raw_action = opt_str(args, "action");
     let category = match (raw_category, raw_action) {
         (Some(cat), _) => cat.parse::<SafetyCategory>().map_err(|e| {
@@ -1941,7 +2265,6 @@ pub(crate) async fn run_safety(
         })?,
         (None, None) => SafetyCategory::All,
     };
-    let limit = parse_limit_strict(args.get("limit"), 15, 0, 100)?;
     if limit == 0 {
         return to_json(&json!({
             "query": query,
@@ -2029,19 +2352,24 @@ pub(crate) async fn run_watch(args: &Map<String, Value>) -> Result<String, Strin
         .unwrap_or("status")
         .to_ascii_lowercase();
 
+    let is_price_mode = raw_mode == "price";
     match raw_mode.as_str() {
         "add" | "remove" | "rm" | "delete" | "check" | "run" | "clear" | "update" => {
             return Err(format!(
                 "watch.{raw_mode} is disabled in read-only MCP mode (use CLI `bs watch` for persistent operations)"
             ));
         }
-        "status" | "list" | "diff" | "watch" => {}
+        "status" | "list" | "diff" | "watch" | "price" => {}
         other => {
             return Err(format!(
-                "unsupported watch mode '{other}': expected list, status, or diff"
+                "unsupported watch mode '{other}': expected list, status, diff, or price"
             ));
         }
     }
+
+    let css_selector = opt_str(args, "css").or_else(|| opt_str(args, "css_selector"));
+    let json_path = opt_str(args, "json_path");
+    let preset = opt_str(args, "preset");
 
     let validated_url = if let Some(raw_url) = opt_str(args, "url") {
         let parsed = bs_core::ssrf::validate_public_http_url(raw_url)
@@ -2085,9 +2413,12 @@ pub(crate) async fn run_watch(args: &Map<String, Value>) -> Result<String, Strin
             let changed = !added_lines.is_empty() || !removed_lines.is_empty();
             return to_json(&json!({
                 "action": "watch",
-                "mode": "diff",
+                "mode": if is_price_mode { "price" } else { "diff" },
                 "read_only": true,
                 "url": url,
+                "css": css_selector,
+                "json_path": json_path,
+                "preset": preset,
                 "changed": changed,
                 "previous_snapshot_bytes": prev.len(),
                 "current_snapshot_bytes": curr.len(),
@@ -2099,9 +2430,12 @@ pub(crate) async fn run_watch(args: &Map<String, Value>) -> Result<String, Strin
         }
         return to_json(&json!({
             "action": "watch",
-            "mode": "diff",
+            "mode": if is_price_mode { "price" } else { "diff" },
             "read_only": true,
             "url": url,
+            "css": css_selector,
+            "json_path": json_path,
+            "preset": preset,
             "changed": Value::Null,
             "previous_snapshot_bytes": prev.len(),
             "previous_snapshot_untrusted": wrapped_prev,
@@ -2109,7 +2443,11 @@ pub(crate) async fn run_watch(args: &Map<String, Value>) -> Result<String, Strin
         }));
     }
 
-    let mode = if raw_mode == "list" { "list" } else { "status" };
+    let mode = match raw_mode.as_str() {
+        "list" => "list",
+        "price" => "price",
+        _ => "status",
+    };
     to_json(&json!({
         "status": "ok",
         "action": "watch",
@@ -2117,6 +2455,10 @@ pub(crate) async fn run_watch(args: &Map<String, Value>) -> Result<String, Strin
         "read_only": true,
         "configured": false,
         "enabled": false,
+        "url": validated_url,
+        "css": css_selector,
+        "json_path": json_path,
+        "preset": preset,
         "items": [],
         "note": "No watch jobs are configured in read-only MCP mode; manage watches via CLI `bs watch`."
     }))
@@ -4049,5 +4391,128 @@ mod tests {
         .await
         .expect_err("watch must reject loopback URL");
         assert!(watch_err.contains("SSRF_BLOCKED"), "got: {watch_err}");
+    }
+
+    #[tokio::test]
+    async fn colors_grade_psychology_and_wcag_fix_route_offline() {
+        let grade = run_colors(
+            json!({
+                "action": "grade",
+                "swatches": [
+                    {"name": "bg", "hex": "#ffffff", "role": "background"},
+                    {"name": "fg", "hex": "#111827", "role": "text"},
+                    {"name": "accent", "hex": "#2563eb", "role": "accent"}
+                ]
+            })
+            .as_object()
+            .unwrap(),
+            &[],
+        )
+        .await
+        .expect("colors grade");
+        let grade_json: Value = serde_json::from_str(&grade).expect("valid JSON");
+        assert!(grade_json.get("score").is_some());
+        assert!(grade_json.get("grade").is_some());
+
+        let psych = run_colors(
+            json!({
+                "action": "psychology",
+                "a": "#ffffff,#111827,#2563eb",
+                "industry": "fintech"
+            })
+            .as_object()
+            .unwrap(),
+            &[],
+        )
+        .await
+        .expect("colors psychology");
+        let psych_json: Value = serde_json::from_str(&psych).expect("valid JSON");
+        assert_eq!(psych_json["is_heuristic"], json!(true));
+
+        let fix = run_colors(
+            json!({
+                "action": "wcag_fix",
+                "a": "#9ca3af",
+                "b": "#ffffff",
+                "target_ratio": 4.5
+            })
+            .as_object()
+            .unwrap(),
+            &[],
+        )
+        .await
+        .expect("colors wcag_fix");
+        let fix_json: Value = serde_json::from_str(&fix).expect("valid JSON");
+        assert!(fix_json.get("css_diff").is_some());
+    }
+
+    #[tokio::test]
+    async fn fonts_grade_and_psychology_route_offline() {
+        let urls = Arc::new(Mutex::new(Vec::new()));
+        let fetcher = Arc::new(RecordingFetcher {
+            urls,
+            responder: |_| (500, String::new()),
+        });
+        let services = make_services(fetcher);
+
+        let grade = run_fonts(
+            json!({
+                "action": "grade",
+                "heading_family": "Plus Jakarta Sans",
+                "body_family": "Source Serif 4",
+                "heading_px": 36.0,
+                "body_px": 16.0,
+                "line_height": 1.6,
+                "measure": 64
+            })
+            .as_object()
+            .unwrap(),
+            &services,
+        )
+        .await
+        .expect("fonts grade");
+        let grade_json: Value = serde_json::from_str(&grade).expect("valid JSON");
+        assert!(grade_json.get("score").is_some());
+        assert!(grade_json.get("grade").is_some());
+
+        let psych = run_fonts(
+            json!({
+                "action": "psychology",
+                "heading_family": "Instrument Serif",
+                "body_family": "Geist Sans"
+            })
+            .as_object()
+            .unwrap(),
+            &services,
+        )
+        .await
+        .expect("fonts psychology");
+        let psych_json: Value = serde_json::from_str(&psych).expect("valid JSON");
+        assert_eq!(psych_json["is_heuristic"], json!(true));
+    }
+
+    #[tokio::test]
+    async fn watch_mode_price_alias_and_selectors_work() {
+        let out = run_watch(
+            json!({
+                "mode": "price",
+                "url": "https://example.com/product",
+                "css": ".price",
+                "json_path": "offers.price",
+                "preset": "pricing",
+                "previous_snapshot": "$19",
+                "current_snapshot": "$24"
+            })
+            .as_object()
+            .unwrap(),
+        )
+        .await
+        .expect("watch mode:price");
+        let parsed: Value = serde_json::from_str(&out).expect("valid JSON");
+        assert_eq!(parsed["mode"], "price");
+        assert_eq!(parsed["css"], ".price");
+        assert_eq!(parsed["json_path"], "offers.price");
+        assert_eq!(parsed["preset"], "pricing");
+        assert_eq!(parsed["changed"], true);
     }
 }

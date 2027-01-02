@@ -1036,12 +1036,7 @@ pub async fn download_or_extract_oa_doc(
         std::fs::create_dir_all(dir)?;
         let stem = sanitize_filename_stem(title, "document");
         let dest = dir.join(format!("{stem}.{ext}"));
-        let tmp = dir.join(format!(".{stem}.{}.tmp", std::process::id()));
-        std::fs::write(&tmp, &resp.body)?;
-        if dest.exists() {
-            let _ = std::fs::remove_file(&dest);
-        }
-        std::fs::rename(&tmp, &dest)?;
+        bs_core::fs_atomic::atomic_write_bytes(&dest, &resp.body)?;
         Some(dest)
     } else {
         None
@@ -1368,6 +1363,103 @@ pub const SOURCES_SUBCOMMANDS: &[&str] = &[
 pub const BYO_PRESETS_RAW_URL: &str =
     "https://raw.githubusercontent.com/priaansh-gupta/beast-search/main/catalog/byo_presets.json";
 
+/// GitHub Raw fallback URL for on-demand curated zero-key public APIs catalog loading.
+pub const PUBLIC_APIS_RAW_URL: &str = "https://raw.githubusercontent.com/priaansh-gupta/beast-search/main/catalog/public_apis_free.json";
+
+/// Loads `catalog/public_apis_free.json` from local repo checkout, else falls back to GitHub Raw.
+pub async fn load_public_apis_catalog_json() -> Result<String> {
+    let path = Path::new("catalog").join("public_apis_free.json");
+    if path.is_file() {
+        return std::fs::read_to_string(&path)
+            .map_err(|e| BeastError::Config(format!("failed to read '{}': {e}", path.display())));
+    }
+    if let Ok(exe) = std::env::current_exe()
+        && let Some(root) = exe.parent().and_then(Path::parent).and_then(Path::parent)
+    {
+        let sibling = root.join("catalog").join("public_apis_free.json");
+        if sibling.is_file() {
+            return std::fs::read_to_string(&sibling).map_err(|e| {
+                BeastError::Config(format!("failed to read '{}': {e}", sibling.display()))
+            });
+        }
+    }
+    let _ = bs_core::ssrf::validate_public_http_url(PUBLIC_APIS_RAW_URL)?;
+    let fetcher = bs_core::fetcher::BeastFetcher::new()
+        .map_err(|e| BeastError::Config(format!("failed to initialize HTTP fetcher: {e}")))?;
+    let mut req = bs_core::traits::FetchRequest::get(PUBLIC_APIS_RAW_URL);
+    req.timeout_ms = 10_000;
+    req.max_bytes = 2 * 1024 * 1024;
+    req.allow_fallbacks = false;
+    let resp = bs_core::traits::Fetcher::fetch(&fetcher, req).await?;
+    if resp.status != 200 {
+        return Err(BeastError::Config(format!(
+            "remote public APIs catalog returned HTTP {} ({PUBLIC_APIS_RAW_URL})",
+            resp.status
+        )));
+    }
+    Ok(String::from_utf8_lossy(&resp.body).into_owned())
+}
+
+/// Validates the curated zero-key public APIs catalog (`catalog/public_apis_free.json`).
+///
+/// Enforces unique non-empty IDs, `auth == "none"`, and `https == true` with `https://` URLs.
+pub fn validate_public_apis_catalog(raw_json: &str) -> Result<usize> {
+    let val: serde_json::Value = serde_json::from_str(raw_json)
+        .map_err(|e| BeastError::Config(format!("invalid public APIs catalog JSON: {e}")))?;
+    let apis = val
+        .get("apis")
+        .and_then(serde_json::Value::as_array)
+        .ok_or_else(|| {
+            BeastError::Config("public APIs catalog must contain an 'apis' array".to_string())
+        })?;
+    if apis.is_empty() {
+        return Err(BeastError::Config(
+            "public APIs catalog 'apis' array must not be empty".to_string(),
+        ));
+    }
+    let mut seen = std::collections::HashSet::new();
+    for (idx, entry) in apis.iter().enumerate() {
+        let id = entry
+            .get("id")
+            .and_then(serde_json::Value::as_str)
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .ok_or_else(|| {
+                BeastError::Config(format!("apis[{idx}] is missing a non-empty 'id'"))
+            })?;
+        if !seen.insert(id.to_ascii_lowercase()) {
+            return Err(BeastError::Config(format!(
+                "duplicate api id '{id}' in public APIs catalog"
+            )));
+        }
+        let auth = entry
+            .get("auth")
+            .and_then(serde_json::Value::as_str)
+            .unwrap_or("")
+            .trim();
+        if !auth.eq_ignore_ascii_case("none") {
+            return Err(BeastError::Config(format!(
+                "apis[{idx}] ('{id}') must have auth='none', got '{auth}'"
+            )));
+        }
+        let https = entry
+            .get("https")
+            .and_then(serde_json::Value::as_bool)
+            .unwrap_or(false);
+        let url = entry
+            .get("url")
+            .and_then(serde_json::Value::as_str)
+            .unwrap_or("")
+            .trim();
+        if !https || !url.starts_with("https://") {
+            return Err(BeastError::Config(format!(
+                "apis[{idx}] ('{id}') must have https=true and an https:// url"
+            )));
+        }
+    }
+    Ok(apis.len())
+}
+
 /// Loads `catalog/byo_presets.json` from local repo checkout, else falls back to GitHub Raw.
 pub async fn load_byo_catalog_json() -> Result<String> {
     let path = Path::new("catalog").join("byo_presets.json");
@@ -1587,6 +1679,32 @@ pub fn handle_sources_add(
         }
         return Err(BeastError::Config(msg));
     }
+    let has_cred_ref = spec
+        .auth_ref
+        .as_deref()
+        .is_some_and(|s| !s.trim().is_empty())
+        || spec
+            .api_key_env
+            .as_deref()
+            .is_some_and(|s| !s.trim().is_empty());
+    if spec.auth != bs_core::overlay::CustomSourceAuthMode::None && !has_cred_ref {
+        let msg = format!(
+            "invalid custom source '{}': auth='{}' requires --auth-ref or --api-key-env",
+            spec.id,
+            spec.auth.as_str()
+        );
+        if as_json {
+            let env = bs_core::error_envelope::ErrorEnvelope::new(
+                "INVALID_ARGS",
+                msg,
+                false,
+                "Pass --auth-ref source:<id> or --api-key-env <ENV_VAR> when --auth is not 'none'.",
+            )
+            .with_exit_code(2);
+            return Err(BeastError::Config(env.to_json_string()));
+        }
+        return Err(BeastError::Config(msg));
+    }
 
     let path = sources_dir.join(format!(
         "{}.toml",
@@ -1679,6 +1797,14 @@ pub fn handle_sources_remove(sources_dir: &Path, id: &str, as_json: bool) -> Res
     ));
     let mut doc = load_custom_doc(&path)?;
     let known: Vec<String> = doc.sources.iter().map(|s| s.id.clone()).collect();
+    let removed_auth_refs: Vec<String> = doc
+        .sources
+        .iter()
+        .filter(|s| s.id.eq_ignore_ascii_case(id.trim()))
+        .filter_map(|s| s.auth_ref.clone())
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .collect();
     let before = doc.sources.len();
     doc.sources
         .retain(|s| !s.id.eq_ignore_ascii_case(id.trim()));
@@ -1693,11 +1819,26 @@ pub fn handle_sources_remove(sources_dir: &Path, id: &str, as_json: bool) -> Res
         )));
     }
     save_custom_doc(&path, &doc)?;
+    let auth_dir = bs_core::auth::default_auth_dir();
+    let keyring = bs_core::auth::OsKeyring::new();
+    let mut cleaned_auth_refs = Vec::new();
+    for aref in removed_auth_refs {
+        let still_used = doc.sources.iter().any(|s| {
+            s.auth_ref
+                .as_deref()
+                .is_some_and(|r| r.trim().eq_ignore_ascii_case(&aref))
+        });
+        if !still_used && aref.starts_with("source:") {
+            let _ = bs_core::auth::remove_auth(&auth_dir, &aref, &keyring);
+            cleaned_auth_refs.push(aref);
+        }
+    }
     if as_json {
         let payload = serde_json::json!({
             "removed": true,
             "id": id.trim(),
             "path": path.display().to_string(),
+            "cleaned_auth_refs": cleaned_auth_refs,
         });
         Ok(serde_json::to_string_pretty(&payload).unwrap_or_else(|_| "{}".to_string()))
     } else {
@@ -1760,28 +1901,65 @@ pub async fn handle_sources_test(
     }
 }
 
-/// CLI entrypoint for `bs sources catalog [query] [--category <cat>] [--json]`.
+/// CLI entrypoint for `bs sources catalog [query] [--category <cat>] [--catalog <byo|public-apis>] [--json]`.
 ///
-/// Reads `catalog/byo_presets.json` from disk (zero bytes embedded in `bs.exe`),
-/// validates the API-key-only invariant, and filters matching presets.
-pub fn run_sources_catalog(
+/// Loads `catalog/byo_presets.json` (default) or `catalog/public_apis_free.json` (zero bytes embedded in `bs.exe`),
+/// validates the catalog invariant, and filters matching entries.
+pub async fn run_sources_catalog(
     query: Option<&str>,
     category: Option<&str>,
+    catalog: Option<&str>,
     as_json: bool,
 ) -> Result<()> {
-    let path = Path::new("catalog").join("byo_presets.json");
-    let raw = std::fs::read_to_string(&path).map_err(|e| {
-        let env = bs_core::error_envelope::ErrorEnvelope::new(
-            "CATALOG_NOT_FOUND",
-            format!("failed to read '{}': {e}", path.display()),
-            false,
-            "Run from the beast-search repository root or place byo_presets.json under ./catalog/."
-                .to_string(),
-        )
-        .with_exit_code(2);
-        BeastError::Config(env.to_json_string())
-    })?;
-    let _count = validate_byo_preset_catalog(&raw)?;
+    let selected = catalog
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_ascii_lowercase)
+        .unwrap_or_else(|| "byo".to_string());
+    let (is_public_apis, raw) = match selected.as_str() {
+        "byo" | "byo-presets" | "byo_presets" => {
+            let raw = load_byo_catalog_json().await.map_err(|e| {
+                let env = bs_core::error_envelope::ErrorEnvelope::new(
+                    "CATALOG_NOT_FOUND",
+                    e.to_string(),
+                    false,
+                    "Run from the beast-search repository root, place byo_presets.json under ./catalog/, or ensure network access for GitHub Raw fallback."
+                        .to_string(),
+                )
+                .with_exit_code(2);
+                BeastError::Config(env.to_json_string())
+            })?;
+            let _count = validate_byo_preset_catalog(&raw)?;
+            (false, raw)
+        }
+        "public-apis" | "public_apis" | "free" => {
+            let raw = load_public_apis_catalog_json().await.map_err(|e| {
+                let env = bs_core::error_envelope::ErrorEnvelope::new(
+                    "CATALOG_NOT_FOUND",
+                    e.to_string(),
+                    false,
+                    "Run from the beast-search repository root, place public_apis_free.json under ./catalog/, or ensure network access for GitHub Raw fallback."
+                        .to_string(),
+                )
+                .with_exit_code(2);
+                BeastError::Config(env.to_json_string())
+            })?;
+            let _count = validate_public_apis_catalog(&raw)?;
+            (true, raw)
+        }
+        other => {
+            return Err(BeastError::Config(
+                crate::input_heal::format_invalid_value_hint(
+                    "--catalog",
+                    other,
+                    &["byo", "public-apis"],
+                    &[],
+                    "bs sources catalog",
+                    "bs sources catalog --catalog public-apis",
+                ),
+            ));
+        }
+    };
     let val: serde_json::Value = serde_json::from_str(&raw)
         .map_err(|e| BeastError::Config(format!("invalid catalog JSON: {e}")))?;
     let q_lower = query
@@ -1793,8 +1971,9 @@ pub fn run_sources_catalog(
         .filter(|s| !s.is_empty())
         .map(str::to_ascii_lowercase);
     let empty = Vec::new();
+    let array_key = if is_public_apis { "apis" } else { "presets" };
     let matches: Vec<&serde_json::Value> = val
-        .get("presets")
+        .get(array_key)
         .and_then(serde_json::Value::as_array)
         .unwrap_or(&empty)
         .iter()
@@ -1837,17 +2016,33 @@ pub fn run_sources_catalog(
         .collect();
     if as_json {
         let payload = serde_json::json!({
+            "catalog": if is_public_apis { "public-apis" } else { "byo" },
             "count": matches.len(),
-            "presets": matches,
+            array_key: matches,
         });
         println!(
             "{}",
             serde_json::to_string_pretty(&payload).unwrap_or_else(|_| "{}".to_string())
         );
     } else if matches.is_empty() {
-        println!("No matching API-key BYO presets found.");
+        println!(
+            "No matching {} entries found.",
+            if is_public_apis {
+                "zero-key public API"
+            } else {
+                "API-key BYO preset"
+            }
+        );
     } else {
-        println!("{} API-key BYO preset(s):", matches.len());
+        println!(
+            "{} {} entry/entries:",
+            matches.len(),
+            if is_public_apis {
+                "zero-key public API"
+            } else {
+                "API-key BYO preset"
+            }
+        );
         for m in matches {
             let id = m
                 .get("id")
@@ -1963,19 +2158,13 @@ fn preset_to_custom_spec(
 }
 
 /// CLI entrypoint for `bs sources import <id> [--id <override>] [--replace] [--json]`.
-pub fn run_sources_import(
+pub async fn run_sources_import(
     preset_id: &str,
     id_override: Option<&str>,
     replace: bool,
     as_json: bool,
 ) -> Result<()> {
-    let path = Path::new("catalog").join("byo_presets.json");
-    let raw = std::fs::read_to_string(&path).map_err(|e| {
-        BeastError::Config(format!(
-            "failed to read '{}': {e} (run from the beast-search repo root)",
-            path.display()
-        ))
-    })?;
+    let raw = load_byo_catalog_json().await?;
     let _count = validate_byo_preset_catalog(&raw)?;
     let val: serde_json::Value = serde_json::from_str(&raw)
         .map_err(|e| BeastError::Config(format!("invalid catalog JSON: {e}")))?;
@@ -2353,5 +2542,27 @@ mod custom_sources_cli_tests {
         let bad_zero_key = r#"{"presets":[{"id":"free-one","auth":"none","auth_ref":"none","url":"https://example.com","docs_url":"https://example.com/docs"}]}"#;
         let err = validate_byo_preset_catalog(bad_zero_key).expect_err("zero-key must fail");
         assert!(err.to_string().contains("auth='none'"));
+    }
+
+    #[test]
+    fn public_apis_catalog_validates_zero_key_https_entries() {
+        let repo_root = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .parent()
+            .and_then(Path::parent)
+            .expect("repo root");
+        let raw = std::fs::read_to_string(repo_root.join("catalog/public_apis_free.json"))
+            .expect("catalog/public_apis_free.json exists");
+        let count = validate_public_apis_catalog(&raw).expect("public APIs catalog must be valid");
+        assert!(count >= 40, "expected >= 40 zero-key APIs, got {count}");
+
+        let bad_auth =
+            r#"{"apis":[{"id":"paid","auth":"apiKey","https":true,"url":"https://example.com"}]}"#;
+        let err = validate_public_apis_catalog(bad_auth).expect_err("apiKey must fail");
+        assert!(err.to_string().contains("auth='none'"));
+
+        let bad_http =
+            r#"{"apis":[{"id":"insecure","auth":"none","https":true,"url":"http://example.com"}]}"#;
+        let err = validate_public_apis_catalog(bad_http).expect_err("http URL must fail");
+        assert!(err.to_string().contains("https://"));
     }
 }

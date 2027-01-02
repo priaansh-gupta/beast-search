@@ -141,11 +141,8 @@ pub fn redact_url_with_params(raw: &str, secret_params: &[&str]) -> String {
 /// Returns `None` if `raw` is not a valid URL.
 #[must_use]
 pub fn strip_query_params(raw: &str, params: &[&str]) -> Option<String> {
-    if params.is_empty() {
-        return Some(raw.to_string());
-    }
     let mut parsed = Url::parse(raw.trim()).ok()?;
-    if parsed.query().is_none() {
+    if params.is_empty() || parsed.query().is_none() {
         return Some(parsed.into());
     }
     let kept: Vec<(String, String)> = parsed
@@ -436,7 +433,7 @@ pub fn validate_public_http_url(raw: &str) -> Result<ValidatedUrl> {
     Ok(validated)
 }
 
-fn is_blocked_internal_hostname(host: &str) -> bool {
+pub(crate) fn is_blocked_internal_hostname(host: &str) -> bool {
     let h = host.trim_end_matches('.').to_ascii_lowercase();
     h == "localhost"
         || h.ends_with(".localhost")
@@ -581,14 +578,15 @@ pub fn resolve_redirect_url(base: &str, location: &str) -> Result<String> {
     Ok(joined.into())
 }
 
-/// Resolves a redirect `location` relative to `base` and re-validates it with [`validate_url`].
+/// Resolves a redirect `location` relative to `base` and re-validates it with
+/// [`validate_public_http_url`].
 ///
 /// # Errors
 ///
 /// Returns [`BeastError::InvalidUrl`] or [`BeastError::NonPublicAddress`].
 pub fn resolve_and_validate_redirect(base: &str, location: &str) -> Result<ValidatedUrl> {
     let resolved = resolve_redirect_url(base, location)?;
-    validate_url(&resolved)
+    validate_public_http_url(&resolved)
 }
 
 /// Resolves a redirect `location` relative to `base` and re-validates with a custom IP predicate.
@@ -801,6 +799,12 @@ mod tests {
             strip_query_params("https://api.example.com/v1?token=abc", &["token"]).as_deref(),
             Some("https://api.example.com/v1")
         );
+        assert_eq!(strip_query_params("not a valid url", &[]), None);
+        assert_eq!(strip_query_params("", &[]), None);
+        assert_eq!(
+            strip_query_params("https://api.example.com/v1?a=1", &[]).as_deref(),
+            Some("https://api.example.com/v1?a=1")
+        );
     }
 
     #[test]
@@ -842,12 +846,15 @@ mod tests {
             );
         }
 
-        // Redirect-to-metadata / private IP / userinfo spoofing.
+        // Redirect-to-metadata / private IP / internal hostname / userinfo spoofing.
         for loc in [
             "http://169.254.169.254/latest/meta-data/",
             "http://[fd00:ec2::254]/latest/meta-data/",
             "http://[::ffff:169.254.169.254]/latest/meta-data/",
             "https://public.example@127.0.0.1/",
+            "http://printer.local/admin",
+            "http://service.internal/secret",
+            "http://metadata.google.internal/computeMetadata/v1/",
         ] {
             assert!(
                 resolve_and_validate_redirect("https://example.com/start", loc).is_err(),

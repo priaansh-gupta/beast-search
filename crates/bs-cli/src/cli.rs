@@ -908,13 +908,16 @@ pub enum SourcesCommands {
         #[arg(long)]
         json: bool,
     },
-    /// Browse or search the 100 API-key BYO presets catalog (`catalog/byo_presets.json`).
+    /// Browse or search the API-key BYO presets catalog (`catalog/byo_presets.json`) or zero-key public APIs (`--catalog public-apis`).
     Catalog {
         /// Optional substring query matching id, name, category, or notes.
         query: Option<String>,
-        /// Optional category filter (e.g. `search-scraping`, `finance-markets`).
+        /// Optional category filter (e.g. `search-scraping`, `finance-markets`, `Weather`).
         #[arg(long)]
         category: Option<String>,
+        /// Catalog to browse (`byo` or `public-apis`).
+        #[arg(long)]
+        catalog: Option<String>,
         /// Emit structured JSON.
         #[arg(long)]
         json: bool,
@@ -992,7 +995,10 @@ pub struct SourcesAddArgs {
     /// Optional JSON body template for read-only POST requests.
     #[arg(long)]
     pub body_template: Option<String>,
-    /// Auth mode (`none`, `bearer`, `header`, `basic`, `query_param`, `cookie`).
+    /// Optional Content-Type header for read-only POST requests (default: `application/json`).
+    #[arg(long)]
+    pub content_type: Option<String>,
+    /// Auth mode (`none`, `bearer`, `header`, `basic`, `query_param`, `cookie`, `api_key_body`, `api_key_path`).
     #[arg(long, default_value = "none")]
     pub auth: String,
     /// Custom header name when `--auth header`.
@@ -1246,6 +1252,9 @@ pub struct DesignArgs {
     /// Print mobile-first responsive breakpoint reference table.
     #[arg(long)]
     pub breakpoints: bool,
+    /// Grade the extracted design system (colors, typography, dark-mode parity).
+    #[arg(long)]
+    pub grade: bool,
     /// Emit structured JSON.
     #[arg(long)]
     pub json: bool,
@@ -1644,6 +1653,7 @@ pub struct NewsArgs {
     #[arg(long = "feed")]
     pub feed_urls: Vec<String>,
     /// Optional ISO-2 country code for Google News RSS (e.g. `US`, `IN`, `GB`, `DE`).
+    /// For non-English regional editions, pair with `--source google` (edition language defaults automatically).
     #[arg(long)]
     pub country: Option<String>,
     /// Optional Google News topic (`world`, `nation`, `business`, `technology`, `entertainment`, `sports`, `science`, `health`, `finance`).
@@ -2034,6 +2044,9 @@ pub struct OsintArgs {
     /// Fingerprint technology stack at `target` (no browser).
     #[arg(long)]
     pub tech: bool,
+    /// Discover public contact metadata (`security.txt`, `humans.txt`, HTML, RDAP contacts).
+    #[arg(long)]
+    pub contact: bool,
     /// Query the zero-key TweetFeed Threat-Intel IOC feed.
     #[arg(long)]
     pub ioc: bool,
@@ -2058,6 +2071,9 @@ pub struct OsintArgs {
     /// Maximum sites to probe for `--handle` or rows for `--ioc`.
     #[arg(long)]
     pub limit: Option<usize>,
+    /// Emit the full un-truncated JSON payload (disables the 16 KiB compact cap).
+    #[arg(long, visible_alias = "raw")]
+    pub full: bool,
     /// Emit structured JSON.
     #[arg(long)]
     pub json: bool,
@@ -2128,6 +2144,9 @@ pub struct UiArgs {
     /// Print CRO & behavioral psychology prompt pack.
     #[arg(long)]
     pub cro: bool,
+    /// Build a zero-key Iconify icon search URL for `<query>`.
+    #[arg(long)]
+    pub icons: bool,
     /// Maximum entries.
     #[arg(long, default_value_t = 25)]
     pub limit: usize,
@@ -2159,6 +2178,12 @@ pub struct FontsArgs {
     /// Run a quick typography hygiene audit.
     #[arg(long)]
     pub hygiene: bool,
+    /// Grade typography scale, hierarchy, and hygiene on a 0-100 (`A`-`F`) scorecard.
+    #[arg(long)]
+    pub grade: bool,
+    /// Emit heuristic font psychology and pairing compatibility guidance.
+    #[arg(long)]
+    pub psychology: bool,
     /// Base font size in pixels for `--scale`.
     #[arg(long = "base-px")]
     pub base_px: Option<f64>,
@@ -2191,7 +2216,7 @@ pub struct FontsArgs {
 /// Arguments for `bs colors`.
 #[derive(Debug, clap::Args)]
 pub struct ColorsArgs {
-    /// Action (`convert`, `contrast`, `diff`, `harmony`, `mix`, `lightness`, `palette`).
+    /// Action (`convert`, `contrast`, `diff`, `harmony`, `mix`, `lightness`, `palette`, `grade`, `psychology`).
     pub action: String,
     /// First color or palette id/filter.
     pub a: Option<String>,
@@ -2933,6 +2958,7 @@ async fn dispatch_inner(
                     query_url,
                     method,
                     body_template,
+                    content_type,
                     auth,
                     header_name,
                     param_name,
@@ -3020,7 +3046,7 @@ async fn dispatch_inner(
                     query_url,
                     method: parsed_method,
                     body_template,
-                    content_type: None,
+                    content_type,
                     headers: std::collections::HashMap::new(),
                     auth: parsed_auth,
                     header_name,
@@ -3045,14 +3071,23 @@ async fn dispatch_inner(
             SourcesCommands::Catalog {
                 query,
                 category,
+                catalog,
                 json,
-            } => run_sources_catalog(query.as_deref(), category.as_deref(), json),
+            } => {
+                run_sources_catalog(
+                    query.as_deref(),
+                    category.as_deref(),
+                    catalog.as_deref(),
+                    json,
+                )
+                .await
+            }
             SourcesCommands::Import {
                 preset_id,
                 id_override,
                 replace,
                 json,
-            } => run_sources_import(&preset_id, id_override.as_deref(), replace, json),
+            } => run_sources_import(&preset_id, id_override.as_deref(), replace, json).await,
             SourcesCommands::ImportJson {
                 input,
                 id_override,
@@ -3663,6 +3698,7 @@ async fn dispatch_inner(
                 export,
                 patterns,
                 breakpoints,
+                grade,
                 json,
             } = *args;
             Box::pin(run_design(
@@ -3674,6 +3710,7 @@ async fn dispatch_inner(
                 export,
                 patterns,
                 breakpoints,
+                grade,
                 json,
             ))
             .await
@@ -4230,6 +4267,7 @@ async fn dispatch_inner(
                 args.rdap,
                 args.subdomains,
                 args.tech,
+                args.contact,
                 args.ioc,
                 args.ioc_window,
                 args.ioc_type,
@@ -4237,6 +4275,7 @@ async fn dispatch_inner(
                 args.check_ip,
                 args.check_hash,
                 effective_limit,
+                args.full,
                 args.json,
             ))
             .await
@@ -4649,6 +4688,7 @@ async fn dispatch_inner(
             args.style,
             args.theme,
             args.cro,
+            args.icons,
             args.limit,
             args.json,
         ),
@@ -4661,6 +4701,8 @@ async fn dispatch_inner(
                 args.fontsource,
                 args.scale,
                 args.hygiene,
+                args.grade,
+                args.psychology,
                 args.base_px,
                 args.ratio,
                 args.min_vp,

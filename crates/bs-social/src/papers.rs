@@ -19,8 +19,8 @@ use tokio::task::JoinSet;
 use crate::types::{PlatformDiagnostic, SocialError, SocialResult, SocialSearchResponse};
 use crate::util::{
     API_MAX_RETRIES, api_get, decode_xml_entities, elapsed_ms, encode_param, error_to_diagnostic,
-    extract_attr, extract_blocks, extract_tag_text, fetch_json, fetch_json_with_retry, fetch_text,
-    truncate_chars,
+    extract_attr, extract_blocks, extract_tag_text, fetch_json, fetch_json_with_retry,
+    fetch_text_with_retry, truncate_chars,
 };
 
 /// Maximum open-access document download size (32 MiB).
@@ -143,6 +143,8 @@ fn is_allowed_oa_content_type(ct: &str) -> bool {
             | "application/zip"
             | "application/octet-stream"
             | "application/x-pdf"
+            | "application/xml"
+            | "text/xml"
             | "text/plain"
             | "text/markdown"
             | "text/html"
@@ -237,7 +239,7 @@ pub async fn fetch_and_extract_oa_doc(
     })
 }
 
-/// Downloads a legal open-access document atomically (`temp` + `rename`) into `dest_dir`.
+/// Downloads a legal open-access document atomically (`temp` + retried `rename`) into `dest_dir`.
 pub async fn download_oa_doc(
     fetcher: Arc<dyn Fetcher>,
     raw_url: &str,
@@ -246,23 +248,13 @@ pub async fn download_oa_doc(
 ) -> SocialResult<PathBuf> {
     let (bytes, _ct) = fetch_oa_bytes(fetcher.as_ref(), raw_url, MAX_OA_DOC_BYTES).await?;
     let safe_name = sanitize_oa_filename(filename_hint);
-    std::fs::create_dir_all(dest_dir).map_err(|e| SocialError::Parse {
-        source_name: "oa_doc".to_string(),
-        detail: format!("failed creating destination directory: {e}"),
-    })?;
     let final_path = dest_dir.join(&safe_name);
-    let tmp_path = dest_dir.join(format!(".{safe_name}.{}.tmp", std::process::id()));
-    std::fs::write(&tmp_path, &bytes).map_err(|e| SocialError::Parse {
-        source_name: "oa_doc".to_string(),
-        detail: format!("failed writing temp OA file: {e}"),
-    })?;
-    if let Err(err) = std::fs::rename(&tmp_path, &final_path) {
-        let _ = std::fs::remove_file(&tmp_path);
-        return Err(SocialError::Parse {
+    bs_core::fs_atomic::atomic_write_bytes(&final_path, &bytes).map_err(|e| {
+        SocialError::Parse {
             source_name: "oa_doc".to_string(),
-            detail: format!("failed finalizing OA download: {err}"),
-        });
-    }
+            detail: format!("failed finalizing OA download: {e}"),
+        }
+    })?;
     Ok(final_path)
 }
 
@@ -278,10 +270,18 @@ pub enum PaperSource {
     SemanticScholar,
     /// Europe PMC REST API.
     EuropePmc,
+    /// PubMed E-utilities API (optional `NCBI_API_KEY` raises rate limit).
+    PubMed,
+    /// bioRxiv preprint API (`api.biorxiv.org`, DOI or `<= 31d` date range).
+    BioRxiv,
+    /// medRxiv preprint API (`api.biorxiv.org`, DOI or `<= 31d` date range).
+    MedRxiv,
+    /// ClinicalTrials.gov APIv2 (`clinicaltrials.gov/api/v2/studies`).
+    ClinicalTrials,
 }
 
 impl PaperSource {
-    /// All 4 built-in academic sources.
+    /// Default 4 built-in academic sources queried when `sources` is empty.
     #[must_use]
     pub fn all() -> Vec<Self> {
         vec![
@@ -290,6 +290,68 @@ impl PaperSource {
             Self::SemanticScholar,
             Self::EuropePmc,
         ]
+    }
+
+    /// Biomedical & clinical trial sources added in v0.5.5.
+    #[must_use]
+    pub fn biomedical() -> Vec<Self> {
+        vec![
+            Self::PubMed,
+            Self::BioRxiv,
+            Self::MedRxiv,
+            Self::ClinicalTrials,
+            Self::EuropePmc,
+        ]
+    }
+
+    /// Canonical snake_case identifier.
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Arxiv => "arxiv",
+            Self::OpenAlex => "openalex",
+            Self::SemanticScholar => "semantic_scholar",
+            Self::EuropePmc => "europe_pmc",
+            Self::PubMed => "pubmed",
+            Self::BioRxiv => "biorxiv",
+            Self::MedRxiv => "medrxiv",
+            Self::ClinicalTrials => "clinical_trials",
+        }
+    }
+
+    /// Parses a source slug or common alias.
+    #[must_use]
+    pub fn parse(input: &str) -> Option<Self> {
+        let norm = input.trim().to_ascii_lowercase().replace(['-', ' '], "_");
+        match norm.as_str() {
+            "arxiv" => Some(Self::Arxiv),
+            "openalex" => Some(Self::OpenAlex),
+            "semantic_scholar" | "s2" => Some(Self::SemanticScholar),
+            "europe_pmc" | "epmc" | "europepmc" => Some(Self::EuropePmc),
+            "pubmed" | "pmid" | "ncbi" => Some(Self::PubMed),
+            "biorxiv" => Some(Self::BioRxiv),
+            "medrxiv" => Some(Self::MedRxiv),
+            "clinical_trials" | "clinicaltrials" | "ctgov" | "nct" => Some(Self::ClinicalTrials),
+            _ => None,
+        }
+    }
+}
+
+impl std::fmt::Display for PaperSource {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
+
+impl std::str::FromStr for PaperSource {
+    type Err = SocialError;
+
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        Self::parse(s).ok_or_else(|| {
+            SocialError::InvalidInput(format!(
+                "unknown paper source '{s}'; expected one of: arxiv, openalex, semantic_scholar, europe_pmc, pubmed, biorxiv, medrxiv, clinical_trials"
+            ))
+        })
     }
 }
 
@@ -370,12 +432,7 @@ pub async fn search_papers(
     let mut set: JoinSet<(&'static str, SocialResult<Vec<PaperItem>>)> = JoinSet::new();
 
     for src in sources {
-        let slug = match src {
-            PaperSource::Arxiv => "arxiv",
-            PaperSource::OpenAlex => "openalex",
-            PaperSource::SemanticScholar => "semantic_scholar",
-            PaperSource::EuropePmc => "europe_pmc",
-        };
+        let slug = src.as_str();
         if disabled.iter().any(|id| id.eq_ignore_ascii_case(slug)) {
             continue;
         }
@@ -399,6 +456,33 @@ pub async fn search_papers(
             PaperSource::EuropePmc => {
                 set.spawn(async move { ("europe_pmc", fetch_europe_pmc(&*f, &q, limit).await) });
             }
+            PaperSource::PubMed => {
+                set.spawn(async move { ("pubmed", fetch_pubmed(&*f, &q, limit).await) });
+            }
+            PaperSource::BioRxiv => {
+                set.spawn(async move {
+                    (
+                        "biorxiv",
+                        fetch_biorxiv_or_medrxiv(&*f, "biorxiv", &q, limit).await,
+                    )
+                });
+            }
+            PaperSource::MedRxiv => {
+                set.spawn(async move {
+                    (
+                        "medrxiv",
+                        fetch_biorxiv_or_medrxiv(&*f, "medrxiv", &q, limit).await,
+                    )
+                });
+            }
+            PaperSource::ClinicalTrials => {
+                set.spawn(async move {
+                    (
+                        "clinical_trials",
+                        fetch_clinical_trials(&*f, &q, limit).await,
+                    )
+                });
+            }
         }
     }
 
@@ -415,7 +499,7 @@ pub async fn search_papers(
         }
     }
 
-    let items = dedup_and_rank_papers(items);
+    let items = dedup_and_rank_papers_for_query(items, trimmed);
 
     Ok(SocialSearchResponse {
         query: trimmed.to_string(),
@@ -426,10 +510,101 @@ pub async fn search_papers(
     })
 }
 
+/// Normalizes a bare arXiv ID (e.g. `1706.03762`, `1706.03762v7`, `hep-th/9901001`)
+/// or full arXiv URL (`https://arxiv.org/abs/2612.00023`, `http://arxiv.org/pdf/2612.00023.pdf`)
+/// into a bare arXiv identifier without scheme/prefix.
+#[must_use]
+pub fn normalize_arxiv_id(raw: &str) -> Option<String> {
+    let mut s = raw.trim();
+    if s.is_empty() {
+        return None;
+    }
+    for prefix in [
+        "https://arxiv.org/abs/",
+        "http://arxiv.org/abs/",
+        "https://arxiv.org/pdf/",
+        "http://arxiv.org/pdf/",
+        "https://export.arxiv.org/abs/",
+        "http://export.arxiv.org/abs/",
+        "arxiv:",
+        "arXiv:",
+        "ARXIV:",
+    ] {
+        if let Some(rest) = s.strip_prefix(prefix) {
+            s = rest.trim();
+            break;
+        }
+    }
+    if let Some(rest) = s.strip_suffix(".pdf") {
+        s = rest;
+    }
+    // Modern ID: YYMM.NNNNN or YYMM.NNNN (optional vN)
+    let without_ver = s
+        .rsplit_once('v')
+        .and_then(|(base, ver)| {
+            if !ver.is_empty() && ver.bytes().all(|b| b.is_ascii_digit()) {
+                Some(base)
+            } else {
+                None
+            }
+        })
+        .unwrap_or(s);
+    if let Some((ym, num)) = without_ver.split_once('.') {
+        let valid_ym = ym.len() == 4 && ym.bytes().all(|b| b.is_ascii_digit());
+        let valid_num = (4..=5).contains(&num.len()) && num.bytes().all(|b| b.is_ascii_digit());
+        if valid_ym && valid_num {
+            return Some(s.to_string());
+        }
+    }
+    // Legacy ID: category/YYMMNNN (optional vN)
+    if let Some((cat, num)) = without_ver.split_once('/') {
+        let valid_cat = !cat.is_empty()
+            && cat
+                .bytes()
+                .all(|b| b.is_ascii_alphabetic() || b == b'-' || b == b'.');
+        let valid_num = num.len() == 7 && num.bytes().all(|b| b.is_ascii_digit());
+        if valid_cat && valid_num {
+            return Some(s.to_string());
+        }
+    }
+    None
+}
+
+fn strip_arxiv_version(id: &str) -> &str {
+    id.rsplit_once('v')
+        .and_then(|(base, ver)| {
+            if !ver.is_empty() && ver.bytes().all(|b| b.is_ascii_digit()) {
+                Some(base)
+            } else {
+                None
+            }
+        })
+        .unwrap_or(id)
+}
+
+fn normalize_arxiv_url(raw: &str) -> String {
+    let trimmed = raw.trim();
+    if let Some(rest) = trimmed.strip_prefix("http://arxiv.org/") {
+        format!("https://arxiv.org/{rest}")
+    } else if let Some(rest) = trimmed.strip_prefix("http://export.arxiv.org/") {
+        format!("https://arxiv.org/{rest}")
+    } else {
+        trimmed.to_string()
+    }
+}
+
 /// Deduplicates papers by normalized DOI (when present) or normalized lowercase title,
 /// retaining the richer metadata record, and sorts by recency (`year` desc) then citations.
 #[must_use]
 pub fn dedup_and_rank_papers(raw: Vec<PaperItem>) -> Vec<PaperItem> {
+    dedup_and_rank_papers_for_query(raw, "")
+}
+
+/// Query-aware variant of [`dedup_and_rank_papers`] that boosts exact arXiv ID,
+/// exact DOI, and exact/substring title matches ahead of recency sort, and
+/// disambiguates colliding BibTeX citation keys.
+#[must_use]
+pub fn dedup_and_rank_papers_for_query(raw: Vec<PaperItem>, query: &str) -> Vec<PaperItem> {
     let mut index_by_key: HashMap<String, usize> = HashMap::new();
     let mut out: Vec<PaperItem> = Vec::new();
     for item in raw {
@@ -444,13 +619,79 @@ pub fn dedup_and_rank_papers(raw: Vec<PaperItem>) -> Vec<PaperItem> {
             out.push(item);
         }
     }
+
+    let q_arxiv = normalize_arxiv_id(query).map(|id| strip_arxiv_version(&id).to_ascii_lowercase());
+    let q_doi = normalize_doi(query);
+    let q_title_norm: String = query
+        .to_ascii_lowercase()
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric())
+        .collect();
+
+    let match_tier = |p: &PaperItem| -> u8 {
+        if let Some(ref target_id) = q_arxiv {
+            let url_id =
+                normalize_arxiv_id(&p.url).map(|id| strip_arxiv_version(&id).to_ascii_lowercase());
+            let pdf_id = p
+                .pdf_url
+                .as_deref()
+                .and_then(normalize_arxiv_id)
+                .map(|id| strip_arxiv_version(&id).to_ascii_lowercase());
+            if url_id.as_deref() == Some(target_id.as_str())
+                || pdf_id.as_deref() == Some(target_id.as_str())
+                || p.url.to_ascii_lowercase().contains(target_id.as_str())
+            {
+                return 0;
+            }
+        }
+        if let Some(ref target_doi) = q_doi
+            && p.doi.as_deref().and_then(normalize_doi).as_deref() == Some(target_doi.as_str())
+        {
+            return 0;
+        }
+        if !q_title_norm.is_empty() {
+            let p_title_norm: String = p
+                .title
+                .to_ascii_lowercase()
+                .chars()
+                .filter(|c| c.is_ascii_alphanumeric())
+                .collect();
+            if p_title_norm == q_title_norm {
+                return 1;
+            }
+            if p_title_norm.contains(&q_title_norm) {
+                return 2;
+            }
+        }
+        3
+    };
+
     out.sort_by(|a, b| {
-        b.year
-            .unwrap_or(0)
-            .cmp(&a.year.unwrap_or(0))
+        match_tier(a)
+            .cmp(&match_tier(b))
+            .then_with(|| b.year.unwrap_or(0).cmp(&a.year.unwrap_or(0)))
             .then_with(|| b.citations.unwrap_or(0).cmp(&a.citations.unwrap_or(0)))
             .then_with(|| a.title.cmp(&b.title))
     });
+
+    // Disambiguate colliding BibTeX citation keys (e.g. smith2024, smith2024b, smith2024c).
+    let mut seen_keys: HashMap<String, usize> = HashMap::new();
+    for item in &mut out {
+        if let Some(rest) = item.bibtex.strip_prefix("@article{")
+            && let Some(comma_idx) = rest.find(',')
+        {
+            let base_key = rest[..comma_idx].to_string();
+            let count = seen_keys.entry(base_key.clone()).or_insert(0);
+            *count += 1;
+            if *count > 1 {
+                let suffix = char::from_u32(u32::from(b'a') + ((*count - 1) as u32 % 26))
+                    .map_or_else(|| count.to_string(), |c| c.to_string());
+                let new_key = format!("{base_key}{suffix}");
+                item.bibtex = format!("@article{{{new_key}{}", &rest[comma_idx..]);
+            }
+        }
+    }
+
     out
 }
 
@@ -479,17 +720,11 @@ pub fn normalize_doi(raw: &str) -> Option<String> {
 }
 
 fn paper_dedup_key(p: &PaperItem) -> String {
-    if let Some(doi) = p.doi.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
-        let clean = doi
-            .to_ascii_lowercase()
-            .trim_start_matches("https://doi.org/")
-            .trim_start_matches("http://doi.org/")
-            .trim_start_matches("doi:")
-            .trim()
-            .to_string();
-        if !clean.is_empty() {
-            return format!("doi:{clean}");
-        }
+    if let Some(clean) = p.doi.as_deref().and_then(normalize_doi) {
+        return format!("doi:{clean}");
+    }
+    if let Some(raw_doi) = p.doi.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+        return format!("doi:{}", raw_doi.to_ascii_lowercase());
     }
     let norm_title: String = p
         .title
@@ -507,6 +742,24 @@ fn paper_richness(p: &PaperItem) -> (u64, usize, usize, usize) {
         usize::from(p.pdf_url.is_some()),
         p.abstract_text.len(),
     )
+}
+
+/// Escapes BibTeX-special characters (`\`, `{`, `}`, `%`, `&`, `$`, `#`) in text fields.
+#[must_use]
+pub fn escape_bibtex(input: &str) -> String {
+    let mut out = String::with_capacity(input.len());
+    for ch in input.chars() {
+        match ch {
+            '{' => out.push_str("\\{"),
+            '}' => out.push_str("\\}"),
+            '%' => out.push_str("\\%"),
+            '&' => out.push_str("\\&"),
+            '$' => out.push_str("\\$"),
+            '#' => out.push_str("\\#"),
+            other => out.push(other),
+        }
+    }
+    out
 }
 
 /// Formats a [`PaperItem`] as a clean BibTeX `@article` entry.
@@ -532,10 +785,21 @@ pub fn format_bibtex(
     let author_str = if authors.is_empty() {
         "Unknown".to_string()
     } else {
-        authors.join(" and ")
+        authors
+            .iter()
+            .map(|a| escape_bibtex(a))
+            .collect::<Vec<_>>()
+            .join(" and ")
+    };
+    let escaped_title = escape_bibtex(title);
+    let escaped_source = escape_bibtex(source);
+    let norm_url = if source.eq_ignore_ascii_case("arxiv") {
+        normalize_arxiv_url(url)
+    } else {
+        url.to_string()
     };
     let mut bib = format!(
-        "@article{{{key},\n  title = {{{title}}},\n  author = {{{author_str}}},\n  year = {{{yr}}},\n  url = {{{url}}},\n  note = {{Source: {source}}}"
+        "@article{{{key},\n  title = {{{escaped_title}}},\n  author = {{{author_str}}},\n  year = {{{yr}}},\n  url = {{{norm_url}}},\n  note = {{Source: {escaped_source}}}"
     );
     if let Some(d) = doi.filter(|s| !s.is_empty()) {
         bib.push_str(&format!(",\n  doi = {{{d}}}"));
@@ -664,18 +928,26 @@ fn sanitize_paper_text(input: &str) -> String {
 }
 
 async fn fetch_arxiv(fetcher: &dyn Fetcher, q: &str, limit: usize) -> SocialResult<Vec<PaperItem>> {
-    let url = format!(
-        "https://export.arxiv.org/api/query?search_query=all:{}&start=0&max_results={limit}",
-        encode_param(q)
-    );
-    let xml = fetch_text(fetcher, api_get(url), "arxiv").await?;
+    let url = if let Some(arxiv_id) = normalize_arxiv_id(q) {
+        format!(
+            "https://export.arxiv.org/api/query?id_list={}&max_results={limit}",
+            encode_param(&arxiv_id)
+        )
+    } else {
+        format!(
+            "https://export.arxiv.org/api/query?search_query=all:{}&start=0&max_results={limit}",
+            encode_param(q)
+        )
+    };
+    let xml = fetch_text_with_retry(fetcher, api_get(url), "arxiv", API_MAX_RETRIES).await?;
     let mut out = Vec::new();
     for entry in extract_blocks(&xml, "entry") {
         let title = sanitize_paper_text(&extract_tag_text(entry, "title").unwrap_or_default());
-        let id_url = extract_tag_text(entry, "id").unwrap_or_default();
-        if title.is_empty() || id_url.is_empty() {
+        let raw_id_url = extract_tag_text(entry, "id").unwrap_or_default();
+        if title.is_empty() || raw_id_url.is_empty() {
             continue;
         }
+        let id_url = normalize_arxiv_url(&raw_id_url);
         let abstract_text = truncate_chars(
             &sanitize_paper_text(&extract_tag_text(entry, "summary").unwrap_or_default()),
             1000,
@@ -686,12 +958,20 @@ async fn fetch_arxiv(fetcher: &dyn Fetcher, q: &str, limit: usize) -> SocialResu
             .collect();
         let year = extract_tag_text(entry, "published")
             .and_then(|p| p.get(0..4).and_then(|y| y.parse::<u16>().ok()));
-        let pdf_url = extract_arxiv_pdf(entry).or_else(|| {
-            id_url
-                .contains("/abs/")
-                .then(|| format!("{}.pdf", id_url.replace("/abs/", "/pdf/")))
+        let doi = extract_tag_text(entry, "arxiv:doi").and_then(|d| {
+            normalize_doi(&d).or_else(|| {
+                let t = d.trim();
+                (!t.is_empty()).then(|| t.to_string())
+            })
         });
-        let bibtex = format_bibtex("arxiv", &title, &authors, year, None, &id_url);
+        let pdf_url = extract_arxiv_pdf(entry)
+            .map(|u| normalize_arxiv_url(&u))
+            .or_else(|| {
+                id_url
+                    .contains("/abs/")
+                    .then(|| format!("{}.pdf", id_url.replace("/abs/", "/pdf/")))
+            });
+        let bibtex = format_bibtex("arxiv", &title, &authors, year, doi.as_deref(), &id_url);
         out.push(PaperItem {
             source: "arxiv".to_string(),
             title,
@@ -700,7 +980,7 @@ async fn fetch_arxiv(fetcher: &dyn Fetcher, q: &str, limit: usize) -> SocialResu
             abstract_text,
             url: id_url,
             pdf_url,
-            doi: None,
+            doi,
             citations: None,
             bibtex,
         });
@@ -729,10 +1009,17 @@ async fn fetch_openalex(
     q: &str,
     limit: usize,
 ) -> SocialResult<Vec<PaperItem>> {
-    let url = format!(
-        "https://api.openalex.org/works?search={}&per-page={limit}",
-        encode_param(q)
-    );
+    let url = if let Some(doi) = normalize_doi(q) {
+        format!(
+            "https://api.openalex.org/works?filter=doi:{}&per-page={limit}",
+            encode_param(&doi)
+        )
+    } else {
+        format!(
+            "https://api.openalex.org/works?search={}&per-page={limit}",
+            encode_param(q)
+        )
+    };
     let data: Value = fetch_json(fetcher, api_get(url), "openalex").await?;
     let results = data
         .get("results")
@@ -938,10 +1225,7 @@ async fn fetch_europe_pmc(
                 &sanitize_paper_text(r.get("abstractText").and_then(Value::as_str).unwrap_or("")),
                 1000,
             );
-            let pdf_url = r
-                .pointer("/fullTextUrlList/fullTextUrl/0/url")
-                .and_then(Value::as_str)
-                .map(str::to_string);
+            let pdf_url = select_europe_pmc_oa_url(&r);
             let citations = r.get("citedByCount").and_then(Value::as_u64);
             let bibtex = format_bibtex("europe_pmc", &title, &authors, year, doi.as_deref(), &url);
             Some(PaperItem {
@@ -958,6 +1242,514 @@ async fn fetch_europe_pmc(
             })
         })
         .collect())
+}
+
+/// Scans all `fullTextUrlList.fullTextUrl` entries in a Europe PMC record and returns
+/// the best open-access PDF or XML link.
+fn select_europe_pmc_oa_url(record: &Value) -> Option<String> {
+    let entries = record
+        .pointer("/fullTextUrlList/fullTextUrl")
+        .and_then(Value::as_array)?;
+    let mut best_pdf: Option<(u8, String)> = None;
+    let mut best_xml: Option<(u8, String)> = None;
+    let mut fallback: Option<String> = None;
+
+    for entry in entries {
+        let Some(url) = entry
+            .get("url")
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        else {
+            continue;
+        };
+        if fallback.is_none() {
+            fallback = Some(url.to_string());
+        }
+        let doc_style = entry
+            .get("documentStyle")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_ascii_lowercase();
+        let avail_code = entry
+            .get("availabilityCode")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_ascii_uppercase();
+        let is_oa = avail_code == "OA"
+            || entry
+                .get("availability")
+                .and_then(Value::as_str)
+                .is_some_and(|a| a.to_ascii_lowercase().contains("open access"));
+        let rank = if is_oa { 0u8 } else { 1u8 };
+        let lower_url = url.to_ascii_lowercase();
+        if doc_style == "pdf" || lower_url.ends_with(".pdf") || lower_url.contains("render=pdf") {
+            if best_pdf.as_ref().is_none_or(|(r, _)| rank < *r) {
+                best_pdf = Some((rank, url.to_string()));
+            }
+        } else if (doc_style == "xml"
+            || lower_url.ends_with(".xml")
+            || lower_url.contains("fulltextxml"))
+            && best_xml.as_ref().is_none_or(|(r, _)| rank < *r)
+        {
+            best_xml = Some((rank, url.to_string()));
+        }
+    }
+
+    best_pdf
+        .map(|(_, u)| u)
+        .or_else(|| best_xml.map(|(_, u)| u))
+        .or(fallback)
+}
+
+/// Returns the optional `NCBI_API_KEY` from the environment (raises PubMed limit from 3 to 10 req/s).
+#[must_use]
+pub fn ncbi_api_key() -> Option<String> {
+    std::env::var("NCBI_API_KEY")
+        .ok()
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+}
+
+/// Builds a [`bs_core::HostRateLimiter`] tuned for NCBI E-utilities (3 req/s keyless, 10 req/s with key).
+#[must_use]
+pub fn ncbi_rate_limiter(has_api_key: bool) -> bs_core::HostRateLimiter {
+    if has_api_key {
+        bs_core::HostRateLimiter::new(10.0, 10.0)
+    } else {
+        bs_core::HostRateLimiter::new(3.0, 3.0)
+    }
+}
+
+/// Maximum date-range span (days) allowed for bioRxiv / medRxiv browse calls to avoid timeouts.
+pub const BIORXIV_MAX_WINDOW_DAYS: u32 = 31;
+
+/// Validates a `YYYY-MM-DD` start/end date range for bioRxiv/medRxiv (`<= 31` days).
+pub fn validate_biorxiv_date_range(start: &str, end: &str) -> SocialResult<u32> {
+    let parse_days = |s: &str| -> SocialResult<i64> {
+        let bytes = s.trim().as_bytes();
+        if bytes.len() != 10 || bytes[4] != b'-' || bytes[7] != b'-' {
+            return Err(SocialError::InvalidInput(format!(
+                "invalid date '{s}'; expected YYYY-MM-DD"
+            )));
+        }
+        let y: i64 = s[0..4].parse().map_err(|_| {
+            SocialError::InvalidInput(format!("invalid year in date '{s}'; expected YYYY-MM-DD"))
+        })?;
+        let m: i64 = s[5..7].parse().map_err(|_| {
+            SocialError::InvalidInput(format!("invalid month in date '{s}'; expected YYYY-MM-DD"))
+        })?;
+        let d: i64 = s[8..10].parse().map_err(|_| {
+            SocialError::InvalidInput(format!("invalid day in date '{s}'; expected YYYY-MM-DD"))
+        })?;
+        if !(1..=12).contains(&m) || !(1..=31).contains(&d) {
+            return Err(SocialError::InvalidInput(format!(
+                "out-of-range calendar date '{s}'"
+            )));
+        }
+        let y_adj = y - i64::from(m <= 2);
+        let era = y_adj.div_euclid(400);
+        let yoe = y_adj - era * 400;
+        let m_adj = m + if m > 2 { -3 } else { 9 };
+        let doy = (153 * m_adj + 2) / 5 + d - 1;
+        let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+        Ok(era * 146_097 + doe - 719_468)
+    };
+
+    let s_days = parse_days(start)?;
+    let e_days = parse_days(end)?;
+    if e_days < s_days {
+        return Err(SocialError::InvalidInput(format!(
+            "invalid date range '{start}..{end}': end date precedes start date"
+        )));
+    }
+    let span = u32::try_from(e_days - s_days).unwrap_or(u32::MAX);
+    if span > BIORXIV_MAX_WINDOW_DAYS {
+        return Err(SocialError::InvalidInput(format!(
+            "bioRxiv/medRxiv date window of {span} days exceeds maximum {BIORXIV_MAX_WINDOW_DAYS} days; narrow the range to avoid timeouts"
+        )));
+    }
+    Ok(span)
+}
+
+/// Parses PubMed E-utilities `efetch.fcgi` XML into normalized [`PaperItem`] records.
+#[must_use]
+pub fn parse_pubmed_efetch_xml(xml: &str) -> Vec<PaperItem> {
+    let mut out = Vec::new();
+    for article in extract_blocks(xml, "PubmedArticle") {
+        let pmid = extract_tag_text(article, "PMID")
+            .unwrap_or_default()
+            .trim()
+            .to_string();
+        let raw_title = extract_tag_text(article, "ArticleTitle").unwrap_or_default();
+        let title = sanitize_paper_text(&raw_title);
+        if title.is_empty() && pmid.is_empty() {
+            continue;
+        }
+        let url = format!("https://pubmed.ncbi.nlm.nih.gov/{pmid}/");
+
+        let abstract_parts: Vec<String> = extract_blocks(article, "AbstractText")
+            .into_iter()
+            .filter_map(|blk| {
+                let gt = blk.find('>')?;
+                let inner = &blk[gt + 1..];
+                let end = inner.rfind("</AbstractText>")?;
+                let text = sanitize_paper_text(&inner[..end]);
+                if text.is_empty() {
+                    return None;
+                }
+                let label = extract_attr(&blk[..gt], "Label");
+                if let Some(lbl) = label.filter(|s| !s.trim().is_empty()) {
+                    Some(format!("{}: {text}", lbl.trim()))
+                } else {
+                    Some(text)
+                }
+            })
+            .collect();
+        let abstract_text = truncate_chars(&abstract_parts.join(" "), 1000);
+
+        let authors: Vec<String> = extract_blocks(article, "Author")
+            .into_iter()
+            .filter_map(|a| {
+                if let Some(collective) =
+                    extract_tag_text(a, "CollectiveName").filter(|s| !s.trim().is_empty())
+                {
+                    return Some(collective.trim().to_string());
+                }
+                let last = extract_tag_text(a, "LastName")
+                    .map(|s| s.trim().to_string())
+                    .unwrap_or_default();
+                let fore = extract_tag_text(a, "ForeName")
+                    .map(|s| s.trim().to_string())
+                    .unwrap_or_default();
+                match (fore.is_empty(), last.is_empty()) {
+                    (false, false) => Some(format!("{fore} {last}")),
+                    (true, false) => Some(last),
+                    (false, true) => Some(fore),
+                    (true, true) => None,
+                }
+            })
+            .collect();
+
+        let year = extract_blocks(article, "PubDate")
+            .into_iter()
+            .find_map(|pd| {
+                extract_tag_text(pd, "Year")
+                    .and_then(|y| y.trim().parse::<u16>().ok())
+                    .or_else(|| {
+                        extract_tag_text(pd, "MedlineDate")
+                            .and_then(|md| md.get(0..4).and_then(|y| y.parse::<u16>().ok()))
+                    })
+            });
+
+        let mut doi: Option<String> = None;
+        let mut pmcid: Option<String> = None;
+        for id_list in extract_blocks(article, "ArticleIdList") {
+            let mut rest = id_list;
+            while let Some(idx) = rest.find("<ArticleId") {
+                let after = &rest[idx + "<ArticleId".len()..];
+                let Some(next) = after.chars().next() else {
+                    break;
+                };
+                if next != '>' && !next.is_whitespace() {
+                    rest = after;
+                    continue;
+                }
+                let Some(gt) = after.find('>') else { break };
+                let tag = &after[..gt];
+                let inner_start = &after[gt + 1..];
+                let Some(end) = inner_start.find("</ArticleId>") else {
+                    break;
+                };
+                let val = inner_start[..end].trim();
+                if !val.is_empty() {
+                    match extract_attr(tag, "IdType").as_deref() {
+                        Some("doi") if doi.is_none() => doi = Some(val.to_string()),
+                        Some("pmc") if pmcid.is_none() => pmcid = Some(val.to_string()),
+                        _ => {}
+                    }
+                }
+                rest = &inner_start[end + "</ArticleId>".len()..];
+            }
+        }
+        let pdf_url = pmcid.map(|id| format!("https://pmc.ncbi.nlm.nih.gov/articles/{id}/pdf/"));
+        let bibtex = format_bibtex("pubmed", &title, &authors, year, doi.as_deref(), &url);
+        out.push(PaperItem {
+            source: "pubmed".to_string(),
+            title,
+            authors,
+            year,
+            abstract_text,
+            url,
+            pdf_url,
+            doi,
+            citations: None,
+            bibtex,
+        });
+    }
+    out
+}
+
+async fn fetch_pubmed(
+    fetcher: &dyn Fetcher,
+    q: &str,
+    limit: usize,
+) -> SocialResult<Vec<PaperItem>> {
+    let key_param = ncbi_api_key()
+        .map(|k| format!("&api_key={}", encode_param(&k)))
+        .unwrap_or_default();
+    let esearch_url = format!(
+        "https://eutils.ncbi.nlm.nih.gov/entrez/eutils/esearch.fcgi?db=pubmed&term={}&retmax={limit}&retmode=json{key_param}",
+        encode_param(q)
+    );
+    let esearch: Value =
+        fetch_json_with_retry(fetcher, api_get(esearch_url), "pubmed", API_MAX_RETRIES).await?;
+    let ids: Vec<String> = esearch
+        .pointer("/esearchresult/idlist")
+        .and_then(Value::as_array)
+        .map(|arr| {
+            arr.iter()
+                .filter_map(Value::as_str)
+                .take(limit)
+                .map(str::to_string)
+                .collect()
+        })
+        .unwrap_or_default();
+    if ids.is_empty() {
+        return Ok(Vec::new());
+    }
+    let efetch_url = format!(
+        "https://eutils.ncbi.nlm.nih.gov/entrez/eutils/efetch.fcgi?db=pubmed&id={}&retmode=xml{key_param}",
+        encode_param(&ids.join(","))
+    );
+    let xml =
+        fetch_text_with_retry(fetcher, api_get(efetch_url), "pubmed", API_MAX_RETRIES).await?;
+    Ok(parse_pubmed_efetch_xml(&xml))
+}
+
+/// Parses a bioRxiv or medRxiv JSON API response into [`PaperItem`] records.
+pub fn parse_biorxiv_json(json: &str, server: &str, limit: usize) -> SocialResult<Vec<PaperItem>> {
+    let val: Value = serde_json::from_str(json).map_err(|e| SocialError::Parse {
+        source_name: server.to_string(),
+        detail: e.to_string(),
+    })?;
+    let collection = val
+        .get("collection")
+        .and_then(Value::as_array)
+        .map(Vec::as_slice)
+        .unwrap_or(&[]);
+    let mut out = Vec::new();
+    for item in collection.iter().take(limit.clamp(1, 25)) {
+        let title = item
+            .get("title")
+            .and_then(Value::as_str)
+            .map(sanitize_paper_text)
+            .unwrap_or_default();
+        if title.is_empty() {
+            continue;
+        }
+        let doi = item
+            .get("doi")
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_string);
+        let version = item.get("version").and_then(Value::as_str).unwrap_or("1");
+        let url = doi
+            .as_deref()
+            .map(|d| format!("https://www.{server}.org/content/{d}v{version}"))
+            .unwrap_or_else(|| format!("https://www.{server}.org/"));
+        let pdf_url = doi
+            .as_deref()
+            .map(|d| format!("https://www.{server}.org/content/{d}v{version}.full.pdf"));
+        let authors: Vec<String> = item
+            .get("authors")
+            .and_then(Value::as_str)
+            .map(|s| {
+                s.split(';')
+                    .map(str::trim)
+                    .filter(|a| !a.is_empty())
+                    .map(str::to_string)
+                    .collect()
+            })
+            .unwrap_or_default();
+        let year = item
+            .get("date")
+            .and_then(Value::as_str)
+            .and_then(|d| d.get(0..4).and_then(|y| y.parse::<u16>().ok()));
+        let abstract_text = truncate_chars(
+            &sanitize_paper_text(item.get("abstract").and_then(Value::as_str).unwrap_or("")),
+            1000,
+        );
+        let bibtex = format_bibtex(server, &title, &authors, year, doi.as_deref(), &url);
+        out.push(PaperItem {
+            source: server.to_string(),
+            title,
+            authors,
+            year,
+            abstract_text,
+            url,
+            pdf_url,
+            doi,
+            citations: None,
+            bibtex,
+        });
+    }
+    Ok(out)
+}
+
+async fn fetch_biorxiv_or_medrxiv(
+    fetcher: &dyn Fetcher,
+    server: &str,
+    q: &str,
+    limit: usize,
+) -> SocialResult<Vec<PaperItem>> {
+    let trimmed = q.trim();
+    if let Some(doi) = normalize_doi(trimmed) {
+        let url = format!("https://api.biorxiv.org/details/{server}/{doi}/na/json");
+        let raw = fetch_text_with_retry(fetcher, api_get(url), server, API_MAX_RETRIES).await?;
+        return parse_biorxiv_json(&raw, server, limit);
+    }
+    if let Some((start, end)) = trimmed.split_once("..") {
+        let start = start.trim();
+        let end = end.trim();
+        validate_biorxiv_date_range(start, end)?;
+        let url = format!("https://api.biorxiv.org/details/{server}/{start}/{end}/0/json");
+        let raw = fetch_text_with_retry(fetcher, api_get(url), server, API_MAX_RETRIES).await?;
+        return parse_biorxiv_json(&raw, server, limit);
+    }
+    Err(SocialError::InvalidInput(format!(
+        "{server} requires a DOI or a narrow date range YYYY-MM-DD..YYYY-MM-DD (max {BIORXIV_MAX_WINDOW_DAYS} days)"
+    )))
+}
+
+/// Returns `Some("NCT...")` when `raw` looks like a ClinicalTrials.gov NCT identifier.
+#[must_use]
+pub fn normalize_nct_id(raw: &str) -> Option<String> {
+    let s = raw.trim().to_ascii_uppercase();
+    if s.len() == 11 && s.starts_with("NCT") && s[3..].bytes().all(|b| b.is_ascii_digit()) {
+        Some(s)
+    } else {
+        None
+    }
+}
+
+/// Parses a ClinicalTrials.gov APIv2 JSON response (single study or `studies` search payload).
+pub fn parse_clinical_trials_json(json: &str, limit: usize) -> SocialResult<Vec<PaperItem>> {
+    let val: Value = serde_json::from_str(json).map_err(|e| SocialError::Parse {
+        source_name: "clinical_trials".to_string(),
+        detail: e.to_string(),
+    })?;
+    let studies: Vec<&Value> = if let Some(arr) = val.get("studies").and_then(Value::as_array) {
+        arr.iter().take(limit.clamp(1, 25)).collect()
+    } else if val.get("protocolSection").is_some() {
+        vec![&val]
+    } else {
+        Vec::new()
+    };
+
+    let mut out = Vec::new();
+    for study in studies {
+        let Some(proto) = study.get("protocolSection") else {
+            continue;
+        };
+        let nct_id = proto
+            .pointer("/identificationModule/nctId")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .trim();
+        let title = proto
+            .pointer("/identificationModule/briefTitle")
+            .or_else(|| proto.pointer("/identificationModule/officialTitle"))
+            .and_then(Value::as_str)
+            .map(sanitize_paper_text)
+            .unwrap_or_default();
+        if title.is_empty() && nct_id.is_empty() {
+            continue;
+        }
+        let url = format!("https://clinicaltrials.gov/study/{nct_id}");
+        let status = proto
+            .pointer("/statusModule/overallStatus")
+            .and_then(Value::as_str)
+            .unwrap_or("");
+        let phases: Vec<&str> = proto
+            .pointer("/designModule/phases")
+            .and_then(Value::as_array)
+            .map(|a| a.iter().filter_map(Value::as_str).collect())
+            .unwrap_or_default();
+        let conditions: Vec<&str> = proto
+            .pointer("/conditionsModule/conditions")
+            .and_then(Value::as_array)
+            .map(|a| a.iter().filter_map(Value::as_str).collect())
+            .unwrap_or_default();
+        let sponsor = proto
+            .pointer("/sponsorCollaboratorsModule/leadSponsor/name")
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_string);
+        let year = proto
+            .pointer("/statusModule/startDateStruct/date")
+            .and_then(Value::as_str)
+            .and_then(|d| d.get(0..4).and_then(|y| y.parse::<u16>().ok()));
+        let brief_summary = proto
+            .pointer("/descriptionModule/briefSummary")
+            .and_then(Value::as_str)
+            .map(sanitize_paper_text)
+            .unwrap_or_default();
+        let mut meta_parts = Vec::new();
+        if !status.is_empty() {
+            meta_parts.push(format!("Status: {status}"));
+        }
+        if !phases.is_empty() {
+            meta_parts.push(format!("Phase: {}", phases.join(", ")));
+        }
+        if !conditions.is_empty() {
+            meta_parts.push(format!("Conditions: {}", conditions.join(", ")));
+        }
+        let combined = if meta_parts.is_empty() {
+            brief_summary
+        } else if brief_summary.is_empty() {
+            meta_parts.join(" | ")
+        } else {
+            format!("{} — {brief_summary}", meta_parts.join(" | "))
+        };
+        let abstract_text = truncate_chars(&combined, 1000);
+        let authors: Vec<String> = sponsor.into_iter().collect();
+        let bibtex = format_bibtex("clinical_trials", &title, &authors, year, None, &url);
+        out.push(PaperItem {
+            source: "clinical_trials".to_string(),
+            title,
+            authors,
+            year,
+            abstract_text,
+            url,
+            pdf_url: None,
+            doi: None,
+            citations: None,
+            bibtex,
+        });
+    }
+    Ok(out)
+}
+
+async fn fetch_clinical_trials(
+    fetcher: &dyn Fetcher,
+    q: &str,
+    limit: usize,
+) -> SocialResult<Vec<PaperItem>> {
+    const FIELDS: &str = "NCTId,BriefTitle,OfficialTitle,BriefSummary,OverallStatus,Phase,StartDate,LeadSponsorName,Condition";
+    let url = if let Some(nct) = normalize_nct_id(q) {
+        format!("https://clinicaltrials.gov/api/v2/studies/{nct}?fields={FIELDS}")
+    } else {
+        format!(
+            "https://clinicaltrials.gov/api/v2/studies?query.term={}&pageSize={limit}&fields={FIELDS}",
+            encode_param(q)
+        )
+    };
+    let raw =
+        fetch_text_with_retry(fetcher, api_get(url), "clinical_trials", API_MAX_RETRIES).await?;
+    parse_clinical_trials_json(&raw, limit)
 }
 
 #[cfg(test)]
@@ -1149,5 +1941,296 @@ mod tests {
             "TGF-\u{03B2}1 \u{03B1} \u{2265} 5 \u{00B1} 0.1 \u{2264} 10 \u{03B3}"
         );
         assert_eq!(sanitize_paper_text("&amp;beta;"), "&beta;");
+    }
+
+    #[test]
+    fn arxiv_id_normalization_and_exact_ranking_work() {
+        assert_eq!(
+            normalize_arxiv_id("1706.03762").as_deref(),
+            Some("1706.03762")
+        );
+        assert_eq!(
+            normalize_arxiv_id("https://arxiv.org/abs/2612.00023").as_deref(),
+            Some("2612.00023")
+        );
+        assert_eq!(
+            normalize_arxiv_id("http://arxiv.org/pdf/1706.03762v7.pdf").as_deref(),
+            Some("1706.03762v7")
+        );
+        assert_eq!(normalize_arxiv_id("attention is all you need"), None);
+
+        let mk = |src: &str, title: &str, year: u16, url: &str, doi: Option<&str>| PaperItem {
+            source: src.to_string(),
+            title: title.to_string(),
+            authors: vec!["Ashish Vaswani".to_string()],
+            year: Some(year),
+            abstract_text: String::new(),
+            url: url.to_string(),
+            pdf_url: None,
+            doi: doi.map(str::to_string),
+            citations: None,
+            bibtex: format_bibtex(
+                src,
+                title,
+                &["Ashish Vaswani".to_string()],
+                Some(year),
+                doi,
+                url,
+            ),
+        };
+        let papers = vec![
+            mk(
+                "arxiv",
+                "Recent Survey",
+                2026,
+                "https://arxiv.org/abs/2601.00001",
+                None,
+            ),
+            mk(
+                "arxiv",
+                "Attention Is All You Need",
+                2017,
+                "http://arxiv.org/abs/1706.03762v7",
+                None,
+            ),
+        ];
+        let by_id = dedup_and_rank_papers_for_query(papers.clone(), "1706.03762");
+        assert_eq!(by_id[0].title, "Attention Is All You Need");
+        let by_title = dedup_and_rank_papers_for_query(papers, "attention is all you need");
+        assert_eq!(by_title[0].title, "Attention Is All You Need");
+    }
+
+    #[test]
+    fn bibtex_escapes_special_chars_and_disambiguates_keys() {
+        let bib = format_bibtex(
+            "arxiv",
+            "100% Fast {Rust} & C++",
+            &["Jane Doe".to_string()],
+            Some(2025),
+            None,
+            "http://arxiv.org/abs/2501.00001",
+        );
+        assert!(bib.contains(r"100\% Fast \{Rust\} \& C++"));
+        assert!(bib.contains("https://arxiv.org/abs/2501.00001"));
+
+        let mk = |title: &str| PaperItem {
+            source: "arxiv".to_string(),
+            title: title.to_string(),
+            authors: vec!["Jane Doe".to_string()],
+            year: Some(2025),
+            abstract_text: String::new(),
+            url: "https://arxiv.org/abs/2501.00001".to_string(),
+            pdf_url: None,
+            doi: None,
+            citations: None,
+            bibtex: format_bibtex(
+                "arxiv",
+                title,
+                &["Jane Doe".to_string()],
+                Some(2025),
+                None,
+                "https://arxiv.org/abs/2501.00001",
+            ),
+        };
+        let ranked = dedup_and_rank_papers_for_query(vec![mk("Alpha"), mk("Beta")], "");
+        assert_ne!(
+            ranked[0].bibtex.lines().next(),
+            ranked[1].bibtex.lines().next()
+        );
+    }
+
+    #[test]
+    fn dedup_key_merges_dx_doi_org_prefix() {
+        let mk = |doi: &str, cit: u64| PaperItem {
+            source: "arxiv".to_string(),
+            title: "Same Paper".to_string(),
+            authors: vec![],
+            year: Some(2024),
+            abstract_text: String::new(),
+            url: "https://example.org".to_string(),
+            pdf_url: None,
+            doi: Some(doi.to_string()),
+            citations: Some(cit),
+            bibtex: String::new(),
+        };
+        let ranked = dedup_and_rank_papers(vec![
+            mk("http://dx.doi.org/10.1038/nature14539", 10),
+            mk("https://doi.org/10.1038/NATURE14539", 99),
+        ]);
+        assert_eq!(ranked.len(), 1);
+        assert_eq!(ranked[0].citations, Some(99));
+    }
+
+    #[tokio::test]
+    async fn fetch_arxiv_parses_doi_and_normalizes_https_urls() {
+        let mock = Arc::new(MockFetcher::new().with_xml(
+            "export.arxiv.org",
+            r#"<feed><entry><id>http://arxiv.org/abs/1706.03762v7</id><title>Attention Is All You Need</title><summary>Transformers</summary><published>2017-06-12T00:00:00Z</published><author><name>Ashish Vaswani</name></author><arxiv:doi>10.48550/arXiv.1706.03762</arxiv:doi><link title="pdf" href="http://arxiv.org/pdf/1706.03762v7"/></entry></feed>"#,
+        ));
+        let mut q = PaperQuery::new("https://arxiv.org/abs/1706.03762");
+        q.sources = vec![PaperSource::Arxiv];
+        let res = search_papers(mock, q).await.expect("arxiv lookup");
+        assert_eq!(res.items.len(), 1);
+        let p = &res.items[0];
+        assert_eq!(p.url, "https://arxiv.org/abs/1706.03762v7");
+        assert_eq!(
+            p.pdf_url.as_deref(),
+            Some("https://arxiv.org/pdf/1706.03762v7")
+        );
+        assert_eq!(p.doi.as_deref(), Some("10.48550/arxiv.1706.03762"));
+        assert!(p.bibtex.contains("doi = {10.48550/arxiv.1706.03762}"));
+    }
+
+    #[test]
+    fn oa_content_type_allows_xml_and_europe_pmc_selects_oa_pdf_or_xml() {
+        assert!(is_allowed_oa_content_type("application/xml"));
+        assert!(is_allowed_oa_content_type("text/xml; charset=utf-8"));
+        assert!(is_allowed_oa_content_type("application/pdf"));
+        assert!(!is_allowed_oa_content_type("application/javascript"));
+
+        let record_pdf: Value = serde_json::from_str(
+            r#"{"fullTextUrlList":{"fullTextUrl":[
+                {"availabilityCode":"S","documentStyle":"html","url":"https://example.org/html"},
+                {"availabilityCode":"OA","documentStyle":"xml","url":"https://example.org/article.xml"},
+                {"availabilityCode":"OA","documentStyle":"pdf","url":"https://example.org/article.pdf"}
+            ]}}"#,
+        )
+        .expect("json");
+        assert_eq!(
+            select_europe_pmc_oa_url(&record_pdf).as_deref(),
+            Some("https://example.org/article.pdf")
+        );
+
+        let record_xml: Value = serde_json::from_str(
+            r#"{"fullTextUrlList":{"fullTextUrl":[
+                {"availabilityCode":"S","documentStyle":"html","url":"https://example.org/html"},
+                {"availabilityCode":"OA","documentStyle":"xml","url":"https://example.org/article.xml"}
+            ]}}"#,
+        )
+        .expect("json");
+        assert_eq!(
+            select_europe_pmc_oa_url(&record_xml).as_deref(),
+            Some("https://example.org/article.xml")
+        );
+    }
+
+    #[tokio::test]
+    async fn pubmed_esearch_and_efetch_xml_parse_correctly() {
+        let efetch_xml = r#"<PubmedArticleSet>
+          <PubmedArticle>
+            <MedlineCitation>
+              <PMID Version="1">39123456</PMID>
+              <Article>
+                <ArticleTitle>CRISPR <i>in vivo</i> editing outcomes.</ArticleTitle>
+                <Abstract>
+                  <AbstractText Label="BACKGROUND">Gene editing background.</AbstractText>
+                  <AbstractText Label="RESULTS">High precision observed.</AbstractText>
+                </Abstract>
+                <AuthorList>
+                  <Author><LastName>Doudna</LastName><ForeName>Jennifer</ForeName></Author>
+                  <Author><CollectiveName>Consortium Group</CollectiveName></Author>
+                </AuthorList>
+                <Journal><JournalIssue><PubDate><Year>2025</Year></PubDate></JournalIssue></Journal>
+              </Article>
+            </MedlineCitation>
+            <PubmedData>
+              <ArticleIdList>
+                <ArticleId IdType="doi">10.1038/s41586-025-00001-x</ArticleId>
+                <ArticleId IdType="pmc">PMC1234567</ArticleId>
+              </ArticleIdList>
+            </PubmedData>
+          </PubmedArticle>
+        </PubmedArticleSet>"#;
+        let mock = Arc::new(
+            MockFetcher::new()
+                .with_json(
+                    "esearch.fcgi",
+                    r#"{"esearchresult":{"idlist":["39123456"]}}"#,
+                )
+                .with_xml("efetch.fcgi", efetch_xml),
+        );
+        let mut q = PaperQuery::new("CRISPR");
+        q.sources = vec![PaperSource::PubMed];
+        let res = search_papers(mock, q).await.expect("pubmed");
+        assert_eq!(res.items.len(), 1);
+        let p = &res.items[0];
+        assert_eq!(p.source, "pubmed");
+        assert_eq!(p.url, "https://pubmed.ncbi.nlm.nih.gov/39123456/");
+        assert_eq!(p.year, Some(2025));
+        assert_eq!(p.doi.as_deref(), Some("10.1038/s41586-025-00001-x"));
+        assert_eq!(
+            p.pdf_url.as_deref(),
+            Some("https://pmc.ncbi.nlm.nih.gov/articles/PMC1234567/pdf/")
+        );
+        assert!(
+            p.abstract_text
+                .contains("BACKGROUND: Gene editing background.")
+        );
+        assert_eq!(p.authors, vec!["Jennifer Doudna", "Consortium Group"]);
+    }
+
+    #[tokio::test]
+    async fn biorxiv_doi_lookup_and_date_window_guardrail() {
+        assert_eq!(
+            validate_biorxiv_date_range("2026-01-01", "2026-01-31").unwrap(),
+            30
+        );
+        let too_wide = validate_biorxiv_date_range("2026-01-01", "2026-03-01").unwrap_err();
+        assert!(too_wide.to_string().contains("31 days"));
+
+        let fixture = r#"{"collection":[{
+            "doi":"10.1101/2026.01.01.123456",
+            "title":"Preprint Study",
+            "authors":"Smith, J.; Doe, A.",
+            "date":"2026-01-05",
+            "version":"2",
+            "abstract":"Summary text"
+        }]}"#;
+        let mock = Arc::new(MockFetcher::new().with_json("api.biorxiv.org", fixture));
+        let mut q = PaperQuery::new("10.1101/2026.01.01.123456");
+        q.sources = vec![PaperSource::BioRxiv];
+        let res = search_papers(mock, q).await.expect("biorxiv");
+        assert_eq!(res.items.len(), 1);
+        assert_eq!(res.items[0].source, "biorxiv");
+        assert_eq!(res.items[0].year, Some(2026));
+        assert!(
+            res.items[0]
+                .pdf_url
+                .as_deref()
+                .unwrap()
+                .ends_with("v2.full.pdf")
+        );
+    }
+
+    #[tokio::test]
+    async fn clinical_trials_v2_search_and_nct_lookup() {
+        assert_eq!(
+            normalize_nct_id("nct01234567").as_deref(),
+            Some("NCT01234567")
+        );
+        assert_eq!(normalize_nct_id("diabetes"), None);
+
+        let fixture = r#"{"studies":[{
+            "protocolSection":{
+                "identificationModule":{"nctId":"NCT01234567","briefTitle":"Phase 3 mRNA Trial"},
+                "statusModule":{"overallStatus":"RECRUITING","startDateStruct":{"date":"2025-04-01"}},
+                "designModule":{"phases":["PHASE3"]},
+                "conditionsModule":{"conditions":["Influenza"]},
+                "sponsorCollaboratorsModule":{"leadSponsor":{"name":"Acme Bio"}},
+                "descriptionModule":{"briefSummary":"Randomized controlled study."}
+            }
+        }]}"#;
+        let mock = Arc::new(MockFetcher::new().with_json("clinicaltrials.gov", fixture));
+        let mut q = PaperQuery::new("NCT01234567");
+        q.sources = vec![PaperSource::ClinicalTrials];
+        let res = search_papers(mock, q).await.expect("clinical trials");
+        assert_eq!(res.items.len(), 1);
+        let t = &res.items[0];
+        assert_eq!(t.source, "clinical_trials");
+        assert_eq!(t.url, "https://clinicaltrials.gov/study/NCT01234567");
+        assert_eq!(t.year, Some(2025));
+        assert!(t.abstract_text.contains("RECRUITING"));
+        assert!(t.abstract_text.contains("PHASE3"));
+        assert_eq!(t.authors, vec!["Acme Bio"]);
     }
 }

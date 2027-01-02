@@ -164,9 +164,40 @@ pub fn run_ui(
     style: Option<String>,
     theme: Option<String>,
     cro: bool,
+    icons: bool,
     limit: usize,
     as_json: bool,
 ) -> Result<()> {
+    if icons {
+        let q = query
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .ok_or_else(|| BeastError::Config("bs ui --icons requires a search <query>".into()))?;
+        let mut req = bs_dev::ui::icons::IconifySearchQuery::new(q);
+        req.limit = limit.clamp(1, 999);
+        if let Some(prefix_csv) = framework.as_deref().or(style.as_deref()) {
+            req.prefixes = prefix_csv
+                .split(',')
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(ToString::to_string)
+                .collect();
+        }
+        let search_url = bs_dev::ui::icons::build_iconify_search_url(&req)
+            .map_err(|e| BeastError::Config(e.to_string()))?;
+        let payload = serde_json::json!({
+            "query": req.query,
+            "prefixes": req.prefixes,
+            "limit": req.limit,
+            "provider": "iconify",
+            "search_url": search_url,
+            "api_host": bs_dev::ui::icons::ICONIFY_API_HOST,
+        });
+        let summary = format!("Iconify search URL ({}): {search_url}", req.query);
+        print_json_or_pretty(&payload, as_json, &summary);
+        return Ok(());
+    }
     if cro {
         let domain = category.as_deref().or(query.as_deref());
         let pack = cro_prompt_pack(domain);
@@ -294,6 +325,79 @@ pub fn audit_typography_hygiene_with_opts(
     )
 }
 
+/// Parses comma-separated font families (`heading[, body[, mono]]`) with sensible defaults.
+#[must_use]
+pub fn parse_font_families(raw: Option<&str>) -> (String, String, Option<String>) {
+    let parts: Vec<String> = raw
+        .unwrap_or("")
+        .split(',')
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(ToString::to_string)
+        .collect();
+    match parts.as_slice() {
+        [] => ("Geist".to_string(), "Geist".to_string(), None),
+        [only] => (only.clone(), only.clone(), None),
+        [h, b] => (h.clone(), b.clone(), None),
+        [h, b, m, ..] => (h.clone(), b.clone(), Some(m.clone())),
+    }
+}
+
+/// Grades a typography configuration using optional overrides and sensible defaults.
+#[must_use]
+pub fn grade_typography_with_opts(
+    query: Option<&str>,
+    body_px: Option<f64>,
+    line_height: Option<f64>,
+    measure_chars: Option<usize>,
+) -> bs_dev::fonts::grade::TypographyGradeReport {
+    let (heading, body, mono) = parse_font_families(query);
+    let bp = body_px.unwrap_or(16.0);
+    let input = bs_dev::fonts::grade::TypographyGradeInput {
+        heading_family: heading,
+        body_family: body,
+        mono_family: mono,
+        heading_px: bp * 2.0,
+        body_px: bp,
+        scale_sizes_px: vec![bp, bp * 1.25, bp * 1.5625, bp * 1.953],
+        weights_used: vec![400, 600, 700],
+        line_height: line_height.unwrap_or(1.5),
+        measure_chars: measure_chars.unwrap_or(65),
+        fallback_stack: vec!["system-ui".to_string(), "sans-serif".to_string()],
+        uses_tabular_nums: true,
+    };
+    bs_dev::fonts::grade::grade_typography(&input)
+}
+
+/// Parses color swatches from CLI arguments (comma- or whitespace-separated hex/color tokens).
+#[must_use]
+pub fn parse_palette_swatches(inputs: &[&str]) -> Vec<bs_dev::colors::grade::PaletteSwatch> {
+    let mut swatches = Vec::new();
+    let roles = [
+        "background",
+        "text",
+        "primary",
+        "secondary",
+        "accent",
+        "border",
+    ];
+    for raw in inputs {
+        for tok in raw
+            .split([',', ' ', '\t'])
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        {
+            let idx = swatches.len();
+            let role = roles.get(idx).copied().unwrap_or("accent");
+            swatches.push(
+                bs_dev::colors::grade::PaletteSwatch::new(format!("swatch-{idx}"), tok.to_string())
+                    .with_role(role),
+            );
+        }
+    }
+    swatches
+}
+
 /// Executes `bs fonts`.
 #[allow(clippy::too_many_arguments)]
 pub async fn run_fonts(
@@ -304,6 +408,8 @@ pub async fn run_fonts(
     fontsource: bool,
     scale: bool,
     hygiene: bool,
+    grade: bool,
+    psychology: bool,
     base_px: Option<f64>,
     ratio: Option<String>,
     min_vp: Option<f64>,
@@ -314,6 +420,21 @@ pub async fn run_fonts(
     limit: usize,
     as_json: bool,
 ) -> Result<()> {
+    if grade {
+        let report = grade_typography_with_opts(query.as_deref(), font_size, line_height, measure);
+        print_json_or_pretty(&report, as_json, &report.summary);
+        return Ok(());
+    }
+    if psychology {
+        let (heading, body, mono) = parse_font_families(query.as_deref());
+        let report = bs_dev::fonts::grade::font_psychology(&heading, &body, mono.as_deref());
+        let summary = format!(
+            "Font psychology (heuristic): heading={} body={} fit={} — {}",
+            report.heading_family, report.body_family, report.pairing_fit, report.fit_rationale
+        );
+        print_json_or_pretty(&report, as_json, &summary);
+        return Ok(());
+    }
     if scale {
         if let Some(bp) = base_px
             && (!bp.is_finite() || bp <= 0.0)
@@ -646,6 +767,59 @@ pub fn run_colors(
             print_json_or_pretty(&list, as_json, &summary);
             Ok(())
         }
+        "grade" => {
+            let mut raw_parts: Vec<&str> = Vec::new();
+            if let Some(ref x) = a {
+                raw_parts.push(x.as_str());
+            }
+            if let Some(ref y) = b {
+                raw_parts.push(y.as_str());
+            }
+            let swatches = parse_palette_swatches(&raw_parts);
+            if swatches.is_empty() {
+                return Err(BeastError::Config(
+                    "bs colors grade <c1,c2,...> (or <fg> <bg>)".into(),
+                ));
+            }
+            let mut report = bs_dev::colors::grade::grade_palette(&swatches);
+            if report.fix_suggestions.is_empty()
+                && swatches.len() >= 2
+                && let Ok(fix) = bs_dev::colors::grade::suggest_oklch_wcag_fix(
+                    &swatches[1].hex,
+                    &swatches[0].hex,
+                    4.5,
+                )
+            {
+                report.fix_suggestions.push(fix);
+            }
+            print_json_or_pretty(&report, as_json, &report.summary);
+            Ok(())
+        }
+        "psychology" => {
+            let raw_colors = a.as_deref().ok_or_else(|| {
+                BeastError::Config("bs colors psychology <c1,c2,...> [industry]".into())
+            })?;
+            let swatches = parse_palette_swatches(&[raw_colors]);
+            if swatches.is_empty() {
+                return Err(BeastError::Config(
+                    "bs colors psychology requires at least one color".into(),
+                ));
+            }
+            let industry = b
+                .as_deref()
+                .and_then(bs_dev::colors::grade::ColorIndustry::parse_loose);
+            let report = bs_dev::colors::grade::color_psychology(&swatches, industry);
+            let summary = format!(
+                "Color psychology (heuristic): mood={} industry={}",
+                report.dominant_mood,
+                report
+                    .industry
+                    .map(|i| i.to_string())
+                    .unwrap_or_else(|| "general".to_string())
+            );
+            print_json_or_pretty(&report, as_json, &summary);
+            Ok(())
+        }
         other => Err(BeastError::Config(
             crate::input_heal::format_invalid_value_hint(
                 "colors action",
@@ -658,6 +832,8 @@ pub fn run_colors(
                     "mix",
                     "lightness",
                     "palette",
+                    "grade",
+                    "psychology",
                 ],
                 &[],
                 "bs colors",
@@ -861,12 +1037,91 @@ mod tests {
             None,
             Some("nonexistent-theme-xyz".to_string()),
             false,
+            false,
             10,
             true,
         )
         .unwrap_err();
         assert!(matches!(err, BeastError::Config(_)));
         assert!(err.to_string().contains("nonexistent-theme-xyz"));
+    }
+
+    #[test]
+    fn colors_grade_and_psychology_succeed_for_valid_palette() {
+        run_colors(
+            "grade".to_string(),
+            Some("#ffffff,#111827,#2563eb".to_string()),
+            None,
+            None,
+            None,
+            None,
+            false,
+            false,
+            true,
+        )
+        .expect("colors grade should succeed");
+
+        run_colors(
+            "psychology".to_string(),
+            Some("#0f172a,#2563eb".to_string()),
+            Some("fintech".to_string()),
+            None,
+            None,
+            None,
+            false,
+            false,
+            true,
+        )
+        .expect("colors psychology should succeed");
+    }
+
+    #[tokio::test]
+    async fn fonts_grade_and_psychology_succeed_with_defaults() {
+        run_fonts(
+            Some("Newsreader, Geist, JetBrains Mono".to_string()),
+            None,
+            None,
+            None,
+            false,
+            false,
+            false,
+            true,
+            false,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            10,
+            true,
+        )
+        .await
+        .expect("fonts grade should succeed");
+
+        run_fonts(
+            Some("Newsreader, Geist".to_string()),
+            None,
+            None,
+            None,
+            false,
+            false,
+            false,
+            false,
+            true,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            10,
+            true,
+        )
+        .await
+        .expect("fonts psychology should succeed");
     }
 
     #[test]

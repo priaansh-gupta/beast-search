@@ -896,14 +896,25 @@ pub fn clean_input(raw: &str) -> String {
 pub fn normalize_path(raw: &str) -> String {
     let hygiene = strip_invisible_and_controls(raw);
     let cleaned = strip_surrounding_quotes(&hygiene);
-    let without_scheme = if let Some(rest) = cleaned.strip_prefix("file:///") {
+    let lower_cleaned = cleaned.to_ascii_lowercase();
+    let without_scheme = if lower_cleaned.starts_with("file://localhost/") {
+        let rest = &cleaned["file://localhost/".len()..];
         let decoded = percent_decode_once(rest).unwrap_or_else(|| rest.to_string());
         if decoded.len() >= 2 && decoded.as_bytes()[1] == b':' {
             decoded
         } else {
             format!("/{decoded}")
         }
-    } else if let Some(rest) = cleaned.strip_prefix("file://") {
+    } else if lower_cleaned.starts_with("file:///") {
+        let rest = &cleaned["file:///".len()..];
+        let decoded = percent_decode_once(rest).unwrap_or_else(|| rest.to_string());
+        if decoded.len() >= 2 && decoded.as_bytes()[1] == b':' {
+            decoded
+        } else {
+            format!("/{decoded}")
+        }
+    } else if lower_cleaned.starts_with("file://") {
+        let rest = &cleaned["file://".len()..];
         percent_decode_once(rest).unwrap_or_else(|| rest.to_string())
     } else {
         cleaned.to_string()

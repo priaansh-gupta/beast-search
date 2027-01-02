@@ -1038,6 +1038,420 @@ pub fn build_openfda_enforcement_url(endpoint: &str, query: &str, limit: usize) 
     )
 }
 
+/// Additional structured openFDA API endpoints (v0.5.5 `SCI-01`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum OpenFdaEndpoint {
+    /// Drug adverse events (`drug/event.json`).
+    Event,
+    /// Drug product labeling (`drug/label.json`).
+    Label,
+    /// Drugs@FDA approvals (`drug/drugsfda.json`).
+    DrugsFda,
+    /// Device 510(k) clearances (`device/510k.json`).
+    FiveTenK,
+    /// National Drug Code directory (`drug/ndc.json`).
+    Ndc,
+}
+
+impl OpenFdaEndpoint {
+    /// Relative API path under [`OPENFDA_BASE_URL`].
+    #[must_use]
+    pub const fn path(self) -> &'static str {
+        match self {
+            Self::Event => "drug/event.json",
+            Self::Label => "drug/label.json",
+            Self::DrugsFda => "drug/drugsfda.json",
+            Self::FiveTenK => "device/510k.json",
+            Self::Ndc => "drug/ndc.json",
+        }
+    }
+
+    /// Canonical short slug (`event`, `label`, `drugsfda`, `510k`, `ndc`).
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Event => "event",
+            Self::Label => "label",
+            Self::DrugsFda => "drugsfda",
+            Self::FiveTenK => "510k",
+            Self::Ndc => "ndc",
+        }
+    }
+
+    /// Source identifier attached to [`SafetyRecord`].
+    #[must_use]
+    pub const fn source_name(self) -> &'static str {
+        match self {
+            Self::Event => "openfda-event",
+            Self::Label => "openfda-label",
+            Self::DrugsFda => "openfda-drugsfda",
+            Self::FiveTenK => "openfda-510k",
+            Self::Ndc => "openfda-ndc",
+        }
+    }
+
+    /// Corresponding [`SafetyCategory`] for records returned by this endpoint.
+    #[must_use]
+    pub const fn category(self) -> SafetyCategory {
+        match self {
+            Self::Event => SafetyCategory::DrugRecall,
+            Self::Label => SafetyCategory::DrugLabel,
+            Self::DrugsFda => SafetyCategory::DrugLabel,
+            Self::FiveTenK => SafetyCategory::DeviceRecall,
+            Self::Ndc => SafetyCategory::RxNorm,
+        }
+    }
+
+    /// Parses an endpoint slug (`event`, `label`, `drugsfda`, `510k`, `ndc`).
+    #[must_use]
+    pub fn parse(input: &str) -> Option<Self> {
+        match input.trim().to_ascii_lowercase().as_str() {
+            "event" | "events" | "faers" | "adverse" => Some(Self::Event),
+            "label" | "labels" | "spl" => Some(Self::Label),
+            "drugsfda" | "approvals" | "nda" | "anda" => Some(Self::DrugsFda),
+            "510k" | "five_ten_k" | "device-510k" => Some(Self::FiveTenK),
+            "ndc" => Some(Self::Ndc),
+            _ => None,
+        }
+    }
+}
+
+/// Returns the optional `FDA_API_KEY` from the environment.
+#[must_use]
+pub fn fda_api_key() -> Option<String> {
+    std::env::var("FDA_API_KEY")
+        .ok()
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+}
+
+/// Builds a [`bs_core::HostRateLimiter`] for openFDA (conservative keyless limit; higher with `FDA_API_KEY`).
+#[must_use]
+pub fn openfda_rate_limiter(has_api_key: bool) -> bs_core::HostRateLimiter {
+    if has_api_key {
+        bs_core::HostRateLimiter::new(4.0, 4.0)
+    } else {
+        bs_core::HostRateLimiter::new(2.0, 1.0)
+    }
+}
+
+/// Builds an openFDA URL for one of the structured endpoints (`event`, `label`, `drugsfda`, `510k`, `ndc`),
+/// optionally appending `api_key` when `FDA_API_KEY` is configured.
+#[must_use]
+pub fn build_openfda_endpoint_url(endpoint: OpenFdaEndpoint, query: &str, limit: usize) -> String {
+    build_openfda_endpoint_url_with_key(endpoint, query, limit, fda_api_key().as_deref())
+}
+
+/// Deterministic helper accepting an explicit optional `api_key`.
+#[must_use]
+pub fn build_openfda_endpoint_url_with_key(
+    endpoint: OpenFdaEndpoint,
+    query: &str,
+    limit: usize,
+    api_key: Option<&str>,
+) -> String {
+    let clamped = limit.clamp(1, MAX_SAFETY_LIMIT);
+    let safe_query = quote_openfda_query(query);
+    let key_param = api_key
+        .map(str::trim)
+        .filter(|k| !k.is_empty())
+        .map(|k| format!("&api_key={}", encode_param(k)))
+        .unwrap_or_default();
+    format!(
+        "{OPENFDA_BASE_URL}/{}?search={}&limit={clamped}{key_param}",
+        endpoint.path(),
+        encode_param(&safe_query)
+    )
+}
+
+/// Parses an openFDA JSON payload for `event`, `label`, `drugsfda`, `510k`, or `ndc`.
+pub fn parse_openfda_endpoint_json(
+    json: &str,
+    endpoint: OpenFdaEndpoint,
+    limit: usize,
+) -> SocialResult<Vec<SafetyRecord>> {
+    let source = endpoint.source_name();
+    let val: Value = serde_json::from_str(json).map_err(|e| SocialError::Parse {
+        source_name: source.to_string(),
+        detail: e.to_string(),
+    })?;
+    let results = val
+        .get("results")
+        .and_then(Value::as_array)
+        .map(Vec::as_slice)
+        .unwrap_or(&[]);
+    let first_str = |arr: Option<&Value>| -> Option<String> {
+        arr.and_then(Value::as_array)
+            .and_then(|a| a.first())
+            .and_then(Value::as_str)
+            .map(|s| normalize_mojibake(s.trim()))
+            .filter(|s| !s.is_empty())
+    };
+
+    let mut out = Vec::new();
+    for item in results.iter().take(limit.clamp(1, MAX_SAFETY_LIMIT)) {
+        let record = match endpoint {
+            OpenFdaEndpoint::Event => {
+                let reactions: Vec<String> = item
+                    .pointer("/patient/reaction")
+                    .and_then(Value::as_array)
+                    .map(|a| {
+                        a.iter()
+                            .filter_map(|r| r.get("reactionmeddrapt").and_then(Value::as_str))
+                            .take(5)
+                            .map(str::to_string)
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                let drug = item
+                    .pointer("/patient/drug/0/medicinalproduct")
+                    .and_then(Value::as_str)
+                    .unwrap_or("Unknown drug");
+                let serious = item
+                    .get("serious")
+                    .and_then(Value::as_str)
+                    .map(|s| if s == "1" { "serious" } else { "non-serious" }.to_string());
+                SafetyRecord {
+                    source: source.to_string(),
+                    category: endpoint.category(),
+                    title: normalize_mojibake(&truncate_chars(drug, 140)),
+                    identifier: item
+                        .get("safetyreportid")
+                        .and_then(Value::as_str)
+                        .map(str::to_string),
+                    url: Some("https://open.fda.gov/apis/drug/event/".to_string()),
+                    status_or_severity: serious,
+                    published: item
+                        .get("receiptdate")
+                        .and_then(Value::as_str)
+                        .map(str::to_string),
+                    summary: truncate_chars(&reactions.join(", "), 400),
+                    firm_or_company: item
+                        .pointer("/primarysource/reportercountry")
+                        .and_then(Value::as_str)
+                        .map(str::to_string),
+                }
+            }
+            OpenFdaEndpoint::Label => {
+                let title = first_str(item.pointer("/openfda/brand_name"))
+                    .or_else(|| first_str(item.pointer("/openfda/generic_name")))
+                    .unwrap_or_else(|| "FDA Drug Label".to_string());
+                let summary = first_str(item.get("indications_and_usage"))
+                    .or_else(|| first_str(item.get("warnings")))
+                    .or_else(|| first_str(item.get("description")))
+                    .unwrap_or_default();
+                SafetyRecord {
+                    source: source.to_string(),
+                    category: endpoint.category(),
+                    title: truncate_chars(&title, 140),
+                    identifier: item
+                        .get("set_id")
+                        .and_then(Value::as_str)
+                        .map(str::to_string),
+                    url: Some("https://open.fda.gov/apis/drug/label/".to_string()),
+                    status_or_severity: first_str(item.pointer("/openfda/route")),
+                    published: item
+                        .get("effective_time")
+                        .and_then(Value::as_str)
+                        .map(str::to_string),
+                    summary: truncate_chars(&summary, 400),
+                    firm_or_company: first_str(item.pointer("/openfda/manufacturer_name")),
+                }
+            }
+            OpenFdaEndpoint::DrugsFda => {
+                let app_no = item
+                    .get("application_number")
+                    .and_then(Value::as_str)
+                    .map(str::to_string);
+                let brand = item
+                    .pointer("/products/0/brand_name")
+                    .and_then(Value::as_str)
+                    .or(app_no.as_deref())
+                    .unwrap_or("Drugs@FDA Record");
+                let status = item
+                    .pointer("/products/0/marketing_status")
+                    .and_then(Value::as_str)
+                    .map(str::to_string);
+                let dosage = item
+                    .pointer("/products/0/dosage_form")
+                    .and_then(Value::as_str)
+                    .unwrap_or("");
+                let route = item
+                    .pointer("/products/0/route")
+                    .and_then(Value::as_str)
+                    .unwrap_or("");
+                let summary = [dosage, route]
+                    .into_iter()
+                    .filter(|s| !s.is_empty())
+                    .collect::<Vec<_>>()
+                    .join(" | ");
+                SafetyRecord {
+                    source: source.to_string(),
+                    category: endpoint.category(),
+                    title: normalize_mojibake(&truncate_chars(brand, 140)),
+                    identifier: app_no,
+                    url: Some("https://www.accessdata.fda.gov/scripts/cder/daf/".to_string()),
+                    status_or_severity: status,
+                    published: item
+                        .pointer("/submissions/0/submission_status_date")
+                        .and_then(Value::as_str)
+                        .map(str::to_string),
+                    summary: truncate_chars(&summary, 400),
+                    firm_or_company: item
+                        .get("sponsor_name")
+                        .and_then(Value::as_str)
+                        .map(normalize_mojibake),
+                }
+            }
+            OpenFdaEndpoint::FiveTenK => {
+                let k_num = item
+                    .get("k_number")
+                    .and_then(Value::as_str)
+                    .map(str::to_string);
+                let device = item
+                    .get("device_name")
+                    .and_then(Value::as_str)
+                    .unwrap_or("510(k) Device");
+                SafetyRecord {
+                    source: source.to_string(),
+                    category: endpoint.category(),
+                    title: normalize_mojibake(&truncate_chars(device, 140)),
+                    identifier: k_num.clone(),
+                    url: k_num.map(|k| {
+                        format!(
+                            "https://www.accessdata.fda.gov/scripts/cdrh/cfdocs/cfpmn/pmn.cfm?ID={k}"
+                        )
+                    }),
+                    status_or_severity: item
+                        .get("decision_code")
+                        .and_then(Value::as_str)
+                        .map(str::to_string),
+                    published: item
+                        .get("decision_date")
+                        .and_then(Value::as_str)
+                        .map(str::to_string),
+                    summary: item
+                        .get("decision_description")
+                        .and_then(Value::as_str)
+                        .map(|s| normalize_mojibake(&truncate_chars(s, 400)))
+                        .unwrap_or_default(),
+                    firm_or_company: item
+                        .get("applicant")
+                        .and_then(Value::as_str)
+                        .map(normalize_mojibake),
+                }
+            }
+            OpenFdaEndpoint::Ndc => {
+                let ndc = item
+                    .get("product_ndc")
+                    .and_then(Value::as_str)
+                    .map(str::to_string);
+                let title = item
+                    .get("brand_name")
+                    .or_else(|| item.get("generic_name"))
+                    .and_then(Value::as_str)
+                    .unwrap_or("NDC Product");
+                let generic = item
+                    .get("generic_name")
+                    .and_then(Value::as_str)
+                    .unwrap_or("");
+                let dosage = item
+                    .get("dosage_form")
+                    .and_then(Value::as_str)
+                    .unwrap_or("");
+                let summary = [generic, dosage]
+                    .into_iter()
+                    .filter(|s| !s.is_empty())
+                    .collect::<Vec<_>>()
+                    .join(" | ");
+                SafetyRecord {
+                    source: source.to_string(),
+                    category: endpoint.category(),
+                    title: normalize_mojibake(&truncate_chars(title, 140)),
+                    identifier: ndc,
+                    url: Some("https://open.fda.gov/apis/drug/ndc/".to_string()),
+                    status_or_severity: item
+                        .get("marketing_category")
+                        .and_then(Value::as_str)
+                        .map(str::to_string),
+                    published: item
+                        .get("listing_expiration_date")
+                        .and_then(Value::as_str)
+                        .map(str::to_string),
+                    summary: truncate_chars(&summary, 400),
+                    firm_or_company: item
+                        .get("labeler_name")
+                        .and_then(Value::as_str)
+                        .map(normalize_mojibake),
+                }
+            }
+        };
+        out.push(record);
+    }
+    Ok(out)
+}
+
+/// Fetches a structured openFDA endpoint (`event`, `label`, `drugsfda`, `510k`, `ndc`),
+/// treating HTTP 404 / `NOT_FOUND` responses as an empty result without warning.
+pub async fn fetch_openfda_endpoint(
+    fetcher: &dyn Fetcher,
+    endpoint: OpenFdaEndpoint,
+    query: &str,
+    limit: usize,
+) -> (Vec<SafetyRecord>, Option<PlatformDiagnostic>) {
+    let source = endpoint.source_name();
+    let url = build_openfda_endpoint_url(endpoint, query, limit);
+    match fetcher.fetch(api_get(url)).await {
+        Ok(resp) if resp.status == 404 => {
+            let body = String::from_utf8_lossy(&resp.body);
+            if body.is_empty()
+                || body.contains("NOT_FOUND")
+                || body.to_ascii_lowercase().contains("no matches found")
+            {
+                return (Vec::new(), None);
+            }
+            (
+                Vec::new(),
+                Some(PlatformDiagnostic::SourceError {
+                    platform: source.to_string(),
+                    detail: format!("HTTP 404 from {source}"),
+                }),
+            )
+        }
+        Ok(resp) => match crate::util::check_status(&resp, source) {
+            Ok(()) => {
+                let body = String::from_utf8_lossy(&resp.body);
+                match parse_openfda_endpoint_json(&body, endpoint, limit) {
+                    Ok(v) => (v, None),
+                    Err(e) => (
+                        Vec::new(),
+                        Some(PlatformDiagnostic::SchemaChanged {
+                            platform: source.to_string(),
+                            detail: e.to_string(),
+                        }),
+                    ),
+                }
+            }
+            Err(e) => (
+                Vec::new(),
+                Some(PlatformDiagnostic::SourceError {
+                    platform: source.to_string(),
+                    detail: e.to_string(),
+                }),
+            ),
+        },
+        Err(bs_core::BeastError::HttpStatus(404)) => (Vec::new(), None),
+        Err(e) => (
+            Vec::new(),
+            Some(PlatformDiagnostic::SourceError {
+                platform: source.to_string(),
+                detail: e.to_string(),
+            }),
+        ),
+    }
+}
+
 async fn fetch_openfda_enforcement(
     fetcher: &dyn Fetcher,
     endpoint: &str,
@@ -3135,5 +3549,82 @@ mod tests {
         assert!(!list_global_safety_endpoints(Some(SafetyRegion::Europe), Some("FR")).is_empty());
         assert!(!list_global_safety_endpoints(Some(SafetyRegion::Americas), Some("BR")).is_empty());
         assert!(!list_global_safety_endpoints(Some(SafetyRegion::Asia), Some("KR")).is_empty());
+    }
+
+    #[test]
+    fn openfda_endpoint_urls_include_optional_key_and_parse_all_five() {
+        let u = build_openfda_endpoint_url_with_key(
+            OpenFdaEndpoint::FiveTenK,
+            "cardiac stent",
+            5,
+            Some("test-key-123"),
+        );
+        assert!(u.contains("/device/510k.json"));
+        assert!(u.contains("api_key=test%2Dkey%2D123"));
+
+        let no_key = build_openfda_endpoint_url_with_key(OpenFdaEndpoint::Ndc, "aspirin", 3, None);
+        assert!(no_key.contains("/drug/ndc.json"));
+        assert!(!no_key.contains("api_key="));
+
+        let ev = parse_openfda_endpoint_json(
+            r#"{"results":[{"safetyreportid":"1001","serious":"1","receiptdate":"20260101","primarysource":{"reportercountry":"US"},"patient":{"drug":[{"medicinalproduct":"ASPIRIN"}],"reaction":[{"reactionmeddrapt":"Nausea"}]}}]}"#,
+            OpenFdaEndpoint::Event,
+            5,
+        )
+        .expect("event");
+        assert_eq!(ev.len(), 1);
+        assert_eq!(ev[0].source, "openfda-event");
+        assert_eq!(ev[0].status_or_severity.as_deref(), Some("serious"));
+        assert!(ev[0].summary.contains("Nausea"));
+
+        let lbl = parse_openfda_endpoint_json(
+            r#"{"results":[{"set_id":"abc","effective_time":"20250101","openfda":{"brand_name":["Tylenol"],"manufacturer_name":["J&J"],"route":["ORAL"]},"indications_and_usage":["Pain relief"]}]}"#,
+            OpenFdaEndpoint::Label,
+            5,
+        )
+        .expect("label");
+        assert_eq!(lbl[0].title, "Tylenol");
+        assert_eq!(lbl[0].summary, "Pain relief");
+
+        let dfa = parse_openfda_endpoint_json(
+            r#"{"results":[{"application_number":"NDA019800","sponsor_name":"Pfizer","products":[{"brand_name":"Lipitor","marketing_status":"Prescription","dosage_form":"TABLET","route":"ORAL"}],"submissions":[{"submission_status_date":"19961217"}]}]}"#,
+            OpenFdaEndpoint::DrugsFda,
+            5,
+        )
+        .expect("drugsfda");
+        assert_eq!(dfa[0].identifier.as_deref(), Some("NDA019800"));
+        assert_eq!(dfa[0].title, "Lipitor");
+
+        let k = parse_openfda_endpoint_json(
+            r#"{"results":[{"k_number":"K123456","device_name":"Smart Pulse Oximeter","applicant":"MedTech Inc","decision_code":"SESE","decision_date":"2025-02-01","decision_description":"Substantially Equivalent"}]}"#,
+            OpenFdaEndpoint::FiveTenK,
+            5,
+        )
+        .expect("510k");
+        assert_eq!(k[0].identifier.as_deref(), Some("K123456"));
+        assert!(k[0].url.as_deref().unwrap().contains("K123456"));
+
+        let ndc = parse_openfda_endpoint_json(
+            r#"{"results":[{"product_ndc":"0069-0150","brand_name":"Zithromax","generic_name":"azithromycin","dosage_form":"TABLET","labeler_name":"Pfizer Labs","marketing_category":"NDA","listing_expiration_date":"20271231"}]}"#,
+            OpenFdaEndpoint::Ndc,
+            5,
+        )
+        .expect("ndc");
+        assert_eq!(ndc[0].identifier.as_deref(), Some("0069-0150"));
+        assert!(ndc[0].summary.contains("azithromycin"));
+    }
+
+    #[tokio::test]
+    async fn openfda_endpoint_treats_404_as_empty_result() {
+        let mock = MockFetcher::new().with_status(
+            "api.fda.gov/device/510k.json",
+            404,
+            "application/json",
+            r#"{"error":{"code":"NOT_FOUND","message":"No matches found!"}}"#,
+        );
+        let (recs, warn) =
+            fetch_openfda_endpoint(&mock, OpenFdaEndpoint::FiveTenK, "no-such-device", 5).await;
+        assert!(recs.is_empty());
+        assert!(warn.is_none());
     }
 }

@@ -4,6 +4,7 @@
 //! checks, perceptual Delta-E diffs (OKLab + CIE76), OKLCH color harmonies, perceptual
 //! OKLab mixing, Tailwind-style 11-step (`50`..`950`) shade scales, and curated palettes.
 
+pub mod grade;
 pub mod palette_extract;
 pub mod theme;
 
@@ -16,6 +17,11 @@ use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
 pub use crate::design::references::mdn_bcd_url;
+pub use grade::{
+    ApcaCheck, ColorIndustry, ColorPsychologyReport, CulturalNote, CvdPairIssue, GradeLetter,
+    GradeRuleFinding, GradeSeverity, OklchFixSuggestion, PaletteGradeReport, PaletteSwatch,
+    color_psychology, grade_palette, suggest_oklch_wcag_fix,
+};
 pub use palette_extract::{
     ExtractedPalette, ExtractedSwatch, ImageExtractError, extract_palette_from_bytes,
     extract_palette_from_file, extract_palette_from_rgb,
@@ -119,6 +125,7 @@ pub enum HarmonyScheme {
     Analogous,
     SplitComplementary,
     Tetradic,
+    Monochromatic,
 }
 
 impl HarmonyScheme {
@@ -130,6 +137,7 @@ impl HarmonyScheme {
             "analogous" | "analog" => Some(Self::Analogous),
             "split-complementary" | "split" | "split-comp" => Some(Self::SplitComplementary),
             "tetradic" | "square" | "tetrad" => Some(Self::Tetradic),
+            "monochromatic" | "mono" => Some(Self::Monochromatic),
             _ => None,
         }
     }
@@ -142,6 +150,7 @@ impl HarmonyScheme {
             Self::Analogous => &[-30.0, 0.0, 30.0],
             Self::SplitComplementary => &[0.0, 150.0, 210.0],
             Self::Tetradic => &[0.0, 90.0, 180.0, 270.0],
+            Self::Monochromatic => &[0.0],
         }
     }
 }
@@ -154,6 +163,7 @@ impl fmt::Display for HarmonyScheme {
             Self::Analogous => f.write_str("analogous"),
             Self::SplitComplementary => f.write_str("split-complementary"),
             Self::Tetradic => f.write_str("tetradic"),
+            Self::Monochromatic => f.write_str("monochromatic"),
         }
     }
 }
@@ -940,22 +950,47 @@ pub fn harmony(base: &str, scheme: HarmonyScheme) -> Result<HarmonyReport, Color
     let base_rgb = parse_color(base)?;
     let base_lch = rgb_to_oklch(base_rgb);
 
-    let colors = scheme
-        .angles()
-        .iter()
-        .map(|offset| {
-            let rgb = if *offset == 0.0 {
-                base_rgb
-            } else {
-                oklch_to_rgb(OkLch {
-                    l: base_lch.l,
-                    c: base_lch.c,
-                    h: (base_lch.h + offset).rem_euclid(360.0),
-                })
-            };
-            build_conversion(rgb)
-        })
-        .collect();
+    let colors = if scheme == HarmonyScheme::Monochromatic {
+        let steps: &[(f64, f64)] = &[
+            (-0.28, 0.65),
+            (-0.14, 0.85),
+            (0.0, 1.0),
+            (0.14, 0.78),
+            (0.28, 0.50),
+        ];
+        steps
+            .iter()
+            .map(|(dl, cs)| {
+                let rgb = if *dl == 0.0 && (*cs - 1.0).abs() < f64::EPSILON {
+                    base_rgb
+                } else {
+                    oklch_to_rgb(OkLch {
+                        l: (base_lch.l + dl).clamp(0.08, 0.96),
+                        c: (base_lch.c * cs).max(0.0),
+                        h: base_lch.h,
+                    })
+                };
+                build_conversion(rgb)
+            })
+            .collect()
+    } else {
+        scheme
+            .angles()
+            .iter()
+            .map(|offset| {
+                let rgb = if *offset == 0.0 {
+                    base_rgb
+                } else {
+                    oklch_to_rgb(OkLch {
+                        l: base_lch.l,
+                        c: base_lch.c,
+                        h: (base_lch.h + offset).rem_euclid(360.0),
+                    })
+                };
+                build_conversion(rgb)
+            })
+            .collect()
+    };
 
     Ok(HarmonyReport {
         base: rgb_to_hex(base_rgb),
@@ -1574,6 +1609,21 @@ mod tests {
 
         let tet = harmony(base, HarmonyScheme::Tetradic).unwrap();
         assert_eq!(tet.colors.len(), 4);
+
+        let mono = harmony(base, HarmonyScheme::Monochromatic).unwrap();
+        assert_eq!(mono.colors.len(), 5);
+        assert_eq!(
+            HarmonyScheme::parse_loose("monochromatic"),
+            Some(HarmonyScheme::Monochromatic)
+        );
+        assert_eq!(HarmonyScheme::Monochromatic.to_string(), "monochromatic");
+        assert!(mono.colors.iter().any(|c| c.hex == base));
+        // Hue stays tightly anchored across monochromatic ramp.
+        for c in &mono.colors {
+            let dh = (c.oklch.h - base_h).rem_euclid(360.0);
+            let dh_min = dh.min(360.0 - dh);
+            assert!(dh_min < 5.0, "hue drifted by {dh_min} deg");
+        }
     }
 
     #[test]

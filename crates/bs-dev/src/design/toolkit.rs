@@ -192,6 +192,11 @@ pub fn merge_design_specs(specs: &[DesignSpec]) -> Option<DesignSpec> {
     let mut radius_set = BTreeSet::new();
     let mut transitions = BTreeSet::new();
     let mut animations = BTreeSet::new();
+    let mut easings = BTreeSet::new();
+    let mut scroll_timelines = BTreeSet::new();
+    let mut view_transitions = BTreeSet::new();
+    let mut prefers_reduced_motion = false;
+    let mut libraries = BTreeSet::new();
     let mut shadows = BTreeSet::new();
     let mut urls = Vec::new();
     let mut score_sum = 0.0f32;
@@ -235,6 +240,19 @@ pub fn merge_design_specs(specs: &[DesignSpec]) -> Option<DesignSpec> {
         for a in &spec.motion_dna.animations {
             animations.insert(a.clone());
         }
+        for e in &spec.motion_dna.easings {
+            easings.insert(e.clone());
+        }
+        for st in &spec.motion_dna.scroll_timelines {
+            scroll_timelines.insert(st.clone());
+        }
+        for vt in &spec.motion_dna.view_transitions {
+            view_transitions.insert(vt.clone());
+        }
+        prefers_reduced_motion |= spec.motion_dna.prefers_reduced_motion;
+        for lib in &spec.motion_dna.libraries {
+            libraries.insert(lib.clone());
+        }
         for s in &spec.motion_dna.shadows {
             shadows.insert(s.clone());
         }
@@ -276,6 +294,11 @@ pub fn merge_design_specs(specs: &[DesignSpec]) -> Option<DesignSpec> {
         motion_dna: MotionDna {
             transitions: transitions.into_iter().collect(),
             animations: animations.into_iter().collect(),
+            easings: easings.into_iter().collect(),
+            scroll_timelines: scroll_timelines.into_iter().collect(),
+            view_transitions: view_transitions.into_iter().collect(),
+            prefers_reduced_motion,
+            libraries: libraries.into_iter().collect(),
             shadows: shadows.into_iter().collect(),
         },
         design_md: String::new(),
@@ -626,8 +649,7 @@ mod tests {
             border_radius: vec!["8px".into()],
             motion_dna: MotionDna {
                 transitions: vec!["150ms ease".into()],
-                animations: vec![],
-                shadows: vec![],
+                ..Default::default()
             },
             design_md: String::new(),
         }

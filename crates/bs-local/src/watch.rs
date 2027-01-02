@@ -165,6 +165,9 @@ pub struct TrackedItemState {
     pub last_page_sha256: Option<String>,
     /// Most recent page-diff excerpt.
     pub last_page_excerpt: Option<String>,
+    /// Most recent selector-extracted normalized text used for ordered diff reports.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_page_extracted: Option<String>,
     /// Most recent observation timestamp (Unix seconds).
     pub last_observed_at_unix: u64,
     /// Bounded recent price/stock history.
@@ -298,6 +301,7 @@ impl WatchStateStore {
                 last_stock: StockStatus::Unknown,
                 last_page_sha256: None,
                 last_page_excerpt: None,
+                last_page_extracted: None,
                 last_observed_at_unix: snapshot.observed_at_unix,
                 history: Vec::new(),
             });
@@ -380,6 +384,7 @@ impl WatchStateStore {
                 last_stock: StockStatus::Unknown,
                 last_page_sha256: None,
                 last_page_excerpt: None,
+                last_page_extracted: None,
                 last_observed_at_unix: observed_at_unix,
                 history: Vec::new(),
             });
@@ -409,6 +414,76 @@ impl WatchStateStore {
         entry.last_observed_at_unix = observed_at_unix;
         self.save(&state)?;
         Ok(alert)
+    }
+
+    /// Evaluates `selector` against `body`, persists the extracted fingerprint and
+    /// text atomically, and returns both any triggered [`WatchAlert`] and an ordered
+    /// [`SelectorDiffReport`] comparing the previous and current extracted values.
+    ///
+    /// Keeps [`Self::record_page_snapshot`] backwards-compatible for existing callers.
+    pub fn record_page_snapshot_with_selector(
+        &self,
+        url_or_key: &str,
+        body: &str,
+        selector: &WatchSelector,
+        observed_at_unix: u64,
+    ) -> Result<(Option<WatchAlert>, SelectorDiffReport)> {
+        let filtered = evaluate_watch_selector(selector, body);
+        let joined = filtered.extracted.join("\n");
+        let new_sha256 = filtered.fingerprint_sha256.clone();
+        let new_excerpt = truncate_excerpt(&joined, MAX_EXCERPT_CHARS);
+
+        let mut state = self.load()?;
+        let entry = state
+            .items
+            .entry(url_or_key.to_string())
+            .or_insert_with(|| TrackedItemState {
+                key: url_or_key.to_string(),
+                currency: String::new(),
+                atl_price_cents: None,
+                last_price_cents: None,
+                last_stock: StockStatus::Unknown,
+                last_page_sha256: None,
+                last_page_excerpt: None,
+                last_page_extracted: None,
+                last_observed_at_unix: observed_at_unix,
+                history: Vec::new(),
+            });
+
+        let previous_text = entry.last_page_extracted.as_deref();
+        let report = build_selector_diff_report(
+            selector,
+            previous_text,
+            &filtered.extracted,
+            filtered.matched,
+        );
+
+        let alert = match (&entry.last_page_sha256, &entry.last_page_excerpt) {
+            (Some(prev_hash), prev_excerpt) if prev_hash != &new_sha256 => {
+                let kind = WatchAlertKind::PageDiff {
+                    previous_sha256: prev_hash.clone(),
+                    new_sha256: new_sha256.clone(),
+                    previous_excerpt: prev_excerpt.clone().unwrap_or_default(),
+                    new_excerpt: new_excerpt.clone(),
+                };
+                let mut alert = WatchAlert {
+                    key: url_or_key.to_string(),
+                    kind,
+                    observed_at_unix,
+                    message: String::new(),
+                };
+                alert.message = format_watch_alert(&alert);
+                Some(alert)
+            }
+            _ => None,
+        };
+
+        entry.last_page_sha256 = Some(new_sha256);
+        entry.last_page_excerpt = Some(new_excerpt);
+        entry.last_page_extracted = (!joined.is_empty()).then_some(joined);
+        entry.last_observed_at_unix = observed_at_unix;
+        self.save(&state)?;
+        Ok((alert, report))
     }
 }
 
@@ -460,6 +535,8 @@ pub enum WatchSelectorKind {
     JsonPath,
     /// Lightweight CSS selector (e.g. `.price`, `#stock-status`, `span.price`).
     Css,
+    /// Lightweight built-in preset extractor (`headings`, `links`, `prices`, `text`).
+    Preset,
     /// Watch the full normalized body text without field filtering.
     #[default]
     FullText,
@@ -493,6 +570,15 @@ impl WatchSelector {
         }
     }
 
+    /// Creates a lightweight preset watch selector (`headings`, `links`, `prices`, `text`).
+    #[must_use]
+    pub fn preset(name: impl Into<String>) -> Self {
+        Self {
+            kind: WatchSelectorKind::Preset,
+            expression: name.into(),
+        }
+    }
+
     /// Creates a full-text watch selector.
     #[must_use]
     pub fn full_text() -> Self {
@@ -500,6 +586,187 @@ impl WatchSelector {
             kind: WatchSelectorKind::FullText,
             expression: String::new(),
         }
+    }
+}
+
+/// Ordered entry inside a [`SelectorDiffReport`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SelectorDiffEntry {
+    /// 0-based position in the extracted sequence.
+    pub index: usize,
+    /// Change classification: `"added"`, `"removed"`, `"changed"`, or `"unchanged"`.
+    pub change: String,
+    /// Previous value at this position, if any.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub before: Option<String>,
+    /// New value at this position, if any.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub after: Option<String>,
+}
+
+/// Structured ordered diff report comparing two selector-filtered snapshots.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SelectorDiffReport {
+    /// Selector used to extract both snapshots.
+    pub selector: WatchSelector,
+    /// Overall transition status (`"new"`, `"same"`, `"changed"`, `"removed"`).
+    pub status: String,
+    /// Whether the selector matched at least one item in the current body.
+    pub matched: bool,
+    /// Number of added lines/items.
+    pub added_lines: usize,
+    /// Number of removed lines/items.
+    pub removed_lines: usize,
+    /// Number of unchanged lines/items.
+    pub unchanged_lines: usize,
+    /// Ordered per-entry diff items.
+    pub entries: Vec<SelectorDiffEntry>,
+    /// Compact unified-diff summary string.
+    pub summary: String,
+}
+
+/// Builds a deterministic ordered [`SelectorDiffReport`] comparing `previous`
+/// extracted text (newline-delimited) against `next_extracted`.
+#[must_use]
+pub fn build_selector_diff_report(
+    selector: &WatchSelector,
+    previous: Option<&str>,
+    next_extracted: &[String],
+    matched: bool,
+) -> SelectorDiffReport {
+    let prev_lines: Vec<&str> = match previous {
+        Some(p) if !p.is_empty() => p.lines().collect(),
+        _ => Vec::new(),
+    };
+    let next_lines: Vec<&str> = next_extracted.iter().map(String::as_str).collect();
+
+    let (status, entries, added, removed, unchanged, summary) =
+        match (previous.is_some(), next_lines.is_empty()) {
+            (false, true) => ("same".to_string(), Vec::new(), 0, 0, 0, String::new()),
+            (false, false) => {
+                let mut entries = Vec::with_capacity(next_lines.len());
+                let mut summary = String::from("--- prev\n+++ next\n");
+                for (index, line) in next_lines.iter().enumerate() {
+                    summary.push('+');
+                    summary.push_str(line);
+                    summary.push('\n');
+                    entries.push(SelectorDiffEntry {
+                        index,
+                        change: "added".to_string(),
+                        before: None,
+                        after: Some((*line).to_string()),
+                    });
+                }
+                ("new".to_string(), entries, next_lines.len(), 0, 0, summary)
+            }
+            (true, true) => {
+                let mut entries = Vec::with_capacity(prev_lines.len());
+                let mut summary = String::from("--- prev\n+++ next\n");
+                for (index, line) in prev_lines.iter().enumerate() {
+                    summary.push('-');
+                    summary.push_str(line);
+                    summary.push('\n');
+                    entries.push(SelectorDiffEntry {
+                        index,
+                        change: "removed".to_string(),
+                        before: Some((*line).to_string()),
+                        after: None,
+                    });
+                }
+                (
+                    "removed".to_string(),
+                    entries,
+                    0,
+                    prev_lines.len(),
+                    0,
+                    summary,
+                )
+            }
+            (true, false) => {
+                let max_len = prev_lines.len().max(next_lines.len());
+                let mut entries = Vec::with_capacity(max_len);
+                let mut added = 0usize;
+                let mut removed = 0usize;
+                let mut unchanged = 0usize;
+                let mut summary = String::from("--- prev\n+++ next\n");
+                for index in 0..max_len {
+                    match (
+                        prev_lines.get(index).copied(),
+                        next_lines.get(index).copied(),
+                    ) {
+                        (Some(a), Some(b)) if a == b => {
+                            unchanged += 1;
+                            entries.push(SelectorDiffEntry {
+                                index,
+                                change: "unchanged".to_string(),
+                                before: Some(a.to_string()),
+                                after: Some(b.to_string()),
+                            });
+                        }
+                        (Some(a), Some(b)) => {
+                            removed += 1;
+                            added += 1;
+                            summary.push('-');
+                            summary.push_str(a);
+                            summary.push('\n');
+                            summary.push('+');
+                            summary.push_str(b);
+                            summary.push('\n');
+                            entries.push(SelectorDiffEntry {
+                                index,
+                                change: "changed".to_string(),
+                                before: Some(a.to_string()),
+                                after: Some(b.to_string()),
+                            });
+                        }
+                        (Some(a), None) => {
+                            removed += 1;
+                            summary.push('-');
+                            summary.push_str(a);
+                            summary.push('\n');
+                            entries.push(SelectorDiffEntry {
+                                index,
+                                change: "removed".to_string(),
+                                before: Some(a.to_string()),
+                                after: None,
+                            });
+                        }
+                        (None, Some(b)) => {
+                            added += 1;
+                            summary.push('+');
+                            summary.push_str(b);
+                            summary.push('\n');
+                            entries.push(SelectorDiffEntry {
+                                index,
+                                change: "added".to_string(),
+                                before: None,
+                                after: Some(b.to_string()),
+                            });
+                        }
+                        (None, None) => {}
+                    }
+                }
+                let is_same = added == 0 && removed == 0;
+                (
+                    if is_same { "same" } else { "changed" }.to_string(),
+                    entries,
+                    added,
+                    removed,
+                    unchanged,
+                    if is_same { String::new() } else { summary },
+                )
+            }
+        };
+
+    SelectorDiffReport {
+        selector: selector.clone(),
+        status,
+        matched,
+        added_lines: added,
+        removed_lines: removed,
+        unchanged_lines: unchanged,
+        entries,
+        summary,
     }
 }
 
@@ -528,6 +795,7 @@ pub fn evaluate_watch_selector(selector: &WatchSelector, body: &str) -> WatchFil
         }
         WatchSelectorKind::JsonPath => extract_json_path(body, &selector.expression),
         WatchSelectorKind::Css => extract_css_selector(body, &selector.expression),
+        WatchSelectorKind::Preset => extract_watch_preset(body, &selector.expression),
     };
     let joined = extracted.join("\n");
     WatchFilterResult {
@@ -789,6 +1057,29 @@ fn extract_css_selector(html: &str, expr: &str) -> Vec<String> {
         cursor = inner_end;
     }
     results
+}
+
+fn extract_watch_preset(body: &str, name: &str) -> Vec<String> {
+    match name.trim().to_ascii_lowercase().as_str() {
+        "headings" | "heading" => {
+            let mut out = Vec::new();
+            for tag in ["h1", "h2", "h3"] {
+                out.extend(extract_css_selector(body, tag));
+            }
+            out
+        }
+        "links" | "link" => extract_css_selector(body, "a"),
+        "prices" | "price" => extract_css_selector(body, ".price"),
+        "text" | "full_text" => {
+            let normalized = body.split_whitespace().collect::<Vec<_>>().join(" ");
+            if normalized.is_empty() {
+                Vec::new()
+            } else {
+                vec![normalized]
+            }
+        }
+        _ => Vec::new(),
+    }
 }
 
 fn sha256_hex_str(input: &str) -> String {
@@ -1138,5 +1429,97 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn record_page_snapshot_with_selector_emits_ordered_diff_reports() {
+        let dir = tempdir().unwrap();
+        let store = WatchStateStore::new(dir.path().join("selector_watch.json"));
+        let selector = WatchSelector::css("span.price");
+
+        // 1. Baseline snapshot -> status "new", no PageDiff alert yet.
+        let (a1, r1) = store
+            .record_page_snapshot_with_selector(
+                "https://shop.example/item",
+                r#"<span class="price">$10.00</span><span class="price">$20.00</span>"#,
+                &selector,
+                1000,
+            )
+            .unwrap();
+        assert!(a1.is_none());
+        assert_eq!(r1.status, "new");
+        assert!(r1.matched);
+        assert_eq!(r1.added_lines, 2);
+        assert_eq!(r1.entries.len(), 2);
+        assert_eq!(r1.entries[0].change, "added");
+        assert_eq!(r1.entries[0].after.as_deref(), Some("$10.00"));
+
+        // 2. Identical snapshot -> status "same", no alert.
+        let (a2, r2) = store
+            .record_page_snapshot_with_selector(
+                "https://shop.example/item",
+                r#"<div>unrelated banner changed</div><span class="price">$10.00</span><span class="price">$20.00</span>"#,
+                &selector,
+                1010,
+            )
+            .unwrap();
+        assert!(a2.is_none());
+        assert_eq!(r2.status, "same");
+        assert_eq!(r2.unchanged_lines, 2);
+        assert!(r2.summary.is_empty());
+
+        // 3. Price change + added third tier -> PageDiff alert + ordered diff report.
+        let (a3, r3) = store
+            .record_page_snapshot_with_selector(
+                "https://shop.example/item",
+                r#"<span class="price">$10.00</span><span class="price">$15.00</span><span class="price">$30.00</span>"#,
+                &selector,
+                1020,
+            )
+            .unwrap();
+        assert!(matches!(
+            a3.as_ref().map(|a| &a.kind),
+            Some(WatchAlertKind::PageDiff { .. })
+        ));
+        assert_eq!(r3.status, "changed");
+        assert_eq!(r3.unchanged_lines, 1);
+        assert_eq!(r3.removed_lines, 1);
+        assert_eq!(r3.added_lines, 2);
+        assert_eq!(r3.entries[0].change, "unchanged");
+        assert_eq!(r3.entries[1].change, "changed");
+        assert_eq!(r3.entries[1].before.as_deref(), Some("$20.00"));
+        assert_eq!(r3.entries[1].after.as_deref(), Some("$15.00"));
+        assert_eq!(r3.entries[2].change, "added");
+        assert_eq!(r3.entries[2].after.as_deref(), Some("$30.00"));
+        assert!(r3.summary.contains("-$20.00"));
+        assert!(r3.summary.contains("+$15.00"));
+        assert!(r3.summary.contains("+$30.00"));
+    }
+
+    #[test]
+    fn watch_selector_preset_and_json_path_removed_diff() {
+        let dir = tempdir().unwrap();
+        let store = WatchStateStore::new(dir.path().join("json_watch.json"));
+        let selector = WatchSelector::json_path("$.price");
+
+        let (_, r1) = store
+            .record_page_snapshot_with_selector("sku-1", r#"{"price": 42}"#, &selector, 100)
+            .unwrap();
+        assert_eq!(r1.status, "new");
+        let (alert, r2) = store
+            .record_page_snapshot_with_selector("sku-1", r#"{"other": 1}"#, &selector, 200)
+            .unwrap();
+        assert!(alert.is_some());
+        assert_eq!(r2.status, "removed");
+        assert!(!r2.matched);
+        assert_eq!(r2.removed_lines, 1);
+        assert_eq!(r2.entries[0].change, "removed");
+
+        let res = evaluate_watch_selector(
+            &WatchSelector::preset("headings"),
+            r#"<h1>Title</h1><h2>Section</h2>"#,
+        );
+        assert!(res.matched);
+        assert_eq!(res.extracted, vec!["Title", "Section"]);
     }
 }

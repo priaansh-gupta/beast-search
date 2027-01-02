@@ -130,33 +130,82 @@ impl IdeAdapter {
     fn resolve_auto(self, payload: &Value) -> Self {
         let is_opencode_env =
             std::env::var_os("OPENCODE").is_some() || std::env::var_os("OPENCODE_CLIENT").is_some();
-        self.resolve_auto_with_env(payload, is_opencode_env)
+        let is_gemini_env = std::env::var_os("GEMINI_CLI").is_some();
+        let is_antigravity_env = std::env::var_os("ANTIGRAVITY").is_some()
+            || std::env::var_os("ANTIGRAVITY_AGENT").is_some();
+        self.resolve_auto_with_envs(payload, is_opencode_env, is_gemini_env, is_antigravity_env)
     }
 
+    #[cfg(test)]
     fn resolve_auto_with_env(self, payload: &Value, is_opencode_env: bool) -> Self {
+        self.resolve_auto_with_envs(payload, is_opencode_env, false, false)
+    }
+
+    fn resolve_auto_with_envs(
+        self,
+        payload: &Value,
+        is_opencode_env: bool,
+        is_gemini_env: bool,
+        is_antigravity_env: bool,
+    ) -> Self {
         if self != Self::Auto {
             return self;
         }
-        if is_opencode_env {
-            return Self::OpenCode;
-        }
-        let Some(obj) = payload.as_object() else {
-            return Self::ClaudeCode;
-        };
-        if obj.contains_key("opencode_version")
-            || obj.contains_key("opencode")
-            || obj
-                .get("client")
+        if let Some(obj) = payload.as_object() {
+            let tool_name = obj
+                .get("tool_name")
+                .or_else(|| obj.get("toolName"))
                 .and_then(Value::as_str)
-                .is_some_and(|s| s.eq_ignore_ascii_case("opencode"))
-            || (obj.contains_key("sessionID") && obj.contains_key("messageID"))
-        {
+                .unwrap_or("");
+            if obj.contains_key("opencode_version")
+                || obj.contains_key("opencode")
+                || obj
+                    .get("client")
+                    .and_then(Value::as_str)
+                    .is_some_and(|s| s.eq_ignore_ascii_case("opencode"))
+                || (obj.contains_key("sessionID") && obj.contains_key("messageID"))
+            {
+                return Self::OpenCode;
+            } else if obj.contains_key("cursor_version")
+                || obj.contains_key("workspace_roots")
+                || (obj.contains_key("conversation_id") && obj.contains_key("generation_id"))
+            {
+                return Self::Cursor;
+            } else if obj.contains_key("antigravity_version")
+                || obj.contains_key("antigravity")
+                || obj
+                    .get("client")
+                    .and_then(Value::as_str)
+                    .is_some_and(|s| s.eq_ignore_ascii_case("antigravity"))
+                || matches!(tool_name, "search_web" | "read_url_content" | "run_command")
+            {
+                return Self::Antigravity;
+            } else if obj.contains_key("gemini_version")
+                || obj.contains_key("gemini")
+                || obj.get("client").and_then(Value::as_str).is_some_and(|s| {
+                    s.eq_ignore_ascii_case("gemini") || s.eq_ignore_ascii_case("gemini-cli")
+                })
+                || matches!(
+                    tool_name,
+                    "google_web_search" | "web_fetch" | "run_shell_command"
+                )
+            {
+                return Self::Gemini;
+            } else if obj.contains_key("codex_version")
+                || obj
+                    .get("client")
+                    .and_then(Value::as_str)
+                    .is_some_and(|s| s.eq_ignore_ascii_case("codex"))
+            {
+                return Self::Codex;
+            }
+        }
+        if is_opencode_env {
             Self::OpenCode
-        } else if obj.contains_key("cursor_version")
-            || obj.contains_key("workspace_roots")
-            || (obj.contains_key("conversation_id") && obj.contains_key("generation_id"))
-        {
-            Self::Cursor
+        } else if is_antigravity_env {
+            Self::Antigravity
+        } else if is_gemini_env {
+            Self::Gemini
         } else {
             Self::ClaudeCode
         }
@@ -349,12 +398,21 @@ pub fn run_hook_with_command(
     let Ok(mut child) = cmd.spawn() else {
         return fail_open();
     };
-    if let Some(mut stdin) = child.stdin.take() {
-        let _ = stdin.write_all(stdin_json.as_bytes());
-    }
+    let writer = child.stdin.take().map(|mut stdin| {
+        let bytes = stdin_json.as_bytes().to_vec();
+        std::thread::spawn(move || {
+            let _ = stdin.write_all(&bytes);
+        })
+    });
     let Ok(output) = child.wait_with_output() else {
+        if let Some(handle) = writer {
+            let _ = handle.join();
+        }
         return fail_open();
     };
+    if let Some(handle) = writer {
+        let _ = handle.join();
+    }
     if !output.status.success() {
         return fail_open();
     }
@@ -421,24 +479,23 @@ fn format_deny_response(ide: IdeAdapter, event: HookEvent, reason: &str) -> Stri
 }
 
 fn format_intercept_message(kind: &InterceptKind, mode: HookMode) -> String {
+    let jq = |s: &str| serde_json::to_string(s).unwrap_or_else(|_| "\"\"".to_string());
     let action_hint = match kind {
         InterceptKind::Search { query } => {
-            let q = query.as_deref().unwrap_or("<query>");
-            format!("bs_run(action=\"search\", query=\"{q}\") or bs search \"{q}\" --json")
+            let q = jq(query.as_deref().unwrap_or("<query>"));
+            format!("bs_run(action=\"search\", query={q}) or bs search {q} --json")
         }
         InterceptKind::Fetch { url } => {
-            let u = url.as_deref().unwrap_or("<url>");
-            format!(
-                "bs_run(action=\"fetch\", url=\"{u}\", text_only=true) or bs fetch \"{u}\" --text-only"
-            )
+            let u = jq(url.as_deref().unwrap_or("<url>"));
+            format!("bs_run(action=\"fetch\", url={u}, text_only=true) or bs fetch {u} --text-only")
         }
         InterceptKind::Crawl { url } => {
-            let u = url.as_deref().unwrap_or("<url>");
-            format!("bs_run(action=\"crawl\", url=\"{u}\") or bs crawl \"{u}\" --json")
+            let u = jq(url.as_deref().unwrap_or("<url>"));
+            format!("bs_run(action=\"crawl\", url={u}) or bs crawl {u} --json")
         }
         InterceptKind::Extract { url } => {
-            let u = url.as_deref().unwrap_or("<url>");
-            format!("bs_run(action=\"extract\", url=\"{u}\") or bs extract \"{u}\" --json")
+            let u = jq(url.as_deref().unwrap_or("<url>"));
+            format!("bs_run(action=\"extract\", url={u}) or bs extract {u} --json")
         }
     };
     match mode {

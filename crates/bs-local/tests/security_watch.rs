@@ -36,6 +36,7 @@ fn concurrent_watch_state_saves_succeed_without_temp_file_leaks() {
                             last_stock: StockStatus::InStock,
                             last_page_sha256: None,
                             last_page_excerpt: None,
+                            last_page_extracted: None,
                             last_observed_at_unix: (1_700_000_000 + iter) as u64,
                             history: vec![PriceSnapshot {
                                 price_cents: (1000 + tid * 100 + iter) as u64,

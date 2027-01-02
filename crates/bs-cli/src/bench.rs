@@ -357,17 +357,8 @@ pub fn save_search_record(dir: &Path, record: &RecordedSearchResponse) -> Result
     let path = record_file_path(dir, &record.query);
     let json = serde_json::to_vec_pretty(record)
         .map_err(|e| BeastError::Config(format!("failed to serialize search record: {e}")))?;
-    let seq = RECORD_TMP_SEQ.fetch_add(1, Ordering::Relaxed);
-    let file_name = path
-        .file_name()
-        .and_then(|n| n.to_str())
-        .unwrap_or("record.json");
-    let tmp_path = dir.join(format!(".{file_name}.{}.{seq}.tmp", std::process::id()));
-    std::fs::write(&tmp_path, &json)?;
-    if let Err(err) = std::fs::rename(&tmp_path, &path) {
-        let _ = std::fs::remove_file(&tmp_path);
-        return Err(err.into());
-    }
+    let _ = RECORD_TMP_SEQ.fetch_add(1, Ordering::Relaxed);
+    bs_core::fs_atomic::atomic_write_bytes(&path, &json)?;
     Ok(path)
 }
 

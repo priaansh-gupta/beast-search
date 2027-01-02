@@ -5,6 +5,7 @@ use std::collections::HashSet;
 use std::sync::Arc;
 use std::time::Instant;
 
+use async_trait::async_trait;
 use bs_core::traits::{Fetcher, SearchProvider};
 use bs_search::MetaSearchEngine;
 
@@ -25,17 +26,42 @@ use crate::sources::{
     hydrate_outbound_links, hydrate_selected_bodies,
 };
 use crate::types::{
-    AngleQuery, MAX_DEPTH, ResearchAngle, ResearchConfig, ResearchDossier, ResearchError,
-    ResearchResult,
+    AngleQuery, ByoMode, MAX_DEPTH, ResearchAngle, ResearchConfig, ResearchDocument,
+    ResearchDossier, ResearchError, ResearchResult,
 };
 use crate::window::{CivilDate, DateRange, ResearchSource, filter_strictly_before_date};
 
 const MAX_EXPANSION_LINKS_FETCHED: usize = 3;
 
+/// Optional BYO (bring-your-own-key) search and rerank callbacks invoked
+/// only after zero-key sources have run, bounded by [`crate::types::ByoResearchPolicy`].
+#[async_trait]
+pub trait ByoResearchHook: Send + Sync {
+    /// Short provider identifier used in warnings and diagnostics.
+    fn name(&self) -> &'static str {
+        "byo"
+    }
+
+    /// Optional fallback/supplemental search callback returning candidate documents.
+    async fn search(&self, _query: &str, _limit: usize) -> bs_core::Result<Vec<ResearchDocument>> {
+        Ok(Vec::new())
+    }
+
+    /// Optional rerank callback reordering fused zero-key (and optional BYO) documents.
+    async fn rerank(
+        &self,
+        _query: &str,
+        docs: Vec<ResearchDocument>,
+    ) -> bs_core::Result<Vec<ResearchDocument>> {
+        Ok(docs)
+    }
+}
+
 /// Deterministic zero-LLM deep research orchestrator.
 pub struct ResearchEngine {
     fetcher: Arc<dyn Fetcher>,
     search_provider: Arc<dyn SearchProvider>,
+    byo_hook: Option<Arc<dyn ByoResearchHook>>,
     config: ResearchConfig,
 }
 
@@ -48,6 +74,7 @@ impl ResearchEngine {
         Self {
             fetcher,
             search_provider,
+            byo_hook: None,
             config,
         }
     }
@@ -62,8 +89,16 @@ impl ResearchEngine {
         Self {
             fetcher,
             search_provider,
+            byo_hook: None,
             config,
         }
+    }
+
+    /// Attaches an optional zero-key-first [`ByoResearchHook`] governed by `config.byo_policy`.
+    #[must_use]
+    pub fn with_byo_hook(mut self, hook: Arc<dyn ByoResearchHook>) -> Self {
+        self.byo_hook = Some(hook);
+        self
     }
 
     /// Returns the active [`ResearchConfig`].
@@ -218,6 +253,34 @@ impl ResearchEngine {
             }
         }
 
+        let mut byo_calls_used = 0usize;
+        let cache_hits = 0usize;
+        let zero_key_candidates = batches.iter().map(|b| b.docs.len()).sum::<usize>();
+        let should_invoke_byo = match self.config.byo_policy.mode {
+            ByoMode::Off => false,
+            ByoMode::Fallback => zero_key_candidates < self.config.byo_policy.min_zero_key_docs,
+            ByoMode::Always => true,
+        };
+
+        if !self.config.offline
+            && should_invoke_byo
+            && let Some(ref hook) = self.byo_hook
+            && byo_calls_used < self.config.byo_policy.max_calls
+        {
+            byo_calls_used += 1;
+            match hook.search(&normalized, self.config.hits_per_query).await {
+                Ok(byo_docs) if !byo_docs.is_empty() => {
+                    total_candidates += byo_docs.len();
+                    batches.push(RankedBatch {
+                        weight: 1.0,
+                        docs: byo_docs,
+                    });
+                }
+                Ok(_) => {}
+                Err(err) => warnings.push(format!("byo({}) search: {err}", hook.name())),
+            }
+        }
+
         if let Some(ref range) = active_range {
             filter_batches_by_date_range(&mut batches, range);
         }
@@ -247,6 +310,28 @@ impl ResearchEngine {
                 "minhash/mmr dedup: dropped {dropped_dups} near-duplicate sources"
             ));
         }
+
+        if !self.config.offline
+            && should_invoke_byo
+            && !selected.is_empty()
+            && let Some(ref hook) = self.byo_hook
+            && byo_calls_used < self.config.byo_policy.max_calls
+        {
+            byo_calls_used += 1;
+            match hook.rerank(&normalized, selected.clone()).await {
+                Ok(reranked) if !reranked.is_empty() => {
+                    selected = reranked;
+                }
+                Ok(_) => {}
+                Err(err) => warnings.push(format!("byo({}) rerank: {err}", hook.name())),
+            }
+        }
+
+        let byo_calls_remaining = self
+            .config
+            .byo_policy
+            .max_calls
+            .saturating_sub(byo_calls_used);
 
         if effective_fetch_pages && !self.config.offline && !selected.is_empty() {
             hydrate_selected_bodies(
@@ -302,6 +387,9 @@ impl ResearchEngine {
             conflicts,
             stale_citations,
             follow_up_queries,
+            byo_calls_used,
+            byo_calls_remaining,
+            cache_hits,
             summary_markdown,
         })
     }
@@ -538,12 +626,13 @@ fn dedup_warnings_preserving_order(warnings: Vec<String>) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use std::sync::Mutex;
+    use std::sync::atomic::{AtomicUsize, Ordering};
 
-    use async_trait::async_trait;
     use bs_core::traits::{FetchRequest, FetchResponse, SearchHit, SearchResult};
     use bytes::Bytes;
 
     use super::*;
+    use crate::types::{ByoResearchPolicy, SourceKind};
 
     struct RecordingFetcher {
         urls: Arc<Mutex<Vec<String>>>,
@@ -631,5 +720,161 @@ mod tests {
             !dossier.citations.iter().any(|c| c.engine == "vuln"),
             "explicit sources must not inject auto-routed vuln citations"
         );
+    }
+
+    struct CountingByoHook {
+        search_calls: Arc<AtomicUsize>,
+        rerank_calls: Arc<AtomicUsize>,
+    }
+
+    #[async_trait]
+    impl ByoResearchHook for CountingByoHook {
+        fn name(&self) -> &'static str {
+            "mock-byo"
+        }
+
+        async fn search(
+            &self,
+            _query: &str,
+            _limit: usize,
+        ) -> bs_core::Result<Vec<ResearchDocument>> {
+            self.search_calls.fetch_add(1, Ordering::SeqCst);
+            Ok(vec![ResearchDocument {
+                url: "https://byo.example/doc".to_string(),
+                domain: "byo.example".to_string(),
+                title: "BYO Fallback Result".to_string(),
+                snippet: "Supplemental result from BYO provider.".to_string(),
+                body: String::new(),
+                source_kind: SourceKind::Web,
+                engine: "mock-byo".to_string(),
+                published_year: Some(2026),
+                published_date: Some("2026-01-10".to_string()),
+                rrf_score: 0.5,
+                depth: 1,
+                origin_angle: ResearchAngle::Overview,
+                outbound_links: Vec::new(),
+            }])
+        }
+
+        async fn rerank(
+            &self,
+            _query: &str,
+            mut docs: Vec<ResearchDocument>,
+        ) -> bs_core::Result<Vec<ResearchDocument>> {
+            self.rerank_calls.fetch_add(1, Ordering::SeqCst);
+            docs.reverse();
+            Ok(docs)
+        }
+    }
+
+    struct ZeroResultSearch;
+
+    #[async_trait]
+    impl SearchProvider for ZeroResultSearch {
+        fn name(&self) -> &'static str {
+            "zero"
+        }
+
+        async fn search(&self, query: &str, _limit: usize) -> bs_core::Result<SearchResult> {
+            Ok(SearchResult {
+                query: query.to_string(),
+                hits: Vec::new(),
+                ..Default::default()
+            })
+        }
+    }
+
+    #[tokio::test]
+    async fn byo_policy_is_zero_key_first_and_respects_mode_and_budget() {
+        let urls = Arc::new(Mutex::new(Vec::new()));
+        let fetcher: Arc<dyn Fetcher> = Arc::new(RecordingFetcher {
+            urls: Arc::clone(&urls),
+        });
+
+        // 1. Off mode never calls BYO even when zero-key returns empty.
+        let s_off = Arc::new(AtomicUsize::new(0));
+        let r_off = Arc::new(AtomicUsize::new(0));
+        let off_engine = ResearchEngine::with_search_provider(
+            Arc::clone(&fetcher),
+            Arc::new(ZeroResultSearch),
+            ResearchConfig {
+                sources: Some(vec![ResearchSource::Web]),
+                include_academic: false,
+                max_steps: 1,
+                byo_policy: ByoResearchPolicy {
+                    mode: ByoMode::Off,
+                    max_calls: 2,
+                    min_zero_key_docs: 1,
+                },
+                ..Default::default()
+            },
+        )
+        .with_byo_hook(Arc::new(CountingByoHook {
+            search_calls: Arc::clone(&s_off),
+            rerank_calls: Arc::clone(&r_off),
+        }));
+        let d_off = off_engine.research("zero key test").await.unwrap();
+        assert_eq!(s_off.load(Ordering::SeqCst), 0);
+        assert_eq!(r_off.load(Ordering::SeqCst), 0);
+        assert_eq!(d_off.byo_calls_used, 0);
+        assert_eq!(d_off.byo_calls_remaining, 2);
+
+        // 2. Fallback mode invokes BYO when zero-key returns empty, bounded by max_calls.
+        let s_fb = Arc::new(AtomicUsize::new(0));
+        let r_fb = Arc::new(AtomicUsize::new(0));
+        let fb_engine = ResearchEngine::with_search_provider(
+            Arc::clone(&fetcher),
+            Arc::new(ZeroResultSearch),
+            ResearchConfig {
+                sources: Some(vec![ResearchSource::Web]),
+                include_academic: false,
+                max_steps: 1,
+                byo_policy: ByoResearchPolicy {
+                    mode: ByoMode::Fallback,
+                    max_calls: 2,
+                    min_zero_key_docs: 1,
+                },
+                ..Default::default()
+            },
+        )
+        .with_byo_hook(Arc::new(CountingByoHook {
+            search_calls: Arc::clone(&s_fb),
+            rerank_calls: Arc::clone(&r_fb),
+        }));
+        let d_fb = fb_engine.research("fallback test").await.unwrap();
+        assert_eq!(s_fb.load(Ordering::SeqCst), 1);
+        assert_eq!(r_fb.load(Ordering::SeqCst), 1);
+        assert_eq!(d_fb.byo_calls_used, 2);
+        assert_eq!(d_fb.byo_calls_remaining, 0);
+        assert!(d_fb.citations.iter().any(|c| c.engine == "mock-byo"));
+
+        // 3. Always mode invokes BYO even when zero-key succeeds, respecting max_calls=1.
+        let s_alw = Arc::new(AtomicUsize::new(0));
+        let r_alw = Arc::new(AtomicUsize::new(0));
+        let alw_engine = ResearchEngine::with_search_provider(
+            fetcher,
+            Arc::new(EmptySearch),
+            ResearchConfig {
+                sources: Some(vec![ResearchSource::Web]),
+                include_academic: false,
+                max_steps: 1,
+                byo_policy: ByoResearchPolicy {
+                    mode: ByoMode::Always,
+                    max_calls: 1,
+                    min_zero_key_docs: 1,
+                },
+                ..Default::default()
+            },
+        )
+        .with_byo_hook(Arc::new(CountingByoHook {
+            search_calls: Arc::clone(&s_alw),
+            rerank_calls: Arc::clone(&r_alw),
+        }));
+        let d_alw = alw_engine.research("always test").await.unwrap();
+        assert_eq!(s_alw.load(Ordering::SeqCst), 1);
+        assert_eq!(r_alw.load(Ordering::SeqCst), 0);
+        assert_eq!(d_alw.byo_calls_used, 1);
+        assert_eq!(d_alw.byo_calls_remaining, 0);
+        assert_eq!(d_alw.cache_hits, 0);
     }
 }

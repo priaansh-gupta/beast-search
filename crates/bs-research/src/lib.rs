@@ -35,7 +35,7 @@ pub use decompose::{
     EntityHopSuggestion, decompose_query, expand_queries_from_docs, extract_outbound_links,
     extract_top_entities_bm25, normalize_query, tokenize_significant,
 };
-pub use pipeline::ResearchEngine;
+pub use pipeline::{ByoResearchHook, ResearchEngine};
 pub use render::render_dossier_markdown;
 pub use rerank::{
     HitsScore, MINHASH_PERMUTATIONS, RankedBatch, SHINGLE_WIDTH, compute_hits_scores,
@@ -52,11 +52,12 @@ pub use router::{
     score_with_confidence,
 };
 pub use types::{
-    AngleQuery, CitationEntry, Comment, CompressedPassage, ConflictFinding, ConflictKind,
-    DEFAULT_BUDGET_TOKENS, DEFAULT_DEDUP_THRESHOLD, DEFAULT_DEPTH, DEFAULT_MAX_STEPS,
-    DEFAULT_MMR_LAMBDA, DEFAULT_PER_DOMAIN, DEFAULT_REFERENCE_YEAR, DEFAULT_RRF_K,
-    DEFAULT_STALE_AFTER_YEARS, IdfMode, MAX_DEPTH, ResearchAngle, ResearchConfig, ResearchDocument,
-    ResearchDossier, ResearchError, ResearchResult, ResearchRunMetrics, SourceKind,
+    AngleQuery, ByoMode, ByoResearchPolicy, CitationEntry, Comment, CompressedPassage,
+    ConflictFinding, ConflictKind, DEFAULT_BUDGET_TOKENS, DEFAULT_DEDUP_THRESHOLD, DEFAULT_DEPTH,
+    DEFAULT_MAX_STEPS, DEFAULT_MMR_LAMBDA, DEFAULT_PER_DOMAIN, DEFAULT_REFERENCE_YEAR,
+    DEFAULT_RRF_K, DEFAULT_STALE_AFTER_YEARS, IdfMode, MAX_DEPTH, ResearchAngle, ResearchConfig,
+    ResearchDocument, ResearchDossier, ResearchError, ResearchResult, ResearchRunMetrics,
+    SourceKind,
 };
 pub use window::{
     CivilDate, DEFAULT_RESEARCH_SOURCES, DateMatch, DateRange, DurationSpec, DurationUnit,

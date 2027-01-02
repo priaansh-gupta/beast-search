@@ -63,6 +63,30 @@ pub fn synthesize_design_md(spec: &DesignSpec) -> String {
     for (i, r) in spec.border_radius.iter().enumerate() {
         out.push_str(&format!("  r{i}: \"{r}\"\n"));
     }
+    out.push_str("```\n\n");
+
+    out.push_str("## Motion DNA\n\n```yaml\nmotion:\n");
+    out.push_str(&format!(
+        "  prefersReducedMotion: {}\n",
+        spec.motion_dna.prefers_reduced_motion
+    ));
+    for (key, vals) in [
+        ("transitions", &spec.motion_dna.transitions),
+        ("animations", &spec.motion_dna.animations),
+        ("easings", &spec.motion_dna.easings),
+        ("scrollTimelines", &spec.motion_dna.scroll_timelines),
+        ("viewTransitions", &spec.motion_dna.view_transitions),
+        ("libraries", &spec.motion_dna.libraries),
+        ("shadows", &spec.motion_dna.shadows),
+    ] {
+        if !vals.is_empty() {
+            out.push_str(&format!("  {key}:\n"));
+            for v in vals {
+                let escaped = v.replace('"', "\\\"");
+                out.push_str(&format!("    - \"{escaped}\"\n"));
+            }
+        }
+    }
     out.push_str("```\n");
     out
 }

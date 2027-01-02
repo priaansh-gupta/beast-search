@@ -98,8 +98,21 @@ pub(crate) async fn run_news(
     let mut q = NewsQuery::new(query);
     q.sources = parsed_sources;
     q.topic = topic;
+    q.country = opt_str(args, "country").map(|s| s.to_ascii_uppercase());
     q.currency = opt_str(args, "currency").map(|s| s.to_ascii_uppercase());
     q.impact = opt_str(args, "impact").map(str::to_string);
+    q.window = opt_str(args, "window").map(str::to_string);
+    if let Some(days_val) = args.get("days")
+        && !days_val.is_null()
+    {
+        let days = days_val
+            .as_u64()
+            .and_then(|d| u32::try_from(d).ok())
+            .ok_or_else(|| "days must be a non-negative integer".to_string())?;
+        q.days = Some(days);
+    }
+    q.since = opt_str(args, "since").map(str::to_string);
+    q.until = opt_str(args, "until").map(str::to_string);
     let limit = parse_number(args.get("limit"), DEFAULT_LIMIT).min(50);
     if limit == 0 {
         return to_json(&empty_social_response::<bs_social::NewsItem>(query));
@@ -558,18 +571,37 @@ pub(crate) async fn run_youtube(
         || query_lower.starts_with("https://")
         || query_lower.contains("youtube.com/")
         || query_lower.contains("youtu.be/");
-    if looks_like_yt_url && let Some(vid) = bs_social::youtube::extract_video_id(query) {
+    let looks_like_bare_video_id = query.len() == 11
+        && query
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+        && (action.as_deref() == Some("transcript")
+            || query.chars().any(|c| c.is_ascii_uppercase())
+            || query.chars().any(|c| c.is_ascii_digit())
+            || query.contains('-')
+            || query.contains('_'));
+    let transcript_target = if looks_like_yt_url {
+        bs_social::youtube::extract_video_id(query).map(|vid| (vid, query.to_string()))
+    } else if looks_like_bare_video_id {
+        Some((
+            query.to_string(),
+            format!("https://www.youtube.com/watch?v={query}"),
+        ))
+    } else {
+        None
+    };
+    if let Some((vid, watch_url)) = transcript_target {
         let lang = opt_str(args, "lang");
         let quote = opt_str(args, "quote");
-        if let Ok(mut transcript) = svc.youtube_transcript(query, lang, quote).await {
+        if let Ok(mut transcript) = svc.youtube_transcript(&watch_url, lang, quote).await {
             strip_cli_flag_warnings(&mut transcript.warnings);
             return to_json(&transcript);
         }
         let started = std::time::Instant::now();
-        let oembed = bs_social::youtube::fetch_oembed(Arc::clone(&services.fetcher), query)
+        let oembed = bs_social::youtube::fetch_oembed(Arc::clone(&services.fetcher), &watch_url)
             .await
             .map_err(|e| e.to_string())?;
-        let watch_url = format!("https://www.youtube.com/watch?v={vid}");
+        let canonical_url = format!("https://www.youtube.com/watch?v={vid}");
         let title = oembed.title.unwrap_or_else(|| vid.clone());
         return to_json(&serde_json::json!({
             "query": query,
@@ -577,7 +609,7 @@ pub(crate) async fn run_youtube(
             "title": title,
             "author_name": oembed.author_name,
             "channel": oembed.author_name,
-            "url": watch_url,
+            "url": canonical_url,
             "thumbnail_url": oembed.thumbnail_url,
             "elapsed_ms": started.elapsed().as_millis() as u64,
             "warnings": [],
@@ -833,9 +865,15 @@ pub(crate) async fn run_papers(
                 "openalex" => PaperSource::OpenAlex,
                 "semanticscholar" | "semantic_scholar" | "s2" => PaperSource::SemanticScholar,
                 "europepmc" | "europe_pmc" | "pmc" => PaperSource::EuropePmc,
+                "pubmed" | "pmid" | "ncbi" => PaperSource::PubMed,
+                "biorxiv" => PaperSource::BioRxiv,
+                "medrxiv" => PaperSource::MedRxiv,
+                "clinicaltrials" | "clinical_trials" | "ctgov" | "trials" => {
+                    PaperSource::ClinicalTrials
+                }
                 other => {
                     return Err(format!(
-                        "unsupported papers source '{other}': expected arxiv, openalex, semanticscholar, or europepmc"
+                        "unsupported papers source '{other}': expected arxiv, openalex, semanticscholar, europepmc, pubmed, biorxiv, medrxiv, or clinicaltrials"
                     ));
                 }
             };
@@ -1469,6 +1507,11 @@ pub(crate) async fn run_design(
     }
     let svc = DevService::new(Arc::clone(&services.fetcher));
     let res = svc.extract_design(&req).await.map_err(|e| e.to_string())?;
+    let want_grade = args.get("grade").and_then(Value::as_bool).unwrap_or(false)
+        || opt_str(args, "action").is_some_and(|a| a.eq_ignore_ascii_case("grade"));
+    if want_grade {
+        return to_json(&bs_dev::design::grade_design(&res));
+    }
     if let Some(fmt) = opt_str(args, "export") {
         return match fmt.to_ascii_lowercase().as_str() {
             "dtcg" | "json" => to_json(&bs_dev::design::export_dtcg_json(&res)),
@@ -1544,6 +1587,7 @@ pub(crate) async fn run_audit(
         let report = bs_dev::audit::check_a11y(&sel);
         return to_json(&report);
     }
+    let mut want_sarif = false;
     if let Some(fmt_val) = args.get("format")
         && !fmt_val.is_null()
     {
@@ -1555,6 +1599,7 @@ pub(crate) async fn run_audit(
                 "INVALID_ARGS: unsupported audit format '{fmt_str}': expected json or sarif"
             ));
         }
+        want_sarif = fmt_str.eq_ignore_ascii_case("sarif");
     }
     let mut req = AuditRequest::new(url);
     req.max_graph_pages = parse_limit_strict(args.get("max_graph_pages"), 0, 0, 50)?;
@@ -1565,6 +1610,55 @@ pub(crate) async fn run_audit(
             "url": res.url,
             "keywords": res.aeo.keywords,
         }));
+    }
+    if want_sarif {
+        let rules: Vec<Value> = res
+            .issues
+            .iter()
+            .map(|issue| {
+                json!({
+                    "id": issue.code,
+                    "shortDescription": { "text": issue.message },
+                })
+            })
+            .collect();
+        let results: Vec<Value> = res
+            .issues
+            .iter()
+            .map(|issue| {
+                let sev = format!("{:?}", issue.severity).to_ascii_lowercase();
+                let level = match sev.as_str() {
+                    "error" | "critical" | "high" => "error",
+                    "warning" | "warn" | "medium" => "warning",
+                    _ => "note",
+                };
+                json!({
+                    "ruleId": issue.code,
+                    "level": level,
+                    "message": { "text": issue.message },
+                    "locations": [{
+                        "physicalLocation": {
+                            "artifactLocation": { "uri": res.url }
+                        }
+                    }]
+                })
+            })
+            .collect();
+        let sarif = json!({
+            "$schema": "https://json.schemastore.org/sarif-2.1.0.json",
+            "version": "2.1.0",
+            "runs": [{
+                "tool": {
+                    "driver": {
+                        "name": "beast-search",
+                        "version": env!("CARGO_PKG_VERSION"),
+                        "rules": rules,
+                    }
+                },
+                "results": results,
+            }]
+        });
+        return to_json(&sarif);
     }
     to_json(&res)
 }
@@ -1604,12 +1698,16 @@ pub(crate) async fn run_local(
         return to_json(&report);
     }
 
-    let query = req_str(args, "query")?.to_string();
     let limit = parse_number(args.get("limit"), 25).clamp(1, 200);
     let sessions = args
         .get("sessions")
         .and_then(Value::as_bool)
         .unwrap_or(false);
+    let query = if sessions {
+        opt_str(args, "query").unwrap_or("").to_string()
+    } else {
+        req_str(args, "query")?.to_string()
+    };
 
     if sessions {
         let policy = SecurityPolicy::new(allow_local_roots.to_vec());
@@ -2395,5 +2493,69 @@ mod tests {
         let parsed: Value = serde_json::from_str(&out).expect("valid JSON");
         let entries = parsed["entries"].as_array().expect("entries array");
         assert_eq!(entries.len(), 2, "expected exactly 2 truncated entries");
+    }
+
+    #[tokio::test]
+    async fn news_recency_params_wired_without_fallback_warning() {
+        let urls = Arc::new(Mutex::new(Vec::new()));
+        let fetcher = Arc::new(RecordingFetcher {
+            urls: Arc::clone(&urls),
+            responder: |_| (200, json!({"hits": []}).to_string()),
+        });
+        let services = make_services(fetcher);
+
+        let out = run_news(
+            json!({
+                "query": "rust",
+                "sources": ["hn"],
+                "window": "7d",
+                "days": 7,
+                "since": "2026-01-01",
+                "until": "2026-01-07",
+                "limit": 5
+            })
+            .as_object()
+            .unwrap(),
+            &services,
+        )
+        .await
+        .expect("news recency succeeds");
+        let parsed: Value = serde_json::from_str(&out).expect("valid JSON");
+        let warnings = parsed["warnings"].as_array().cloned().unwrap_or_default();
+        assert!(
+            !warnings
+                .iter()
+                .any(|w| w.to_string().contains("not applied by upstream")),
+            "unexpected diagnostic-only fallback warning: {warnings:?}"
+        );
+    }
+
+    #[tokio::test]
+    async fn papers_accepts_pubmed_biorxiv_medrxiv_and_clinicaltrials() {
+        let urls = Arc::new(Mutex::new(Vec::new()));
+        let fetcher = Arc::new(RecordingFetcher {
+            urls: Arc::clone(&urls),
+            responder: |_| {
+                (
+                    200,
+                    json!({"esearchresult": {"idlist": []}, "collection": [], "studies": []})
+                        .to_string(),
+                )
+            },
+        });
+        let services = make_services(fetcher);
+
+        for src in ["pubmed", "biorxiv", "medrxiv", "clinicaltrials"] {
+            let out = run_papers(
+                json!({"query": "mrna", "sources": [src], "limit": 2})
+                    .as_object()
+                    .unwrap(),
+                &services,
+            )
+            .await
+            .unwrap_or_else(|e| panic!("papers source '{src}' should be accepted: {e}"));
+            let parsed: Value = serde_json::from_str(&out).expect("valid JSON");
+            assert!(parsed["items"].is_array());
+        }
     }
 }

@@ -17,13 +17,90 @@ pub struct EntityHopSuggestion {
 }
 
 const STOPWORDS: &[&str] = &[
-    "a", "an", "and", "are", "as", "at", "be", "by", "for", "from", "how", "in", "is", "it", "of",
-    "on", "or", "that", "the", "this", "to", "what", "when", "where", "which", "who", "why",
-    "with", "vs", "about", "into", "over", "under", "between", "after", "before", "their", "there",
-    "these", "those", "have", "has", "had", "was", "were", "will", "would", "can", "could",
-    "should", "may", "might", "also", "more", "most", "some", "such", "than", "then", "they",
-    "them", "our", "your", "new", "use", "using", "used", "based", "data", "page", "docs", "read",
-    "http", "https", "www", "com", "org", "net", "html",
+    "a",
+    "an",
+    "and",
+    "are",
+    "as",
+    "at",
+    "be",
+    "by",
+    "for",
+    "from",
+    "how",
+    "in",
+    "is",
+    "it",
+    "of",
+    "on",
+    "or",
+    "that",
+    "the",
+    "this",
+    "to",
+    "what",
+    "when",
+    "where",
+    "which",
+    "who",
+    "why",
+    "with",
+    "vs",
+    "versus",
+    "compare",
+    "comparing",
+    "comparison",
+    "contrast",
+    "about",
+    "into",
+    "over",
+    "under",
+    "between",
+    "after",
+    "before",
+    "their",
+    "there",
+    "these",
+    "those",
+    "have",
+    "has",
+    "had",
+    "was",
+    "were",
+    "will",
+    "would",
+    "can",
+    "could",
+    "should",
+    "may",
+    "might",
+    "also",
+    "more",
+    "most",
+    "some",
+    "such",
+    "than",
+    "then",
+    "they",
+    "them",
+    "our",
+    "your",
+    "new",
+    "use",
+    "using",
+    "used",
+    "based",
+    "data",
+    "page",
+    "docs",
+    "read",
+    "http",
+    "https",
+    "www",
+    "com",
+    "org",
+    "net",
+    "html",
 ];
 
 /// Decomposes a user topic into 5 deterministic research angles with zero LLM calls:
@@ -34,33 +111,57 @@ pub fn decompose_query(query: &str, reference_year: u16) -> Vec<AngleQuery> {
     if base.is_empty() {
         return Vec::new();
     }
+    let core = strip_leading_comparison_verbs(&base);
     vec![
         AngleQuery {
             angle: ResearchAngle::Overview,
-            query: format!("{base} overview architecture"),
+            query: format!("{core} overview architecture"),
             depth: 1,
         },
         AngleQuery {
             angle: ResearchAngle::Benchmarks,
-            query: format!("{base} benchmark metrics performance numbers"),
+            query: format!("{core} benchmark metrics performance numbers"),
             depth: 1,
         },
         AngleQuery {
             angle: ResearchAngle::Critiques,
-            query: format!("{base} limitations risks criticism tradeoffs"),
+            query: format!("{core} limitations risks criticism tradeoffs"),
             depth: 1,
         },
         AngleQuery {
             angle: ResearchAngle::Papers,
-            query: format!("{base} specification RFC paper study"),
+            query: format!("{core} specification RFC paper study"),
             depth: 1,
         },
         AngleQuery {
             angle: ResearchAngle::Recency,
-            query: format!("{base} {reference_year} updates release"),
+            query: format!("{core} {reference_year} updates release"),
             depth: 1,
         },
     ]
+}
+
+fn strip_leading_comparison_verbs(base: &str) -> &str {
+    let mut rest = base.trim();
+    loop {
+        let lower = rest.to_ascii_lowercase();
+        let next = if lower.starts_with("comparison of ") {
+            Some(&rest[14..])
+        } else if lower.starts_with("compare ") {
+            Some(&rest[8..])
+        } else if lower.starts_with("comparing ") {
+            Some(&rest[10..])
+        } else if lower.starts_with("contrast ") {
+            Some(&rest[9..])
+        } else {
+            None
+        };
+        match next.map(str::trim) {
+            Some(trimmed) if !trimmed.is_empty() => rest = trimmed,
+            _ => break,
+        }
+    }
+    rest
 }
 
 /// Generates deterministic follow-up queries for recursive depth `>= 2`
@@ -86,12 +187,8 @@ pub fn expand_queries_from_docs(
         let text = if doc.body.is_empty() {
             format!("{} {}", doc.title, doc.snippet)
         } else {
-            format!(
-                "{} {} {}",
-                doc.title,
-                doc.snippet,
-                &doc.body[..doc.body.len().min(1200)]
-            )
+            let end = doc.body.floor_char_boundary(1200);
+            format!("{} {} {}", doc.title, doc.snippet, &doc.body[..end])
         };
         let mut seen_in_doc = HashSet::new();
         for term in extract_salient_terms(&text) {
@@ -157,7 +254,8 @@ pub fn extract_top_entities_bm25(
         let body_slice = if doc.body.is_empty() {
             ""
         } else {
-            &doc.body[..doc.body.len().min(1_500)]
+            let end = doc.body.floor_char_boundary(1_500);
+            &doc.body[..end]
         };
 
         let mut add_terms = |text: &str, field_boost: f64| {
@@ -404,5 +502,39 @@ mod tests {
                 "https://arxiv.org/abs/2401.00001".to_string()
             ]
         );
+    }
+
+    #[test]
+    fn decompose_strips_leading_comparison_verbs_and_handles_multibyte_body() {
+        let angles = decompose_query("compare rust async runtimes tokio vs smol", 2026);
+        assert_eq!(angles.len(), 5);
+        for a in &angles {
+            assert!(!a.query.starts_with("compare "), "got: {}", a.query);
+            assert!(a.query.contains("rust async runtimes tokio vs smol"));
+        }
+        assert_eq!(strip_leading_comparison_verbs("compare"), "compare");
+        assert!(
+            !tokenize_significant("compare comparison versus tokio")
+                .contains(&"compare".to_string())
+        );
+
+        let doc = ResearchDocument {
+            url: "https://example.org/utf8".to_string(),
+            domain: "example.org".to_string(),
+            title: "Async Runtimes".to_string(),
+            snippet: "Tokio and Smol".to_string(),
+            body: "🦀".repeat(500), // 2000 bytes, crosses 1200 & 1500 mid-char
+            source_kind: SourceKind::Web,
+            engine: "test".to_string(),
+            published_year: Some(2026),
+            published_date: Some("2026".to_string()),
+            rrf_score: 0.5,
+            depth: 1,
+            origin_angle: ResearchAngle::Overview,
+            outbound_links: Vec::new(),
+        };
+        let _ =
+            expand_queries_from_docs("tokio", std::slice::from_ref(&doc), &HashSet::new(), 2, 2);
+        let _ = extract_top_entities_bm25("tokio", &[doc], 2);
     }
 }

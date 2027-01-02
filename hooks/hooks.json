@@ -14,7 +14,7 @@
     ],
     "PreToolUse": [
       {
-        "matcher": "WebSearch|WebFetch|search_web|fetch_url|google_web_search|web_fetch|Bash|run_command|run_shell_command|Shell|PowerShell|mcp__.*",
+        "matcher": "WebSearch|WebFetch|search_web|fetch_url|read_url_content|google_web_search|web_fetch|Bash|run_command|run_shell_command|Shell|PowerShell|mcp__(exa|firecrawl|tavily|brave|perplexity|serper|fetch|puppeteer|playwright)__",
         "hooks": [
           {
             "type": "command",

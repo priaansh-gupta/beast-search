@@ -230,41 +230,62 @@ fn parse_request_rate(val: &str) -> Option<Duration> {
 }
 
 fn select_matching_group(groups: &[AgentGroup], user_agent: &str) -> RobotsRules {
-    let ua_token = user_agent
-        .split('/')
-        .next()
-        .unwrap_or(user_agent)
-        .trim()
-        .to_ascii_lowercase();
+    // Match against the full lowercased User-Agent string (not truncated at `/`)
+    // so tokens like `BeastSearchBot` inside `Mozilla/5.0 (compatible; BeastSearchBot/1.0)` match.
+    let ua_lower = user_agent.trim().to_ascii_lowercase();
 
-    let mut specific_match: Option<(usize, &AgentGroup)> = None;
-    let mut wildcard_rules: Option<&AgentGroup> = None;
+    let mut best_score = 0usize;
+    let mut specific_matches: Vec<&AgentGroup> = Vec::new();
+    let mut wildcard_matches: Vec<&AgentGroup> = Vec::new();
 
     for group in groups {
+        let mut group_is_wildcard = false;
+        let mut group_best_score: Option<usize> = None;
+
         for agent in &group.agents {
             if agent == "*" {
-                if wildcard_rules.is_none() {
-                    wildcard_rules = Some(group);
-                }
-            } else if !ua_token.is_empty() && ua_token.contains(agent.as_str()) {
+                group_is_wildcard = true;
+            } else if !ua_lower.is_empty() && ua_lower.contains(agent.as_str()) {
                 let score = agent.len();
-                if specific_match.is_none_or(|(best, _)| score > best) {
-                    specific_match = Some((score, group));
-                }
+                group_best_score = Some(group_best_score.map_or(score, |prev| prev.max(score)));
             }
+        }
+
+        if let Some(score) = group_best_score {
+            if score > best_score {
+                best_score = score;
+                specific_matches.clear();
+                specific_matches.push(group);
+            } else if score == best_score {
+                specific_matches.push(group);
+            }
+        }
+        if group_is_wildcard {
+            wildcard_matches.push(group);
         }
     }
 
-    let chosen = specific_match.map(|(_, g)| g).or(wildcard_rules);
-    match chosen {
-        Some(g) => RobotsRules {
-            rules: g.rules.clone(),
-            crawl_delay: g.crawl_delay,
-            request_rate_delay: g.request_rate_delay,
-            sitemaps: Vec::new(),
-        },
-        None => RobotsRules::allow_all(),
+    let chosen = if !specific_matches.is_empty() {
+        specific_matches
+    } else {
+        wildcard_matches
+    };
+    if chosen.is_empty() {
+        return RobotsRules::allow_all();
     }
+
+    let mut merged = RobotsRules::default();
+    for g in chosen {
+        merged.rules.extend(g.rules.iter().cloned());
+        if let Some(cd) = g.crawl_delay {
+            merged.crawl_delay = Some(merged.crawl_delay.map_or(cd, |prev| prev.max(cd)));
+        }
+        if let Some(rr) = g.request_rate_delay {
+            merged.request_rate_delay =
+                Some(merged.request_rate_delay.map_or(rr, |prev| prev.max(rr)));
+        }
+    }
+    merged
 }
 
 fn pattern_matches(pattern: &str, target: &str) -> bool {
@@ -494,5 +515,30 @@ mod tests {
             rules.min_delay(),
             Some(Duration::from_secs_f64(MAX_ROBOTS_DELAY_SECS))
         );
+    }
+
+    #[test]
+    fn matches_ua_after_slash_and_merges_duplicate_wildcard_blocks() {
+        let raw = "\
+User-agent: BeastSearchBot
+Disallow: /bot-private/
+
+User-agent: *
+Disallow: /first/
+Crawl-delay: 1
+
+User-agent: *
+Disallow: /second/
+Crawl-delay: 3
+";
+        let bot = RobotsRules::parse(raw, "Mozilla/5.0 (compatible; BeastSearchBot/1.0)");
+        assert!(!bot.is_allowed("/bot-private/secret"));
+        assert!(bot.is_allowed("/first/page"));
+
+        let generic = RobotsRules::parse(raw, "OtherCrawler/1.0");
+        assert!(!generic.is_allowed("/first/page"));
+        assert!(!generic.is_allowed("/second/page"));
+        assert!(generic.is_allowed("/public/page"));
+        assert_eq!(generic.min_delay(), Some(Duration::from_secs(3)));
     }
 }

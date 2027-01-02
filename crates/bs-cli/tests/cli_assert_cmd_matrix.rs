@@ -2006,9 +2006,11 @@ fn markets_offline_human_output_prints_disclaimer() {
 // ============================================================================
 
 const EXPECTED_STATUS_KEYS: &[&str] = &[
+    "byo_sources",
     "bytes",
     "cache_dir",
     "compact_extract_ready",
+    "hooks",
     "last_error",
     "ready",
     "static_embed_ready",
@@ -2190,7 +2192,7 @@ fn status_json_quiet_empty_stderr() {
         .get_output()
         .clone();
     let obj = parse_single_json_stdout(&out.stdout, "status quiet json");
-    assert_eq!(obj.as_object().map(|m| m.len()), Some(7));
+    assert_eq!(obj.as_object().map(|m| m.len()), Some(9));
 }
 
 #[test]

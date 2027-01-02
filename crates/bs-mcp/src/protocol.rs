@@ -831,8 +831,22 @@ impl McpServer {
 
         let effective_action = unwrapped.action;
         if !is_bs_run_action(&effective_action) {
-            let matches =
+            let mut matches =
                 bs_core::error_envelope::did_you_mean(&effective_action, BS_RUN_ACTIONS, 3, 3);
+            if matches.is_empty() {
+                let semantic = match effective_action.as_str() {
+                    "arxiv" | "scholar" | "pubmed" | "openalex" => Some("papers"),
+                    "npm" | "pypi" | "cargo" | "crates" | "package" => Some("pkg"),
+                    "tweet" | "tweets" | "twitter" => Some("social"),
+                    "gh" | "github" => Some("git"),
+                    "seo" => Some("audit"),
+                    "sources" | "source" | "byo" => Some("status"),
+                    _ => None,
+                };
+                if let Some(s) = semantic {
+                    matches.push(s.to_string());
+                }
+            }
             let hint = if let Some(first) = matches.first() {
                 format!(
                     "Unknown action '{}'. Did you mean '{first}'? Call {{\"action\":\"help\"}} to list all 53 actions.",
@@ -973,6 +987,7 @@ impl McpServer {
                 "cache_entries": cached_pages,
                 "cache_bytes": cached_bytes,
                 "local_enabled": !self.inner.config.allow_local_roots.is_empty(),
+                "byo_sources": crate::tools::byo_sources_summary(),
             });
             return json!({
                 "content": [{"type": "text", "text": payload.to_string()}]
@@ -988,6 +1003,7 @@ impl McpServer {
             .unwrap_or(false);
 
         let _permit = self.inner.work_limiter.acquire().await;
+        let mut custom_source_meta: Option<Value> = None;
         let exec_result = if effective_action == "batch" {
             self.exec_bs_run_batch(&unwrapped.args).await
         } else if let Some(custom_id) =
@@ -1005,7 +1021,7 @@ impl McpServer {
                 .map(|n| (n as usize).clamp(1, 50))
                 .unwrap_or(10);
             // Leave `wrap_untrusted` to `format_tool_response_text` below so output is wrapped at most once.
-            crate::tools::execute_custom_source_readonly(
+            match crate::tools::execute_custom_source_readonly_with_meta(
                 &custom_id,
                 query,
                 limit,
@@ -1014,6 +1030,16 @@ impl McpServer {
                 &self.inner.cache,
             )
             .await
+            {
+                Ok((out, cache_hit)) => {
+                    custom_source_meta = Some(json!({
+                        "source_id": custom_id,
+                        "cache_hit": cache_hit,
+                    }));
+                    Ok(out)
+                }
+                Err(e) => Err(e),
+            }
         } else {
             execute_leaf_tool(
                 &effective_action,
@@ -1040,9 +1066,15 @@ impl McpServer {
                 let wrap = self.resolve_wrap_untrusted(&unwrapped.args, &effective_action);
                 let final_text =
                     format_tool_response_text(&effective_action, &deduped, &compact_opts, wrap);
-                json!({
+                let mut resp = json!({
                     "content": [{"type": "text", "text": final_text}]
-                })
+                });
+                if let Some(meta) = custom_source_meta
+                    && let Some(obj) = resp.as_object_mut()
+                {
+                    obj.insert("structuredContent".to_string(), meta);
+                }
+                resp
             }
             Err(err_text) => {
                 if let Some(reason) = err_text.strip_prefix("ACTION_DENIED_BY_POLICY:") {
@@ -1319,7 +1351,68 @@ fn allowed_keys_for_bs_run_action(
             }
         }
         "watch" => {
-            for k in ["mode", "subaction", "previous_snapshot", "current_snapshot"] {
+            for k in [
+                "mode",
+                "subaction",
+                "css",
+                "css_selector",
+                "json_path",
+                "preset",
+                "previous_snapshot",
+                "current_snapshot",
+            ] {
+                allowed.insert(k.to_string());
+            }
+        }
+        "extract" => {
+            allowed.insert("preset".to_string());
+        }
+        "fonts" => {
+            for k in [
+                "action",
+                "heading",
+                "heading_family",
+                "body",
+                "body_family",
+                "mono",
+                "mono_family",
+                "heading_px",
+                "scale_sizes_px",
+                "weights_used",
+                "measure_chars",
+                "fallback_stack",
+                "uses_tabular_nums",
+            ] {
+                allowed.insert(k.to_string());
+            }
+        }
+        "colors" => {
+            for k in ["swatches", "industry", "target_ratio"] {
+                allowed.insert(k.to_string());
+            }
+        }
+        "design" => {
+            for k in [
+                "grade",
+                "action",
+                "export",
+                "breakpoints",
+                "patterns",
+                "lint",
+            ] {
+                allowed.insert(k.to_string());
+            }
+        }
+        "safety" => {
+            allowed.insert("endpoint".to_string());
+        }
+        "osint" => {
+            for k in ["first", "last"] {
+                allowed.insert(k.to_string());
+            }
+        }
+        "news" => {
+            for k in ["window", "days", "since", "until"] {
                 allowed.insert(k.to_string());
             }
         }
@@ -1368,7 +1461,10 @@ fn validate_source_args(
     args: &Map<String, Value>,
     dynamic_source_ids: &[String],
 ) -> Option<(String, String, Vec<String>)> {
-    if !matches!(effective_action, "news" | "papers") {
+    if !matches!(
+        effective_action,
+        "news" | "papers" | "books" | "media" | "dataset" | "research"
+    ) {
         return None;
     }
     let static_sources = known_sources_for_tool(effective_action);
@@ -1431,6 +1527,15 @@ fn known_sources_for_tool(tool_norm: &str) -> &'static [&'static str] {
             "europepmc",
             "europe_pmc",
             "pmc",
+            "pubmed",
+            "pmid",
+            "ncbi",
+            "biorxiv",
+            "medrxiv",
+            "clinicaltrials",
+            "clinical_trials",
+            "ctgov",
+            "trials",
         ],
         "books" => &[
             "openlibrary",
@@ -1771,6 +1876,25 @@ fn error_envelope_from_tool_error(tool_name: &str, raw_error: &str, healed: &str
             retry_example.clone(),
         )
         .with_hint(hint)
+    } else if lower.contains("invalid_args")
+        || lower.contains("invalid value")
+        || lower.contains("invalid 'from' date")
+        || lower.contains("invalid 'to' date")
+        || lower.contains("unsupported ")
+        || lower.contains("unknown ")
+        || lower.contains("must be a ")
+        || lower.contains("must be an ")
+        || lower.contains("expected ")
+    {
+        ErrorEnvelope::new(
+            "INVALID_ARGS",
+            format!(
+                "Tool '{tool_name}' failed: {}",
+                sanitize_error_detail(raw_error)
+            ),
+            false,
+            hint,
+        )
     } else if lower.contains("not found") || lower.contains("404") || lower.contains("unknown tool")
     {
         ErrorEnvelope::not_found(format!("Tool '{tool_name}' resource not found"), hint)

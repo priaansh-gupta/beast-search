@@ -131,10 +131,9 @@ pub fn normalize_for_export(jobs: &[JobRecord]) -> Vec<NormalizedJobRow> {
 #[must_use]
 pub fn escape_csv_field(field: &str) -> String {
     let neutralized;
-    let value = if matches!(
-        field.as_bytes().first(),
-        Some(b'=' | b'+' | b'-' | b'@' | b'\t' | b'\r')
-    ) {
+    let value = if field.starts_with(['=', '+', '-', '@', '\t', '\r'])
+        || field.trim_start().starts_with(['=', '+', '-', '@'])
+    {
         neutralized = format!("'{field}");
         neutralized.as_str()
     } else {
@@ -233,6 +232,19 @@ mod tests {
         assert_eq!(escape_csv_field("a,b"), "\"a,b\"");
         assert_eq!(escape_csv_field("say \"hi\""), "\"say \"\"hi\"\"\"");
         assert_eq!(escape_csv_field("line1\nline2"), "\"line1\nline2\"");
+        assert_eq!(
+            escape_csv_field("=cmd|' /C calc'!A0"),
+            "'=cmd|' /C calc'!A0"
+        );
+        assert_eq!(
+            escape_csv_field("  =cmd|' /C calc'!A0"),
+            "'  =cmd|' /C calc'!A0"
+        );
+        assert_eq!(escape_csv_field(" +SUM(A1:A2)"), "' +SUM(A1:A2)");
+        assert_eq!(escape_csv_field(" -1+1"), "' -1+1");
+        assert_eq!(escape_csv_field(" @evil"), "' @evil");
+        assert_eq!(escape_csv_field("\t=1"), "'\t=1");
+        assert_eq!(escape_csv_field("\r=1"), "\"'\r=1\"");
     }
 
     #[test]

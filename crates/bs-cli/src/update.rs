@@ -606,7 +606,30 @@ fn replace_executable(exe_path: &Path, new_bytes: &[u8]) -> Result<()> {
             sweep_stale_backups(parent, exe_name);
             let backup = unique_backup_path(exe_path, std::process::id(), seq);
             let backed_up = if exe_path.exists() {
-                if let Err(err) = std::fs::rename(exe_path, &backup) {
+                let mut last_err = None;
+                let mut renamed = false;
+                for attempt in 0..8u64 {
+                    match std::fs::rename(exe_path, &backup) {
+                        Ok(()) => {
+                            renamed = true;
+                            break;
+                        }
+                        Err(err)
+                            if bs_core::fs_atomic::is_transient_windows_lock(&err)
+                                && attempt < 7 =>
+                        {
+                            last_err = Some(err);
+                            std::thread::sleep(std::time::Duration::from_millis(
+                                10 * (1 << attempt.min(5)),
+                            ));
+                        }
+                        Err(err) => {
+                            last_err = Some(err);
+                            break;
+                        }
+                    }
+                }
+                if !renamed && let Some(err) = last_err {
                     if err.kind() == std::io::ErrorKind::PermissionDenied
                         || err.raw_os_error() == Some(5)
                     {
@@ -621,7 +644,29 @@ fn replace_executable(exe_path: &Path, new_bytes: &[u8]) -> Result<()> {
             } else {
                 false
             };
-            if let Err(err) = std::fs::rename(&staging, exe_path) {
+            let mut stage_err = None;
+            let mut staged = false;
+            for attempt in 0..8u64 {
+                match std::fs::rename(&staging, exe_path) {
+                    Ok(()) => {
+                        staged = true;
+                        break;
+                    }
+                    Err(err)
+                        if bs_core::fs_atomic::is_transient_windows_lock(&err) && attempt < 7 =>
+                    {
+                        stage_err = Some(err);
+                        std::thread::sleep(std::time::Duration::from_millis(
+                            10 * (1 << attempt.min(5)),
+                        ));
+                    }
+                    Err(err) => {
+                        stage_err = Some(err);
+                        break;
+                    }
+                }
+            }
+            if !staged && let Some(err) = stage_err {
                 if backed_up {
                     let _ = std::fs::rename(&backup, exe_path);
                 }

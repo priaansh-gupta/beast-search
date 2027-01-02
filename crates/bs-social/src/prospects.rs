@@ -591,10 +591,19 @@ pub fn build_reddit_signal_url(query: &str, limit: usize) -> String {
 #[must_use]
 pub fn build_devto_signal_url(query: &str, limit: usize) -> String {
     let hits = limit.clamp(1, 30);
-    format!(
-        "{DEVTO_ARTICLES_URL}?per_page={hits}&tag={}",
-        encode_param(&query.to_ascii_lowercase().replace(' ', ""))
-    )
+    let clean_tag: String = query
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric())
+        .map(|c| c.to_ascii_lowercase())
+        .collect();
+    if clean_tag.is_empty() {
+        format!("{DEVTO_ARTICLES_URL}?per_page={hits}")
+    } else {
+        format!(
+            "{DEVTO_ARTICLES_URL}?per_page={hits}&tag={}",
+            encode_param(&clean_tag)
+        )
+    }
 }
 
 /// Builds a public Stack Exchange search URL.
@@ -1183,6 +1192,14 @@ pub async fn discover_prospects(
                     let req = api_get(build_reddit_signal_url(&q, limit));
                     match fetch_json::<Value>(fetcher.as_ref(), req, "reddit").await {
                         Ok(val) => hits.extend(parse_reddit_signals(&val, mode, &lc)),
+                        Err(SocialError::AuthRequired { platform, hint }) => {
+                            warnings.push(PlatformDiagnostic::AuthRequired {
+                                platform,
+                                hint: format!(
+                                    "{hint}; configure optional Reddit OAuth/cookies or use `bs reddit` zero-key archives"
+                                ),
+                            });
+                        }
                         Err(e) => warnings.push(error_to_diagnostic("reddit", e)),
                     }
                 }
@@ -1190,6 +1207,14 @@ pub async fn discover_prospects(
                     let req = api_get(build_devto_signal_url(&q, limit));
                     match fetch_json::<Value>(fetcher.as_ref(), req, "dev_to").await {
                         Ok(val) => hits.extend(parse_devto_signals(&val, mode, &lc)),
+                        Err(SocialError::Fetch(bs_core::BeastError::HttpStatus(404))) => {
+                            let fallback_req =
+                                api_get(format!("{DEVTO_ARTICLES_URL}?per_page={}", limit.clamp(1, 30)));
+                            match fetch_json::<Value>(fetcher.as_ref(), fallback_req, "dev_to").await {
+                                Ok(val) => hits.extend(parse_devto_signals(&val, mode, &lc)),
+                                Err(e) => warnings.push(error_to_diagnostic("dev_to", e)),
+                            }
+                        }
                         Err(e) => warnings.push(error_to_diagnostic("dev_to", e)),
                     }
                 }
@@ -1202,6 +1227,8 @@ pub async fn discover_prospects(
                 }
                 ProspectSource::SecEdgar => {
                     let mut req = api_get(build_sec_edgar_signal_url(&q));
+                    req.headers
+                        .retain(|(k, _)| !k.eq_ignore_ascii_case("user-agent"));
                     req.headers
                         .push(("User-Agent".to_string(), SEC_EDGAR_USER_AGENT.to_string()));
                     match fetch_json::<Value>(fetcher.as_ref(), req, "sec_edgar").await {
@@ -1422,5 +1449,55 @@ mod tests {
         assert_eq!(b2c.mode, ProspectMode::B2c);
         assert_eq!(b2c.signals.len(), 1);
         mock.assert_no_fallbacks();
+    }
+
+    #[test]
+    fn build_devto_signal_url_strips_non_alphanumeric_tag_chars() {
+        let url = build_devto_signal_url("rust-lang / web!", 10);
+        assert!(url.contains("tag=rustlangweb"));
+        assert!(!url.contains('!'));
+        let empty = build_devto_signal_url("!!!", 5);
+        assert!(!empty.contains("tag="));
+    }
+
+    #[tokio::test]
+    async fn sec_edgar_sends_single_compliant_user_agent_header() {
+        let captured = Arc::new(std::sync::Mutex::new(Vec::<(String, String)>::new()));
+        let captured_clone = Arc::clone(&captured);
+        struct CaptureFetcher(Arc<std::sync::Mutex<Vec<(String, String)>>>);
+        #[async_trait::async_trait]
+        impl Fetcher for CaptureFetcher {
+            async fn fetch(
+                &self,
+                req: bs_core::traits::FetchRequest,
+            ) -> bs_core::Result<bs_core::traits::FetchResponse> {
+                *self.0.lock().unwrap() = req.headers.clone();
+                Ok(bs_core::traits::FetchResponse {
+                    url: req.url,
+                    status: 200,
+                    content_type: "application/json".to_string(),
+                    body: bytes::Bytes::from_static(br#"{"hits":{"hits":[]}}"#),
+                    headers: vec![],
+                    charset: None,
+                    elapsed_ms: 1,
+                    title: None,
+                    text: None,
+                })
+            }
+        }
+        let q = ProspectsQuery {
+            sources: vec![ProspectSource::SecEdgar],
+            ..ProspectsQuery::new("acme", ProspectMode::B2b)
+        };
+        let _ = discover_prospects(Arc::new(CaptureFetcher(captured_clone)), q)
+            .await
+            .expect("sec_edgar");
+        let headers = captured.lock().unwrap();
+        let uas: Vec<&str> = headers
+            .iter()
+            .filter(|(k, _)| k.eq_ignore_ascii_case("user-agent"))
+            .map(|(_, v)| v.as_str())
+            .collect();
+        assert_eq!(uas, vec![SEC_EDGAR_USER_AGENT]);
     }
 }
